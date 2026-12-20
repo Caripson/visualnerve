@@ -958,10 +958,18 @@ func TestStudioTempoPointContract(t *testing.T) {
 	tempo := schemas["StudioTempoPoint"].(map[string]any)
 	fields := tempo["properties"].(map[string]any)
 	rate := fields["rate"].(map[string]any)
+	fps := fields["fps"].(map[string]any)
+	capability := schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioTempoFps"].(object)
 	project := schemas["StudioProjectRecord"].(map[string]any)
 	points := project["properties"].(map[string]any)["tempoPoints"].(map[string]any)
-	if tempo["additionalProperties"] != false ||
-		!reflect.DeepEqual(tempo["required"], []any{"id", "sceneId", "frame", "rate"}) ||
+	if capability["type"] != "boolean" || tempo["additionalProperties"] != false ||
+		!reflect.DeepEqual(tempo["required"], []any{"id", "sceneId", "frame"}) ||
+		!reflect.DeepEqual(tempo["oneOf"], []any{
+			object{"required": []any{"rate"}},
+			object{"required": []any{"fps"}},
+		}) ||
+		fps["type"] != "number" || fps["minimum"] != float64(1) || fps["maximum"] != float64(3000) ||
+		rate["type"] != "number" ||
 		!reflect.DeepEqual(rate["enum"], []any{0.25, 0.5, float64(1), 1.25, float64(2), float64(4)}) ||
 		points["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioTempoPoint" ||
 		slices.Contains(project["required"].([]any), "tempoPoints") {

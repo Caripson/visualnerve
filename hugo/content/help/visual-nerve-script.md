@@ -1071,7 +1071,7 @@ Review and allow both sources. Enable the attachments and choose **Preview Stage
 
 - **Hold** keeps the playhead still while timers, physics and input continue. The run duration still applies. **Pause** suspends the entire run. `play score` (also `resume score`) releases Hold. A waiting cue still needs its signal.
 - A step moves one frame in the chosen direction. Use `hold score` first to stay there. An active selection loop wraps at its boundaries.
-- `frameTempo()` and `the frameTempo` read the current rate in frames per second. `puppetTempo` accepts 1 through 3,000 fps including fractions, or 0 to release control. The next saved tempo point you visit also takes over. Reset clears the override. No saved frames or tempo points change.
+- `frameTempo()` and `the frameTempo` read the current rate in frames per second, including a [custom rate on the Tempo track](/help/studio-templates/#set-a-custom-frame-rate). `puppetTempo` accepts 1 through 3,000 fps including fractions, or 0 to release control. The next saved tempo point you visit also takes over. Reset clears the override. No saved frames or tempo points change.
 - For a reproducible trial, select the handler in **Behavior diagnostics**. Enter the live and saved rates, or use a recorded handler that read the tempo. A trial shows proposed changes without moving the playhead.
 
 ### Control a panorama tour

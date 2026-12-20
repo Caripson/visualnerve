@@ -655,6 +655,7 @@ end`;
       studioMediaCues: true,
       studioMediaWaits: true,
       studioInputWaits: true,
+      studioTempoFps: true,
       studioMediaCueReads: true,
       studioAudioFormats: ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'],
     });
@@ -14498,6 +14499,27 @@ test('Score tempo changes presentation arrivals while REST and MCP preserve the 
     expect(faster.score.position).toEqual({ sceneId: point.sceneId, frame: 59 });
     expect(faster.model).toEqual(normal.model);
     expect(faster.inputs).toEqual(normal.inputs);
+
+    // The Score can change its own frequency without changing scenario time.
+    expect(restored.capabilities.studioTempoFps).toBe(true);
+    const { id, sceneId, frame } = doubled;
+    const custom = { id, sceneId, frame, fps: 29.97 };
+    const mixed = batch(restored.baseVersion, upsert({ ...custom, rate: 1 }));
+    expect(await mcp(commands, 'POST', mixed, 422)).toEqual(
+      await rest(validate, 'POST', mixed, 422),
+    );
+    expect(await readStudio()).toEqual(restored);
+    const saveFps = batch(restored.baseVersion, upsert(custom));
+    await mcp(validate, 'POST', saveFps);
+    const applied = await rest<AuthoringResult>(commands, 'POST', saveFps);
+    expect((await mcp<StudioDocument>(studio)).project?.tempoPoints).toEqual([custom]);
+    const fractional = await runToHorizon(rest, mcp, applied.baseVersion);
+    const visits = fractional.trace.filter(({ kind }) => kind === 'arrival').slice(frame);
+    expect(visits.map((v) => v.tick)).toEqual(
+      Array.from({ length: 28 }, (_, index) => 400 + Math.round((index * 3000) / 29.97)),
+    );
+    expect(fractional.model).toEqual(normal.model);
+    expect(fractional.inputs).toEqual(normal.inputs);
   } finally {
     await request.dispose();
   }
@@ -21458,6 +21480,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
           studioMediaCues: true,
           studioMediaWaits: true,
           studioInputWaits: true,
+          studioTempoFps: true,
           studioMediaCueReads: true,
           studioAudioFormats: ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'],
         });

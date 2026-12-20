@@ -13,6 +13,7 @@ import { isStudioScoreEffectEnabled } from './score-effects';
 import type { StudioScorePosition } from './score-runtime';
 import {
   indexStudioTempoPoints,
+  startsStudioFrameInterval,
   studioScoreFrameTicks,
   studioScoreTicksPerSecond,
   studioTempoRateAt,
@@ -64,11 +65,11 @@ function lastDirectArrival(trace: MediaClock['trace'] | undefined) {
   return 0;
 }
 
-function arrivalTick(trace: MediaClock['trace'] | undefined, arrivalOrdinal: number) {
+function intervalStart(trace: MediaClock['trace'] | undefined, arrivalOrdinal: number) {
   if (!trace) return;
   for (let index = trace.length - 1; index >= 0; index--) {
     const row = trace[index];
-    if (row.kind === 'arrival' && row.arrivalOrdinal === arrivalOrdinal) return row.tick;
+    if (row.arrivalOrdinal === arrivalOrdinal && startsStudioFrameInterval(row)) return row.tick;
   }
 }
 
@@ -115,15 +116,22 @@ export function projectStudioMedia(
       ({ id, frameCount }) =>
         id === score.position.sceneId && frameCount === score.position.frame + 1,
     );
-  const finalArrival = lastFrame ? arrivalTick(state?.trace, score.arrivalOrdinal) : undefined;
+  const start =
+    hasMovingScore && (lastFrame || !Number.isInteger(frameTicks))
+      ? intervalStart(state?.trace, score.arrivalOrdinal)
+      : undefined;
   // The final visible frame has one residence interval even though no automatic frame follows it.
   const nextTick =
-    score?.nextBoundaryTick ?? (finalArrival === undefined ? undefined : finalArrival + frameTicks);
+    score?.nextBoundaryTick ?? (start === undefined ? undefined : start + frameTicks);
   const tick = state?.tick ?? 0;
+  // Fractional periods use alternating whole-tick intervals. Anchor the
+  // sample to the actual arrival unless a script rescheduled mid-frame.
+  const interval = start !== undefined && nextTick !== undefined ? nextTick - start : frameTicks;
+  const duration = Math.abs(interval - frameTicks) < 1 ? interval : frameTicks;
   // A paused model retains the elapsed fraction. A wait deadline doesn't advance the frame.
   const fraction =
     hasMovingScore && nextTick !== undefined
-      ? Math.max(0, Math.min(1, (tick - (nextTick - frameTicks)) / frameTicks))
+      ? Math.max(0, Math.min(1, (tick - (nextTick - duration)) / duration))
       : lastFrame
         ? 1
         : 0;

@@ -484,7 +484,7 @@ Use `span.reverse` with `sceneId` and `spanIds` to reverse a sprite sequence as 
 
 When `capabilities.studioScoreEffects` is true, use [`scoreEffects.set`](docs/STUDIO_DEV_MCP.md#switch-score-effects) with a complete `disabled` list to change playback in every scene. Choose distinct values from `cues`, `frameCode`, `tempo`, `palette`, `transition` and `audio`. Read `project.disabledScoreEffects` to check the saved settings. Send `disabled: []` to restore all six and omit the saved field. Original entries remain editable. Start a fresh run to see changes.
 
-`tempo.upsert` saves a scene's Score tempo point. `tempo.remove` removes it by ID. The captured rate changes automatic presentation timing and leaves the model clock intact. [Score tempo fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+[Save a Score tempo](docs/STUDIO_DEV_MCP.md#save-a-score-tempo) with `tempo.upsert`. Supply the point ID, scene ID, frame and exactly one speed field. Use `rate` for a preset multiplier or, with `capabilities.studioTempoFps`, `fps` for 1 to 3,000 frames per second, including fractions. Use `tempo.remove` with `pointId` to remove it. The speed changes automatic presentation timing and keeps the model clock intact.
 
 With `capabilities.studioPalettes`, use `cast.upsert` to save a `palette` with 2–256 distinct `#RRGGBB` colors. Select the base with `palette.set`, then use `palette.upsert` for an immediate switch, a fade or a cycle. Remove a point with `palette.remove`. Read `project.paletteCastId` and `project.palettePoints`. [Cast palettes and Score example](docs/STUDIO_DEV_MCP.md#change-colors-on-score)
 

@@ -17,12 +17,13 @@ import type {
 import type { Scene, ScoreChannel, ScoreSpan } from './document';
 import {
   indexStudioTempoPoints,
-  studioScoreFrameTicks,
+  isStudioTempoFps,
+  isStudioTempoRate,
+  startsStudioFrameInterval,
   studioScoreTicksPerSecond,
   studioScoreWaitDurationLimitMs,
+  studioTempoFpsAt,
   studioTempoPointAt,
-  studioTempoRateAt,
-  studioTempoRates,
   type StudioTempoPoint,
 } from './score-tempo';
 
@@ -440,7 +441,10 @@ export class StudioScoreRuntime {
     for (const points of this.tempoPoints.values()) {
       for (const [index, point] of points.entries()) {
         this.checkedPosition(point);
-        if (!studioTempoRates.includes(point.rate))
+        if (Object.hasOwn(point, 'fps')) {
+          if (Object.hasOwn(point, 'rate') || !isStudioTempoFps(point.fps))
+            throw new RangeError('Choose a valid Score tempo in fps without a preset.');
+        } else if (!isStudioTempoRate(point.rate))
           throw new RangeError(`Unsupported Score tempo rate "${point.rate}".`);
         if (points[index - 1]?.frame === point.frame)
           throw new Error(
@@ -580,10 +584,7 @@ export class StudioScoreRuntime {
 
   private get authoredFrameTempo() {
     const { sceneId, frame } = this.projection.position;
-    return (
-      (studioScoreTicksPerSecond / studioScoreFrameTicks) *
-      studioTempoRateAt(this.tempoPoints.get(sceneId), frame)
-    );
+    return studioTempoFpsAt(this.tempoPoints.get(sceneId), frame);
   }
 
   get tempo() {
@@ -808,11 +809,15 @@ export class StudioScoreRuntime {
     this.tempoRemainder = 0;
     // Keep progress within this frame. A change at the due tick cannot
     // postpone an exit, and a change during Hold or a wait cannot start playback.
-    if (next !== undefined && next > this.tick)
+    if (next !== undefined && next > this.tick) {
+      // A rounded-down first interval has still consumed zero time when
+      // an entry handler takes over the newly authored tempo.
+      const fresh = boundary.events.some(startsStudioFrameInterval);
       this.schedule(
         boundary,
-        Math.min(1, ((next - this.tick) * previous) / studioScoreTicksPerSecond),
+        fresh ? 1 : Math.min(1, ((next - this.tick) * previous) / studioScoreTicksPerSecond),
       );
+    }
   }
 
   private schedule(boundary: Boundary, remaining = 1) {

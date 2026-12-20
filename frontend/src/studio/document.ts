@@ -65,8 +65,11 @@ import { studioPaletteLimit, type StudioPalette, type StudioPalettePoint } from 
 export type { StudioPalette, StudioPalettePoint } from './score-palettes';
 import { createMediaWaitResolver } from './score-media-waits';
 import {
+  isStudioTempoFps,
+  isStudioTempoRate,
   studioScoreWaitDurationLimitMs,
-  studioTempoRates,
+  studioTempoMaxFps,
+  studioTempoMinFps,
   type StudioTempoPoint,
 } from './score-tempo';
 import {
@@ -2852,15 +2855,23 @@ export function validateStudioTempoPoint(
   path: string,
   fields: FieldCheck,
 ): asserts value is StudioTempoPoint {
-  const point = fields(value, path, ['id', 'sceneId', 'frame', 'rate']);
+  const point = fields(value, path, ['id', 'sceneId', 'frame'], ['rate', 'fps']);
   identity(point.id, `${path}.id`);
   identity(point.sceneId, `${path}.sceneId`);
   integer(point.frame, 0, `${path}.frame`);
   requireValue(
-    studioTempoRates.some((rate) => rate === point.rate),
-    `${path}.rate`,
-    'Choose a supported Score tempo.',
+    Object.hasOwn(point, 'rate') !== Object.hasOwn(point, 'fps'),
+    path,
+    'Choose either a tempo preset or a frame rate.',
   );
+  if (Object.hasOwn(point, 'fps'))
+    requireValue(
+      isStudioTempoFps(point.fps),
+      `${path}.fps`,
+      `Choose a Score tempo between ${studioTempoMinFps} and ${studioTempoMaxFps} frames per second.`,
+    );
+  else
+    requireValue(isStudioTempoRate(point.rate), `${path}.rate`, 'Choose a supported Score tempo.');
 }
 
 function validateTempoPoints(

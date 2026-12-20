@@ -427,6 +427,18 @@ func TestStudioScoreLoopRangeRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"position":{`+scene+`,"frame":0},"activeSpanIds":[],"activeSpriteIds":[],"tick":0,"arrivalOrdinal":1,"started":true,"held":false,"waits":[],"loopRange":{`+frames+`}}`), &StudioScoreState{})
 }
 
+func TestStudioTempoPointRoundTrip(t *testing.T) {
+	const point = `"id":"0cb33c81-b159-49ee-9cfc-2252b6765be0","sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0`
+	for _, speed := range []string{
+		`"rate":0.25`, `"rate":0.5`, `"rate":1`, `"rate":1.25`, `"rate":2`, `"rate":4`,
+		`"fps":1`, `"fps":23.976`, `"fps":30`, `"fps":3000`,
+	} {
+		saved := `{` + point + `,` + speed + `}`
+		roundTrip(t, []byte(saved), &StudioTempoPoint{})
+		roundTrip(t, []byte(`{"type":"tempo.upsert","point":`+saved+`}`), &StudioAction{})
+	}
+}
+
 func TestStudioScoreInputAndTimedWaitRoundTrip(t *testing.T) {
 	const scene = `"sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0`
 	const cue = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`

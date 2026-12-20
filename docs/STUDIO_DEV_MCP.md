@@ -1715,9 +1715,38 @@ Typed attachment parameters that target copied objects follow the new IDs. `rewr
 
 Use `span.reverse {sceneId, spanIds}` to reverse 1–256 distinct spans in one scene. The earliest start and latest end define the reflection window. For example, ranges `[2, 6)` and `[9, 12)` become `[8, 12)` and `[2, 5)` on their existing channels. The images in a Cast sequence reverse with their original durations. The result must fit the limit of 256 entries. Keyframe offsets are reflected within each span, ease-in and ease-out exchange roles, and the original span, key and attachment IDs stay addressable. When present, `track.reversedSampling: true` makes the track hold its first key before that key and use the sprite's current authored value after its last key. A second reversal restores the first direction. Validate and save reject a range overlap as one atomic edit. `id` is the scene UUID. Captured runs retain their saved state and media clips play forward at their new placement.
 
-Use `tempo.upsert` with a `point` containing a stable `id`, `sceneId`, zero-based `frame` and numeric `rate`. Choose 0.25, 0.5, 1, 1.25, 2 or 4 times normal Score speed. For example, a rate of 2 at frame 10 makes the first interval from frame 10 to 11 take 50 ticks instead of the default 100. It applies until the next point in the same scene. A duplicate scene and frame returns 422 `STUDIO_TEMPO_FRAME_IN_USE`. Remove a point with `tempo.remove` and `pointId`. `GET /studio` returns the points in `project.tempoPoints`, and `capabilities.authoringActions` advertises the two commands. An existing run keeps its captured points. Model and physics clocks keep their own rates.
-
 Use `transition.upsert` with a complete `point` containing `id`, `sceneId`, zero-based `frame`, positive integer `durationFrames` and `kind`. A `fadeIn` or `fadeOut` changes the artwork's opacity over the Stage background and keeps the final opacity until another transition or scene. The finish at `frame + durationFrames` must be a frame of the scene. A second transition can start on that finish frame. An overlap returns 422 `STUDIO_TRANSITION_OVERLAP`. Use `transition.remove` with `pointId`. Read the track under `project.transitionPoints`.
+
+### Save a Score tempo
+
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioTempoFps` before using a custom frame rate. `capabilities.authoringActions` lists `tempo.upsert` and `tempo.remove`. Each saved point has a stable `id`, a `sceneId`, a zero-based `frame` and exactly one speed field.
+
+| Field | Accepted values | Example |
+| --- | --- | --- |
+| `rate` | 0.25, 0.5, 1, 1.25, 2 or 4 times the base speed of 30 fps | `"rate": 0.5` sets 15 fps. |
+| `fps` | A number from 1 through 3,000, including fractions | `"fps": 23.976` sets 23.976 frames per second. |
+
+For a scene of at least 26 frames, try the following batch. Replace `baseVersion` and both copies of `sceneId` with values from the document. Use frames 0 and 24 with no existing tempo points between them. To replace an existing point, reuse its ID.
+
+```json
+{
+  "baseVersion": 12,
+  "actions": [
+    {"type":"tempo.upsert","point":{
+      "id":"a44322a2-6f99-4f5c-bde4-b565eebef38d","sceneId":"142bcdd2-91d2-406a-99db-9862ef4a6cd4",
+      "frame":0,"fps":24
+    }},
+    {"type":"tempo.upsert","point":{
+      "id":"da5cb175-2d13-4319-8210-2aabc8807ae4","sceneId":"142bcdd2-91d2-406a-99db-9862ef4a6cd4",
+      "frame":24,"rate":0.5
+    }}
+  ]
+}
+```
+
+Validate with `POST /diagrams/{diagramId}/studio/commands/validate`, then send the batch to `POST /diagrams/{diagramId}/studio/commands`. Read `project.tempoPoints` to verify both points. Start a new run at frame 0 with Tempo enabled and no waits, jumps or script overrides. At 3,000 ticks per second, a 24 fps interval takes 125 ticks. In `state.trace` the playhead reaches frame 24 at tick 3,000. The slower rate applies immediately to the next interval, so frame 25 arrives at tick 3,200. The model and physics clocks keep their own rates.
+
+Use `tempo.upsert` with the same ID and only the new speed field to switch between preset and custom values. Use `tempo.remove` with `pointId` to delete a point. Missing or conflicting speed fields, invalid rates and out-of-range values return 422. A duplicate scene and frame returns 422 `STUDIO_TEMPO_FRAME_IN_USE`. An existing run keeps its captured points. `state.score.scriptTempoFps` only appears during a [script override](#inspect-script-tempo).
 
 ### Change colors on Score
 

@@ -1,8 +1,14 @@
 import { expect, test, type Locator } from '@playwright/test';
-import { openWorkspace, exportFrame, exportStudio, authored } from './fixtures';
+import {
+  openWorkspace,
+  unlockStudioWorkspace,
+  exportFrame,
+  exportStudio,
+  authored,
+} from './fixtures';
 import { button } from './player-preview-fixtures';
 import { offlinePackage } from './offline-playback';
-import { harborMovie } from './palette-movie';
+import { harborMovie, harborTempoMovie } from './palette-movie';
 import { sample } from './frame-pixels';
 
 test.use({ viewport: { width: 1680, height: 1200 }, actionTimeout: 10000 });
@@ -138,5 +144,97 @@ test('Palette switches, fades and cycles match Stage, exports and offline Player
     await sources.getByText('Hamnsignaler · v4', { exact: true }).click();
     await button(sources, 'Allow Hamnsignaler').click();
     await exercise(player.getByRole('region', { name: 'Stage', exact: true }), player, false);
+  });
+});
+
+test('custom fps survives Score editing and drives a Cast sprite from frame scripts in Studio and Player', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(135000);
+  const movie = harborTempoMovie();
+  const project = authored(movie);
+  const original = project.tempoPoints![1];
+  const { id, sceneId, frame } = original;
+  project.tempoPoints![1] = { id, sceneId, frame, rate: 2 };
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'harbor-tempo.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(movie)),
+  });
+  const title = page.getByRole('heading', { name: 'Hamnpuls', level: 1, exact: true });
+  await expect(title).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const preset = button(score, 'Tempo 2× at frame 24');
+  const custom = button(score, 'Tempo 29.97 fps at frame 24');
+  await preset.press('Enter');
+  const form = page.getByRole('form', { name: 'Tempo point', exact: true });
+  await form.getByRole('combobox', { name: 'Tempo rate', exact: true }).selectOption('custom');
+  const fps = form.getByLabel('Frames per second', { exact: true });
+  const save = button(form, 'Save tempo point');
+  await fps.fill('3000,01');
+  await expect(save).toBeDisabled();
+  await fps.fill('29,97');
+  await expect(form.getByLabel('Wait cue')).toBeDisabled();
+  await save.click();
+  await expect(custom).toBeVisible();
+  await button(page, 'Undo').click();
+  await expect(preset).toBeVisible();
+  await button(page, 'Redo').click();
+  await expect(custom).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(title).toBeVisible();
+  await custom.press('Enter');
+  await expect(fps).toHaveValue('29.97');
+  await expect(form.getByLabel('Wait cue')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  expect(authored(await exportStudio(page)).tempoPoints![1]).toEqual(original);
+
+  const scripts = movie.graph.diagram.settings.behaviors!.definitions;
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  for (const { name, source } of scripts) {
+    if (!(await cast.getByRole('list', { name: 'Behavior definitions' }).isVisible()))
+      await cast.getByText('Behaviors (2)', { exact: true }).click();
+    await button(cast, 'Open in Code · ' + name).click();
+    const code = page.getByRole('region', { name: 'Code panel', exact: true });
+    await button(code, 'Review saved source').click();
+    const review = code.getByRole('group', { name: 'Review ' + name, exact: true });
+    expect(await review.locator('code').textContent()).toBe(source);
+    await button(review, 'Allow saved source').click();
+    await expect(button(code, 'Revoke execution trust')).toBeVisible();
+    await button(code, 'Close Code panel').click();
+  }
+  const stage = page.locator('.studio-dock-stage');
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await button(page, 'Window').click();
+  await button(page, 'Close Charts').click();
+  if ((await button(stage, 'Preview Stage').getAttribute('aria-pressed')) === 'false')
+    await button(stage, 'Preview Stage').click();
+  async function play(view: Locator, transport: Locator) {
+    const meter = (speed: number) => view.getByText(speed + ' fps', { exact: true }).first();
+    await button(transport, 'Play').click();
+    await expect(meter(24)).toBeVisible();
+    await expect(meter(29.97)).toBeVisible();
+    await button(view, 'Neon').click();
+    await expect(meter(48)).toBeVisible();
+    await button(view, 'Natt').click();
+    await expect(meter(12)).toBeVisible();
+    await button(transport, 'Pause').click();
+    await button(transport, 'Verify replay').click();
+    await expect(transport.getByText(/^Replay verified at /)).toBeVisible();
+  }
+  await button(controls, 'Return to live Score').click();
+  await play(stage, controls);
+  await button(controls, 'Stop run').click();
+  await offlinePackage(page, browser, async (player) => {
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    for (const { name } of scripts) {
+      await sources.getByText(name + ' · v4', { exact: true }).click();
+      await button(sources, 'Allow ' + name).click();
+    }
+    await play(player.getByRole('region', { name: 'Stage', exact: true }), player);
   });
 });

@@ -482,11 +482,18 @@ func addStudioSchemas(schemas object) {
 		"spanId": id, "channelId": id, "firstFrame": frame, "endFrame": spanEndFrame,
 	})
 	schemas["StudioMarker"] = strictObject([]string{"id", "sceneId", "name", "frame"}, object{"id": id, "sceneId": id, "name": name, "frame": frame})
-	schemas["StudioTempoPoint"] = strictObject([]string{"id", "sceneId", "frame", "rate"}, object{
+	tempoPoint := strictObject([]string{"id", "sceneId", "frame"}, object{
 		"id": id, "sceneId": id, "frame": frame,
 		"rate": object{"type": "number", "enum": []float64{0.25, 0.5, 1, 1.25, 2, 4},
-			"description": "Score rate relative to 30 frames per second. It applies to the automatic interval after this frame and continues until the next tempo point in the same scene."},
+			"description": "Preset multiplier relative to 30 frames per second. A scene starts at 1× until its first point."},
+		"fps": studioFrameTempo("With capabilities.studioTempoFps, set a custom Score speed in frames per second. Fractions are supported."),
 	})
+	tempoPoint["oneOf"] = []any{
+		object{"required": []string{"rate"}},
+		object{"required": []string{"fps"}},
+	}
+	tempoPoint["description"] = "Supply exactly one of rate or fps. The speed applies to the automatic interval after this frame and continues until the next tempo point in the same scene."
+	schemas["StudioTempoPoint"] = tempoPoint
 	schemas["StudioPalettePoint"] = studioPalettePoint()
 	schemas["StudioTransitionPoint"] = studioTransitionPoint()
 	schemas["StudioChartBinding"] = strictObject([]string{"id", "nodeId", "trigger", "action"}, object{
@@ -776,7 +783,7 @@ func addStudioSchemas(schemas object) {
 	})
 	setTween["description"] = "Set position path curvature and optional segment overrides on a saved position track. Easing is independent. The result id is the track UUID."
 	setTempoPoint := behaviorAction("tempo.upsert", []string{"point"}, object{"point": ref("StudioTempoPoint")})
-	setTempoPoint["description"] = "Create or edit a Score tempo point using its saved ID. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals."
+	setTempoPoint["description"] = "Create or replace a Score tempo point by ID. Choose one preset rate or, with capabilities.studioTempoFps, a numeric fps from 1 to 3000. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals."
 	setPalette := behaviorAction("palette.set", nil, object{"castId": id})
 	setPalette["description"] = "Select the project's base Cast palette. Original RGB colors matching a base entry use the same index in the active palette. Unmatched colors and missing indices keep the original RGB. Omit castId to clear the base after removing all palette points. Clearing a required base returns 422 STUDIO_INVALID. Returns the diagram UUID."
 	setPalettePoint := behaviorAction("palette.upsert", []string{"point"}, object{"point": ref("StudioPalettePoint")})
@@ -966,6 +973,7 @@ func addStudioSchemas(schemas object) {
 		"studioScoreEffects":        object{"type": "boolean", "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all channels."},
 		"studioPalettes":            object{"type": "boolean", "description": "Save Cast palettes with cast.upsert, select the base with palette.set and edit Score palette changes, fades and cycles with palette.upsert and palette.remove."},
 		"studioPictureTransitions":  object{"type": "boolean", "description": "Use dissolve, wipe or push in transition.upsert with an optional source frame and Stage area. Wipe and push also support a direction of travel."},
+		"studioTempoFps":            object{"type": "boolean", "description": "Score tempo points accept a custom fps from 1 to 3000, including fractions. Presets continue to use rate."},
 		"studioScoreTransport":      object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
 		"studioFrameNavigation":     object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
 		"studioPlayContinuations":   object{"type": "boolean", "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and resume it on return, including inside a repeat."},

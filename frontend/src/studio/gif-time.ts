@@ -2,7 +2,7 @@ import type { StudioAnimatedGif, StudioGifPlayback } from './document';
 import {
   studioScoreFrameTicks,
   studioScoreTicksPerSecond,
-  studioTempoRateAt,
+  studioTempoTicksAt,
   type StudioTempoPoint,
 } from './score-tempo';
 
@@ -98,14 +98,11 @@ export function studioGifSeekTicks(
   end: number,
   offset = 0,
 ) {
-  let rate = studioTempoRateAt(points, start);
-  let ticks = offset * studioScoreFrameTicks;
-  for (const point of points ?? []) {
-    if (point.frame <= start) continue;
-    if (point.frame >= end) break;
-    ticks += ((point.frame - start) * studioScoreFrameTicks) / rate;
-    rate = point.rate;
-    start = point.frame;
-  }
-  return ticks + ((end - start) * studioScoreFrameTicks) / rate;
+  // Fractional periods can make neighbouring intervals differ by a tick.
+  // The placement starts on the same integral arrival as the live GIF clock.
+  return (
+    offset * studioScoreFrameTicks +
+    Math.round(studioTempoTicksAt(points, end)) -
+    Math.round(studioTempoTicksAt(points, start))
+  );
 }

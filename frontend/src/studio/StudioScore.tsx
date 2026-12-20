@@ -108,8 +108,13 @@ import type { ScoreWindowDrag } from './score-window-drag';
 import type { ScoreWindowId } from './score-windows';
 import type { StudioPalettePoint } from './score-palettes';
 import {
+  isStudioTempoFps,
+  isStudioTempoRate,
   studioScoreFrameTicks,
   studioScoreTicksPerSecond,
+  studioTempoFps,
+  studioTempoMaxFps,
+  studioTempoMinFps,
   studioTempoRates,
   type StudioTempoPoint,
   type StudioTempoRate,
@@ -416,10 +421,10 @@ function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKin
     })),
     tempo: (project.tempoPoints ?? [])
       .filter((point) => point.sceneId === sceneId)
-      .map(({ id, frame, rate }) => ({
+      .map(({ id, frame, rate, fps }) => ({
         id,
         frame,
-        label: `Tempo ${rate}× at frame ${frame}`,
+        label: `Tempo ${fps !== undefined ? `${fps} fps` : `${rate}×`} at frame ${frame}`,
       })),
     palette: (project.palettePoints ?? [])
       .filter((point) => point.sceneId === sceneId)
@@ -1831,19 +1836,31 @@ function ScoreTempoEditor({
   onWait: (frame: number, kind: ScoreWaitKind) => void;
 }) {
   const [frame, setFrame] = useState(String(point?.frame ?? initialFrame));
-  const [rate, setRate] = useState<StudioTempoRate>(point?.rate ?? 1);
+  const savedRate = point?.fps !== undefined ? 'custom' : (point?.rate ?? 1);
+  const [rate, setRate] = useState<StudioTempoRate | 'custom'>(savedRate);
+  const [fpsText, setFpsText] = useState(() => String(studioTempoFps(point)));
+  const fpsErrorId = useId();
+  // Use either decimal separator even when the browser's locale differs from the keyboard.
+  const decimal = fpsText.trim().replace(',', '.');
+  const fps = /^\d+(?:\.\d+)?$/.test(decimal) ? Number(decimal) : NaN;
+  const invalidFps = rate === 'custom' && !isStudioTempoFps(fps);
   const parsedFrame = parsePointFrame(frame, frameCount - 1);
+  const changed =
+    rate !== savedRate ||
+    (rate === 'custom' && point?.fps !== fps) ||
+    (point !== undefined && point.frame !== parsedFrame);
   return (
     <ScorePointEditorForm
       label="Tempo"
       pointId={point?.id}
       frame={frame}
       lastFrame={frameCount - 1}
-      canSave={parsedFrame !== undefined && (point?.frame !== parsedFrame || point.rate !== rate)}
+      canSave={parsedFrame !== undefined && !invalidFps && (!point || changed)}
       onFrameChange={setFrame}
       onSave={async (id) => {
-        if (parsedFrame !== undefined)
-          await onEdit({ point: { id, sceneId, frame: parsedFrame, rate }, original: point });
+        if (parsedFrame === undefined || invalidFps) return;
+        const speed = rate === 'custom' ? { fps } : { rate };
+        await onEdit({ point: { id, sceneId, frame: parsedFrame, ...speed }, original: point });
       }}
       onRemove={point && (() => onEdit({ original: point }))}
       onClose={onClose}
@@ -1853,9 +1870,9 @@ function ScoreTempoEditor({
         <select
           value={rate}
           onChange={(event) => {
+            if (event.currentTarget.value === 'custom') return setRate('custom');
             const value = Number(event.currentTarget.value);
-            const next = studioTempoRates.find((candidate) => candidate === value);
-            if (next !== undefined) setRate(next);
+            if (isStudioTempoRate(value)) setRate(value);
           }}
         >
           {studioTempoRates.map((rateChoice) => (
@@ -1863,13 +1880,33 @@ function ScoreTempoEditor({
               {rateChoice}× · {(rateChoice * studioScoreTicksPerSecond) / studioScoreFrameTicks} fps
             </option>
           ))}
+          <option value="custom">Custom fps</option>
         </select>
       </label>
+      {rate === 'custom' && (
+        <label className="studio-score-point-wide">
+          Frames per second
+          <input
+            inputMode="decimal"
+            autoComplete="off"
+            required
+            value={fpsText}
+            aria-invalid={invalidFps || undefined}
+            aria-describedby={invalidFps ? fpsErrorId : undefined}
+            onChange={(event) => setFpsText(event.currentTarget.value)}
+          />
+        </label>
+      )}
+      {invalidFps && (
+        <span id={fpsErrorId} className="studio-score-error" role="status">
+          Enter a frame rate from {studioTempoMinFps} to {studioTempoMaxFps} fps.
+        </span>
+      )}
       <label className="studio-score-point-wide">
         Wait cue
         <select
           value=""
-          disabled={parsedFrame === undefined || rate !== (point?.rate ?? 1)}
+          disabled={parsedFrame === undefined || invalidFps || changed}
           onChange={(event) => {
             const option = scoreWaitOptions.find(
               ({ value }) => value === event.currentTarget.value,

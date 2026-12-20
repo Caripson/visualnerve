@@ -1319,6 +1319,7 @@ type StudioAuthoringCapabilities struct {
 	StudioSpriteRegistration        *bool     `json:"studioSpriteRegistration,omitempty"`
 	StudioSpriteTrails              *bool     `json:"studioSpriteTrails,omitempty"`
 	StudioSpriteTransforms          *bool     `json:"studioSpriteTransforms,omitempty"`
+	StudioTempoFps                  *bool     `json:"studioTempoFps,omitempty"`
 	StudioTextHits                  *bool     `json:"studioTextHits,omitempty"`
 	StudioTextPoints                *bool     `json:"studioTextPoints,omitempty"`
 	StudioTextRuns                  *bool     `json:"studioTextRuns,omitempty"`
@@ -4834,11 +4835,13 @@ type StudioStageFrame struct {
 	WidthPx    int64  `json:"widthPx"`
 }
 
+// StudioTempoPoint. Supply exactly one of rate or fps. The speed applies to the automatic interval after this frame and continues until the next tempo point in the same scene.
 type StudioTempoPoint struct {
-	Frame   int64   `json:"frame"`
-	ID      string  `json:"id"`
-	Rate    float64 `json:"rate"`
-	SceneID string  `json:"sceneId"`
+	Fps     *float64 `json:"fps,omitempty"`
+	Frame   int64    `json:"frame"`
+	ID      string   `json:"id"`
+	Rate    *float64 `json:"rate,omitempty"`
+	SceneID string   `json:"sceneId"`
 }
 
 // StudioTextCue. Source milliseconds from inclusive startMs to exclusive endMs. End after start and no later than the video's durationMs.
@@ -5463,7 +5466,7 @@ type StudioActionCueUpsert struct {
 	Type string    `json:"type"`
 }
 
-// StudioActionTempoUpsert. Create or edit a Score tempo point using its saved ID. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals.
+// StudioActionTempoUpsert. Create or replace a Score tempo point by ID. Choose one preset rate or, with capabilities.studioTempoFps, a numeric fps from 1 to 3000. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals.
 type StudioActionTempoUpsert struct {
 	Point StudioTempoPoint `json:"point"`
 	Type  string           `json:"type"`

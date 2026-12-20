@@ -40,7 +40,17 @@ export const harborColors = [
 ];
 
 export function harborMovie(holdSamples = false): StudioEnvelope {
-  const { graph, studio, block, add } = interactiveExample('Neonhamnen', 'Hamnen', {
+  return harbor(holdSamples ? 'samples' : 'palette');
+}
+
+export function harborTempoMovie(): StudioEnvelope {
+  return harbor('tempo');
+}
+
+function harbor(mode: 'samples' | 'palette' | 'tempo'): StudioEnvelope {
+  const meter = mode === 'tempo';
+  const title = meter ? 'Hamnpuls' : 'Neonhamnen';
+  const { graph, studio, block, add } = interactiveExample(title, 'Hamnen', {
     widthPx: 640,
     heightPx: 400,
     background: harborColors[0][0],
@@ -87,7 +97,7 @@ export function harborMovie(holdSamples = false): StudioEnvelope {
     frame,
     name: ['Dag', 'Skymning', 'Natt', 'Neon'][i],
   }));
-  studio.cues = (holdSamples ? [48, 108, 140] : [251]).map((frame) => ({
+  studio.cues = (mode === 'samples' ? [48, 108, 140] : [251]).map((frame) => ({
     id: id(),
     sceneId,
     frame,
@@ -258,7 +268,7 @@ export function harborMovie(holdSamples = false): StudioEnvelope {
     'Titel',
     {
       kind: 'text',
-      text: 'Neonhamnen',
+      text: title,
       style: {
         fontSizePx: 21,
         color: '#f9f8ed',
@@ -268,7 +278,7 @@ export function harborMovie(holdSamples = false): StudioEnvelope {
       },
     },
     14,
-    322,
+    meter ? 306 : 322,
     175,
     54,
   );
@@ -292,12 +302,15 @@ export function harborMovie(holdSamples = false): StudioEnvelope {
       style: { fill: lights[0], stroke: lights[0], strokeWidthPx: 0 },
     },
   });
+  const placeMeter = meter
+    ? '\n  place sprite 2 from member "Bildtakt" at 14, 346 size 165, 40'
+    : '';
   const definition = {
     id: id(),
     name: 'Hamnsignaler',
     version: 4,
     source: `on startMovie
-  place sprite 1 from member "Lanterna" at 306, 87 size 14, 14
+  place sprite 1 from member "Lanterna" at 306, 87 size 14, 14${placeMeter}
   draw ellipse "Västra fyren" at 145, 22 size 13, 13 color "#ffe58c"
   draw ellipse "Östra fyren" at 575, 37 size 13, 13 color "#ff8357"
   draw line "Våg" from 284, 258 to 311, 258 width 3 color "#ffcf69"
@@ -306,7 +319,58 @@ end`,
   studio.movieBehaviors = [
     { id: id(), definitionId: definition.id, enabled: true, parameters: {} },
   ];
-  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  const definitions = [definition];
+  if (meter) {
+    studio.tempoPoints = studio.markers.map(({ frame }, i) => ({
+      id: id(),
+      sceneId,
+      frame,
+      fps: [24, 29.97, 12, 48][i],
+    }));
+    studio.cues = [
+      {
+        id: id(),
+        sceneId,
+        frame: 251,
+        action: { kind: 'waitInput', markerId: studio.markers[0].id },
+      },
+    ];
+    studio.cast.push({
+      id: id(),
+      name: 'Bildtakt',
+      content: {
+        kind: 'text',
+        text: 'fps',
+        style: {
+          fontSizePx: 17,
+          fontWeight: 'bold',
+          background: 'transparent',
+          color: '#68efcd',
+          textAlign: 'left',
+        },
+      },
+    });
+    const gauge = {
+      id: id(),
+      name: 'Taktmätare',
+      version: 4,
+      source: `parameter x as number
+on frameEntered
+  set text of sprite 2 to concat(asText(the frameTempo), " fps")
+  draw rectangle "Aktiv del" at x, 380 size 94, 4 color "#68efcd"
+end`,
+    };
+    definitions.push(gauge);
+    studio.frameBehaviors = studio.markers.map(({ frame }, i) => ({
+      id: id(),
+      sceneId,
+      frame,
+      definitionId: gauge.id,
+      enabled: true,
+      parameters: { x: 193 + 110 * i },
+    }));
+  }
+  graph.diagram.settings.behaviors = { definitions, bindings: [] };
   graph.diagram.settings.studio = studio;
   return { format: 'visual-nerve-studio', formatVersion: 1, graph };
 }

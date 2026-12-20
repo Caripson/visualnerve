@@ -346,6 +346,7 @@ const compiledAlphaCases = new RegExp(
     'edits tempo directly on the Score timeline without changing a paused run',
     'Score tempo changes presentation arrivals while REST and MCP preserve the native clock',
     'plays saved Score tempo from an offline Player ZIP without speeding up simulation time',
+    'custom fps survives Score editing and drives a Cast sprite from frame scripts in Studio and Player',
     'Score transitions fade grouped Stage artwork and exports without altering native execution',
     'Cast palettes save and duplicate colors with Score point edits, undo and reload',
     'Palette switches, fades and cycles match Stage, exports and offline Player with movie drawings',

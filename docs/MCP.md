@@ -614,6 +614,8 @@ With `capabilities.studioPalettes`, [change colors on Score](STUDIO_DEV_MCP.md#c
 
 With `capabilities.studioPictureTransitions`, [combine two pictures on Score](STUDIO_DEV_MCP.md#combine-two-pictures-on-score). Send `transition.upsert` with a `point` of kind `dissolve`, `wipe` or `push`. Read the full point back in `project.transitionPoints`. Check the optional source scene and its dependencies before preparing a Player package.
 
+With `capabilities.studioTempoFps`, [save a custom Score tempo](STUDIO_DEV_MCP.md#save-a-score-tempo) using `tempo.upsert` and a point with `id`, `sceneId`, `frame` and `fps` from 1 through 3,000. For example, use `"fps": 23.976`. For a preset, send `rate` in place of `fps`. Read `project.tempoPoints` to check the saved value.
+
 With `capabilities.studioScoreTransport`, [inspect script tempo](STUDIO_DEV_MCP.md#inspect-script-tempo) through `state.score.scriptTempoFps` and `tempo` trace rows. A captured trial can vary the live and saved frame rates without touching playback.
 
 Check `capabilities.studioAudioFormats` before [importing or replacing a Cast recording](STUDIO_DEV_MCP.md#import-and-place-cast-audio-and-video). Use `audio/wav` for WAV, `audio/mpeg` for MP3, `audio/ogg` for one Vorbis or Opus stream and `audio/flac` for native FLAC. If the list is absent, use WAV only. The browser must be able to decode the original. Validate the batch first to catch MIME mismatches or unreadable files without changing the project.

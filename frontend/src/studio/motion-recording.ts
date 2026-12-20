@@ -9,12 +9,7 @@ import {
   type StudioKeyframe,
 } from './document';
 import { canAnimateStudioProperty, projectStudioKeyframes } from './keyframes';
-import {
-  indexStudioTempoPoints,
-  studioTempoRateAt,
-  studioScoreTicksPerSecond,
-  studioScoreFrameTicks,
-} from './score-tempo';
+import { indexStudioTempoPoints, studioTempoFpsAt, studioScoreTicksPerSecond } from './score-tempo';
 
 export const studioMotionLimits = { spans: 256, frames: 3600, positions: 20000 } as const;
 export type StudioMotionPoint = { xPx: number; yPx: number };
@@ -184,9 +179,8 @@ export function motionTimes(project: StudioProjectV1, plan: StudioMotionPlan) {
   const times = [0];
   let ticks = 0;
   for (let i = 0; i < plan.maxFrames; i++) {
-    const rate = studioTempoRateAt(tempo, plan.firstFrame + i);
-    ticks += studioScoreFrameTicks / rate;
-    times.push((1000 * ticks) / studioScoreTicksPerSecond);
+    ticks += studioScoreTicksPerSecond / studioTempoFpsAt(tempo, plan.firstFrame + i);
+    times.push((1000 * Math.round(ticks)) / studioScoreTicksPerSecond);
   }
   return times;
 }

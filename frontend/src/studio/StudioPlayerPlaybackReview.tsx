@@ -165,9 +165,9 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
             )}
             {sceneTempo && (
               <ul aria-label={`${name} tempo`}>
-                {sceneTempo.map(({ id, frame, rate }) => (
+                {sceneTempo.map(({ id, frame, rate, fps }) => (
                   <li key={id}>
-                    Frame {frame} · {rate}× Score speed
+                    Frame {frame} · {fps !== undefined ? `${fps} fps` : `${rate}× Score speed`}
                   </li>
                 ))}
               </ul>

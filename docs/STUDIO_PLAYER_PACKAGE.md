@@ -198,7 +198,7 @@ The published selection supports up to 500 enabled Studio Behavior attachments a
 
 Expand **Included Score scenes and timing** to see any channels that are off across all scenes. The package excludes disabled effects and dependencies that only those effects need. For example, a disabled frame script cannot bring a private script into the package, and a disabled cue cannot pull in a destination scene. A Cast member or script needed elsewhere can still be included. Turning off Score audio also skips media waits for those clips. Video and script sound channels keep working. To restore a channel, change the switch in Score and export a new package.
 
-When Tempo is on, the package includes the saved Tempo points in its retained scenes. The Tempo track sets the default timing for automatic advances. The selected run duration remains the shared horizon for the model and presentation.
+When Tempo is on, the package includes [preset speeds and custom frame rates](../hugo/content/help/studio-templates.md#set-a-custom-frame-rate) in the published scenes. Each scene uses 30 fps before its first Tempo point. Each point sets the timing of automatic advances until the next point in that scene. The selected run duration remains the shared horizon for the model and presentation.
 
 Allow the reviewed [transport scripts](../hugo/content/help/visual-nerve-script.md#control-the-playhead-from-cast) in Player to try a different playback rate. **Script tempo** shows the live override in fps. The next visited tempo point, `puppetTempo 0` or Reset restores saved timing. Hold lets the audience use buttons to step frames. Pause suspends the entire run.
 

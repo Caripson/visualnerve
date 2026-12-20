@@ -519,7 +519,7 @@ If the encrypted save fails, choose **Retry sprite paste** to reuse the original
 
 When you return to a tab, Score refreshes the saved span ranges and keeps your range draft open. If **Apply range** reports that another tab changed the span, use **Discard span draft** to load the latest range before editing it again.
 
-- **Tempo.** Click or tap a frame on the **Tempo** track, or focus the track and choose a frame with the arrow keys and **Enter**. Use **+** beside the track to start at the playhead. Choose the frame and tempo rate in the dialog. Each rate shows the equivalent frames per second. For example, 1× is 30 fps and 1.25× is 37.5 fps. To [wait for a click, key or timer](#wait-for-a-click-key-or-timer), use **Wait cue**. Click a saved point to edit it, or use the trash can in its dialog to remove it. Tempo changes the presentation rate and keeps simulation time independent.
+- **Tempo.** Click or tap a frame on the **Tempo** track, or focus the track and choose a frame with the arrow keys and **Enter**. Use **+** beside the track to start at the playhead. Choose the frame and tempo rate in the dialog. Each preset shows the equivalent frames per second. For example, 1× is 30 fps and 1.25× is 37.5 fps. You can also [set a custom frame rate](#set-a-custom-frame-rate). To [wait for a click, key or timer](#wait-for-a-click-key-or-timer), use **Wait cue**. Click a saved point to edit it, or use the trash can in its dialog to remove it. Tempo changes the presentation rate and keeps simulation time independent.
 - **Markers and cues.** Edit a point on the timeline or in **Score controls → Markers and cues**. A failed save keeps the draft open. If a move fails, choose **Retry move** to use the intended frame. If another tab has updated the same point, close the draft and reopen the saved point to edit it again.
 - **Palette.** Click a frame to [switch, fade or cycle colors](#change-colors-on-score).
 - **Transitions.** Click a frame or drag a range on the **Transitions** track. Choose **Fade in** or **Fade out** to change the artwork's opacity over the Stage background. To [combine two pictures](#combine-two-pictures), choose **Dissolve**, **Wipe** or **Push**. Click a saved point to edit it. Use the trash can to remove the point.
@@ -543,6 +543,17 @@ For a sprite, Score span or channel, saved body, or physics scenario, the confir
 If **Remove Behavior** or **Delete definition** reports that another Behavior still compares messages with that attachment's sender ID, retarget the receiving Behavior or remove its attachment first. The definition confirmation names the dependent Behavior before allowing deletion.
 
 In **Cast → Behaviors**, use the arrow beside a script to go to its editor. If a script has several uses, expand the list of uses and choose the arrow beside the attachment you want to open. Use the trash icon (**Delete Behavior definition**) to remove a script. Confirm after reviewing which sprite, Score and diagram attachments will be removed. Undo restores the definition and its attachments. Review the saved source again before running it.
+
+### Set a custom frame rate
+
+For a 24 fps opening followed by slow motion, use two points on **Score → Tempo**. Start with a scene that lasts at least 49 frames.
+
+1. Click frame 0 on **Tempo**. Under **Tempo rate**, choose **Custom fps**. Enter **24** in **Frames per second** and save the point.
+2. Open frame 24 on the same row. Choose the **0.5×** preset (15 fps) and save.
+3. Choose **Play**. Without waits or jumps, the playhead reaches frame 24 after one second. The next 24 frames take 1.6 seconds.
+4. Stop the run and change the first point to **23.976** to try a fractional speed. You can also type **23,976** in the editor. Start a new run to use the edit.
+
+A custom rate accepts 1 to 3,000 frames per second. This sets the playhead speed. Your screen may show fewer images per second. Each scene starts at 30 fps until its first point. A saved point stays in effect until the next one in that scene. The model and physics clocks keep their own rates.
 
 ### Wait for a click, key or timer
 

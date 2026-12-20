@@ -347,6 +347,7 @@ export interface StudioBridgeProjection {
     studioMediaCues?: boolean;
     studioMediaWaits?: boolean;
     studioInputWaits?: boolean;
+    studioTempoFps?: boolean;
     studioVideoTracks?: boolean;
     studioDirectToStage?: boolean;
     studioVectorDirectToStage?: boolean;
@@ -679,6 +680,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMediaCues: true,
       studioMediaWaits: true,
       studioInputWaits: true,
+      studioTempoFps: true,
       studioVideoTracks: true,
       studioDirectToStage: true,
       studioVectorDirectToStage: true,

@@ -2189,6 +2189,7 @@ describe('Studio bridge edits', () => {
       studioMediaCues: true,
       studioMediaWaits: true,
       studioInputWaits: true,
+      studioTempoFps: true,
       studioVideoTracks: true,
       studioDirectToStage: true,
       studioVectorDirectToStage: true,
@@ -2408,6 +2409,40 @@ describe('Studio bridge edits', () => {
     expect(getStudioProject(muted.graph)?.disabledScoreEffects).toEqual(all);
   });
 
+  it('replaces preset and decimal FPS points atomically on the same Score frame', () => {
+    const { graph, actions } = fixture();
+    const initialized = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const { capabilities, project } = readStudioBridgeProjection(initialized);
+    expect(capabilities.studioTempoFps).toBe(true);
+    const base = { id: id(), sceneId: project!.scenes[0].id, frame: 4 };
+    const send = (current: Graph, ...values: object[]) =>
+      applyStudioBridgeCommands(current, {
+        baseVersion: 9,
+        actions: values.map((value) => ({ type: 'tempo.upsert', point: { ...base, ...value } })),
+      }).graph;
+    const preset = send(initialized, { rate: 2 });
+    const film = send(preset, { fps: 24 }, { fps: 29.97 });
+    const original = readStudioBridgeProjection(film);
+    expect(original.project?.tempoPoints).toEqual([{ ...base, fps: 29.97 }]);
+    expect(send(film, { fps: 29.97 })).toBe(film);
+    expect(send(film, { rate: 2 })).toEqual(preset);
+    for (const invalid of [
+      {},
+      { rate: 2, fps: 24 },
+      { rate: 3 },
+      { fps: '24' },
+      { fps: null },
+      { fps: 0.999 },
+      { fps: 3000.01 },
+      { fps: 30, extra: 1 },
+    ]) {
+      expect(() => send(film, { fps: 60 }, invalid), JSON.stringify(invalid)).toThrow(
+        expect.objectContaining({ status: 422 }),
+      );
+      expect(readStudioBridgeProjection(film)).toEqual(original);
+    }
+  });
+
   it('advertises and saves Stage layer order while preserving projects that omit the setting', () => {
     const { graph, actions, ball } = fixture();
     const verb = 'stageLayerOrder.set';
@@ -2600,6 +2635,7 @@ describe('Studio bridge edits', () => {
         studioMediaCues: true,
         studioMediaWaits: true,
         studioInputWaits: true,
+        studioTempoFps: true,
         studioVideoTracks: true,
         studioDirectToStage: true,
         studioVectorDirectToStage: true,

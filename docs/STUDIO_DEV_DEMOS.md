@@ -202,6 +202,16 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Hamnpuls
+
+[Hamnpuls](../frontend/tests/studio-e2e/palette-movie.ts) är en version av Neonhamnen där ett filmskript och fyra bildrutor delar en text på Stage. Öppna **Cast → Behaviors**. Granska **Hamnsignaler** och **Taktmätare** var för sig i **Code → Review saved source** och välj **Allow saved source** för båda om du vill köra dem. I den fristående spelaren finns båda under **Behavior sources**.
+
+1. Välj **Preview Stage → Play**. I `on startMovie` placerar **Hamnsignaler** lanternan och texten **Bildtakt** från Cast på var sin skriptkanal. Skriptet ritar också fyrarnas ljus och en våg.
+2. Klicka på **Dag**, **Skymning**, **Natt** och **Neon**. Under titeln ska du se 24, 29,97, 12 respektive 48 fps. På varje markör läser samma bildruteskript **Taktmätare** värdet med `the frameTempo`, uppdaterar texten på kanal 2 och ritar ett streck under aktuell knapp. På ruta 251 kan du klicka på scenen eller trycka på en tangent för att börja om.
+3. Stoppa körningen. Klicka på ruta 24 i **Score → Tempo**. Välj **Tempo rate → Custom fps** och ange `15` i **Frames per second**. Välj **Save tempo point** och sedan **Return to live Score** om du granskar en enskild bildruta. Spela igen. Skymningen tar nu nästan dubbelt så lång tid och mätaren visar 15 fps. Du kan ange både `29,97` och `29.97` för att återställa värdet.
+
+Samma skript fungerar med de sex snabbvalen. Stäng av **Tempo** för att jämföra med grundtakten 30 fps. Se [guiden](../hugo/content/help/studio-templates.md#set-a-custom-frame-rate) och [REST och MCP](STUDIO_DEV_MCP.md#save-a-score-tempo).
+
 ## Nattåget
 
 [Nattåget](../frontend/tests/studio-e2e/wait-movie.ts) styrs helt från Score. Öppna projektet, välj **Preview Stage → Play** och prova följande i Studio eller i den fristående spelaren.

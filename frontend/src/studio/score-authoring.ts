@@ -614,7 +614,8 @@ export function upsertStudioTempoPoint(graph: Graph, point: StudioTempoPoint): G
   if (
     previous?.sceneId === point.sceneId &&
     previous.frame === point.frame &&
-    previous.rate === point.rate
+    previous.rate === point.rate &&
+    previous.fps === point.fps
   )
     return graph;
   return withStudioProject(graph, { ...project, tempoPoints: upsert(points, point) });

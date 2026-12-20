@@ -916,6 +916,7 @@ it('authors a tempo point at the visible cursor and retains its draft on rejecte
     '1.25× · 37.5 fps',
     '2× · 60 fps',
     '4× · 120 fps',
+    'Custom fps',
   ]);
   fireEvent.change(rate, { target: { value: '1.25' } });
   rerender(<StudioScore {...props} playheadFrame={20} previewFrame={23} />);
@@ -939,6 +940,82 @@ it('authors a tempo point at the visible cursor and retains its draft on rejecte
   expect(props.onEditScoreEntry).toHaveBeenNthCalledWith(2, submitted);
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
   expect(add).toHaveFocus();
+});
+
+it('saves a decimal frame rate from Tempo, blocks invalid drafts and reviews the saved speed', async () => {
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
+  const { rerender } = render(<StudioScore {...props} previewFrame={14} />);
+  const add = screen.getByRole('button', { name: 'Add tempo point at playhead' });
+  fireEvent.click(add);
+  const rate = screen.getByLabelText('Tempo rate');
+  const save = screen.getByRole('button', { name: 'Save tempo point' });
+  const wait = screen.getByLabelText('Wait cue');
+  expect(screen.queryByLabelText('Frames per second')).toBeNull();
+  fireEvent.change(rate, { target: { value: 'custom' } });
+  const fps = screen.getByLabelText('Frames per second');
+  expect(fps).toHaveValue('30');
+  expect(fps).toHaveAttribute('inputmode', 'decimal');
+  expect(wait).toBeDisabled();
+  for (const value of ['', '0.999', '3000.01', '2e1', '29,9.7', '24fps']) {
+    fireEvent.change(fps, { target: { value } });
+    expect(fps).toBeInvalid();
+    expect(fps).toHaveAccessibleDescription('Enter a frame rate from 1 to 3000 fps.');
+    expect(save).toBeDisabled();
+    expect(wait).toBeDisabled();
+  }
+  for (const value of ['1', '3000', '29.97', '29,97']) {
+    fireEvent.change(fps, { target: { value } });
+    expect(fps).toBeValid();
+    expect(save).toBeEnabled();
+  }
+  fireEvent.change(rate, { target: { value: '1' } });
+  expect(wait).toBeEnabled();
+  fireEvent.change(rate, { target: { value: 'custom' } });
+  expect(screen.getByLabelText('Frames per second')).toHaveValue('29,97');
+  fireEvent.click(save);
+  await waitFor(() => expect(add).toHaveFocus());
+  const point = props.onEditScoreEntry.mock.calls[0][0].edit.point;
+  expect(point).toStrictEqual({ id: expect.any(String), sceneId, frame: 14, fps: 29.97 });
+  const project = { ...props.project, tempoPoints: [point] };
+  rerender(<StudioPlayerScoreReview project={project} />);
+  fireEvent.click(screen.getByText('Included Score scenes and timing'));
+  expect(await screen.findByRole('list', { name: 'Opening tempo' })).toHaveTextContent(
+    'Frame 14 · 29.97 fps',
+  );
+});
+
+it('reopens a custom fps point, protects pending changes and replaces fps when saving a preset', async () => {
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
+  const point = { id: 'cinema', sceneId, frame: 6, fps: 24 };
+  props.project.tempoPoints = [point];
+  render(<StudioScore {...props} />);
+  const mark = screen.getByRole('button', { name: 'Tempo 24 fps at frame 6' });
+  fireEvent.click(mark);
+  const rate = screen.getByLabelText('Tempo rate');
+  const fps = screen.getByLabelText('Frames per second');
+  const save = screen.getByRole('button', { name: 'Save tempo point' });
+  const wait = screen.getByLabelText('Wait cue');
+  expect(rate).toHaveValue('custom');
+  expect(fps).toHaveValue('24');
+  expect(save).toBeDisabled();
+  expect(wait).toBeEnabled();
+  fireEvent.change(fps, { target: { value: '25' } });
+  expect(wait).toBeDisabled();
+  expect(save).toBeEnabled();
+  fireEvent.change(fps, { target: { value: '24,0' } });
+  expect(wait).toBeEnabled();
+  expect(save).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Tempo frame'), { target: { value: '8' } });
+  expect(wait).toBeDisabled();
+  expect(save).toBeEnabled();
+  fireEvent.change(rate, { target: { value: '1.25' } });
+  expect(screen.queryByLabelText('Frames per second')).toBeNull();
+  fireEvent.click(save);
+  await waitFor(() => expect(mark).toHaveFocus());
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'tempo',
+    edit: { original: point, point: { id: point.id, sceneId, frame: 8, rate: 1.25 } },
+  });
 });
 
 it('opens Palette from the timeline and commits a valid fade or cycle with its movie palette', async () => {
