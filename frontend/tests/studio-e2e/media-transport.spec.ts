@@ -190,6 +190,21 @@ for (const [title, fixture, exerciseFilm] of [
     await expect(
       page.getByRole('heading', { name: envelope.graph.diagram.name, level: 1, exact: true }),
     ).toBeVisible();
+    if (fixture === ferryCues) {
+      const stopped = page.locator('.studio-dock-stage');
+      const scene = page
+        .getByRole('region', { name: 'Score panel', exact: true })
+        .getByRole('combobox', { name: 'Scene to edit', exact: true });
+      const departure = stopped.getByText('Snart går sista färjan.', { exact: true });
+      const arrival = stopped.getByText('Välkommen i land.', { exact: true });
+      await expect(departure).toBeVisible();
+      await expect(arrival).toHaveCount(0);
+      await scene.selectOption({ label: 'Framme' });
+      await expect(arrival).toBeVisible();
+      await expect(departure).toHaveCount(0);
+      await scene.selectOption({ label: 'Vid kajen' });
+      await expect(departure).toBeVisible();
+    }
     const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
     for (const { name, source } of definitions) {
       if (!(await cast.getByRole('list', { name: 'Behavior definitions' }).isVisible()))

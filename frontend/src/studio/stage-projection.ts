@@ -96,17 +96,22 @@ export function projectStudioStage(
   visibility?: StudioChannelVisibility & { sceneId: string },
   layerPosition?: StudioScorePosition,
 ): StudioProjectV1 {
-  // A stopped editor shows all authored artwork before scrubbing. A layer sample can still
-  // order the active spans without changing that visibility or sampling their animation.
+  // Before scrubbing, show all artwork belonging to the editing scene, including
+  // later placements. Frame zero only supplies layer order, not an animation sample.
+  const editingScene =
+    !pose && project.scenes.length > 1
+      ? (layerPosition?.sceneId ?? visibility?.sceneId)
+      : undefined;
   const layerPose =
     getStudioStageLayerOrder(project) === 'score'
       ? (pose ?? (layerPosition && projectStudioKeyframes(project, layerPosition, false)))
       : undefined;
-  if (!pose && !visibility && !layerPose?.size) return project;
+  if (!pose && !visibility && !editingScene && !layerPose?.size) return project;
 
+  const currentScene = editingScene ?? visibility?.sceneId;
   const sceneChannels = new Set(
-    visibility
-      ? project.channels.filter(({ sceneId }) => sceneId === visibility.sceneId).map(({ id }) => id)
+    currentScene
+      ? project.channels.filter(({ sceneId }) => sceneId === currentScene).map(({ id }) => id)
       : [],
   );
   const solo = visibility?.soloChannelId;
@@ -123,7 +128,7 @@ export function projectStudioStage(
       const rank = channelRanks.get(channelId);
       if (rank !== undefined) spriteRanks.set(spriteId, rank);
     }
-    if (pose) scheduled.add(spriteId);
+    if (pose || editingScene) scheduled.add(spriteId);
     if (!sceneChannels.has(channelId) || (pose && pose.get(spriteId)?.spanId !== id)) continue;
     const visible = soloChannel
       ? channelId === soloChannel
@@ -135,7 +140,7 @@ export function projectStudioStage(
   // Hide and solo remove artwork from the layer order without moving the remaining layers.
   const ordered = orderStageLayers(project.sprites, spriteRanks);
   const sprites = ordered.filter(({ id }) => {
-    if (pose && scheduled.has(id) && !pose.has(id)) return false;
+    if (scheduled.has(id) && !(pose ? pose.has(id) : shown.has(id))) return false;
     return soloChannel ? shown.get(id) === true : shown.get(id) !== false;
   });
   let projected = ordered !== project.sprites || sprites.length !== project.sprites.length;

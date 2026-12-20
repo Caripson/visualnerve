@@ -105,7 +105,7 @@ export function applyReviewedStageArrangement(
   const pose =
     position && projectStudioKeyframes(project, position, previewing && animationsEnabled);
   const displayedPose = previewing ? pose : undefined;
-  const stage = projectStudioStage(project, displayedPose, visibility);
+  const stage = projectStudioStage(project, displayedPose, visibility, position);
   for (const reviewed of targets) {
     const current = stageSpriteArrangementTarget(stage, reviewed.spriteId, pose, displayedPose);
     if (!current || current.spanId !== reviewed.spanId)

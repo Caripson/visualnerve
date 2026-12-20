@@ -131,10 +131,8 @@ it('orders active sprites by their current Score channel and preserves untimed l
     'background',
   ]);
   expect(projectStudioStage(project, projectStudioKeyframes(project, otherScene))).toBe(project);
-  expect(ids(projectStudioStage(project, undefined, undefined, opening))).toEqual([
-    ...openingOrder,
-    'foreign',
-  ]);
+  expect(ids(projectStudioStage(project, undefined, undefined, opening))).toEqual(openingOrder);
+  expect(ids(projectStudioStage(project, undefined, undefined, otherScene))).toContain('foreign');
   const mask = { sceneId: 'one', hiddenChannelIds: new Set(['back']) };
   expect(ids(projectStudioStage(project, openingPose, mask))).toEqual(['untimed', 'shared']);
   expect(ids(projectStudioStage(project, openingPose, { ...mask, soloChannelId: 'back' }))).toEqual(
@@ -156,4 +154,45 @@ it('orders active sprites by their current Score channel and preserves untimed l
   expect(ids(projectStudioStage({ ...legacy, stageLayerOrder: 'sprite' }, openingPose))).toEqual(
     savedOrder,
   );
+});
+it('shows only this scene and untimed artwork before scrubbing and in the stopped export', () => {
+  const project = fixture();
+  project.scenes.push({ id: 'empty', name: 'Empty', frameCount: 1 });
+  const second = { sceneId: 'two', frame: 0 };
+  project.spans.find((span) => span.id === 'other-span')!.firstFrame = 10;
+  const ids = (stage: typeof project) => stage.sprites.map(({ id }) => id);
+  for (const stageLayerOrder of ['score', 'sprite'] as const) {
+    project.stageLayerOrder = stageLayerOrder;
+    expect(
+      ids(projectStudioStage(project, undefined, undefined, { sceneId: 'empty', frame: 0 })),
+    ).toEqual(['untimed']);
+    expect(ids(projectStudioStage(project, undefined, undefined, second))).toEqual([
+      'shared',
+      'untimed',
+    ]);
+    expect(
+      ids(
+        projectStudioStage(
+          project,
+          undefined,
+          { sceneId: 'two', hiddenChannelIds: new Set(['other']) },
+          second,
+        ),
+      ),
+    ).toEqual(['untimed']);
+    expect(ids(projectStudioStage(project, projectStudioKeyframes(project, second)))).toEqual([
+      'untimed',
+    ]);
+    expect(
+      ids(projectStudioStage(project, undefined, undefined, { sceneId: 'one', frame: 0 })),
+    ).toContain('background');
+    const capture = captureStudioStageFrameExport(project, {
+      frame: { widthPx: 20, heightPx: 20, background: '#ffffff' },
+      chart: { diagramName: 'Second scene', nodeTitles: new Map() },
+      layerPosition: second,
+      effects: projectStudioStageEffects(project, { preview: false }),
+    });
+    expect(ids(capture.project)).toEqual(['shared', 'untimed']);
+  }
+  expect(ids(project)).toEqual(['shared', 'background', 'untimed']);
 });

@@ -1666,18 +1666,23 @@ function StudioWorkspaceView({
   const stageSceneId = recordingScene ?? frameScene ?? scene?.id;
   const stageChannelView =
     !stageAudience && stageSceneId ? channelViews.get(stageSceneId) : undefined;
+  const stageVisibility = useMemo(
+    () =>
+      stageSceneId && (stageChannelView || (!stagePose && (stageSource?.scenes.length ?? 0) > 1))
+        ? { sceneId: stageSceneId, hiddenChannelIds: new Set<string>(), ...stageChannelView }
+        : undefined,
+    [stageChannelView, stageSceneId, stagePose, stageSource],
+  );
   const authoredStage = useMemo(
     () =>
       stageSource &&
       projectStudioStage(
         stageSource,
         stagePose,
-        stageChannelView && stageSceneId
-          ? { ...stageChannelView, sceneId: stageSceneId }
-          : undefined,
+        stageVisibility,
         stageSceneId ? { sceneId: stageSceneId, frame: 0 } : undefined,
       ),
-    [stageSource, stagePose, stageChannelView, stageSceneId],
+    [stageSource, stagePose, stageVisibility, stageSceneId],
   );
   const stageEffects = useMemo(
     () =>
@@ -2055,10 +2060,7 @@ function StudioWorkspaceView({
       position: arrangementPosition,
       previewing: !!stagePose,
       animationsEnabled,
-      visibility:
-        stageChannelView && stageSceneId
-          ? { ...stageChannelView, sceneId: stageSceneId }
-          : undefined,
+      visibility: stageVisibility,
       documentSession,
     });
     return true;
@@ -3067,10 +3069,7 @@ function StudioWorkspaceView({
       position: stageEditPosition,
       spanId: stagePose?.get(id)?.spanId,
       animationsEnabled,
-      visibility:
-        stageChannelView && stageSceneId
-          ? { ...stageChannelView, sceneId: stageSceneId }
-          : undefined,
+      visibility: stageVisibility,
     };
     const writing = stageGeometryWrite.current;
     if (writing?.documentSession === documentSession) {
