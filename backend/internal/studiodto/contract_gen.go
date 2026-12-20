@@ -1317,6 +1317,7 @@ type StudioAuthoringCapabilities struct {
 	StudioPrimaryScripts            *bool     `json:"studioPrimaryScripts,omitempty"`
 	StudioRichPaste                 *bool     `json:"studioRichPaste,omitempty"`
 	StudioRuntimeBitmaps            *bool     `json:"studioRuntimeBitmaps,omitempty"`
+	StudioRuntimeGifs               *bool     `json:"studioRuntimeGifs,omitempty"`
 	StudioRuntimeSprites            *bool     `json:"studioRuntimeSprites,omitempty"`
 	StudioRuntimeVectors            *bool     `json:"studioRuntimeVectors,omitempty"`
 	StudioScoreEffects              *bool     `json:"studioScoreEffects,omitempty"`
@@ -1822,6 +1823,10 @@ func (*StudioBehaviorTrialEffectPauseGif) isStudioBehaviorTrialEffectVariant()  
 func (*StudioBehaviorTrialEffectResumeGif) isStudioBehaviorTrialEffectVariant()               {}
 func (*StudioBehaviorTrialEffectRewindGif) isStudioBehaviorTrialEffectVariant()               {}
 func (*StudioBehaviorTrialEffectSetGifFrame) isStudioBehaviorTrialEffectVariant()             {}
+func (*StudioBehaviorTrialEffectPauseChannelGif) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectResumeChannelGif) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectRewindChannelGif) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectSetChannelGifFrame) isStudioBehaviorTrialEffectVariant()      {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
@@ -1922,6 +1927,10 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"resumeGif"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"rewindGif"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "frame"}, path: []string{"kind"}, values: []string{"setGifFrame"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel"}, path: []string{"kind"}, values: []string{"pauseChannelGif"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel"}, path: []string{"kind"}, values: []string{"resumeChannelGif"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel"}, path: []string{"kind"}, values: []string{"rewindChannelGif"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "frame"}, path: []string{"kind"}, values: []string{"setChannelGifFrame"}},
 }
 
 func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
@@ -2127,6 +2136,14 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTrialEffectRewindGif)
 	case 97:
 		decoded = new(StudioBehaviorTrialEffectSetGifFrame)
+	case 98:
+		decoded = new(StudioBehaviorTrialEffectPauseChannelGif)
+	case 99:
+		decoded = new(StudioBehaviorTrialEffectResumeChannelGif)
+	case 100:
+		decoded = new(StudioBehaviorTrialEffectRewindChannelGif)
+	case 101:
+		decoded = new(StudioBehaviorTrialEffectSetChannelGifFrame)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
@@ -2334,6 +2351,14 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 96
 	case *StudioBehaviorTrialEffectSetGifFrame:
 		expected = 97
+	case *StudioBehaviorTrialEffectPauseChannelGif:
+		expected = 98
+	case *StudioBehaviorTrialEffectResumeChannelGif:
+		expected = 99
+	case *StudioBehaviorTrialEffectRewindChannelGif:
+		expected = 100
+	case *StudioBehaviorTrialEffectSetChannelGifFrame:
+		expected = 101
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -4454,6 +4479,13 @@ type StudioRuntimeBitmap struct {
 	Width     int64  `json:"width"`
 }
 
+// StudioRuntimeGifSample. At handler entry, a GIF placement needed by the handler. A captured trial uses this read-only sample even after the channel has changed.
+type StudioRuntimeGifSample struct {
+	CastID   string `json:"castId"`
+	Channel  int64  `json:"channel"`
+	SpriteID string `json:"spriteId"`
+}
+
 // StudioRuntimeSprite. A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer, text and Direct to Stage mode. A different source starts with a new spriteId, zero angle, visible and layer equal to channel.
 type StudioRuntimeSprite struct {
 	Angle         int64   `json:"angle"`
@@ -6021,6 +6053,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	PanoramaSamples            *[]StudioPanoramaSample            `json:"panoramaSamples,omitempty"`
 	Propagation                *string                            `json:"propagation,omitempty"`
 	ResumedFromLine            *int64                             `json:"resumedFromLine,omitempty"`
+	RuntimeGifSamples          *[]StudioRuntimeGifSample          `json:"runtimeGifSamples,omitempty"`
 	SpriteDirectToStageSamples *[]StudioSpriteDirectToStageSample `json:"spriteDirectToStageSamples,omitempty"`
 	SpriteGeometry             *StudioSpriteGeometrySamples       `json:"spriteGeometry,omitempty"`
 	SpriteHits                 *StudioSpriteHits                  `json:"spriteHits,omitempty"`
@@ -6979,6 +7012,35 @@ type StudioBehaviorTrialEffectSetGifFrame struct {
 	Kind     string `json:"kind"`
 	Line     int64  `json:"line"`
 	SpriteID string `json:"spriteId"`
+}
+
+type StudioBehaviorTrialEffectPauseChannelGif struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+}
+
+type StudioBehaviorTrialEffectResumeChannelGif struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+}
+
+type StudioBehaviorTrialEffectRewindChannelGif struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+}
+
+type StudioBehaviorTrialEffectSetChannelGifFrame struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Frame   int64  `json:"frame"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
 }
 
 type StudioBehaviorTrialInputParametersValue struct {

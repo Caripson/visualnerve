@@ -599,6 +599,8 @@ func TestStudioInputStateMCPGuide(t *testing.T) {
 func TestStudioRuntimeSpritesMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioRuntimeSprites", "studio-pinwheels (Pinwheels)", "state.behaviors.runtimeSprites",
+		"capabilities.studioRuntimeGifs", "set gifFrame of sprite 1 to 2", "state.score.gifFrames by spriteId",
+		"pauseChannelGif", "resumeChannelGif", "rewindChannelGif", "setChannelGifFrame", "trace[].runtimeGifSamples",
 		"capabilities.studioTimerObjects", "studio-launch-clock (Launch clock)", "timerRemainingMs", "set handler of timer",
 		`place sprite 1 from member "Badge" at 40, 50 size 60, 60`, "remove sprite 1", "spriteChannel(event.spriteId)",
 		"set angle of sprite 1", "set visible of sprite 1", "set layer of sprite 1", "set text of sprite 1",

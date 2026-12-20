@@ -202,6 +202,26 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Postflyg
+
+I [Postflyg](../frontend/tests/studio-e2e/postflyg-movie.ts) är kuvertet och texterna sparade i Score. **Luftpost** finns som en animerad GIF i Cast. Ett enda filmskript skapar de två frimärkena under uppspelningen.
+
+1. Öppna **Cast → Behaviors → Flygledaren**. Granska och tillåt skriptet. Välj **Preview Stage → Play**. På första rutan ritar `on startMovie` flygplanet och placerar **Luftpost** två gånger. Det vänstra frimärket visar fyrens blinkning på bild 2. Det högra fortsätter att spela medan Score står still.
+2. Välj **Spela**, **Pausa**, **Fyrblink** och **Början**. De styr det vänstra frimärket. Klicka tre gånger på **Lager** för att lägga det framför, bakom och bredvid det högra frimärket. Placeringen behåller sin bildruta och paus.
+3. **Byt ut** ger kanalen en poststämpel. **Ta bort** lämnar en tom plats. **Ny tur** placerar GIF-filen på nytt och startar en ny uppspelning. Pausa körningen, välj **Verify replay** och exportera som PNG eller SVG. Efter **Reset** är frimärkena borta. Det sparade originalet finns kvar i Cast.
+
+På en tom Stage kan du själv skapa en liknande scen med **Cast → New movie script**. Döp först en animerad GIF i Cast till **Luftpost**. Granska, tillåt och aktivera skriptet före uppspelning.
+
+```text
+on startMovie
+  place sprite 1 from member "Luftpost" at 24, 24 size 240, 135
+  place sprite 2 from member "Luftpost" at 284, 24 size 240, 135
+  pause gif sprite 1
+end
+```
+
+[Styr GIF-sprites från kod](BEHAVIOR_LANGUAGE_CONTRACT.md#animated-gif-sprites) · [Prova genom REST och MCP](STUDIO_DEV_MCP.md#place-an-animated-gif-from-a-movie-script)
+
 ## Skymningspost
 
 I [Skymningspost](../frontend/tests/studio-e2e/skymningspost-movie.ts) flyger ett luftskepp över fyren. [GIF-filen](../frontend/tests/studio-e2e/skymningspost.ts) består av 36 bildrutor. En blinkning byter färg på plats 30 i en lokal färgtabell. Grundpaletten **Solnedgång** har därför separata färger för den släckta och den tända lampan. **Månsken** ger dem nya färger under toningen.

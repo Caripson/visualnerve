@@ -977,7 +977,7 @@ func addStudioSchemas(schemas object) {
 		"studioSharedScripts":      object{"type": "boolean", "description": "Studio v4 accepts reusable module and parent definitions. Save dependencies first. Only event scripts can be attached or tried. Every reachable saved source requires local approval before playback."},
 		"studioLifecycle":          object{"type": "boolean", "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival."},
 		"studioDrawings":           object{"type": "boolean", "description": "Studio v4 handlers can draw rectangles, ellipses and lines above sprites and erase drawings by name. Use on startMovie as a case-insensitive alias for on movieStarted. Close with end or end startMovie. The event kind remains movieStarted."},
-		"studioRuntimeSprites":     object{"type": "boolean", "description": "Studio v4 handlers can place Cast shapes, vectors, images and text on numbered runtime channels, set angle, visibility, layer and text, or remove a placement. Read spriteChannel(event.spriteId) from sampled sprite geometry."},
+		"studioRuntimeSprites":     object{"type": "boolean", "description": "Studio v4 handlers can place Cast shapes, vectors, still images and text on numbered runtime channels, set angle, visibility, layer and text, or remove a placement. Read spriteChannel(event.spriteId) from sampled sprite geometry. Check studioRuntimeGifs for animated members."},
 		"studioRuntimeVectors":     object{"type": "boolean", "description": "Studio v4 handlers can create, edit, copy and place temporary named vector artwork with Bézier paths. Path and vertex indices start at one. Isolated trials start with no vectors."},
 		"studioRuntimeBitmaps":     object{"type": "boolean", "description": "Studio v4 handlers can create named RGBA bitmaps, draw or fill shapes, set and read pixels with getPixel, copy pixels with an optional alpha mask and share the image across runtime sprites. A trial starts with an empty collection."},
 		"studioScorePuppets":       object{"type": "boolean", "description": "Studio v4 handlers can pin the active placement and sampled pose of a saved Score channel. Use puppetSprite 1, true or set puppet of sprite to true for the event sprite. False releases the channel at the live frame."},
@@ -1019,6 +1019,7 @@ func addStudioSchemas(schemas object) {
 		"studioPanoramaScripts":    object{"type": "boolean", "description": "VNS 4 controls individual live panorama cameras and links. Read state.behaviors.panoramas and use stage-panorama controls for view, hover and click input."},
 		"studioPanoramas":          object{"type": "boolean", "description": "Use cast.panorama.import for a supported QuickTime VR movie or cast.upsert for a panorama referencing saved 2:1 images. Each sprite navigates independently."},
 		"studioAnimatedGifs":       object{"type": "boolean", "description": "Use cast.gif.import to save an animatedGif Cast member and reuse it across sprites. Set gif on sprite.place or sprite.placeAtPlayhead, or replace changes.gif on sprite.update. Live state.score.gifFrames lists active sprite IDs, zero-based image indices and playback status. VNS 4 supports pause gif sprite, resume gif sprite, rewind gif sprite and set gifFrame of sprite."},
+		"studioRuntimeGifs":        object{"type": "boolean", "description": "Studio v4 place sprite can use a uniquely named animated GIF in Cast. Each runtime channel plays from the placement tick with the file delays and loop count. Target a runtime channel number (1–128) with pause gif sprite, resume gif sprite, rewind gif sprite or set gifFrame of sprite. Match state.score.gifFrames and state.behaviors.runtimeSprites by spriteId."},
 		"studioGifPalettes":        object{"type": "boolean", "description": "Use optional imageOptions on cast.gif.import to import a palette, map GIF colors or convert every frame. Read optional paletteIndices on each animatedGif content.frames entry."},
 		"studioAudioFormats": object{
 			"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": len(audioFormats), "items": behaviorChoice(audioFormats...),
@@ -1253,7 +1254,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	score := clone(projection)
 	score["gifFrames"] = object{
 		"type": "array", "items": strictObject([]string{"spriteId", "frame", "status"}, object{"spriteId": id, "frame": studioGIFIndex(), "status": behaviorChoice("playing", "paused", "ended")}),
-		"description": "Current image for each active animated GIF sprite. Each placement can show a different frame of the same Cast member.",
+		"description": "Current image for each active animated GIF sprite. Each placement can show a different frame of the same Cast member. With studioRuntimeGifs, match spriteId against state.behaviors.runtimeSprites for run-only placements.",
 	}
 	rangeFields := object{"sceneId": id, "firstFrame": count, "endFrame": ordinal}
 	rangeRequired := []string{"sceneId", "firstFrame", "endFrame"}
@@ -1343,6 +1344,11 @@ func addStudioRunSchemas(schemas object, signal object) {
 		object{"required": []string{"channel", "vector"}},
 	}
 	schemas["StudioSpriteDirectToStageSample"] = sample
+	schemas["StudioRuntimeGifSample"] = strictObject([]string{"channel", "spriteId", "castId"}, object{
+		"channel":  object{"type": "integer", "minimum": 1, "maximum": 128},
+		"spriteId": id, "castId": id,
+	})
+	schemas["StudioRuntimeGifSample"].(object)["description"] = "At handler entry, a GIF placement needed by the handler. A captured trial uses this read-only sample even after the channel has changed."
 	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
 		"moveableSprites":     object{"type": "array", "minItems": 1, "uniqueItems": true, "items": id, "description": "Sprite UUIDs currently eligible for direct dragging on Stage. Omitted while empty. Read spritePosition for the resulting offsets."},
 		"media":               studioScriptMedia(),
@@ -1387,6 +1393,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"inputState":                 ref("StudioInputState"),
 			"mediaCuePositions":          behaviorArray(ref("StudioMediaCuePosition")),
 			"spriteDirectToStageSamples": behaviorArray(ref("StudioSpriteDirectToStageSample")),
+			"runtimeGifSamples":          behaviorArray(ref("StudioRuntimeGifSample")),
 			"directToStageSamples":       object{"type": "array", "items": ref("StudioDirectToStage"), "description": "Member modes observed at handler entry for captured trials. Replaying a trial uses these values, even when the handler changed the mode."},
 			"mediaTrackSamples":          behaviorArray(ref("StudioMediaTrackSample")),
 			"panoramaSamples":            behaviorArray(ref("StudioPanoramaSample")),

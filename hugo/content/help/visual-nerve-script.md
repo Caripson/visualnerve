@@ -366,6 +366,10 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `resume gif sprite target` | All Studio handlers | Continue a paused GIF from the next image. |
 | `rewind gif sprite target` | All Studio handlers | Return to the first image. A paused sprite stays paused. |
 | `set gifFrame of sprite target to frame` | All Studio handlers | Select a zero-based image in the GIF without changing whether playback is paused. |
+| `pause gif sprite channel` | All Studio handlers | Pause the GIF on the numbered script channel. |
+| `resume gif sprite channel` | All Studio handlers | Continue the paused channel at its next image. |
+| `rewind gif sprite channel` | All Studio handlers | Return the channel to its first image and keep its pause state. |
+| `set gifFrame of sprite channel to frame` | All Studio handlers | Show a zero-based GIF image on one script channel. |
 | `set directToStage of member "member name" to enabled` | All Studio handlers | Put every placement of a video or animated GIF in front of other artwork, or return them to their saved layers. |
 | `set directToStage of sprite target to enabled` | All Studio handlers | Use a bound text parameter or `event.spriteId` to bring one vector sprite to the front or return it to its layer. |
 | `set directToStage of sprite channel to enabled` | All Studio handlers | Use the number of a script channel occupied by a vector. Other placements keep their own settings. |
@@ -561,9 +565,9 @@ on castPointer
 end
 ```
 
-**Choose a member.** Put the exact Cast name in double quotes, including any spaces. Choose a shape, [vector drawing](/help/studio-templates/#draw-a-shared-vector-shape), bitmap image or text member. To rotate a wing around its base, set its registration point in Vector Shape before playback. Studio needs a literal name so it can include that member in Player. Use variables or expressions for the channel, position and size. The top-left coordinates and dimensions use the same Stage pixels as a rectangle. Keep the whole box within ±1,000,000 pixels, including its rotated corners. To see the current positions and angles during playback, open **Score → Script channels** in the [Pinwheels example](/help/studio-templates/#pinwheels).
+**Choose a member.** Put the exact Cast name in double quotes, including any spaces. Choose a shape, [vector drawing](/help/studio-templates/#draw-a-shared-vector-shape), bitmap image, [animated GIF](#place-an-animated-gif-from-a-movie-script) or text member. To rotate a wing around its base, set its registration point in Vector Shape before playback. Studio needs a literal name so it can include that member in Player. Use variables or expressions for the channel, position and size. The top-left coordinates and dimensions use the same Stage pixels as a rectangle. Keep the whole box within ±1,000,000 pixels, including its rotated corners. To see the current positions and angles during playback, open **Score → Script channels** in the [Pinwheels example](/help/studio-templates/#pinwheels).
 
-**Reuse a channel.** Choose a number from 1 to 128. Place the same member on that channel again to move or resize it while keeping its angle, visibility, layer and text. Change the member to get a new, visible sprite with zero rotation. Use `remove sprite 1` to clear the channel. Removing an empty channel is harmless. Place a sprite before editing it. Only text members accept `set text`.
+**Reuse a channel.** Choose a number from 1 to 128. Place the same member on that channel again to move or resize it while keeping its angle, visibility, layer, text and GIF playback position. Change the member to get a new, visible sprite with zero rotation. Use `remove sprite 1` to clear the channel. Removing an empty channel is harmless. Place a sprite before editing it. Only text members accept `set text`.
 
 **Place a hinge with a movie script.** In [Signal yard](/help/studio-templates/#signal-yard), the arm is 200 × 40 pixels. Choose **New movie script** in Cast to try a third copy. This script places its box at (300, 70). The gold pin at pixel (20, 20) on the original stays at Stage position (400, 90) as the arm turns. Clear the registration point in Cast to see the image turn around its center instead.
 
@@ -1109,6 +1113,36 @@ Play the movie and click the link. You stay in the first room. Change the bindin
 
 **Handle navigation.** Sprite handlers run first. For example, `on spriteHotspotClick` can use `pass` to forward the click to `on hotspotClick` on the movie. Use `stopEvent` to stop delivery. Use `cancelNavigation` on a click or node exit to block the actual move. A node exit can block a scripted move too. The current view is `event.panoramaNode` and the destination is `event.targetNodeId`. On node entry and scripted exits, `event.hotspotId` is 0.
 
+### Place an animated GIF from a movie script
+
+You can start two copies from a single Cast member without adding saved Score channels. This example holds the left copy on the second image while the right copy plays.
+
+1. In **Blank Studio**, choose **Cast → Add image** and select a looping GIF with at least two images.
+2. Choose **Import as → Animated GIF**, clear **Place on Score** and enter **Light** as the **Sequence name**. Choose **Import animated GIF**.
+3. Choose **Cast → New movie script** and save this script.
+
+<!-- vn-script: runtime-gif v4 -->
+```text
+on startMovie
+  local leftChannel as number = 1
+  place sprite leftChannel from member "Light" at 40, 60 size 144, 96
+  place sprite 2 from member "Light" at 220, 60 size 144, 96
+  pause gif sprite leftChannel
+  set gifFrame of sprite leftChannel to 1
+end
+
+on moviePointer
+  if event.phase == "down" then
+    resume gif sprite 1
+    rewind gif sprite 2
+  end if
+end
+```
+
+4. Review the saved source, allow it and check **Enabled**. Choose **Preview Stage → Play**. Press the Stage to continue the left copy at the next image and send the right copy back to its first image.
+
+A numeric target from 1 to 128 selects a [script channel](#place-a-cast-member-from-a-script). Each copy starts with its own clock and uses the GIF file’s delays and repeat count. Placing **Light** on the same channel again moves or resizes it without restarting playback. Use `remove sprite 1` and place it again for a fresh start. **Reset** clears both copies and keeps the original in Cast.
+
 ### Control two copies of an animated GIF
 
 Place one animated Cast member twice and let the viewer control the left copy while the right copy keeps playing.
@@ -1141,7 +1175,7 @@ end
 
 4. Review the saved source and allow it. Choose **Preview Stage → Play**. Press **Second** to hold the left sprite on the second image. Press **Rewind** to show the first image, then **Resume** to continue. Only the left copy responds.
 
-**Which frame?** Inspector numbers images starting at 1. In a script the first image is 0. Use a whole number from 0 to 255 that exists in this member. A required text parameter without a default names a saved sprite. In a handler on the GIF itself, you can use `event.spriteId`.
+**Which frame?** Inspector numbers images starting at 1. In a script the first image is 0. Use a whole number from 0 to 255 that exists in this member. A required text parameter without a default names a saved sprite. In a handler on the GIF itself, you can use `event.spriteId`. For a [copy placed by a movie script](#place-an-animated-gif-from-a-movie-script), pass its numeric channel instead.
 
 **Which clock?** GIF delays and fixed-rate playback continue during Score Hold and Wait. One image per Score frame follows the playhead. The global **Pause** suspends every sprite. A finite animation holds its last image when it ends.
 

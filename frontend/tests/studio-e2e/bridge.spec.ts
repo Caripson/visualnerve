@@ -23223,6 +23223,175 @@ test('REST and MCP apply GIF palette choices per frame and roll back failed impo
   }
 });
 
+test('REST and MCP place runtime GIF sprites from Cast and replay independent clocks', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { definition, sceneId } = fixture;
+  const project = emptyStudioProject();
+  project.scenes.push({ id: sceneId, name: 'Beacons', frameCount: 90 });
+  project.cues = [
+    { id: randomUUID(), sceneId, frame: 0, action: { kind: 'wait', signal: 'continue' } },
+  ];
+  definition.name = 'Harbour lights';
+  definition.source = `on startMovie
+  local channel as number = 2
+  place sprite 1 from member "Light" at 10, 10 size 96, 96
+  pause gif sprite 1
+  set gifFrame of sprite 1 to 2
+  place sprite 1 from member "Light" at 12, 12 size 96, 96
+  place sprite channel from member "Light" at 120, 10 size 96, 96
+  pause gif sprite channel
+  rewind gif sprite channel
+  resume gif sprite channel
+end
+on moviePointer
+  if event.phase == "down" then
+    set gifFrame of sprite 2 to 1
+    remove sprite 2
+  end if
+end`;
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  graph.diagram.settings.studio = project;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest'),
+      mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    const initial = await mcp<StudioDocument>(path);
+    expect(initial.capabilities.studioRuntimeGifs).toBe(true);
+    const castId = randomUUID();
+    const data = (
+      await readFile(new URL('../fixtures/studio/three-colors.gif', import.meta.url))
+    ).toString('base64');
+    await mcp(path + '/commands', 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [{ type: 'cast.gif.import', castId, name: 'Light', data }],
+    });
+    const saved = await rest<StudioDocument>(path);
+    expect(saved.capabilities.studioRuntimeGifs).toBe(true);
+    expect(saved.project!.sprites).toEqual([]);
+    await approveMovieSource(page, definition.id);
+    const run = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: saved.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const route = path + '/runs/' + run.id,
+      controls = route + '/controls';
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => (await rest<Run>(route)).state?.score.gifFrames).toHaveLength(2);
+    const paused = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    const { score, behaviors } = paused.state!;
+    expect(score.position.frame).toBe(0);
+    expect(behaviors!.runtimeSprites).toMatchObject([
+      { channel: 1, castId, x: 12, y: 12 },
+      { channel: 2, castId, x: 120, y: 10 },
+    ]);
+    const [still, animated] = behaviors!.runtimeSprites!;
+    expect(still.spriteId).not.toBe(animated.spriteId);
+    expect(score.gifFrames).toEqual(
+      expect.arrayContaining([
+        { spriteId: still.spriteId, frame: 2, status: 'paused' },
+        { spriteId: animated.spriteId, frame: expect.any(Number), status: 'playing' },
+      ]),
+    );
+    expect((await mcp<Run>(route)).state!.score.gifFrames).toEqual(score.gifFrames);
+    const traceIndex = behaviors!.trace.findIndex(
+      (row) => row.outcome === 'handled' && row.event.kind === 'movieStarted',
+    );
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    const source = { kind: 'captured', runId: run.id, snapshotId: paused.snapshotId, traceIndex };
+    const trials = path + '/behavior-trials';
+    const trial = await mcp(trials, 'POST', { source });
+    expect(trial).toMatchObject({
+      result: {
+        ok: true,
+        effects: [
+          { kind: 'placeSprite', channel: 1, member: 'Light' },
+          { kind: 'pauseChannelGif', channel: 1 },
+          { kind: 'setChannelGifFrame', channel: 1, frame: 2 },
+          { kind: 'placeSprite', channel: 1, x: 12 },
+          { kind: 'placeSprite', channel: 2, member: 'Light' },
+          { kind: 'pauseChannelGif', channel: 2 },
+          { kind: 'rewindChannelGif', channel: 2 },
+          { kind: 'resumeChannelGif', channel: 2 },
+        ],
+      },
+    });
+    expect(await rest(trials, 'POST', { source })).toEqual(trial);
+    const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: paused.state!.tick });
+    expect(replay.state!.score.gifFrames).toEqual(score.gifFrames);
+    expect(replay.state!.behaviors!.runtimeSprites).toEqual(behaviors!.runtimeSprites);
+    // Resolve a channel that existed at handler entry but has since been removed.
+    await rest(controls, 'POST', { kind: 'play' });
+    await mcp(controls, 'POST', {
+      kind: 'stage-pointer',
+      spriteId: animated.spriteId,
+      phase: 'down',
+      pointerType: 'mouse',
+      button: 'primary',
+      x: 168,
+      y: 58,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+    });
+    await expect
+      .poll(async () => (await rest<Run>(route)).state?.behaviors?.runtimeSprites)
+      .toEqual([still]);
+    const removed = await mcp<Run>(controls, 'POST', { kind: 'pause' });
+    expect(removed.state!.score.gifFrames).toEqual([
+      { spriteId: still.spriteId, frame: 2, status: 'paused' },
+    ]);
+    const trace = removed.state!.behaviors!.trace;
+    const index = trace.findIndex(
+      (row) => row.outcome === 'handled' && row.event.kind === 'moviePointer',
+    );
+    expect(index).toBeGreaterThanOrEqual(0);
+    const runtimeGifSamples = [{ channel: 2, spriteId: animated.spriteId, castId }];
+    expect(trace[index]).toMatchObject({ runtimeGifSamples });
+    const captured = {
+      kind: 'captured',
+      runId: run.id,
+      snapshotId: removed.snapshotId,
+      traceIndex: index,
+    };
+    const pointerTrial = await rest(trials, 'POST', { source: captured });
+    expect(pointerTrial).toMatchObject({
+      result: {
+        ok: true,
+        effects: [
+          { kind: 'setChannelGifFrame', channel: 2, frame: 1 },
+          { kind: 'removeSprite', channel: 2 },
+        ],
+      },
+    });
+    expect(await mcp(trials, 'POST', { source: captured })).toEqual(pointerTrial);
+    await rest(trials, 'POST', { source: captured, runtimeGifSamples }, 422);
+    const reset = await rest<Run>(controls, 'POST', { kind: 'reset' });
+    expect(reset.state?.behaviors?.runtimeSprites).toBeUndefined();
+    expect(reset.state?.score.gifFrames ?? []).toEqual([]);
+    expect((await mcp<StudioDocument>(path)).project).toEqual(saved.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP share one animated GIF between timed and untimed sprites', async ({
   page,
   playwright,

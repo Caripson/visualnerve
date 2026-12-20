@@ -230,7 +230,7 @@ In playback, the first press removes the ray. Repeated presses leave the other d
 
 Create a freeform **Pinwheels** copy with `POST /diagrams` and `{"name":"Wind","template":"studio-pinwheels"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioRuntimeSprites`. Review the scripts in Studio and allow execution. During playback read `state.behaviors.runtimeSprites`. Match each `castId` to `project.cast` and use the runtime `spriteId` for pointer events.
 
-For a small example, create a text Cast member named **Badge** in a separate project. Save this VNS 4 script with [movie scope](#attach-a-movie-or-scene-script). The member name must be a quoted literal and match exactly one text, bitmap image, vector or shape member. Only text members accept `set text`.
+For a small example, create a text Cast member named **Badge** in a separate project. Save this VNS 4 script with [movie scope](#attach-a-movie-or-scene-script). The member name must be a quoted literal and match one unique Cast name. Choose text, a bitmap image, a vector, a shape or [an animated GIF](#place-an-animated-gif-from-a-movie-script). Only text members accept `set text`.
 
 ```text
 on startMovie
@@ -2380,6 +2380,31 @@ For scheduled sprites, supply `gif` on `sprite.placeAtPlayhead`. The playback se
 **Control a single placement in VNS 4.** Select **Left** in **GIF sprite · light** to bind the required text parameter `light`. Use `pause gif sprite light`, `set gifFrame of sprite light to 1`, `rewind gif sprite light` or `resume gif sprite light`. A trial shows `pauseGif`, `setGifFrame`, `rewindGif` or `resumeGif` with the resolved `spriteId`. [Try all four controls](../hugo/content/help/visual-nerve-script.md#control-two-copies-of-an-animated-gif).
 
 **Limits.** Supply bare, padded standard base64 for one GIF87a or GIF89a of at most 8 MiB. The decoder accepts 1–256 frames with up to 4,096 pixels per side and a combined 16 million pixels. Each stored PNG must fit 2 MiB and the project's unique images must fit 8 MiB. With `cast.upsert`, `content.kind: "animatedGif"` accepts existing equal-size PNG references. Each `delayMs` must be a multiple of 10 in the range 0–655,350. Each GIF sprite supports its own pivot, opacity, transform and rectangular image collider. The member has no shared registration point. For Paint, per-image color changes, Matte, Trails or inclusion in a Film Loop, split the GIF into separate PNG members using **Import image sequence**.
+
+### Place an animated GIF from a movie script
+
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioRuntimeGifs`. In a blank Studio project, use just the `cast.gif.import` action from [the two-sprite example](#play-one-gif-on-two-sprites). Keep the unique member name **Lights**. Save this VNS 4 source with [movie scope](#attach-a-movie-or-scene-script).
+
+```text
+on startMovie
+  place sprite 1 from member "Lights" at 40, 60 size 144, 96
+  place sprite 2 from member "Lights" at 220, 60 size 144, 96
+  pause gif sprite 1
+  set gifFrame of sprite 1 to 2
+end
+
+on moviePointer
+  if event.phase == "down" then
+    resume gif sprite 1
+    rewind gif sprite 2
+  end if
+end
+```
+
+1. Have the author review and allow the script in Studio. Start the run with the current `baseVersion` and send `{"kind":"play"}` to its `/controls` route.
+2. Read `state.behaviors.runtimeSprites`. Match each `spriteId` with `state.score.gifFrames`. Both placements share one `castId`. Channel 1 holds the blue image at index 2 and channel 2 plays with the GIF's timing. Press the Stage to resume the left copy and rewind the right.
+3. Pause the run and request a [captured trial](#try-a-studio-behavior-handler) of the pointer handler. The trace's read-only `runtimeGifSamples` identifies earlier GIF placements by `channel`, `spriteId` and `castId`. Leave these samples out of the request. The expected effects are `resumeChannelGif` for channel 1 and `rewindChannelGif` for channel 2. A fresh trial can target channels placed earlier in the same handler.
+4. Reset the run and read the saved Studio project. The GIF remains in Cast. The two runtime sprites disappear and leave no saved Score channels.
 
 ### Use GIF palettes
 

@@ -479,7 +479,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"directToStage": object{"type": "boolean", "default": false, "description": "Foreground setting for a runtime vector placement. Changing to different artwork clears it."},
 	})
 	schemas["StudioRuntimeSprite"].(object)["description"] = "A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer, text and Direct to Stage mode. A different source starts with a new spriteId, zero angle, visible and layer equal to channel."
-	member := object{"type": "string", "minLength": 1, "maxLength": 16384, "pattern": `\S`, "description": "A literal quoted name matching exactly one Cast shape, vector, bitmap image or text member. The entire script is limited to 16,384 UTF-16 units."}
+	member := object{"type": "string", "minLength": 1, "maxLength": 16384, "pattern": `\S`, "description": "A literal quoted name matching exactly one Cast shape, vector, bitmap image, animated GIF (with studioRuntimeGifs) or text member. The entire script is limited to 16,384 UTF-16 units."}
 	directMember := clone(member)
 	directMember["description"] = "A literal quoted name identifying exactly one video or animated GIF member."
 	placeSprite := effect("placeSprite", []string{"channel", "member", "x", "y", "width", "height"}, object{
@@ -601,6 +601,10 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("resumeGif", []string{"spriteId"}, object{"spriteId": explicitID}),
 		effect("rewindGif", []string{"spriteId"}, object{"spriteId": explicitID}),
 		effect("setGifFrame", []string{"spriteId", "frame"}, object{"spriteId": explicitID, "frame": studioGIFIndex()}),
+		effect("pauseChannelGif", []string{"channel"}, object{"channel": channel}),
+		effect("resumeChannelGif", []string{"channel"}, object{"channel": channel}),
+		effect("rewindChannelGif", []string{"channel"}, object{"channel": channel}),
+		effect("setChannelGifFrame", []string{"channel", "frame"}, object{"channel": channel, "frame": studioGIFIndex()}),
 	)
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": effects}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{

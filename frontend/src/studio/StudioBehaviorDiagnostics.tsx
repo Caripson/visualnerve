@@ -1070,6 +1070,8 @@ function HandlerTrial({
             timerBindingId: fromCapture?.timerBindingId,
             directToStageSamples:
               fromCapture?.event.kind === kind ? fromCapture.directToStageSamples : undefined,
+            runtimeGifSamples:
+              fromCapture?.event.kind === kind ? fromCapture.runtimeGifSamples : undefined,
             spriteDirectToStageSamples:
               fromCapture?.event.kind === kind ? fromCapture.spriteDirectToStageSamples : undefined,
             panoramaSamples:

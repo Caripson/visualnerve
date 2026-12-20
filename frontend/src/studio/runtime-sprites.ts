@@ -7,6 +7,7 @@ import { withStageLayerOverrides } from './direct-to-stage';
 import type { StudioPlacementAction } from '../behaviors/language';
 import type { RuntimeBitmap } from './runtime-bitmaps';
 import type { RuntimeVector } from './runtime-vectors';
+import type { StudioGifFrame } from './gif-time';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { measureStudioSprite } from './behavior-sprite-geometry';
 import { StorageError } from '../model/errors';
@@ -49,11 +50,12 @@ export function resolveRuntimeMember(
     member.content.kind !== 'shape' &&
     member.content.kind !== 'vector' &&
     member.content.kind !== 'asset' &&
+    member.content.kind !== 'animatedGif' &&
     member.content.kind !== 'text'
   )
     throw new StorageError(
       422,
-      `Choose a vector, shape, image or text member instead of “${name}”.`,
+      `Choose an animated GIF, vector, shape, image or text member instead of “${name}”.`,
     );
   return member;
 }
@@ -107,6 +109,9 @@ export class RuntimeSprites {
   }
   get size() {
     return this.byChannel.size;
+  }
+  onChannel(channel: number) {
+    return this.byChannel.get(channel);
   }
   get(id: string, includeEmpty = false) {
     const sprite = this.byId.get(id);
@@ -247,6 +252,7 @@ export function withRuntimeSprites(
   vectors?: readonly RuntimeVector[],
   directToStage?: readonly StudioDirectToStage[],
   spriteDirectToStage?: readonly StudioSpriteDirectToStage[],
+  gifFrames?: readonly StudioGifFrame[],
 ): StudioProjectV1 {
   project = withStageLayerOverrides(project, directToStage, spriteDirectToStage);
   if (!live?.length) return project;
@@ -260,11 +266,17 @@ export function withRuntimeSprites(
     if (content.paths.length) cast.push({ id: castId, name, content });
   }
   const members = new Map(cast.map((member) => [member.id, member]));
+  // Runtime placements have no Score span or keyframe pose. Freeze the worker's
+  // sample on the projected sprite, leaving the shared Cast and saved sprites alone.
+  const frames = gifFrames?.length
+    ? new Map(gifFrames.map(({ spriteId, frame }) => [spriteId, frame]))
+    : undefined;
   const sprites = [...project.sprites];
   for (const entry of live) {
     if (!entry.visible) continue;
     const member = members.get(entry.castId);
     if (!member) continue;
+    const frame = member.content.kind === 'animatedGif' ? frames?.get(entry.spriteId) : undefined;
     const sprite: SpriteInstance & {
       runtimeText?: string;
       runtimeChannel: number;
@@ -277,6 +289,7 @@ export function withRuntimeSprites(
       opacity: 1,
       locked: true,
       runtimeChannel: entry.channel,
+      ...(frame !== undefined && { gif: { startFrame: frame } }),
       ...(entry.directToStage && { directToStage: true }),
       ...(pixels.has(entry.castId) && { runtimePng: pixels.get(entry.castId) }),
       ...(entry.text !== undefined && { runtimeText: entry.text }),

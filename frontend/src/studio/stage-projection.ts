@@ -240,6 +240,7 @@ export function projectStudioStageEffects(
       ? undefined
       : projectStudioPictureTransition(project, position, animationsEnabled),
     trails: preview || recording || !animationsEnabled ? undefined : live?.trails,
+    gifFrames: preview || recording ? undefined : live?.score.gifFrames,
     behavior: preview || recording ? undefined : live?.behaviors,
     physics: preview || recording ? undefined : live?.physics,
   };
@@ -304,6 +305,7 @@ export function captureStudioStageFrameExport(
         effects.behavior?.runtimeVectors,
         effects.behavior?.directToStage,
         effects.behavior?.spriteDirectToStage,
+        effects.gifFrames,
       ),
       palette,
       animation,

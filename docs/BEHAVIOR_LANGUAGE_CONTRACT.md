@@ -172,15 +172,15 @@ Every Studio event can place a Cast member, runtime vector or runtime bitmap on 
 | --- | --- |
 | `place sprite channel from member "member name" at x, y size width, height` | `placeSprite` sets the top-left coordinates of the placement box. A vector or bitmap image pins its Cast registration point to the center of this box. Coordinates and dimensions have the same limits as drawing a rectangle. The rotated bounds must stay within ±1,000,000 Stage pixels. |
 | `remove sprite channel` | `removeSprite` clears the channel. Removing an empty channel has no effect. |
-| `set angle of sprite channel to angle` | `setSpriteAngle` turns the runtime sprite clockwise around its Cast registration point for vectors and images or its center for shapes and text. Use whole degrees from −360 to 360. |
+| `set angle of sprite channel to angle` | `setSpriteAngle` turns the runtime sprite clockwise around its Cast registration point for vectors and images or its center for shapes, animated GIFs and text. Use whole degrees from −360 to 360. |
 | `set visible of sprite channel to visible` | `setSpriteVisible` takes a boolean. Hidden sprites still receive broadcasts but cannot be input targets. |
 | `set directToStage of sprite channel to enabled` | `setChannelDirectToStage` takes a boolean for one occupied vector channel. |
 | `set layer of sprite channel to layer` | `setSpriteLayer` changes the stacking order and keeps the channel number. |
 | `set text of sprite channel to text` | `setSpriteText` replaces a text sprite’s value for this run and clears its inline styles. The text follows the same LF and length limits as `set fieldText`. |
 
-Each proposal carries `channel`, `line` and `column` plus the arguments shown. The compiler stores the quoted member name as the plain string `member` so Player can include the required Cast content. Choose a nonblank literal matching exactly one shape, vector, bitmap image or text member by name. Other arguments can be typed expressions.
+Each proposal carries `channel`, `line` and `column` plus the arguments shown. The compiler stores the quoted member name as the plain string `member` so Player can include the required Cast content. Choose a nonblank literal matching exactly one shape, vector, bitmap image, animated GIF or text member by name. Other arguments can be typed expressions.
 
-Placing the same member again sets a new position and size, clearing any previous position override while preserving identity, rotation, visibility, layer, text and the vector’s Direct to Stage mode. A different member, or a new placement after removal, creates a new sprite with the channel as its layer, zero rotation and visibility on. Channel setters require an occupied channel. Text changes require a text member.
+Placing the same member again sets a new position and size, clearing any previous position override while preserving identity, rotation, visibility, layer, text, GIF playback and the vector’s Direct to Stage mode. A different member, or a new placement after removal, creates a new sprite with the channel as its layer, zero rotation and visibility on. Channel setters require an occupied channel. Text changes require a text member.
 
 For a vector sprite selected by a bound text parameter or `event.spriteId`, `set directToStage of sprite target to enabled` emits `setSpriteDirectToStage` with `spriteId` and `enabled`. The boolean reader `spriteDirectToStage(target)` accepts either a sprite target or a channel number. A read observes preceding writes and replacements in this handler. A different occupant starts with Direct to Stage off. For video and animated GIFs, `set directToStage of member "name" to enabled` emits `setDirectToStage` with `member` and `enabled`. The boolean reader `directToStage("name")` returns the shared mode. [Compare the two forms](../hugo/content/help/visual-nerve-script.md#switch-a-movie-between-layers).
 
@@ -246,6 +246,8 @@ Sprite events `spriteHotspotEnter`, `spriteHotspotExit`, `spriteHotspotClick`, `
 
 ### Animated GIF sprites
 
+With `studioRuntimeGifs`, a movie can start without any saved GIF sprites. A handler can [place an animated GIF from Cast](../hugo/content/help/visual-nerve-script.md#place-an-animated-gif-from-a-movie-script) on a runtime channel by name. Each placement starts on the first image, using the file delays and repeat count. Its clock keeps running through a Score hold, jump or layer change. Replacing the member or removing the sprite releases the clock. Moving the same member on that channel keeps its clock.
+
 In VNS 4, every Studio handler can address one saved GIF sprite through a required text parameter without a default, or its own `event.spriteId` when available. Two sprites sharing one Cast member keep separate playback states. See [the four-button example](../hugo/content/help/visual-nerve-script.md#control-two-copies-of-an-animated-gif).
 
 | Command | Proposed effect | Playback |
@@ -254,6 +256,10 @@ In VNS 4, every Studio handler can address one saved GIF sprite through a requir
 | `resume gif sprite light` | `resumeGif` with `spriteId` | Continue a paused sprite at the following image. Running sprites continue unchanged. |
 | `rewind gif sprite light` | `rewindGif` with `spriteId` | Return to index zero and preserve pause. |
 | `set gifFrame of sprite light to 1` | `setGifFrame` with `spriteId` and `frame` | Choose an image by zero-based index and preserve pause. |
+
+A numeric channel expression from 1 through 128 selects a runtime sprite. The commands in the table then emit `pauseChannelGif`, `resumeChannelGif`, `rewindChannelGif` and `setChannelGifFrame`, each with `channel` in place of `spriteId`. For example, `set gifFrame of sprite 2 to 1` seeks the current occupant of runtime channel 2 to its second image. A channel can be filled earlier in the same handler. An `event.spriteId` remains bound to its original occupant. Empty channels and other types of artwork cannot receive GIF commands.
+
+A fresh trial starts with empty runtime channels. A captured trial uses the original project's Cast and the read-only `runtimeGifSamples` from the handler entry. Join the live `state.behaviors.runtimeSprites` and `state.score.gifFrames` by `spriteId` to see which image is visible on each channel.
 
 The frame expression is a whole number from 0 to 255. Playback checks the actual frame count. A handler trial reports the requested effects without advancing an animation. Read the current frame and status by sprite ID in `state.score.gifFrames`.
 

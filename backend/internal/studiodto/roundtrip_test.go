@@ -133,6 +133,13 @@ func TestStudioAnimatedGIFRoundTrip(t *testing.T) {
 	for _, effect := range []string{`"kind":"pauseGif"`, `"kind":"resumeGif"`, `"kind":"rewindGif"`, `"kind":"setGifFrame","frame":0`} {
 		roundTrip(t, []byte(`{"line":3,"column":3,"spriteId":`+sprite+`,`+effect+`}`), &StudioBehaviorTrialEffect{})
 	}
+	const event = `{"kind":"frameExited","sceneId":` + scene + `,"frame":0,"tick":3600,"arrivalOrdinal":1}`
+	const sample = `{"channel":128,"spriteId":` + sprite + `,"castId":` + member + `}`
+	const trace = `{"instanceId":` + member + `,"definitionId":"listener","name":"Pause light","event":` + event + `,"outcome":"handled","line":2,"column":3,"runtimeGifSamples":[` + sample + `]}`
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[`+trace+`]}`), &StudioBehaviorRunProjection{})
+	for _, effect := range []string{`"kind":"pauseChannelGif"`, `"kind":"resumeChannelGif"`, `"kind":"rewindChannelGif"`, `"kind":"setChannelGifFrame","frame":0`} {
+		roundTrip(t, []byte(`{"line":3,"column":3,"channel":128,`+effect+`}`), &StudioBehaviorTrialEffect{})
+	}
 }
 
 func TestStudioGIFPaletteRoundTrip(t *testing.T) {

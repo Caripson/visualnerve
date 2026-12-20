@@ -106,3 +106,40 @@ func TestStudioAnimatedGIFContract(t *testing.T) {
 		}
 	}
 }
+
+func TestStudioRuntimeGIFContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	capabilities := schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)
+	if capabilities["studioRuntimeGifs"].(object)["type"] != "boolean" {
+		t.Fatal("Missing runtime GIF capability")
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	channel := effects["placeSprite"]["properties"].(object)["channel"]
+	fields := func(v any) object { return v.(object)["properties"].(object) }
+	trace := fields(fields(schemas["StudioBehaviorRunProjection"])["trace"].(object)["items"])
+	if trace["runtimeGifSamples"].(object)["items"].(object)["$ref"] != "#/components/schemas/StudioRuntimeGifSample" ||
+		fields(schemas["StudioBehaviorTrialInput"])["runtimeGifSamples"] != nil {
+		t.Fatal("GIF placement samples belong only to the captured trace")
+	}
+	sample := schemas["StudioRuntimeGifSample"].(object)
+	if sample["additionalProperties"] != false || !reflect.DeepEqual(sample["required"], []any{"channel", "spriteId", "castId"}) ||
+		!reflect.DeepEqual(fields(sample)["channel"], channel) || fields(sample)["spriteId"].(object)["format"] != "uuid" || fields(sample)["castId"].(object)["format"] != "uuid" {
+		t.Fatal("Expected a complete runtime channel, placement and GIF Cast member sample")
+	}
+	frame := effects["setGifFrame"]["properties"].(object)["frame"]
+	for _, kind := range []string{"pauseChannelGif", "resumeChannelGif", "rewindChannelGif", "setChannelGifFrame"} {
+		effect := effects[kind]
+		props := effect["properties"].(object)
+		required := []any{"kind", "line", "column", "channel"}
+		if kind == "setChannelGifFrame" {
+			required = append(required, "frame")
+			if !reflect.DeepEqual(props["frame"], frame) {
+				t.Fatal("Channel and sprite GIF frames must use the same zero-based range")
+			}
+		}
+		if effect["additionalProperties"] != false || !reflect.DeepEqual(props["channel"], channel) ||
+			!reflect.DeepEqual(effect["required"], required) || len(props) != len(required) {
+			t.Errorf("Expected %s targeting a numbered runtime channel", kind)
+		}
+	}
+}

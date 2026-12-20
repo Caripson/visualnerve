@@ -4,6 +4,7 @@ import type {
   BehaviorProgram,
   BehaviorStudioScope,
   StudioGifAction,
+  StudioChannelGifAction,
 } from '../behaviors/language';
 import { isStudioPanoramaEvent } from '../behaviors/language-contract';
 import { studioBehaviorStatements } from './behavior-references';
@@ -47,6 +48,34 @@ export function isStudioGifCommand<T extends { kind: string }>(
     command.kind === 'rewindGif' ||
     command.kind === 'setGifFrame'
   );
+}
+
+export function isChannelGifCommand<T extends { kind: string }>(
+  command: T,
+): command is Extract<T, { kind: StudioChannelGifAction['kind'] }> {
+  return (
+    command.kind === 'pauseChannelGif' ||
+    command.kind === 'resumeChannelGif' ||
+    command.kind === 'rewindChannelGif' ||
+    command.kind === 'setChannelGifFrame'
+  );
+}
+
+export function targetChannelGif(
+  action: StudioChannelGifAction,
+  spriteId: string,
+): StudioGifAction {
+  const { line, column } = action;
+  if (action.kind === 'setChannelGifFrame')
+    return { line, column, spriteId, kind: 'setGifFrame', frame: action.frame };
+  const kind = (
+    {
+      pauseChannelGif: 'pauseGif',
+      resumeChannelGif: 'resumeGif',
+      rewindChannelGif: 'rewindGif',
+    } as const
+  )[action.kind];
+  return { line, column, kind, spriteId };
 }
 
 export function isAudioCastEvent(kind: string) {

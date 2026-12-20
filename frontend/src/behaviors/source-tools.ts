@@ -381,6 +381,7 @@ export function highlightBehaviorSource(source: string, version: number) {
             command === contract.actions.setChannelDirectToStage ||
             command === contract.actions.setTrackEnabled ||
             command === contract.actions.setGifFrame ||
+            command === contract.actions.setChannelGifFrame ||
             command === contract.actions.setMovieRate ||
             command === contract.actions.setMovieTime ||
             command === contract.actions.setMovieStartTime ||

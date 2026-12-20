@@ -42093,8 +42093,12 @@
             "description": "Studio v4 handlers can create named RGBA bitmaps, draw or fill shapes, set and read pixels with getPixel, copy pixels with an optional alpha mask and share the image across runtime sprites. A trial starts with an empty collection.",
             "type": "boolean"
           },
+          "studioRuntimeGifs": {
+            "description": "Studio v4 place sprite can use a uniquely named animated GIF in Cast. Each runtime channel plays from the placement tick with the file delays and loop count. Target a runtime channel number (1–128) with pause gif sprite, resume gif sprite, rewind gif sprite or set gifFrame of sprite. Match state.score.gifFrames and state.behaviors.runtimeSprites by spriteId.",
+            "type": "boolean"
+          },
           "studioRuntimeSprites": {
-            "description": "Studio v4 handlers can place Cast shapes, vectors, images and text on numbered runtime channels, set angle, visibility, layer and text, or remove a placement. Read spriteChannel(event.spriteId) from sampled sprite geometry.",
+            "description": "Studio v4 handlers can place Cast shapes, vectors, still images and text on numbered runtime channels, set angle, visibility, layer and text, or remove a placement. Read spriteChannel(event.spriteId) from sampled sprite geometry. Check studioRuntimeGifs for animated members.",
             "type": "boolean"
           },
           "studioRuntimeVectors": {
@@ -43828,6 +43832,12 @@
                   "description": "Source line of the play marker call that suspended this handler. Its event preserves the calling frame and uses the tick and arrival ordinal of the return.",
                   "minimum": 1,
                   "type": "integer"
+                },
+                "runtimeGifSamples": {
+                  "items": {
+                    "$ref": "#/components/schemas/StudioRuntimeGifSample"
+                  },
+                  "type": "array"
                 },
                 "spriteDirectToStageSamples": {
                   "items": {
@@ -46475,7 +46485,7 @@
                 "type": "integer"
               },
               "member": {
-                "description": "A literal quoted name matching exactly one Cast shape, vector, bitmap image or text member. The entire script is limited to 16,384 UTF-16 units.",
+                "description": "A literal quoted name matching exactly one Cast shape, vector, bitmap image, animated GIF (with studioRuntimeGifs) or text member. The entire script is limited to 16,384 UTF-16 units.",
                 "maxLength": 16384,
                 "minLength": 1,
                 "pattern": "\\S",
@@ -48215,6 +48225,145 @@
               "line",
               "column",
               "spriteId",
+              "frame"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "maximum": 128,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "pauseChannelGif"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "maximum": 128,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "resumeChannelGif"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "maximum": 128,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "rewindChannelGif"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "maximum": 128,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "frame": {
+                "description": "Zero-based index into the shared Cast member's frames.",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setChannelGifFrame"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel",
               "frame"
             ],
             "type": "object"
@@ -58295,6 +58444,31 @@
         ],
         "type": "object"
       },
+      "StudioRuntimeGifSample": {
+        "additionalProperties": false,
+        "description": "At handler entry, a GIF placement needed by the handler. A captured trial uses this read-only sample even after the channel has changed.",
+        "properties": {
+          "castId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "channel": {
+            "maximum": 128,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "spriteId",
+          "castId"
+        ],
+        "type": "object"
+      },
       "StudioRuntimeSprite": {
         "additionalProperties": false,
         "description": "A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer, text and Direct to Stage mode. A different source starts with a new spriteId, zero angle, visible and layer equal to channel.",
@@ -59046,7 +59220,7 @@
             "$ref": "#/components/schemas/StudioScoreFault"
           },
           "gifFrames": {
-            "description": "Current image for each active animated GIF sprite. Each placement can show a different frame of the same Cast member.",
+            "description": "Current image for each active animated GIF sprite. Each placement can show a different frame of the same Cast member. With studioRuntimeGifs, match spriteId against state.behaviors.runtimeSprites for run-only placements.",
             "items": {
               "additionalProperties": false,
               "properties": {

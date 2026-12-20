@@ -395,8 +395,46 @@ it('rejects indirect members and sprites, fractional channels and invalid media 
   );
 });
 
+it('uses typed channel expressions without converting text bindings to runtime addresses', () => {
+  const code = program(`parameter numberOfShip as number
+on startMovie
+ local other as number = numberOfShip + 1
+ pause gif sprite numberOfShip
+ set gifFrame of sprite other to 2
+ resume gif sprite (other - 1)
+ rewind gif sprite 128
+end`);
+  expect(runBehavior(code, { numberOfShip: 1 }, start)).toMatchObject({
+    ok: true,
+    actions: [
+      { kind: 'pauseChannelGif', channel: 1 },
+      { kind: 'setChannelGifFrame', channel: 2, frame: 2 },
+      { kind: 'resumeChannelGif', channel: 1 },
+      { kind: 'rewindChannelGif', channel: 128 },
+    ],
+  });
+  expect(runBehavior(code, { numberOfShip: 128 }, start).ok).toBe(false);
+  for (const line of [
+    'pause gif sprite 0',
+    'rewind gif sprite 129',
+    'resume gif sprite true',
+    'pause gif sprite "1"',
+    'set gifFrame of sprite 1 to 256',
+    'set gifFrame of sprite 1 to -1',
+    'set movieRate of sprite 1 to 2',
+  ])
+    expect(compileStudioBehavior(movie(line)).ok, line).toBe(false);
+});
+
 it('offers all media actions to Studio handlers alone', () => {
-  const all = commands + '\n  ' + ranges + '\n  ' + gifCommands;
+  const all =
+    commands +
+    '\n  ' +
+    ranges +
+    '\n  ' +
+    gifCommands +
+    '\n  ' +
+    gifCommands.replaceAll('sprite screen', 'sprite 1');
   for (const event of Object.keys(studioBehaviorLanguageContract().events)) {
     const source = `parameter screen as text\non ${event}\n  ${all}\nend`;
     expect(compileStudioBehavior(source).ok, event).toBe(true);
@@ -416,7 +454,14 @@ it('suggests only legal movie targets and highlights sound commands without rese
   const choices = (command: string) =>
     behaviorCompletions(body + command, 4, body.length + command.length).map(({ label }) => label);
   for (const command of ['set gifFrame of', 'pause gif', 'resume gif', 'rewind gif'])
-    expect(choices(command + ' sprite ')).toEqual(['event.spriteId', 'screen']);
+    expect(choices(command + ' sprite ')).toEqual([
+      'event.spriteId',
+      'screen',
+      'event.frame',
+      'event.tick',
+      'event.arrivalOrdinal',
+      '1',
+    ]);
   expect(choices('set gifFrame of sprite screen to ')).toContain('0');
   expect(choices('pause ')).toContain('gif');
   expect(choices('resume ')).toContain('gif');

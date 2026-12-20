@@ -149,3 +149,58 @@ describe('animated GIF clocks', () => {
     expect(get(s, 3000)).toMatchObject({ frame: 0, status: 'paused' });
   });
 });
+
+it('starts finite GIFs at placement time, independent of Score jumps, siblings, layers and replacement', () => {
+  const sceneId = 'one';
+  const score = new StudioScoreRuntime({
+    scenes: [{ id: sceneId, name: 'Sky', frameCount: 50 }],
+    cast: [{ id: 'airship', name: 'Airship', content: { ...gif, loopCount: 1 } }],
+    sprites: [],
+    spans: [],
+    channels: [],
+    markers: [{ id: 'cut', sceneId, name: 'Elsewhere', frame: 31 }],
+  });
+  score.step(0);
+  score.step(100, [{ kind: 'hold' }]);
+  const clocks = score.gifs!;
+  const left = {
+    spriteId: 'a',
+    castId: 'airship',
+    channel: 1,
+    layer: 1,
+    x: 4,
+    y: 4,
+    width: 30,
+    height: 30,
+    visible: true,
+    angle: 0,
+  };
+  const right = { ...left, spriteId: 'b', channel: 2, layer: 2 };
+  clocks.changePlacement(undefined, left, 200, 1);
+  clocks.changePlacement(undefined, right, 460, 1);
+  expect(get(score, 500, 'a')).toMatchObject({ frame: 1, status: 'playing' });
+  expect(get(score, 500, 'b')).toMatchObject({ frame: 0, status: 'playing' });
+  const hidden = { ...left, visible: false, layer: 3 };
+  clocks.changePlacement(left, hidden, 520, 1);
+  score.step(650, [{ kind: 'goto', markerId: 'cut' }]);
+  expect(get(score, 650, 'a')).toMatchObject({ frame: 2, status: 'playing' });
+  expect(get(score, 650, 'b')).toMatchObject({ frame: 0, status: 'playing' });
+  clocks.changePlacement(hidden, left, 765, 32);
+  expect(get(score, 800, 'a')).toMatchObject({ frame: 0, status: 'playing' });
+  expect(get(score, 800, 'b')).toMatchObject({ frame: 1, status: 'playing' });
+  expect(get(score, 1400, 'a')).toMatchObject({ frame: 2, status: 'ended' });
+  expect(get(score, 1400, 'b')).toMatchObject({ status: 'playing' });
+  clocks.changePlacement(left, undefined, 1400, 38);
+  expect(() => clocks.control({ ...target, spriteId: 'a', kind: 'resumeGif' }, 1400, 38)).toThrow(
+    'animated GIF',
+  );
+  const next = { ...left, spriteId: 'new' };
+  clocks.changePlacement(undefined, next, 1470, 39);
+  expect(get(score, 1660, 'new')).toMatchObject({ frame: 0, status: 'playing' });
+  expect(get(score, 1660, 'b')).toMatchObject({ frame: 2, status: 'ended' });
+  expect(get(score, 1660, 'a')).toBeUndefined();
+  clocks.reset();
+  expect(clocks.replay()).toEqual([]);
+  expect(clocks.sample(0, 0)).toEqual([]);
+  expect(clocks.hasRuntimeSprite('b')).toBe(false);
+});

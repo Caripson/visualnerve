@@ -99,7 +99,7 @@ export function PlayerStage({
         : undefined,
     [project, sceneId, frame, puppetChannels, advanceFilmLoops, gifFrames],
   );
-  const placements = state?.behaviors?.runtimeSprites;
+  const placements = state?.preview ? undefined : state?.behaviors?.runtimeSprites;
   const bitmaps = state?.behaviors?.runtimeBitmaps;
   const vectors = state?.behaviors?.runtimeVectors;
   const directToStage = state?.behaviors?.directToStage;
@@ -113,8 +113,9 @@ export function PlayerStage({
         vectors,
         directToStage,
         spriteDirectToStage,
+        gifFrames,
       ),
-    [project, pose, placements, bitmaps, vectors, directToStage, spriteDirectToStage],
+    [project, pose, placements, bitmaps, vectors, directToStage, spriteDirectToStage, gifFrames],
   );
   const paletteWait = state?.preview ? undefined : state?.score.paletteWait;
   const paletteTick = paletteWait ? state?.tick : undefined;

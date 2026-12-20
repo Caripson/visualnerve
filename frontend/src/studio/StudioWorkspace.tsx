@@ -1806,8 +1806,17 @@ function StudioWorkspaceView({
         liveVectors,
         liveLayers,
         liveSpriteLayers,
+        gifFrames,
       ),
-    [authoredStage, livePlacements, liveBitmaps, liveVectors, liveLayers, liveSpriteLayers],
+    [
+      authoredStage,
+      livePlacements,
+      liveBitmaps,
+      liveVectors,
+      liveLayers,
+      liveSpriteLayers,
+      gifFrames,
+    ],
   );
   const visibleStage = useMemo(
     () => stageProject && paletteProject(stageProject, stageEffects.palette, stagePose),

@@ -74,6 +74,7 @@ const exampleVersions = {
   'opening-tempo': 4,
   'transport-buttons': 4,
   'panorama-tour': 4,
+  'runtime-gif': 4,
   'gif-buttons': 4,
   'direct-to-stage': 4,
   'vector-direct': 4,
@@ -142,6 +143,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
         : id === 'counter-id' || id === 'tracked-id' || id === 'bell-id'
           ? 'parent'
           : id === 'opening-tempo' ||
+              id === 'runtime-gif' ||
               id === 'direct-to-stage' ||
               id === 'vector-direct' ||
               id === 'panorama-tour' ||
@@ -1207,6 +1209,23 @@ describe('published Visual Nerve Script reference', () => {
     ]);
     expect(execute('panorama-tour', { tour, unlocked: true }, click).actions).toEqual([]);
     expect(execute('panorama-tour', { tour }, { ...click, targetNodeId: 3 }).actions).toEqual([]);
+  });
+
+  it('places and controls the documented GIF copies by runtime channel', () => {
+    const start = defaultStudioBehaviorTrialEvent('movieStarted');
+    expect(execute('runtime-gif', {}, start).actions).toMatchObject([
+      { kind: 'placeSprite', channel: 1, member: 'Light', x: 40, y: 60, width: 144, height: 96 },
+      { kind: 'placeSprite', channel: 2, member: 'Light', x: 220, y: 60, width: 144, height: 96 },
+      { kind: 'pauseChannelGif', channel: 1 },
+      { kind: 'setChannelGifFrame', channel: 1, frame: 1 },
+    ]);
+    const pointer = defaultStudioBehaviorTrialEvent('moviePointer');
+    if (pointer.kind !== 'moviePointer') throw new Error('Missing Stage event.');
+    expect(execute('runtime-gif', {}, { ...pointer, phase: 'down' }).actions).toMatchObject([
+      { kind: 'resumeChannelGif', channel: 1 },
+      { kind: 'rewindChannelGif', channel: 2 },
+    ]);
+    expect(execute('runtime-gif', {}, { ...pointer, phase: 'up' }).actions).toEqual([]);
   });
 
   it('controls one GIF placement with the four documented buttons', () => {

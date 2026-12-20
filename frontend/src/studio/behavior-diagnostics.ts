@@ -68,6 +68,7 @@ import {
 } from './behavior-panorama';
 import {
   isStudioGifCommand,
+  isChannelGifCommand,
   studioBehaviorMediaCatalog,
   studioBehaviorMediaReferences,
   validateStudioBehaviorMedia,
@@ -81,7 +82,12 @@ import {
 } from './behavior-direct-to-stage';
 import type { StudioProjectV1 } from './document';
 import { RuntimeVectors } from './runtime-vectors';
-import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
+import { resolveRuntimeMember } from './runtime-sprites';
+import type {
+  StudioBehaviorSource,
+  StudioBehaviorTrace,
+  RuntimeGifSample,
+} from './behavior-runtime';
 import { studioCueReader, type StudioMediaCueSample } from './media-cue-readers';
 import type { StudioTimerSnapshot } from './timers';
 
@@ -111,6 +117,7 @@ export interface StudioBehaviorTrialInput {
   /** Private to a captured trial. Fresh trials start timers as "trial". */
   directToStageSamples?: readonly StudioDirectToStage[];
   spriteDirectToStageSamples?: readonly StudioVectorStageSample[];
+  runtimeGifSamples?: readonly RuntimeGifSample[];
   mediaTrackSamples?: readonly StudioTrackSample[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
   panoramaSamples?: readonly StudioPanoramaSample[];
@@ -138,6 +145,7 @@ export interface StudioBehaviorTrialSeed {
   timers?: readonly StudioTimerSnapshot[];
   directToStageSamples?: readonly StudioDirectToStage[];
   spriteDirectToStageSamples?: readonly StudioVectorStageSample[];
+  runtimeGifSamples?: readonly RuntimeGifSample[];
   mediaTrackSamples?: readonly StudioTrackSample[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
   panoramaSamples?: readonly StudioPanoramaSample[];
@@ -187,6 +195,7 @@ export function studioBehaviorTraceTrialSeed(
     }),
     ...(row.timers && { timers: row.timers }),
     ...(row.directToStageSamples && { directToStageSamples: row.directToStageSamples }),
+    ...(row.runtimeGifSamples && { runtimeGifSamples: row.runtimeGifSamples }),
     ...(row.spriteDirectToStageSamples && {
       spriteDirectToStageSamples: row.spriteDirectToStageSamples,
     }),
@@ -1153,6 +1162,10 @@ export function evaluateStudioBehaviorTrial(
   if (media.length) {
     const { project } = input;
     catalog = studioBehaviorMediaCatalog(project?.cast, project?.mediaAssets, project?.sprites);
+    for (const entry of input.runtimeGifSamples ?? []) {
+      const frames = catalog.gifMembers.get(entry.castId);
+      if (frames) catalog.gifSprites.set(entry.spriteId, frames);
+    }
     const issue = validateStudioBehaviorMedia(media, resolved.bindings, catalog, {
       scope: input.scope,
       spriteId: 'spriteId' in event ? event.spriteId : undefined,
@@ -1281,7 +1294,17 @@ export function evaluateStudioBehaviorTrial(
   if (!result.ok) return { ok: false, stage: 'evaluate', diagnostic: result.error };
   // Run only the reached commands against a private transport so a trial
   // checks source lengths and the order of range edits without starting playback.
+  const channelCommands = result.actions.filter(isChannelGifCommand);
+  if (channelCommands.length && !catalog) catalog = studioBehaviorMediaCatalog(scene.cast);
   if (catalog || result.actions.some(isStudioPanoramaAction)) {
+    const requested = new Set(channelCommands.map((command) => command.channel));
+    const channels = new Map(
+      (input.runtimeGifSamples ?? []).map((sample) => [
+        sample.channel,
+        { castId: sample.castId, spriteId: sample.spriteId as string | undefined },
+      ]),
+    );
+    for (const channel of channels.keys()) requested.add(channel);
     const transport = input.project && new StudioMediaTransport(input.project);
     const members = new Map(input.project?.sprites.map(({ id, castId }) => [id, castId]));
     for (const action of result.actions) {
@@ -1296,6 +1319,37 @@ export function evaluateStudioBehaviorTrial(
           continue;
         }
         if (!catalog) continue;
+        // Numeric controls address the occupant at this point in the
+        // handler. Binding/event targets refer to the original sprite ID.
+        if (
+          (action.kind === 'placeSprite' ||
+            action.kind === 'placeVector' ||
+            action.kind === 'placeBitmap' ||
+            action.kind === 'removeSprite') &&
+          requested.has(action.channel)
+        ) {
+          const before = channels.get(action.channel);
+          const member =
+            action.kind === 'placeSprite' ? resolveRuntimeMember(scene, action.member) : undefined;
+          if (before && before.castId !== member?.id) {
+            if (before.spriteId) catalog.gifSprites.delete(before.spriteId);
+            channels.delete(action.channel);
+          }
+          if (member?.content.kind === 'animatedGif' && member.id !== before?.castId)
+            channels.set(action.channel, { castId: member.id, spriteId: undefined });
+          continue;
+        }
+        if (isChannelGifCommand(action)) {
+          const target = channels.get(action.channel);
+          const count = target && catalog.gifMembers.get(target.castId);
+          if (!count)
+            throw new Error(
+              'Place an animated GIF in runtime channel ' + action.channel + ' first.',
+            );
+          if (action.kind === 'setChannelGifFrame' && action.frame >= count)
+            throw new Error(`Choose a GIF frame from 0 to ${count - 1}.`);
+          continue;
+        }
         if (isStudioGifCommand(action)) {
           const count = catalog.gifSprites.get(action.spriteId);
           if (!count) throw new Error('Choose an animated GIF sprite for “event.spriteId”.');

@@ -17,7 +17,7 @@ import {
   type StudioPanoramaIntent,
   type StudioPanoramaState,
 } from './panorama';
-import { isStudioGifCommand } from './behavior-media';
+import { isStudioGifCommand, isChannelGifCommand, targetChannelGif } from './behavior-media';
 import {
   authoredDirectToStage,
   vectorStageReader,
@@ -517,7 +517,10 @@ export interface StudioSequenceContinuation extends BehaviorLocation {
   execution: BehaviorContinuation;
 }
 
+export type RuntimeGifSample = Pick<RuntimeSprite, 'channel' | 'spriteId' | 'castId'>;
+
 export interface StudioBehaviorTrace extends BehaviorLocation {
+  runtimeGifSamples?: readonly RuntimeGifSample[];
   resumedFromLine?: number;
   frameTempo?: number;
   authoredFrameTempo?: number;
@@ -1101,8 +1104,9 @@ export class StudioBehaviorRuntime {
     return this.activeCastFrame(spriteId, spanId, frame)?.castId ?? this.castBySprite.get(spriteId);
   }
 
-  private updateRuntimeSprite(action: StudioPlacementAction, originalId?: string) {
+  private updateRuntimeSprite(action: StudioPlacementAction, tick: number, originalId?: string) {
     const { before, after } = this.runtimeSprites.apply(action, originalId);
+    this.gifs?.changePlacement(before, after, tick, this.liveFrame);
     const placed =
       action.kind === 'placeSprite' ||
       action.kind === 'placeBitmap' ||
@@ -2987,6 +2991,7 @@ export class StudioBehaviorRuntime {
         .usesSpriteDirectToStage
         ? []
         : undefined;
+      let runtimeGifSamples: RuntimeGifSample[] | undefined;
       let mediaTrackSamples: StudioTrackSample[] | undefined;
       const captureTrack = (spriteId: string) => {
         mediaTrackSamples ??= [];
@@ -3050,6 +3055,7 @@ export class StudioBehaviorRuntime {
           ...(timers && { timers }),
           ...(directToStageSamples && { directToStageSamples }),
           ...(spriteDirectToStageSamples && { spriteDirectToStageSamples }),
+          ...(runtimeGifSamples && { runtimeGifSamples }),
           ...(mediaTrackSamples && { mediaTrackSamples }),
           ...(mediaCuePositions && { mediaCuePositions }),
           ...(panoramaSamples && { panoramaSamples }),
@@ -3215,6 +3221,27 @@ export class StudioBehaviorRuntime {
       });
       if (!evaluation.ok) return fail(evaluation.error, evaluation.error.message);
       listenerSpriteIds = evaluation.listenerSpriteIds;
+      // Record only channels read by this handler, before it can replace
+      // their occupants. A captured trial must not read the live channel.
+      if (this.gifs && this.runtimeSprites.size) {
+        const captured = new Set<number>();
+        for (const effect of evaluation.actions) {
+          const sprite = isChannelGifCommand(effect)
+            ? this.runtimeSprites.onChannel(effect.channel)
+            : isStudioGifCommand(effect)
+              ? this.runtimeSprites.get(effect.spriteId)
+              : undefined;
+          if (
+            !sprite ||
+            captured.has(sprite.channel) ||
+            !this.gifs.hasRuntimeSprite(sprite.spriteId)
+          )
+            continue;
+          const { channel, spriteId, castId } = sprite;
+          (runtimeGifSamples ??= []).push({ channel, spriteId, castId });
+          captured.add(channel);
+        }
+      }
       if (this.panoramas.size)
         for (const effect of evaluation.actions)
           if (isStudioPanoramaAction(effect) && effect.kind !== 'cancelNavigation')
@@ -3330,21 +3357,31 @@ export class StudioBehaviorRuntime {
             entry: sample,
             spanId: this.activeSpans.get(sample.spriteId),
           });
-        } else if (isStudioGifCommand(effect)) {
+        } else if (isStudioGifCommand(effect) || isChannelGifCommand(effect)) {
+          // Resolve after prior effects in this handler, including place and remove.
+          const occupant =
+            'channel' in effect ? this.runtimeSprites.onChannel(effect.channel) : undefined;
+          if ('channel' in effect && !occupant)
+            return fail(
+              effect,
+              'Place an animated GIF in runtime channel ' + effect.channel + ' first.',
+            );
+          const command =
+            'channel' in effect ? targetChannelGif(effect, occupant!.spriteId) : effect;
           if (
             event.sceneId !== this.liveSceneId ||
-            ('spriteId' in event && event.spriteId === effect.spriteId && leftSpan())
+            ('spriteId' in event && event.spriteId === command.spriteId && leftSpan())
           ) {
             record('conflict', effect, 'The previous GIF placement has already closed.');
             continue;
           }
           try {
-            if (this.spriteBodyAbsent(effect.spriteId)) {
+            if (this.spriteBodyAbsent(command.spriteId)) {
               record('conflict', effect, 'The GIF sprite has no active body.');
               continue;
             }
             if (!this.gifs) return fail(effect, 'Choose an animated GIF sprite.');
-            const result = this.gifs.control(effect, event.tick, this.liveFrame);
+            const result = this.gifs.control(command, event.tick, this.liveFrame);
             if (result === undefined)
               record('conflict', effect, 'The GIF sprite is outside its Score span.');
             else record('applied', effect, result);
@@ -3492,6 +3529,7 @@ export class StudioBehaviorRuntime {
           try {
             this.updateRuntimeSprite(
               effect,
+              event.tick,
               effect.kind === 'placeBitmap'
                 ? pixels?.castId(effect.bitmap)
                 : effect.kind === 'placeVector'
@@ -3845,13 +3883,16 @@ export class StudioBehaviorRuntime {
               record('conflict', effect, 'The runtime vector was removed or replaced.');
               continue;
             }
-            this.updateRuntimeSprite({
-              kind: 'setChannelDirectToStage',
-              channel,
-              enabled: effect.enabled,
-              line: effect.line,
-              column: effect.column,
-            });
+            this.updateRuntimeSprite(
+              {
+                kind: 'setChannelDirectToStage',
+                channel,
+                enabled: effect.enabled,
+                line: effect.line,
+                column: effect.column,
+              },
+              event.tick,
+            );
           } else if (spanId !== this.activeSpans.get(spriteId) || this.spriteBodyAbsent(spriteId)) {
             // Releasing a puppet channel can restore the Score during this handler.
             record('conflict', effect, 'The vector sprite has left the Stage.');

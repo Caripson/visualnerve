@@ -207,6 +207,7 @@ export function studioBehaviorTrialCommand(
       timerBindingId: seed.timerBindingId,
       directToStageSamples: seed.directToStageSamples,
       spriteDirectToStageSamples: seed.spriteDirectToStageSamples,
+      runtimeGifSamples: seed.runtimeGifSamples,
       mediaTrackSamples: seed.mediaTrackSamples,
       mediaCuePositions: seed.mediaCuePositions,
       panoramaSamples: seed.panoramaSamples,

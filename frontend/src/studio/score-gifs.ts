@@ -1,3 +1,4 @@
+import type { RuntimeSprite } from './runtime-sprites';
 import type { StudioGifAction } from '../behaviors/language';
 import type { StudioAnimatedGif, StudioGifPlayback } from './document';
 import type { StudioScoreProgram, StudioScoreProjection } from './score-runtime';
@@ -35,7 +36,8 @@ export function createScoreGifs(
     const gif = sources.get(sprite.castId);
     if (gif) placements.set(sprite.id, { gif, settings: sprite.gif });
   }
-  if (!placements.size) return;
+  // A movie script can be the only source of placements for this Cast.
+  const runtime = new Map<string, Clock>();
   const untimed = new Set(placements.keys());
   const spans = new Map<
     string,
@@ -48,6 +50,22 @@ export function createScoreGifs(
   }
 
   let active = new Map<string, Clock>();
+  // Placement time belongs to the new sprite, independently of playhead
+  // jumps and Score holds. Repositioning the same occupant keeps its clock.
+  function changePlacement(
+    before: RuntimeSprite | undefined,
+    after: RuntimeSprite | undefined,
+    tick: number,
+    scoreFrame: number,
+  ) {
+    if (before?.spriteId === after?.spriteId) return;
+    if (before && runtime.delete(before.spriteId)) placements.delete(before.spriteId);
+    if (!after) return;
+    const gif = sources.get(after.castId);
+    if (!gif) return;
+    placements.set(after.spriteId, { gif });
+    runtime.set(after.spriteId, { origin: tick, firstFrame: scoreFrame });
+  }
   function arrive(
     { position, activeSpanIds }: StudioScoreProjection,
     tick: number,
@@ -87,7 +105,7 @@ export function createScoreGifs(
     const { spriteId } = action;
     const placement = placements.get(spriteId);
     if (!placement) throw new Error('Choose an animated GIF sprite.');
-    const clock = active.get(spriteId);
+    const clock = active.get(spriteId) ?? runtime.get(spriteId);
     if (!clock) return;
     const { frame, cycle, status } = read(spriteId, clock, tick, scoreFrame);
     const length = placement.gif.frames.length;
@@ -125,17 +143,24 @@ export function createScoreGifs(
 
   function sample(tick: number, scoreFrame: number): StudioGifFrame[] {
     const frames: StudioGifFrame[] = [];
-    for (const [spriteId, clock] of active) {
-      const { frame, status } = read(spriteId, clock, tick, scoreFrame);
-      frames.push({ spriteId, frame, status });
-    }
+    for (const clocks of [active, runtime])
+      for (const [spriteId, clock] of clocks) {
+        const { frame, status } = read(spriteId, clock, tick, scoreFrame);
+        frames.push({ spriteId, frame, status });
+      }
     return frames;
   }
   return {
     arrive,
     sample,
     control,
-    reset: () => active.clear(),
-    replay: () => structuredClone([...active]),
+    changePlacement,
+    hasRuntimeSprite: (id: string) => runtime.has(id),
+    reset: () => {
+      active.clear();
+      for (const id of runtime.keys()) placements.delete(id);
+      runtime.clear();
+    },
+    replay: () => structuredClone([...active, ...runtime]),
   };
 }

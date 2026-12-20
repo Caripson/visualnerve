@@ -505,6 +505,10 @@ export type BehaviorActionKind =
   | 'setSpriteDirectToStage'
   | 'setChannelDirectToStage'
   | 'setTrackEnabled'
+  | 'pauseChannelGif'
+  | 'resumeChannelGif'
+  | 'rewindChannelGif'
+  | 'setChannelGifFrame'
   | 'pauseGif'
   | 'resumeGif'
   | 'rewindGif'
@@ -650,6 +654,10 @@ interface ActionArguments {
   setSpriteDirectToStage: 'target' | 'enabled';
   setChannelDirectToStage: 'channel' | 'enabled';
   setTrackEnabled: 'target' | 'track' | 'enabled';
+  pauseChannelGif: 'channel';
+  resumeChannelGif: 'channel';
+  rewindChannelGif: 'channel';
+  setChannelGifFrame: 'channel' | 'frame';
   pauseGif: 'target';
   resumeGif: 'target';
   rewindGif: 'target';
@@ -1788,6 +1796,13 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     rewindGif: mediaAction('rewind gif sprite target', mediaTarget),
     setGifFrame: mediaAction('set gifFrame of sprite target to frame', {
       ...mediaTarget,
+      frame: 'number',
+    }),
+    pauseChannelGif: mediaAction('pause gif sprite channel', { channel: 'number' }),
+    resumeChannelGif: mediaAction('resume gif sprite channel', { channel: 'number' }),
+    rewindChannelGif: mediaAction('rewind gif sprite channel', { channel: 'number' }),
+    setChannelGifFrame: mediaAction('set gifFrame of sprite channel to frame', {
+      channel: 'number',
       frame: 'number',
     }),
     setDirectToStage: mediaAction('set directToStage of member "member name" to enabled', {

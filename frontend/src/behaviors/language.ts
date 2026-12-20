@@ -827,6 +827,13 @@ type GifCommand<N> =
   | { kind: 'rewindGif' }
   | { kind: 'setGifFrame'; frame: N };
 
+type ChannelGifCommand<N> = { channel: N } & (
+  | { kind: 'pauseChannelGif' }
+  | { kind: 'resumeChannelGif' }
+  | { kind: 'rewindChannelGif' }
+  | { kind: 'setChannelGifFrame'; frame: N }
+);
+export type StudioChannelGifAction = BehaviorLocation & ChannelGifCommand<number>;
 export type StudioGifAction = BehaviorLocation & GifCommand<number> & { spriteId: string };
 
 export type StudioMediaAction = BehaviorLocation &
@@ -843,6 +850,7 @@ export type BehaviorStudioAction = BehaviorLocation &
   (
     | StudioTimerAction
     | StudioGifAction
+    | StudioChannelGifAction
     | StudioPanoramaAction
     | StudioMediaAction
     | { kind: 'setDirectToStage'; member: string; enabled: boolean }
@@ -1137,6 +1145,7 @@ type Statement = BehaviorLocation &
       }
     | StudioPlacement<Expression, Expression, Expression>
     | (GifCommand<Expression> & { target: MovieTarget })
+    | ChannelGifCommand<Expression>
     | (PanoramaCommand<Expression, Expression> & { target: MovieTarget })
     | { kind: 'cancelNavigation' }
     | { kind: 'setDirectToStage'; member: string; enabled: Expression }
@@ -3072,9 +3081,20 @@ class Parser {
           ];
           const args = this.actionArguments(kind, event, start);
           line.expect('gif');
-          const target = this.parseMediaTarget(line, event, args.target);
+          const operand = this.parseGifTarget(line, event, args.target);
           line.finish();
-          return { ...where, kind, target };
+          if ('channel' in operand) {
+            const runtimeKind = (
+              {
+                pauseGif: 'pauseChannelGif',
+                resumeGif: 'resumeChannelGif',
+                rewindGif: 'rewindChannelGif',
+              } as const
+            )[kind];
+            this.actionArguments(runtimeKind, event, start);
+            return { ...where, kind: runtimeKind, ...operand };
+          }
+          return { ...where, kind, ...operand };
         }
         if ((start.text === 'play' || start.text === 'resume') && line.peek().text !== 'sound')
           return this.parseScoreNavigation(line, start, event);
@@ -3875,13 +3895,30 @@ class Parser {
     return target;
   }
 
+  private parseGifTarget(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    type: BehaviorParameterType,
+  ): { channel: Expression } | { target: MovieTarget } {
+    line.expect('sprite');
+    const operand = this.parseExpression(line, event, type, 'number');
+    if (operand.type === 'number') {
+      if (operand.kind === 'literal') spriteChannel(operand.value, operand);
+      return { channel: operand };
+    }
+    return { target: this.playbackTarget(operand) };
+  }
+
   private parseMediaTarget(
     line: SourceLine,
     event: BehaviorEvent['kind'],
     type: BehaviorParameterType,
   ): MovieTarget {
     line.expect('sprite');
-    const sprite = this.parseExpression(line, event, type);
+    return this.playbackTarget(this.parseExpression(line, event, type));
+  }
+
+  private playbackTarget(sprite: Expression): MovieTarget {
     return sprite.kind === 'field' && sprite.name === 'event.spriteId'
       ? { ...location(sprite), kind: 'field', type: 'text', name: 'event.spriteId' }
       : this.geometryTarget(sprite, 'Stage sprite');
@@ -3989,13 +4026,19 @@ class Parser {
         const args = this.actionArguments(kind, event, start);
         line.take();
         line.take();
-        const target = this.parseMediaTarget(line, event, args.target);
-        line.expect('to');
         if (kind === 'setGifFrame') {
+          const operand = this.parseGifTarget(line, event, args.target);
+          line.expect('to');
           const frame = this.stageArgument(line, event, args.frame, gifFrame);
           line.finish();
-          return { ...location(start), kind, target, frame };
+          if ('channel' in operand) {
+            this.actionArguments('setChannelGifFrame', event, start);
+            return { ...location(start), kind: 'setChannelGifFrame', ...operand, frame };
+          }
+          return { ...location(start), kind, ...operand, frame };
         }
+        const target = this.parseMediaTarget(line, event, args.target);
+        line.expect('to');
         if (kind === 'setMovieRate') {
           const rate = this.parseAdjustment(line, event, args.rate);
           if (rate.kind === 'literal') movieRate(rate.value, rate);
@@ -6944,6 +6987,22 @@ export function runBehavior(
           const enabled = read(statement.enabled) as boolean;
           directModes!.set(member, enabled);
           actions.push({ ...where, kind: statement.kind, member, enabled });
+          break;
+        }
+        case 'pauseChannelGif':
+        case 'resumeChannelGif':
+        case 'rewindChannelGif':
+        case 'setChannelGifFrame': {
+          // Keep the address until earlier effects from this handler have run.
+          const channel = spriteChannel(read(statement.channel), statement.channel);
+          if (statement.kind === 'setChannelGifFrame')
+            actions.push({
+              ...where,
+              kind: statement.kind,
+              channel,
+              frame: gifFrame(read(statement.frame), statement.frame),
+            });
+          else actions.push({ ...where, kind: statement.kind, channel });
           break;
         }
         case 'pauseGif':

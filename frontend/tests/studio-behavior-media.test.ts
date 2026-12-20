@@ -594,3 +594,40 @@ end`);
   );
   expect(dependencies.sceneIds).toEqual([intro.id, feature.id]);
 });
+
+it('checks GIF trial addresses in order and never resolves an old event to a replacement sprite', () => {
+  const { project, title } = gifFixture('');
+  const placed = 'place sprite 7 from member "Title" at 0, 0 size 4, 4';
+  const spriteId = id();
+  const prior = { spriteId, castId: title.castId, channel: 7 };
+  const trial = (body: string, captured = false) =>
+    evaluateStudioBehaviorTrial({
+      project,
+      scope: 'movie',
+      source: { version: 4, source: 'on moviePointer\n' + body + '\nend' },
+      event: { ...defaultStudioBehaviorTrialEvent('moviePointer'), spriteId, castId: title.castId },
+      ...(captured && { runtimeGifSamples: [prior] }),
+    });
+  const pause = 'pause gif sprite 7';
+  expect(trial(pause)).toMatchObject({ ok: false, stage: 'evaluate', diagnostic: { line: 2 } });
+  expect(trial(pause, true)).toMatchObject({
+    ok: true,
+    effects: [{ kind: 'pauseChannelGif', channel: 7 }],
+  });
+  expect(trial(placed + '\n' + pause)).toMatchObject({ ok: true });
+  expect(trial(placed + '\nset gifFrame of sprite 7 to 1')).toMatchObject({
+    ok: false,
+    stage: 'evaluate',
+    diagnostic: { line: 3 },
+  });
+  expect(trial('remove sprite 7\n' + pause, true)).toMatchObject({
+    ok: false,
+    stage: 'evaluate',
+    diagnostic: { line: 3 },
+  });
+  expect(trial('remove sprite 7\n' + placed + '\n' + pause, true)).toMatchObject({ ok: true });
+  expect(trial(placed + '\npause gif sprite event.spriteId', true)).toMatchObject({ ok: true });
+  expect(
+    trial('remove sprite 7\n' + placed + '\npause gif sprite event.spriteId', true),
+  ).toMatchObject({ ok: false, stage: 'evaluate', diagnostic: { line: 4 } });
+});

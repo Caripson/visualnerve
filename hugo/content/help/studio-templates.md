@@ -324,6 +324,8 @@ Turn two 360° images into a tour. One Cast member holds all the views. Each spr
 
 Studio saves the composed PNG frames, delays and repeat count. The original GIF file is not retained. The same saved frames travel with every placement in the offline Player package.
 
+**Place sprites from code.** To start with a GIF in Cast and an empty Stage, clear **Place on Score** in the import dialog. Open **Cast → New movie script** and use [this two-copy example](/help/visual-nerve-script/#place-an-animated-gif-from-a-movie-script). Each script channel has its own playback position.
+
 ### Use GIF palettes
 
 To change the colors of an animation as it plays, import its palette and then add a [palette change on Score](#change-colors-on-score).
