@@ -125,6 +125,13 @@ Pausa körningen och använd **Preview** på en annan Score-bildruta. Bindningen
 
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
+## Rita en linje mellan tryckpunkten och pekaren
+
+1. Placera två rektanglar på Stage med en lucka emellan. Välj **Window → Layout sets → Movie scripting → Apply layout**.
+2. Spara [exemplet med stödlinjen](../hugo/content/help/visual-nerve-script.md#read-the-pointer-from-another-script) som filmskript. Granska och tillåt källan. Välj **Preview Stage → Play**.
+3. Tryck på A, dra över mellanrummet till B och släpp. Linjen utgår från tryckpunkten på A och försvinner vid uppsläpp. Prova även att dra utanför bilden.
+4. Välj **Pause → Window → Behavior diagnostics**. Välj ett timeranrop från dragningen. Jämför den aktuella positionen med tryckpunkten och kontrollera att A står kvar som ursprung när pekaren når B. Välj **Verify replay**.
+
 ## Stega och spela upp en del av filmen
 
 1. Öppna **Light trails**. Håll ned Skift och dra över linjalen i Score. Välj **Loop selected frames** i **Frame action**, ange 30 som **First frame** och 59 som **Last frame** och bekräfta. Kontrollera att filmen börjar på 30 och går tillbaka till 30 efter 59. **Window → New Score Window** ska visa samma intervall.

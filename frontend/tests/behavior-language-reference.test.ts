@@ -6,6 +6,7 @@ import {
   compilePreviewBehavior,
   compileStudioBehavior,
   createBehaviorInstanceState,
+  initialStudioInputState,
   runBehavior,
   type BehaviorBindings,
   type BehaviorEvent,
@@ -67,6 +68,7 @@ const exampleVersions = {
   'bell-id': 4,
   'child-clock': 4,
   'pointer-release': 4,
+  'pointer-monitor': 4,
   'held-keys': 4,
   'digits-only': 4,
   'lock-fields': 4,
@@ -112,6 +114,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'switch-clock' ||
               id === 'watch-clock' ||
               id === 'child-clock' ||
+              id === 'pointer-monitor' ||
               id === 'draw-on-start' ||
               id === 'shared-beacon' ||
               id === 'draw-wing' ||
@@ -408,6 +411,30 @@ describe('published Visual Nerve Script reference', () => {
       { kind: 'setSpriteAngle', channel: 1, angle: 45 },
       { kind: 'setSpriteVisible', channel: 2, visible: true },
     ]);
+  });
+
+  it('draws the published guide only during a drag inside Stage', () => {
+    const event = defaultStudioBehaviorTrialEvent('timer');
+    if (event.kind !== 'timer') throw Error('Expected timer');
+    const sample = {
+      ...initialStudioInputState(),
+      inside: true,
+      button: 'primary' as const,
+      x: 91,
+      y: 17,
+      clickX: 9,
+      clickY: 4,
+    };
+    const draw = (inputState: typeof sample) =>
+      execute('pointer-monitor', {}, event, { inputState }).actions;
+    expect(draw(sample)).toMatchObject([
+      { kind: 'drawLine', name: 'guide', x: 9, y: 4, x2: 91, y2: 17 },
+    ]);
+    for (const input of [
+      { ...sample, inside: false },
+      { ...sample, x: 9, y: 4 },
+    ])
+      expect(draw(input)).toMatchObject([{ kind: 'eraseDrawing', name: 'guide' }]);
   });
 
   it('draws the panel at movie start and moves the dot after one second', () => {

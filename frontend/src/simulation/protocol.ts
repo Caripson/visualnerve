@@ -1,3 +1,4 @@
+import type { StudioPointerHit } from '../behaviors/input-state';
 import type { StudioKeyData, StudioPointerData } from '../behaviors/language';
 import type { StudioProjectV1 } from '../studio/document';
 import type {
@@ -83,11 +84,12 @@ export type StudioStageActivityIntent = {
   kind: 'stage-activity';
   input: 'pointer' | 'keyboard';
 };
-export type StudioStagePointerIntent = StudioPointerData & {
-  kind: 'stage-pointer';
-  /** Empty on the Stage background. */
-  spriteId: string;
-};
+export type StudioStagePointerIntent = StudioPointerData &
+  StudioPointerHit & {
+    kind: 'stage-pointer';
+    /** Empty on the Stage background. */
+    spriteId: string;
+  };
 export type StudioStageKeyIntent = StudioKeyData & {
   kind: 'stage-key';
   /** Empty for the Stage itself, including global focus cancellation. */

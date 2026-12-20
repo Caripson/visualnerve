@@ -50,7 +50,26 @@ export const studioTimerReaders = {
   timerBindingId: { args: ['text'], result: 'text' },
   timerHandler: { args: ['text'], result: 'text' },
 } as const;
+export const studioInputReaders = {
+  mouseDown: { args: [], result: 'boolean' },
+  mouseUp: { args: [], result: 'boolean' },
+  mouseButton: { args: [], result: 'text' },
+  mouseInside: { args: [], result: 'boolean' },
+  mouseH: { args: [], result: 'number' },
+  mouseV: { args: [], result: 'number' },
+  mouseLoc: { args: [], result: 'point' },
+  mouseSprite: { args: [], result: 'text' },
+  mouseMember: { args: [], result: 'text' },
+  clickOn: { args: [], result: 'text' },
+  clickMember: { args: [], result: 'text' },
+  clickLoc: { args: [], result: 'point' },
+  lastClickTicks: { args: [], result: 'number' },
+  lastRollTicks: { args: [], result: 'number' },
+  lastKeyTicks: { args: [], result: 'number' },
+  lastEventTicks: { args: [], result: 'number' },
+} as const;
 export const studioStateReaders = {
+  ...studioInputReaders,
   ...studioKeyboardReaders,
   ...studioFieldReaders,
   ...studioTimerReaders,

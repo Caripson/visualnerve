@@ -1224,6 +1224,7 @@ type StudioAuthoringCapabilities struct {
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
 	StudioGeometryValues            *bool    `json:"studioGeometryValues,omitempty"`
 	StudioGlobals                   *bool    `json:"studioGlobals,omitempty"`
+	StudioInputState                *bool    `json:"studioInputState,omitempty"`
 	StudioKeyboardEvents            *bool    `json:"studioKeyboardEvents,omitempty"`
 	StudioLifecycle                 *bool    `json:"studioLifecycle,omitempty"`
 	StudioMessageArguments          *bool    `json:"studioMessageArguments,omitempty"`
@@ -1411,10 +1412,13 @@ type StudioBehaviorRunProjection struct {
 	Fields             *StudioFieldSnapshot                                `json:"fields,omitempty"`
 	Globals            *StudioBehaviorProperties                           `json:"globals,omitempty"`
 	Inactivity         *StudioInactivitySnapshot                           `json:"inactivity,omitempty"`
+	InputState         *StudioInputState                                   `json:"inputState,omitempty"`
 	InstanceProperties []StudioBehaviorRunProjectionInstancePropertiesItem `json:"instanceProperties"`
 	KeyTargets         *[]string                                           `json:"keyTargets,omitempty"`
 	Keyboard           *StudioKeyboardState                                `json:"keyboard,omitempty"`
 	MoveableSprites    *[]string                                           `json:"moveableSprites,omitempty"`
+	ObserveKeyActivity *bool                                               `json:"observeKeyActivity,omitempty"`
+	ObservePointer     *bool                                               `json:"observePointer,omitempty"`
 	PointerPhases      *[]StudioPointerPhase                               `json:"pointerPhases,omitempty"`
 	PointerTargets     *[]string                                           `json:"pointerTargets,omitempty"`
 	PuppetChannels     *[]StudioPuppetChannel                              `json:"puppetChannels,omitempty"`
@@ -2018,10 +2022,11 @@ type StudioBehaviorTrialFailure struct {
 	Stage      string                        `json:"stage"`
 }
 
-// StudioBehaviorTrialInput. Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides.
+// StudioBehaviorTrialInput. Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides. For input readers, inputState supplies a complete snapshot independent of the delivery target. Omit it on a captured source to reuse the recorded values.
 type StudioBehaviorTrialInput struct {
 	Event             *StudioBehaviorTrialEvent                           `json:"event,omitempty"`
 	Fields            *StudioFieldState                                   `json:"fields,omitempty"`
+	InputState        *StudioInputState                                   `json:"inputState,omitempty"`
 	Keyboard          *StudioKeyboardState                                `json:"keyboard,omitempty"`
 	ListenerSpriteIDs *StudioMessageListeners                             `json:"listenerSpriteIds,omitempty"`
 	Parameters        *map[string]StudioBehaviorTrialInputParametersValue `json:"parameters,omitempty"`
@@ -2124,6 +2129,7 @@ type StudioBehaviorTrialSuccess struct {
 	Handler           StudioBehaviorTrialLocation                          `json:"handler"`
 	InitialGlobals    *StudioBehaviorProperties                            `json:"initialGlobals,omitempty"`
 	InitialProperties StudioBehaviorProperties                             `json:"initialProperties"`
+	InputState        *StudioInputState                                    `json:"inputState,omitempty"`
 	Keyboard          *StudioKeyboardState                                 `json:"keyboard,omitempty"`
 	ListenerSpriteIDs *StudioMessageListeners                              `json:"listenerSpriteIds,omitempty"`
 	Ok                bool                                                 `json:"ok"`
@@ -2768,6 +2774,23 @@ type StudioInactivitySnapshot struct {
 	DueTick   int64                 `json:"dueTick"`
 	Iteration int64                 `json:"iteration"`
 	PeriodMs  StudioTimerPeriod     `json:"periodMs"`
+}
+
+// StudioInputState. Current observed Stage position, held button and hit IDs, plus the last press position and IDs. Both IDs in a pair are empty together for no hit. Current IDs are empty outside the Stage. clickTick, rollTick and keyTick are absolute run ticks for the last press, movement and keyboard activity, from 0 through the current tick. Zero denotes the start before activity. A trial uses its event tick as the upper bound. There are 3000 ticks per second.
+type StudioInputState struct {
+	Button        string `json:"button"`
+	CastID        string `json:"castId"`
+	ClickCastID   string `json:"clickCastId"`
+	ClickSpriteID string `json:"clickSpriteId"`
+	ClickTick     int64  `json:"clickTick"`
+	ClickX        int64  `json:"clickX"`
+	ClickY        int64  `json:"clickY"`
+	Inside        bool   `json:"inside"`
+	KeyTick       int64  `json:"keyTick"`
+	RollTick      int64  `json:"rollTick"`
+	SpriteID      string `json:"spriteId"`
+	X             int64  `json:"x"`
+	Y             int64  `json:"y"`
 }
 
 type StudioKeyPhase string
@@ -5008,6 +5031,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	Detail            *string                      `json:"detail,omitempty"`
 	Event             StudioBehaviorEvent          `json:"event"`
 	Fields            *StudioFieldState            `json:"fields,omitempty"`
+	InputState        *StudioInputState            `json:"inputState,omitempty"`
 	InstanceID        string                       `json:"instanceId"`
 	Keyboard          *StudioKeyboardState         `json:"keyboard,omitempty"`
 	Line              int64                        `json:"line"`
@@ -6705,12 +6729,14 @@ type StudioRunControlSignal struct {
 	Signal         string `json:"signal"`
 }
 
-// StudioRunControlStagePointer. Live Stage observation. Use a sprite UUID or an empty string for the background. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal.
+// StudioRunControlStagePointer. Live Stage observation. Use a sprite UUID or an empty string for the background. Keep spriteId on the original recipient through a drag. With capabilities.studioInputState, include hitSpriteId and inside together for the actual hit. A background hit uses an empty hitSpriteId with inside true. Outside Stage use an empty hitSpriteId with inside false. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal.
 type StudioRunControlStagePointer struct {
 	Alt         bool               `json:"alt"`
 	Button      string             `json:"button"`
 	CharIndex   *int64             `json:"charIndex,omitempty"`
 	Ctrl        bool               `json:"ctrl"`
+	HitSpriteID *string            `json:"hitSpriteId,omitempty"`
+	Inside      *bool              `json:"inside,omitempty"`
 	Kind        string             `json:"kind"`
 	LineIndex   *int64             `json:"lineIndex,omitempty"`
 	Meta        bool               `json:"meta"`
@@ -8278,12 +8304,14 @@ type StudioRunStateInputsItemIntentStageActivity struct {
 	Kind  string `json:"kind"`
 }
 
-// StudioRunStateInputsItemIntentStagePointer. Live Stage observation. Use a sprite UUID or an empty string for the background. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal.
+// StudioRunStateInputsItemIntentStagePointer. Live Stage observation. Use a sprite UUID or an empty string for the background. Keep spriteId on the original recipient through a drag. With capabilities.studioInputState, include hitSpriteId and inside together for the actual hit. A background hit uses an empty hitSpriteId with inside true. Outside Stage use an empty hitSpriteId with inside false. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal.
 type StudioRunStateInputsItemIntentStagePointer struct {
 	Alt         bool               `json:"alt"`
 	Button      string             `json:"button"`
 	CharIndex   *int64             `json:"charIndex,omitempty"`
 	Ctrl        bool               `json:"ctrl"`
+	HitSpriteID *string            `json:"hitSpriteId,omitempty"`
+	Inside      *bool              `json:"inside,omitempty"`
 	Kind        string             `json:"kind"`
 	LineIndex   *int64             `json:"lineIndex,omitempty"`
 	Meta        bool               `json:"meta"`

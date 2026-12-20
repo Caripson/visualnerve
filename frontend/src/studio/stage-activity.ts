@@ -3,8 +3,10 @@ import type { StudioRunState, StudioStageActivityIntent } from '../simulation/pr
 import { stagePointerHit } from './stage-pointer-hit';
 
 export function studioStageActivityMode(state?: StudioRunState) {
-  if (state?.status === 'running' && !state.preview && !state.behaviorFault)
-    return state.behaviors?.inactivity?.activity;
+  if (state?.status !== 'running' || state.preview || state.behaviorFault) return;
+  const mode = state.behaviors?.inactivity?.activity;
+  if (!state.behaviors?.observeKeyActivity) return mode;
+  return mode && mode !== 'keyboard' ? 'both' : 'keyboard';
 }
 
 function stageTarget({ target, currentTarget }: KeyboardEvent | PointerEvent) {

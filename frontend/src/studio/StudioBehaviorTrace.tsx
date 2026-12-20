@@ -85,6 +85,61 @@ export function KeyboardTraceDetails({
   );
 }
 
+export function InputTraceDetails({
+  inputState,
+  tick,
+  live = false,
+}: {
+  inputState: NonNullable<TraceRow['inputState']>;
+  tick: number;
+  live?: boolean;
+}) {
+  const {
+    inside,
+    x,
+    y,
+    button,
+    spriteId,
+    castId,
+    clickSpriteId,
+    clickCastId,
+    clickX,
+    clickY,
+    clickTick,
+    rollTick,
+    keyTick,
+  } = inputState;
+  return (
+    <details>
+      <summary>
+        {live ? 'Latest input' : 'Input at handler entry'} · ({x}, {y}) px ·{' '}
+        {button === 'none' ? 'Released' : `Held ${button}`}
+      </summary>
+      <div>
+        <small>
+          {!inside
+            ? 'Outside Stage'
+            : spriteId
+              ? `Hit sprite ${spriteId} · Cast ${castId}`
+              : 'Stage background'}
+        </small>
+      </div>
+      <div>
+        <small>
+          {clickTick || clickSpriteId || clickX || clickY
+            ? `Last press at (${clickX}, ${clickY}) px · ${clickSpriteId ? `Sprite ${clickSpriteId} · Cast ${clickCastId}` : 'Stage background'}`
+            : 'No recorded press'}
+        </small>
+      </div>
+      <small>
+        Elapsed ticks · Press {tick - clickTick} · Movement {tick - rollTick} · Key {tick - keyTick}
+        {' · Latest '}
+        {tick - Math.max(clickTick, rollTick, keyTick)}
+      </small>
+    </details>
+  );
+}
+
 export function StageInputDetails({
   event,
   target,
@@ -145,6 +200,7 @@ export function StudioBehaviorTrace({
                 spriteGeometry,
                 spriteHits,
                 keyboard,
+                inputState,
                 fields,
               },
               index,
@@ -169,6 +225,7 @@ export function StudioBehaviorTrace({
                 {event.kind === 'spriteActivated' && <small>Input {event.input}</small>}
                 {'phase' in event && <StageInputDetails event={event} />}
                 {keyboard && <KeyboardTraceDetails keyboard={keyboard} />}
+                {inputState && <InputTraceDetails inputState={inputState} tick={event.tick} />}
                 {fields && <FieldTraceDetails fields={fields} />}
                 {!!spriteHits?.length && <SpriteHitDetails hits={spriteHits} />}
                 {!!spriteGeometry?.length && <GeometryTraceDetails entries={spriteGeometry} />}

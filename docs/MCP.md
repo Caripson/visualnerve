@@ -634,6 +634,8 @@ Check `capabilities.studioSpriteMotion` to [try the Daylight slider](STUDIO_DEV_
 
 When `capabilities.studioPointerEvents` is available, [send and inspect a Stage pointer event](STUDIO_DEV_MCP.md#inspect-a-stage-pointer-event). A live `stage-pointer` observation includes a captured sprite ID or the Stage background, a phase, a button, a device, integer Stage coordinates and four modifier flags. A text hit also carries three indices. The accepted tick links the request to replay and isolated trials.
 
+With `capabilities.studioInputState`, [compare the pointer hit and the press](STUDIO_DEV_MCP.md#compare-the-pointer-hit-and-the-press). While `state.behaviors.observePointer` is true, send `inside` and `hitSpriteId` together when the hit differs from the original `spriteId`. While `observeKeyActivity` is true, `stage-activity` with `input: "keyboard"` updates the key clock without a character. Inspect `state.behaviors.inputState` or use the recorded `inputState` in a captured trial.
+
 With `capabilities.studioTimers`, [inspect a run clock](STUDIO_DEV_MCP.md#inspect-a-run-clock) through `state.behaviors.timers` and `state.behaviors.inactivity`. Try `timer`, `spriteTimer` and `timeOut` through the same handler trial endpoint used for messages. A `stage-activity` control records keyboard or pointer activity for the live run and its replay.
 
 With `capabilities.studioTimerObjects`, try [Launch clock](STUDIO_DEV_MCP.md#inspect-timer-objects) using `studio-launch-clock`. A script can read a timer by name, count down to its next callback and switch handlers. Check `handler`, `instance` and `senderBindingId` for child callbacks. Trace and trial `timers` list schedules in registration order at handler entry. The live list uses deadline order.

@@ -237,6 +237,8 @@ type RuntimeCommand = (
 
 const keyFields = ['phase', 'key', 'code', 'repeat', 'shift', 'ctrl', 'alt', 'meta'] as const;
 const pointerFields = [
+  'hitSpriteId',
+  'inside',
   'phase',
   'button',
   'pointerType',
@@ -367,6 +369,18 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
     case 'stage-pointer': {
       fields(payload, ['kind', 'spriteId', ...pointerFields], 'a Stage pointer event');
       const spriteId = input.spriteId === '' ? '' : entityId(input.spriteId, 'spriteId');
+      if (Object.hasOwn(input, 'inside') || Object.hasOwn(input, 'hitSpriteId')) {
+        if (
+          typeof input.inside !== 'boolean' ||
+          typeof input.hitSpriteId !== 'string' ||
+          (!input.inside && input.hitSpriteId !== '')
+        )
+          throw new StorageError(
+            422,
+            'Supply inside and hitSpriteId together. Use an empty hit outside the Stage.',
+          );
+        if (input.hitSpriteId !== '') entityId(input.hitSpriteId, 'hitSpriteId');
+      }
       if (!isStudioPointerData(input))
         throw new StorageError(
           422,

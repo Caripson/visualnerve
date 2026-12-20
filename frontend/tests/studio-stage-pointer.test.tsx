@@ -52,12 +52,14 @@ function enableCapture(element: Element) {
 
 function Stage({
   listen,
+  observe = false,
   paused = false,
   preview = false,
   session = 'run/0',
   offset = 8,
 }: {
   listen?: Phase[];
+  observe?: boolean;
   paused?: boolean;
   preview?: boolean;
   session?: string | number;
@@ -70,6 +72,7 @@ function Stage({
     behaviors: {
       pointerTargets: [''],
       pointerPhases: listen,
+      observePointer: observe,
       inactivity: { activity: 'both' },
     },
   } as StudioRunState;
@@ -101,8 +104,8 @@ function Stage({
   );
 }
 
-function mount(listen?: Phase[]) {
-  const result = render(<Stage listen={listen} />);
+function mount(listen?: Phase[], observe = false) {
+  const result = render(<Stage listen={listen} observe={observe} />);
   const canvas = screen.getByLabelText('Viewport');
   const one = screen.getByText('One');
   const two = screen.getByText('Two');
@@ -117,6 +120,8 @@ it('retains the pressed owner over other sprites and outside Stage, then release
   underPointer = one;
   fireEvent.pointerDown(one, { ...pointer, shiftKey: true, ctrlKey: true });
   expect(one.setPointerCapture).toHaveBeenCalledWith(7);
+  expect(send.mock.lastCall?.[0]).not.toHaveProperty('hitSpriteId');
+  expect(send.mock.lastCall?.[0]).not.toHaveProperty('inside');
   expect(send.mock.lastCall?.[0]).toMatchObject({
     kind: 'stage-pointer',
     phase: 'down',
@@ -155,6 +160,101 @@ it('retains the pressed owner over other sprites and outside Stage, then release
   expect(activate).toHaveBeenCalledOnce();
   vi.advanceTimersByTime(3000);
   expect(phases().at(-1)).toBe('upOutside');
+});
+
+it('records the actual hit separately from the captured sprite through drag, release and exit', () => {
+  const { one, two, canvas, background } = mount(undefined, true);
+  underPointer = one;
+  fireEvent.pointerDown(one, pointer);
+  underPointer = two;
+  fireEvent.pointerMove(one, { ...pointer, clientX: 104 });
+  fireEvent.pointerUp(one, { ...pointer, clientX: 108 });
+  underPointer = background;
+  fireEvent.pointerOver(background, pointer);
+  underPointer = document.body;
+  fireEvent.pointerLeave(canvas, { ...pointer, clientY: -10 });
+  expect(
+    send.mock.calls.map(([v]) => [v.phase, v.spriteId, v.hitSpriteId, v.inside, v.x, v.y]),
+  ).toEqual([
+    ['enter', 'one', 'one', true, 20, 9],
+    ['down', 'one', 'one', true, 20, 9],
+    ['leave', 'one', 'two', true, 48, 9],
+    ['enter', 'two', 'two', true, 48, 9],
+    ['drag', 'one', 'two', true, 48, 9],
+    ['upOutside', 'one', 'two', true, 50, 9],
+    ['leave', 'two', '', true, 20, 9],
+    ['enter', '', '', true, 20, 9],
+    ['leave', '', '', false, 20, -10],
+  ]);
+});
+
+it('samples the presentation margins only for readers, with no press, controls or workspace movement', () => {
+  const { canvas, rerender } = mount(['move', 'down']);
+  canvas.dataset.stageFrameMode = 'presentation';
+  underPointer = canvas;
+  fireEvent.pointerMove(canvas, pointer);
+  expect(send).not.toHaveBeenCalled();
+  rerender(<Stage listen={['move', 'down']} observe />);
+  fireEvent.pointerDown(canvas, pointer);
+  for (let i = 0; i < 500; ++i) fireEvent.pointerMove(canvas, { ...pointer, clientX: -i });
+  vi.advanceTimersByTime(125);
+  expect(phases()).toEqual(['move']);
+  expect(send.mock.lastCall?.[0]).toMatchObject({
+    spriteId: '',
+    hitSpriteId: '',
+    inside: false,
+    x: -253,
+  });
+  underPointer = screen.getByText('Zoom');
+  fireEvent.pointerMove(underPointer, pointer);
+  vi.advanceTimersByTime(125);
+  underPointer = document.body;
+  fireEvent.pointerMove(underPointer, pointer);
+  vi.advanceTimersByTime(125);
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it('reports release of a removed script sprite without redirecting it to the new occupant', () => {
+  const { one, two, canvas } = mount(['down', 'drag', 'upOutside'], true);
+  two.dataset.runtimeChannel = '7';
+  underPointer = two;
+  fireEvent.pointerDown(two, pointer);
+  two.remove();
+  underPointer = one;
+  fireEvent.pointerMove(canvas, { ...pointer, clientX: 66 });
+  underPointer = document.body;
+  fireEvent.pointerUp(canvas, { ...pointer, clientX: -64 });
+  expect(send.mock.calls.map(([v]) => [v.phase, v.spriteId, v.hitSpriteId, v.inside])).toEqual([
+    ['down', 'two', 'two', true],
+    ['drag', 'two', 'one', true],
+    ['upOutside', 'two', '', false],
+  ]);
+});
+
+it('clears the observed hit when an active capture is cancelled or interrupted by Pause', () => {
+  const listen: Phase[] = ['down', 'drag', 'cancel'];
+  const { one, two, canvas, rerender } = mount(listen, true);
+  underPointer = one;
+  fireEvent.pointerDown(one, pointer);
+  fireEvent.pointerCancel(one, pointer);
+  expect(send.mock.lastCall?.[0]).toMatchObject({
+    phase: 'cancel',
+    spriteId: 'one',
+    hitSpriteId: '',
+    inside: false,
+  });
+  underPointer = two;
+  fireEvent.pointerDown(two, pointer);
+  rerender(<Stage listen={listen} paused observe />);
+  fireEvent.pointerUp(canvas, pointer);
+  rerender(<Stage listen={listen} observe />);
+  expect(phases()).toEqual(['down', 'cancel', 'down', 'cancel']);
+  expect(send.mock.lastCall?.[0]).toMatchObject({
+    phase: 'cancel',
+    spriteId: 'two',
+    hitSpriteId: '',
+    inside: false,
+  });
 });
 
 it('limits fast moves and drags, flushes the latest sample before release and keeps the ordinary click', () => {

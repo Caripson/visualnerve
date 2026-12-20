@@ -439,7 +439,11 @@ export class StudioWorkerRun {
         throw new StorageError(409, 'Play the live Stage before sending pointer input.');
       // A script can hide or replace the pressed sprite before the host receives
       // the new frame. Never retarget that gesture to the next channel occupant.
+      const retired =
+        typeof intent.spriteId === 'string' &&
+        this.behaviors?.retiredPointerTarget(intent.spriteId, intent.phase);
       if (
+        !retired &&
         typeof intent.spriteId === 'string' &&
         isStudioPointerData(intent) &&
         this.behaviors?.runtimeSprites.issued(intent.spriteId) &&
@@ -449,7 +453,13 @@ export class StudioWorkerRun {
       if (
         typeof intent.spriteId !== 'string' ||
         !isStudioPointerData(intent) ||
-        !this.behaviors?.canPointAt(intent.spriteId, (intent.charIndex ?? 0) > 0)
+        (!retired && !this.behaviors?.canPointAt(intent.spriteId, (intent.charIndex ?? 0) > 0)) ||
+        ((intent.inside !== undefined || intent.hitSpriteId !== undefined) &&
+          (typeof intent.inside !== 'boolean' ||
+            typeof intent.hitSpriteId !== 'string' ||
+            (!intent.inside && intent.hitSpriteId !== '') ||
+            (!this.behaviors?.canPointAt(intent.hitSpriteId, false) &&
+              !this.behaviors?.retiredPointerTarget(intent.hitSpriteId, intent.phase))))
       )
         throw new StorageError(
           422,
@@ -485,6 +495,10 @@ export class StudioWorkerRun {
         alt,
         meta,
         ...(charIndex !== undefined && { charIndex, wordIndex, lineIndex }),
+        ...(intent.inside !== undefined && {
+          inside: intent.inside,
+          hitSpriteId: intent.hitSpriteId,
+        }),
       };
     }
     if (intent.kind === 'stage-activity') {
@@ -493,7 +507,8 @@ export class StudioWorkerRun {
         this.previewing ||
         this.pauseAfterExplore !== undefined ||
         (intent.input !== 'pointer' && intent.input !== 'keyboard') ||
-        !this.behaviors?.timers.acceptsActivity(intent.input)
+        (!this.behaviors?.timers.acceptsActivity(intent.input) &&
+          !(intent.input === 'keyboard' && this.behaviors?.observeKeyActivity))
       )
         throw new StorageError(409, 'This Stage input is not currently tracking inactivity.');
     }
@@ -810,8 +825,17 @@ export class StudioWorkerRun {
         break;
       }
     }
+    // A queued press should still execute on resume, without latching
+    // the button if the browser released pointer capture during pause.
+    if (this.behaviors?.observePointer) {
+      for (let i = this.pending.length - 1; i >= 0; i--) {
+        if (this.pending[i].intent.kind !== 'stage-pointer') continue;
+        this.pending[i].pauseRelease = true;
+        break;
+      }
+    }
     this.releaseStageKeys();
-    this.behaviors?.cancelDrag();
+    this.behaviors?.releasePointer();
     this.releasePhysicsForces('pause');
     this.status = 'paused';
   }
@@ -903,7 +927,7 @@ export class StudioWorkerRun {
   private finishPlayback() {
     if (this.terminal || this.behaviorFault) return;
     this.releaseStageKeys();
-    this.behaviors?.cancelDrag();
+    this.behaviors?.releasePointer();
     const fault = this.behaviors?.finalize(this.tick, this.score.snapshot());
     this.behaviors?.timers.stop();
     this.engine.stop();
@@ -1063,6 +1087,9 @@ export class StudioWorkerRun {
     score: StudioScoreSnapshot,
   ) {
     const project = this.capture.project;
+    // Activation is a Score input. A timer or a pointer handler earlier in
+    // this tick must not see the key if activation has not run yet.
+    if (input === 'keyboard') behaviors?.recordKeyActivity(score.tick);
     const effects = behaviors?.activate(spriteId, input, score.tick, score) ?? {
       activated: false,
       scoreIntents: [],
@@ -1382,6 +1409,12 @@ export class StudioWorkerRun {
       )
         this.behaviors?.timers.activity(intent.input === 'touch' ? 'pointer' : intent.input, tick);
       if (
+        intent.kind === 'stage-activity' &&
+        intent.input === 'keyboard' &&
+        this.behaviors?.observeKeyActivity
+      )
+        stageInputs?.push(item);
+      if (
         intent.kind === 'explore-set' ||
         intent.kind === 'physics-command' ||
         intent.kind === 'stage-activity'
@@ -1516,7 +1549,17 @@ export class StudioWorkerRun {
     // All targets use the live placement before this tick's Score transition.
     let stageScore: StudioScoreSnapshot | undefined;
     let processedStageInputs = 0;
-    for (const { intent, cutRevision, fieldModeRevision, releaseFieldKeys } of stageInputs) {
+    for (const {
+      intent,
+      cutRevision,
+      fieldModeRevision,
+      releaseFieldKeys,
+      pauseRelease,
+    } of stageInputs) {
+      if (intent.kind === 'stage-activity') {
+        behaviors?.recordKeyActivity(tick);
+        continue;
+      }
       if (
         (intent.kind !== 'stage-pointer' &&
           intent.kind !== 'stage-key' &&
@@ -1540,6 +1583,7 @@ export class StudioWorkerRun {
           : intent.kind === 'stage-field'
             ? behaviors.deliverField(intent, tick, stageScore, cutRevision)
             : behaviors.deliverKey(intent, tick, stageScore);
+      if (pauseRelease && intent.kind === 'stage-pointer') behaviors.releasePointer();
       if (effects.fault) {
         this.keepAppliedInputs(journalStart, 0, tracksDowns, processedStageInputs);
         this.halt(effects.fault.message, effects.fault);
@@ -1628,6 +1672,7 @@ export class StudioWorkerRun {
 
   private halt(message: string, behaviorFault?: StudioBehaviorFault) {
     this.releaseStageKeys();
+    this.behaviors?.releasePointer();
     this.behaviorFault = behaviorFault;
     this.status = behaviorFault ? 'paused' : 'failed';
     this.message = message;

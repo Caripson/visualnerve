@@ -248,6 +248,20 @@ For example, offsets 2 and 5 in `abcdefg` select `cde`. A replacement inherits t
 
 A trial supplies `fields` with `focus` and an array of `values`. Each sample contains a unique `spriteId`, `text`, `start` and `end`. The optional boolean `editable` gives the effective value for this sprite. For compatibility with older trials, an omitted trial value means `true`. Optional `style` and `runs` carry the explicit base character attributes and inline styles. The trial rejects invalid selection offsets and reports a missing sample if the handler reads an unknown field. A captured trace stores the values actually read. [Digits-only filter](../hugo/content/help/visual-nerve-script.md#validate-an-editable-field) · [Control timing](STUDIO_DEV_CONTRACT.md#editable-stage-fields)
 
+### Read Stage input from any VNS 4 handler
+
+The worker holds the last delivered Stage observation for the run. A reachable pointer reader enables samples even when no pointer handler is attached. `lastKeyTicks()` alone enables keyboard activity without requesting key text. `lastEventTicks()` enables both categories. The worker applies observations in input order after timers due at the same tick. A handler sees one sample throughout its execution, including calls to child methods. A trace captures it on the first read.
+
+| State | Calls | Meaning |
+|---|---|---|
+| Position | `mouseLoc()`, `mouseH()`, `mouseV()`, `mouseInside()` | A point, its whole Stage pixel coordinates and whether the last observation hit the picture. |
+| Held button | `mouseDown()`, `mouseUp()`, `mouseButton()` | Complementary booleans and one of `primary`, `middle`, `secondary` or `none`. Cancellation and pause release the button. |
+| Current hit | `mouseSprite()`, `mouseMember()` | Sprite and Cast IDs under the pointer. Both are empty on a background hit or outside the picture. |
+| Last press | `clickLoc()`, `clickOn()`, `clickMember()` | Point, sprite ID and Cast ID from the last down. Releasing over another sprite preserves these values. |
+| Elapsed time | `lastClickTicks()`, `lastRollTicks()`, `lastKeyTicks()`, `lastEventTicks()` | Ticks since a press, movement, non-repeat key down or the most recent of the three. Before the first occurrence, count from run start. Divide by 50 for Director ticks or by 3,000 for seconds. `lastKey()` still returns text. |
+
+The initial points are (0, 0), IDs empty, pointer outside and button up. Hold advances the clocks. Pause freezes time. Reset clears the sample. Replay reads the recorded input, including a drag's actual hit independently of the recipient. For the wire format and trial bounds see [Stage pointer input](STUDIO_DEV_CONTRACT.md#stage-pointer-input). Try the [drag guide](../hugo/content/help/visual-nerve-script.md#read-the-pointer-from-another-script).
+
 ### Stage pointer handlers
 
 When creating a Behavior, choose the **Starter event** below the untouched code template or type the handler directly. In **Inspector**, attach this example to a text sprite. A press on a word sends its one-based word number to Score. Presses outside the text and other phases can continue to a Cast, frame or movie handler.

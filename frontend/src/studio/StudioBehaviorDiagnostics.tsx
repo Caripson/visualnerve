@@ -2,19 +2,21 @@ import { Plus, X } from 'lucide-react';
 import { initialFieldValue } from '../behaviors/field-text';
 import { editTextRunsForChange } from '../behaviors/text-runs';
 import { timerRemainingMs } from '../behaviors/timer-objects';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
 import { BehaviorSourceCode } from '../behaviors/BehaviorSource';
 import { studioScriptClosure, studioScriptKind } from '../behaviors/studio-scripts';
 import type { BehaviorDefinition } from '../behaviors/document';
 import {
   compileStudioBehavior,
+  defaultStudioInputState,
   isStudioSpriteId,
   type BehaviorParameterType,
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
   type StudioMessagePayload,
   type StudioFieldState,
+  type StudioInputState,
   type StudioSpriteHit,
 } from '../behaviors/language';
 import {
@@ -30,6 +32,7 @@ import type { StudioSimulationView } from '../simulation/service';
 import {
   defaultStudioBehaviorTrialEvent,
   evaluateStudioBehaviorTrial,
+  parseStudioBehaviorTrialEvent,
   studioBehaviorEventScope,
   studioBehaviorTracePointsToSender,
   studioBehaviorTraceTrialSeed,
@@ -47,6 +50,7 @@ import {
   FieldTraceDetails,
   StageInputDetails,
   KeyboardTraceDetails,
+  InputTraceDetails,
 } from './StudioBehaviorTrace';
 import {
   matchingStudioCastTargets,
@@ -139,6 +143,21 @@ const fieldOptions: Partial<Record<string, readonly string[]>> = {
   pointerType: studioPointerTypes,
   button: studioPointerButtons,
 };
+const inputLabels: Record<keyof StudioInputState, string> = {
+  x: 'Pointer X (px)',
+  y: 'Pointer Y (px)',
+  inside: 'Inside Stage',
+  button: 'Held button',
+  spriteId: 'Hit sprite ID',
+  castId: 'Hit Cast member ID',
+  clickX: 'Press X (px)',
+  clickY: 'Press Y (px)',
+  clickSpriteId: 'Pressed sprite ID',
+  clickCastId: 'Pressed Cast member ID',
+  clickTick: 'Last press tick',
+  rollTick: 'Last movement tick',
+  keyTick: 'Last key tick',
+};
 
 function traceTarget(
   event: BehaviorStudioEvent,
@@ -179,12 +198,14 @@ function ValueField({
   value,
   onChange,
   options,
+  list,
 }: {
   label: string;
   type: TrialValueType;
   value: string;
   onChange: (raw: string) => void;
   options?: readonly string[];
+  list?: string;
 }) {
   const choices = options ?? (type === 'boolean' ? ['true', 'false'] : undefined);
   return (
@@ -200,6 +221,7 @@ function ValueField({
       ) : (
         <input
           type={type}
+          list={list}
           step={type === 'number' ? 'any' : undefined}
           value={value}
           onChange={(event) => onChange(event.currentTarget.value)}
@@ -212,6 +234,12 @@ function ValueField({
 function trialValue(value: string, type: TrialValueType) {
   if (type === 'boolean' && value) return value === 'true';
   return type === 'number' && value.trim() ? Number(value) : value;
+}
+
+function trialField<T extends string>(name: T, initial: unknown, edit?: string) {
+  const type: TrialValueType =
+    typeof initial === 'number' ? 'number' : typeof initial === 'boolean' ? 'boolean' : 'text';
+  return { name, type, value: edit ?? String(initial ?? '') };
 }
 
 function trialParameterType(type: BehaviorParameterType): TrialValueType {
@@ -620,6 +648,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               spriteGeometry: result.spriteGeometry,
               spriteHits: result.spriteHits,
               keyboard: result.keyboard,
+              inputState: result.inputState,
               fields: result.fields,
               timers: result.timers,
             },
@@ -672,6 +701,8 @@ function HandlerTrial({
   const [listenerEdits, setListenerEdits] = useState<string>();
   const [fieldEdits, setFieldEdits] = useState<StudioFieldState>();
   const [timerEdits, setTimerEdits] = useState<StudioTimerSnapshot[]>();
+  const [inputEdits, setInputEdits] = useState<Partial<Record<keyof StudioInputState, string>>>({});
+  const spriteList = useId();
   const [keyboardEdits, setKeyboardEdits] = useState<
     Partial<Record<'heldCodes' | 'lastKey' | 'lastCode', string>>
   >({});
@@ -726,12 +757,44 @@ function HandlerTrial({
     ...initialEvent,
   })
     .filter(([name]) => name !== 'kind' && name !== 'payload' && name !== 'args')
-    .map(([name, value]): { name: string; type: TrialValueType; value: string } => ({
-      name,
-      type: typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean' : 'text',
-      value: eventEdits[name] ?? String(value ?? ''),
-    }));
+    .map(([name, value]) => trialField(name, value, eventEdits[name]));
   const message = initialEvent && 'message' in initialEvent ? initialEvent : undefined;
+  const eventValues = Object.fromEntries(
+    eventFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
+  );
+  if (eventValues.handler === kind && initialEvent && !('handler' in initialEvent))
+    delete eventValues.handler;
+  const capturedInput = fromCapture?.event.kind === kind ? fromCapture?.inputState : undefined;
+  // Saved trials follow event edits until an observation is explicitly overridden.
+  const sample =
+    initialEvent && program?.usesInputState && !capturedInput
+      ? parseStudioBehaviorTrialEvent({ ...initialEvent, ...eventValues }, scope)
+      : undefined;
+  const inputState =
+    capturedInput ??
+    (sample && initialEvent
+      ? defaultStudioInputState(sample.ok ? sample.event : initialEvent)
+      : undefined);
+  const inputFields =
+    inputState &&
+    (Object.keys(inputLabels) as (keyof StudioInputState)[]).map((name) =>
+      trialField(name, inputState[name], inputEdits[name]),
+    );
+  const editInput = (name: keyof StudioInputState, value: string) => {
+    const edits = { ...inputEdits, [name]: value };
+    if (name === 'inside' && value === 'false') {
+      edits.spriteId = '';
+      edits.castId = '';
+    }
+    if (name === 'spriteId' || name === 'clickSpriteId') {
+      const sprite = project?.sprites.find(({ id }) => id === value);
+      if (sprite || !value)
+        edits[name === 'spriteId' ? 'castId' : 'clickCastId'] = sprite?.castId ?? '';
+      if (name === 'spriteId' && value) edits.inside = 'true';
+    }
+    setInputEdits(edits);
+    setResult(undefined);
+  };
   const initialArgs = message?.args ?? (message?.payload ? [message.payload] : []);
   const argumentValues =
     argumentEdits ?? initialArgs.map(({ type, value }) => ({ type, value: String(value) }));
@@ -830,6 +893,7 @@ function HandlerTrial({
     setHitEdits(undefined);
     setGeometryEdits({});
     setKeyboardEdits({});
+    setInputEdits({});
     setFieldEdits(undefined);
     setTimerEdits(undefined);
     setResult(undefined);
@@ -841,11 +905,6 @@ function HandlerTrial({
       onSubmit={(event) => {
         event.preventDefault();
         if (!source || !kind || !program) return;
-        const values = Object.fromEntries(
-          eventFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
-        );
-        if (values.handler === kind && initialEvent && !('handler' in initialEvent))
-          delete values.handler;
         const args = message
           ? argumentValues.map(({ type, value }) => ({
               type,
@@ -870,7 +929,7 @@ function HandlerTrial({
             scope,
             event: {
               kind,
-              ...values,
+              ...eventValues,
               ...(args.length === 1 && { payload: args[0] }),
               ...(args.length > 1 && { args }),
             },
@@ -878,6 +937,11 @@ function HandlerTrial({
             fields,
             timers,
             timerBindingId: fromCapture?.timerBindingId,
+            inputState:
+              inputFields &&
+              Object.fromEntries(
+                inputFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
+              ),
             keyboard: keyboardFields && {
               ...keyboardFields,
               heldCodes: keyboardFields.heldCodes.split(/[\s,]+/).filter(Boolean),
@@ -973,6 +1037,7 @@ function HandlerTrial({
             onChange={(event) => {
               setHandlerKind(event.currentTarget.value as BehaviorStudioEvent['kind']);
               setKeyboardEdits({});
+              setInputEdits({});
               setFieldEdits(undefined);
               setTimerEdits(undefined);
               setEventEdits({});
@@ -1163,6 +1228,37 @@ function HandlerTrial({
             setResult(undefined);
           }}
         />
+      )}
+      {inputFields && (
+        <details>
+          <summary>Input at handler entry</summary>
+          <fieldset>
+            <legend>Stage pointer and input times</legend>
+            <small>
+              The pointer can move away from the pressed sprite. Leave both hit IDs empty on the
+              background or outside Stage. Enter each input time between zero and the event tick.
+              Studio runs at 3,000 ticks per second.
+            </small>
+            <datalist id={spriteList}>
+              {project?.sprites.map(({ id, name }) => (
+                <option key={id} value={id} label={name} />
+              ))}
+            </datalist>
+            <div className="studio-diagnostics-fields">
+              {inputFields.map(({ name, value, type }) => (
+                <ValueField
+                  key={name}
+                  label={inputLabels[name]}
+                  type={type}
+                  value={value}
+                  options={name === 'button' ? studioPointerButtons : undefined}
+                  list={name === 'spriteId' || name === 'clickSpriteId' ? spriteList : undefined}
+                  onChange={(raw) => editInput(name, raw)}
+                />
+              ))}
+            </div>
+          </fieldset>
+        </details>
       )}
       {keyboardFields && (
         <fieldset>
@@ -1453,6 +1549,13 @@ export function StudioBehaviorDiagnostics({
           </p>
         )}
         {capture && <PointerCapture capture={capture} />}
+        {capture?.state?.behaviors?.inputState && (
+          <InputTraceDetails
+            inputState={capture.state.behaviors.inputState}
+            tick={capture.state.tick}
+            live
+          />
+        )}
         {capture && <KeyboardCapture capture={capture} />}
         {inspection && (
           <section className="studio-diagnostics-source" aria-label="Captured Behavior source">
@@ -1604,6 +1707,9 @@ export function StudioBehaviorDiagnostics({
                         <StageInputDetails event={event} target={entry.inputTarget} />
                       )}
                       {row.keyboard && <KeyboardTraceDetails keyboard={row.keyboard} />}
+                      {row.inputState && (
+                        <InputTraceDetails inputState={row.inputState} tick={event.tick} />
+                      )}
                       {row.fields && <FieldTraceDetails fields={row.fields} />}
                       {row.timers && <small>Timers at handler entry · {row.timers.length}</small>}
                       {'instance' in event && event.instance && (

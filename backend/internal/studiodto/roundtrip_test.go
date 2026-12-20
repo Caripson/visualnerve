@@ -517,6 +517,20 @@ func TestStudioPointerRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"pointerTargets":[""],"pointerPhases":["upOutside","drag"]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioInputStateRoundTrip(t *testing.T) {
+	const sprite = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const hit = `"9e41b120-1832-4414-9a5d-fad0392e844e"`
+	const drag = `{"kind":"stage-pointer","spriteId":` + sprite + `,"phase":"drag","pointerType":"mouse","button":"primary","x":34,"y":0,"shift":false,"ctrl":false,"alt":false,"meta":false,`
+	roundTrip(t, []byte(drag+`"hitSpriteId":`+hit+`,"inside":true}`), &StudioRunControl{})
+	roundTrip(t, []byte(drag+`"hitSpriteId":"","inside":false}`), &StudioRunControl{})
+	const state = `"inputState":{"inside":true,"x":34,"y":0,"button":"primary","spriteId":` + hit + `,"castId":"blue","clickSpriteId":` + sprite + `,"clickCastId":"red","clickX":-4,"clickY":5,"clickTick":12,"rollTick":60,"keyTick":0}`
+	const event = `{"kind":"framePrepared","sceneId":"stage","frame":0,"arrivalOrdinal":1,"tick":60}`
+	const row = `{"instanceId":` + sprite + `,"definitionId":"probe","name":"Probe","event":` + event + `,"outcome":"handled","line":2,"column":1,` + state + `}`
+	roundTrip(t, []byte(`{"source":{"kind":"saved","baseVersion":7,"definitionId":"probe","scope":"frame"},"event":`+event+`,`+state+`}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},`+state+`,"initialProperties":{},"properties":{},"effects":[],"handler":{"line":2,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[`+row+`],"observePointer":true,"observeKeyActivity":true,`+state+`}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioSpriteMotionRoundTrip(t *testing.T) {
 	const sprite = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const track = `"9e41b120-1832-4414-9a5d-fad0392e844e"`

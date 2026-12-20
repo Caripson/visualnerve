@@ -1,3 +1,9 @@
+import {
+  initialStudioInputState,
+  sampleStudioPointer,
+  type StudioInputState,
+  type StudioPointerHit,
+} from '../behaviors/input-state';
 import { RuntimeBitmaps, type RuntimeBitmap } from './runtime-bitmaps';
 import { RuntimeVectors, type RuntimeVector } from './runtime-vectors';
 import { RuntimeSprites, runtimeTransform, type RuntimeSprite } from './runtime-sprites';
@@ -439,6 +445,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   detail?: string;
   listenerSpriteIds?: readonly string[];
   timers?: readonly StudioTimerSnapshot[];
+  inputState?: StudioInputState;
   spriteGeometry?: (StudioSpriteGeometry & { spriteId: string })[];
   spriteHits?: StudioSpriteHit[];
   keyboard?: StudioKeyboardState;
@@ -512,6 +519,9 @@ export interface StudioBehaviorSnapshot {
   inactivity?: StudioInactivitySnapshot;
   /** An empty ID admits the Stage background and every known placement. */
   pointerTargets?: string[];
+  observePointer?: boolean;
+  observeKeyActivity?: boolean;
+  inputState?: StudioInputState;
   pointerPhases?: StudioPointerPhase[];
   /** Exact focus targets. An empty ID enables the Stage itself. */
   keyTargets?: string[];
@@ -573,6 +583,9 @@ export class StudioBehaviorRuntime {
   private readonly moviePointers: ActiveBinding[] = [];
   private readonly pointerTargets = new Set<string>();
   private readonly pointerPhases = new Set<StudioPointerPhase>();
+  readonly observePointer: boolean = false;
+  readonly observeKeyActivity: boolean = false;
+  private inputState?: StudioInputState;
   private readonly primaryKeys: ActiveBinding[] = [];
   private readonly spriteKeys = new Map<string, ActiveBinding[]>();
   private readonly castKeys = new Map<string, ActiveBinding[]>();
@@ -766,6 +779,8 @@ export class StudioBehaviorRuntime {
             break;
         }
       }
+      if (program.usesPointer) this.observePointer = true;
+      if (program.usesKeyActivity) this.observeKeyActivity = true;
       for (const phase of studioPointerPhasesForProgram(program)) this.pointerPhases.add(phase);
       if (program.properties?.length) this.propertyBindings.push(active);
     }
@@ -809,7 +824,26 @@ export class StudioBehaviorRuntime {
       }
     }
     if (this.keyTargets.size) this.keyboard = { heldCodes: [], lastKey: '', lastCode: '' };
-    if (this.primaryPointers.length || this.moviePointers.length || this.framePointers.size)
+    if (this.observePointer || this.observeKeyActivity) this.inputState = initialStudioInputState();
+    if (this.observePointer) {
+      for (const phase of [
+        'down',
+        'up',
+        'upOutside',
+        'enter',
+        'leave',
+        'move',
+        'drag',
+        'cancel',
+      ] as const)
+        this.pointerPhases.add(phase);
+    }
+    if (
+      this.observePointer ||
+      this.primaryPointers.length ||
+      this.moviePointers.length ||
+      this.framePointers.size
+    )
       this.pointerTargets.add('');
     else if (this.spritePointers.size || this.castPointers.size) {
       for (const { id, castId } of project.sprites)
@@ -1012,6 +1046,9 @@ export class StudioBehaviorRuntime {
         keyboard: structuredClone(this.keyboard),
       }),
       ...this.pointerSnapshot(opening),
+      ...(this.observePointer && { observePointer: true }),
+      ...(this.observeKeyActivity && { observeKeyActivity: true }),
+      ...(this.inputState && { inputState: { ...this.inputState } }),
       ...this.timers.snapshot(),
       ...(spriteHighlights?.length ? { spriteHighlights: structuredClone(spriteHighlights) } : {}),
       ...(this.globals && { globals: structuredClone(this.globals) }),
@@ -1279,6 +1316,32 @@ export class StudioBehaviorRuntime {
 
   canActivate(spriteId: string): boolean {
     return this.activations.has(spriteId);
+  }
+
+  // A disappearing script channel must not steal a release or transfer a
+  // captured press to its next occupant. It can still update the run's pointer.
+  retiredPointerTarget(spriteId: string, phase: StudioPointerPhase) {
+    return (
+      this.observePointer &&
+      this.runtimeSprites.issued(spriteId) &&
+      !this.runtimeSprites.get(spriteId)?.visible &&
+      (phase === 'drag' ||
+        phase === 'up' ||
+        phase === 'upOutside' ||
+        phase === 'leave' ||
+        phase === 'cancel')
+    );
+  }
+
+  releasePointer() {
+    this.cancelDrag();
+    if (this.inputState && this.inputState.button !== 'none')
+      this.inputState = { ...this.inputState, button: 'none' };
+  }
+
+  recordKeyActivity(tick: number) {
+    if (this.observeKeyActivity && this.inputState)
+      this.inputState = { ...this.inputState, keyTick: tick };
   }
 
   canPointAt(spriteId: string, textHit: boolean) {
@@ -1798,6 +1861,7 @@ export class StudioBehaviorRuntime {
     // still take effect if the focused sprite left the Stage before delivery.
     const held = new Set(this.keyboard.heldCodes);
     if (phase === 'down') {
+      if (!repeat) this.recordKeyActivity(tick);
       held.add(code);
       this.keyboard = { heldCodes: [...held], lastKey: key, lastCode: code };
     } else if (phase === 'up') {
@@ -1844,7 +1908,7 @@ export class StudioBehaviorRuntime {
   }
 
   deliverPointer(
-    input: StudioPointerData & { spriteId: string },
+    input: StudioPointerData & StudioPointerHit & { spriteId: string },
     tick: number,
     score: StudioScoreSnapshot,
   ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
@@ -1864,6 +1928,16 @@ export class StudioBehaviorRuntime {
       lineIndex = 0,
     } = input;
     const placement = this.stagePlacement(spriteId, tick, score);
+    if (this.observePointer && this.inputState) {
+      const hit = input.hitSpriteId ?? spriteId;
+      // Press ownership drives delivery. The actual hit may be a different
+      // placement, including another member of a Cast sequence.
+      const under = hit === spriteId ? placement : this.stagePlacement(hit, tick, score);
+      const member = hit && this.canPointAt(hit, false) ? (under?.castId ?? '') : '';
+      this.inputState = sampleStudioPointer(this.inputState, input, tick, member);
+      // The letterbox is observable but isn't the Stage background.
+      if (input.inside === false && phase === 'move' && !spriteId) return { signals: [] };
+    }
     if (!placement || !this.canPointAt(spriteId, charIndex > 0)) return { signals: [] };
     const { sceneId, frame, castId } = placement;
     this.dragPointer(input, placement.spanId);
@@ -2120,6 +2194,7 @@ export class StudioBehaviorRuntime {
       const identity = { instanceId: entry.binding.id, definitionId, name };
       let listenerSpriteIds: readonly string[] | undefined;
       let timers: readonly StudioTimerSnapshot[] | undefined;
+      let inputState: StudioInputState | undefined;
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
       let spriteHits: StudioBehaviorTrace['spriteHits'];
       const child = studioInstanceCallback(entry.program, event)?.definition;
@@ -2145,6 +2220,7 @@ export class StudioBehaviorRuntime {
           ...identity,
           ...(listenerSpriteIds && { listenerSpriteIds }),
           ...(timers && { timers }),
+          ...(inputState && { inputState }),
           ...(spriteGeometry && { spriteGeometry }),
           ...(spriteHits && { spriteHits }),
           ...(keyboard && { keyboard }),
@@ -2191,6 +2267,10 @@ export class StudioBehaviorRuntime {
         globalDeclarations: this.globalDeclarations,
         timers: () => (timers ??= this.timers.registered()),
         timerBindingId: identity.instanceId,
+        inputState: this.inputState,
+        onReadInputState: (sample) => {
+          inputState = sample;
+        },
         keyboard,
         fields: fieldState,
         onReadFieldFocus: captureFields,

@@ -471,6 +471,17 @@ func TestStudioRuntimeBitmapsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioInputStateMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioInputState", "state.behaviors.inputState", "observeKeyActivity",
+		"hitSpriteId and inside together", "mouseSprite()", "clickOn()", "lastEventTicks()",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing input state guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioRuntimeSpritesMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioRuntimeSprites", "studio-pinwheels (Pinwheels)", "state.behaviors.runtimeSprites",

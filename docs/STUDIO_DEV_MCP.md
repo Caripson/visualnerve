@@ -890,6 +890,29 @@ A 409 can also indicate a [journal reservation](STUDIO_DEV_CONTRACT.md#stage-poi
 
 For explicit trials include `sceneId`, `frame`, `arrivalOrdinal`, `tick`, the four IDs (`spriteId`, `castId`, `spanId`, `bodyId`) and all pointer fields. Use empty strings for inapplicable IDs and zeros for all three text indices when the pointer missed text. [Event order, positions and text hits](STUDIO_DEV_CONTRACT.md#stage-pointer-input)
 
+### Compare the pointer hit and the press
+
+Check `capabilities.studioInputState`. Place two rectangles A and B on Stage. Attach the following Behavior to A, review it and enable it. Start playback with **Hold Score**.
+
+```text
+property hit as text = ""
+property eventAge as number = 0
+on spritePointer
+  if event.phase == "upOutside" then
+    set hit to mouseSprite()
+    set eventAge to lastEventTicks()
+    if mouseUp() and clickOn() == event.spriteId and mouseInside() then
+      set opacity of sprite to 79
+    end if
+  end if
+end
+```
+
+1. Check that `state.behaviors.observePointer` and `observeKeyActivity` are true. Use the [pointer control](#inspect-a-stage-pointer-event) above with A's UUID as `spriteId`. Send `down` at A, then `drag` at B. Keep `button: "primary"` and A as the recipient throughout. Add `"inside":true` and `"hitSpriteId":"<B UUID>"` to the drag.
+2. Send `{"kind":"stage-activity","input":"keyboard"}` to the same controls endpoint. Then repeat the drag control with phase `upOutside`. Use a fresh operation ID for each observation.
+3. Pause. Inspect the handled release row in `state.behaviors.trace`. Its `event.spriteId` and `inputState.clickSpriteId` identify A. Its `inputState.spriteId` identifies B. The held button is now `none`. The three absolute ticks in `inputState` match the accepted press, drag and keyboard ticks. The script's `eventAge` is the release tick minus the keyboard tick.
+4. [Try the captured row](#try-a-studio-behavior-handler) to reproduce the opacity change on A. Then send the same trial with a copy of the row's entire `inputState` beside `source`. Change `inside` to false and set `spriteId` and `castId` in that copy to empty strings. The trial now returns an empty `hit` and no opacity effect. It leaves the original press, recorded inputs and live Stage intact.
+
 ### Inspect a run clock
 
 1. Check `capabilities.studioTimers`. Attach the [movie and sprite scripts](../hugo/content/help/visual-nerve-script.md#dim-a-sprite-after-a-delay). Set the movie binding's `parameters.artwork` to the captured sprite UUID. Review and enable the scripts in Studio.

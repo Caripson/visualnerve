@@ -5,15 +5,18 @@ import {
   createBehaviorBudget,
   createBehaviorGlobalState,
   createBehaviorInstanceState,
+  defaultStudioInputState,
   isBehaviorMessageName,
   isStudioMessageArguments,
   isStudioMessageListenerList,
   isStudioMessagePayload,
   isStudioKeyData,
   isStudioKeyboardState,
+  isStudioInputState,
   isStudioFieldState,
   type StudioFieldState,
   type StudioKeyboardState,
+  type StudioInputState,
   isStudioPointerData,
   isStudioSpriteGeometry,
   isStudioSpriteHit,
@@ -64,6 +67,7 @@ export interface StudioBehaviorTrialInput {
   spriteGeometry?: unknown;
   spriteHits?: unknown;
   keyboard?: unknown;
+  inputState?: unknown;
   fields?: unknown;
   timers?: unknown;
   /** Private to a captured trial. Fresh trials start timers as "trial". */
@@ -81,6 +85,7 @@ export interface StudioBehaviorTrialSeed {
   spriteGeometry?: readonly TrialSpriteGeometry[];
   spriteHits?: readonly StudioSpriteHit[];
   keyboard?: StudioKeyboardState;
+  inputState?: StudioInputState;
   fields?: StudioFieldState;
   timers?: readonly StudioTimerSnapshot[];
   timerBindingId?: string;
@@ -115,6 +120,7 @@ export function studioBehaviorTraceTrialSeed(
     ...(row.spriteGeometry && { spriteGeometry: row.spriteGeometry }),
     ...(row.spriteHits && { spriteHits: row.spriteHits }),
     ...(row.keyboard && { keyboard: row.keyboard }),
+    ...(row.inputState && { inputState: row.inputState }),
     ...(row.fields && { fields: row.fields }),
     ...(row.timers && { timers: row.timers }),
     timerBindingId: row.instanceId,
@@ -130,6 +136,7 @@ export type StudioBehaviorTrialResult =
       spriteGeometry?: readonly TrialSpriteGeometry[];
       spriteHits?: readonly StudioSpriteHit[];
       keyboard?: StudioKeyboardState;
+      inputState?: StudioInputState;
       fields?: StudioFieldState;
       timers?: readonly StudioTimerSnapshot[];
       propagation?: StudioMessagePropagation;
@@ -776,6 +783,17 @@ export function parseStudioBehaviorTrialEvent(
   }
 }
 
+function trialInputState(input: unknown, event: BehaviorStudioEvent, usesInputState: boolean) {
+  if (input === undefined && !usesInputState) return;
+  const state = input === undefined ? defaultStudioInputState(event) : input;
+  if (!isStudioInputState(state, event.tick))
+    throw new TrialInputError(
+      'inputState',
+      'Use whole Stage coordinates, a held button, paired sprite and Cast IDs and timestamps from zero through the event tick. Leave both hit IDs empty outside the Stage.',
+    );
+  return { ...state };
+}
+
 function trialKeyboard(
   input: unknown,
   event: BehaviorStudioEvent,
@@ -862,6 +880,7 @@ export function evaluateStudioBehaviorTrial(
   let geometry: Map<string, TrialSpriteGeometry>;
   let hits: Map<string, StudioSpriteHit>;
   let keyboard: StudioKeyboardState | undefined;
+  let inputState: StudioInputState | undefined;
   let fields: StudioFieldState | undefined;
   let timers: StudioTimerSnapshot[] | undefined;
   const child = studioInstanceCallback(program, event)?.definition;
@@ -870,6 +889,11 @@ export function evaluateStudioBehaviorTrial(
     listeners = listenerList(input.listenerSpriteIds);
     geometry = readSpriteGeometry(input.spriteGeometry);
     hits = readSpriteHits(input.spriteHits);
+    inputState = trialInputState(
+      input.inputState,
+      event,
+      !!(program.usesInputState || child?.usesPointer || child?.usesKeyActivity),
+    );
     timers = readTimers(input.timers);
     if (input.fields !== undefined) {
       if (!isStudioFieldState(input.fields))
@@ -907,6 +931,7 @@ export function evaluateStudioBehaviorTrial(
     globalDeclarations: program.globals,
     spriteMessageListeners: () => listeners,
     keyboard,
+    inputState,
     fields,
     timers,
     timerBindingId: input.timerBindingId,
@@ -929,6 +954,7 @@ export function evaluateStudioBehaviorTrial(
     parameters: resolved.bindings,
     ...(result.listenerSpriteIds && { listenerSpriteIds: result.listenerSpriteIds }),
     ...(keyboard && { keyboard }),
+    ...(inputState && { inputState }),
     ...(fields && { fields }),
     ...(timers && { timers }),
     ...(observedGeometry.size > 0 && { spriteGeometry: [...observedGeometry.values()] }),

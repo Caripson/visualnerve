@@ -628,3 +628,54 @@ it('preserves the final release slot across a long series of repeats, fresh pres
   expect(run.state().behaviorFault).toBeUndefined();
   verify();
 }, 15000);
+
+it('distinguishes elapsed key time from the last text, ignoring repeats and releases', () => {
+  const { run, send, verify } = start(
+    fixture({
+      script: `global route as text = ""
+on movieKey
+  set route to concat(route,concat(lastKey(),asText(lastKeyTicks())))
+end`,
+    }),
+  );
+  run.advance(2);
+  expect(run.state().behaviors?.pointerTargets).toBeUndefined();
+  send(key());
+  run.advance(5);
+  send(key('A', { repeat: true }));
+  run.advance(8);
+  send(key('A', { phase: 'up' }));
+  run.advance(9);
+  expect(run.state().behaviors).toMatchObject({
+    globals: { route: 'a0a3a6' },
+    inputState: { keyTick: 3 },
+  });
+  verify();
+});
+
+it('observes keyboard activation at Score delivery, after timers due at the same tick', () => {
+  const capture = fixture({
+    sprite: [''],
+    script: `global route as text = ""
+on movieStarted
+  start timer "first" after 1 ms
+end
+on timer
+  set route to asText(lastKeyTicks())
+end`,
+  });
+  capture.behaviorSources[0].source = `global route as text = ""
+on spriteActivated
+  set route to concat(route,asText(lastKeyTicks()))
+end`;
+  const { run, send, verify } = start(capture);
+  run.advance(2);
+  send({ kind: 'sprite-activate', spriteId: actor, input: 'keyboard' });
+  run.advance(3);
+  expect(run.state().behaviors).toMatchObject({
+    globals: { route: '30' },
+    inputState: { keyTick: 3 },
+  });
+  expect(run.state().behaviors?.keyboard).toBeUndefined();
+  verify();
+});

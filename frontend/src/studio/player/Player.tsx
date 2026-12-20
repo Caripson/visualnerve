@@ -156,6 +156,7 @@ function PlayerSession({
     !!live?.behaviors?.drawings?.length ||
     !!live?.behaviors?.runtimeSprites?.length ||
     !!live?.behaviors?.inactivity ||
+    !!live?.behaviors?.observeKeyActivity ||
     !!live?.behaviors?.pointerTargets?.length ||
     !!live?.behaviors?.keyTargets?.length;
   const score = live?.score;

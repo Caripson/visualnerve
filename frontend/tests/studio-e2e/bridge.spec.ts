@@ -444,14 +444,16 @@ end`;
     const sprite = page.locator(`.studio-stage-viewport [data-sprite-id="${spriteId}"]`);
     await expect(sprite).toHaveAttribute('data-stage-pointer-sprite', 'true');
     const box = (await sprite.boundingBox())!;
-    const eventAt = (fraction: number) =>
-      page.mouse.move(box.x + box.width * fraction, box.y + box.height / 2);
-    await eventAt(0.5);
+    // A scaled Stage can span several Stage pixels per integer client pixel.
+    const clientX = Math.round(box.x + box.width / 2);
+    const clientY = Math.round(box.y + box.height / 2);
+    const { transform } = project.sprites.find(({ id }) => id === spriteId)!;
+    await page.mouse.move(clientX, clientY);
     await expect(sprite).toHaveCSS('opacity', '0.88');
     await expect(sprite).toHaveCSS('opacity', '0.87');
     await page.mouse.down();
     await expect(sprite).toHaveCSS('opacity', '0.6');
-    await eventAt(1.75);
+    await page.mouse.move(Math.round(box.x + box.width * 1.75), clientY);
     await expect(sprite).toHaveCSS('opacity', '0.3');
     await page.mouse.up();
     await expect(sprite).toHaveCSS('opacity', '0.99');
@@ -490,8 +492,8 @@ end`;
     expect(intents[phases.indexOf('down')]).toMatchObject({
       pointerType: 'mouse',
       button: 'primary',
-      x: 61,
-      y: 45,
+      x: Math.round(transform.xPx + ((clientX - box.x) * transform.widthPx) / box.width),
+      y: Math.round(transform.yPx + ((clientY - box.y) * transform.heightPx) / box.height),
       spriteId,
     });
     expect(state.inputs.at(-1)).toMatchObject({
@@ -556,6 +558,199 @@ end`;
     expect(replay.state?.behaviors).toEqual(state.behaviors);
     await rest(controls, 'POST', { kind: 'reset' });
     expect((await mcp<Run>(run)).state?.inputs).toEqual([]);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP keep pointer hits, click origins and input clocks distinct during Score Hold', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, decorativeId } = fixture;
+  const project = getStudioProject(graph)!;
+  const cast = (id: string) => project.sprites.find(({ id: key }) => id === key)!.castId;
+  fixture.definition.source = `property hit as text = ""
+property clickAge as number = 0
+property rollAge as number = 0
+property keyAge as number = 0
+property eventAge as number = 0
+on spritePointer
+  if event.phase == "drag" and mouseDown() and mouseInside() and mouseSprite() != event.spriteId then
+    set opacity of sprite to 47
+  end if
+  if event.phase == "upOutside" then
+    set hit to mouseSprite()
+    set clickAge to lastClickTicks()
+    set rollAge to lastRollTicks()
+    set keyAge to lastKeyTicks()
+    set eventAge to lastEventTicks()
+    if mouseUp() and clickOn() == event.spriteId and mouseInside() then
+      set opacity of sprite to 79
+    end if
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const original = await mcp<StudioDocument>(path);
+    expect(original.capabilities.studioInputState).toBe(true);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: original.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const current = async () => (await rest<Run>(run)).state?.behaviors;
+    await mcp(controls, 'POST', { kind: 'hold' });
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect.poll(current).toMatchObject({
+      observePointer: true,
+      observeKeyActivity: true,
+      inputState: { button: 'none', clickTick: 0, keyTick: 0 },
+    });
+    const down = {
+      kind: 'stage-pointer',
+      spriteId,
+      phase: 'down',
+      pointerType: 'pen',
+      button: 'primary',
+      x: 61,
+      y: 45,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+    };
+    for (const invalid of [
+      { hitSpriteId: spriteId },
+      { inside: true },
+      { inside: false, hitSpriteId: spriteId },
+      { inside: true, hitSpriteId: randomUUID() },
+    ]) {
+      await rest(controls, 'POST', { ...down, ...invalid }, 422);
+    }
+    const press = await mcp<Run>(controls, 'POST', {
+      ...down,
+      inside: true,
+      hitSpriteId: spriteId,
+    });
+    const clickTick = press.acceptedActivationTick!;
+    expect(clickTick).toBeGreaterThan(0);
+    await expect.poll(current).toMatchObject({
+      inputState: {
+        button: 'primary',
+        clickX: 61,
+        clickY: 45,
+        clickTick,
+        clickSpriteId: spriteId,
+        clickCastId: cast(spriteId),
+      },
+    });
+    const drag = { ...down, phase: 'drag', y: 119, hitSpriteId: decorativeId, inside: true };
+    const moved = await rest<Run>(controls, 'POST', drag);
+    const rollTick = moved.acceptedActivationTick!;
+    await expect.poll(current).toMatchObject({
+      inputState: {
+        button: 'primary',
+        spriteId: decorativeId,
+        castId: cast(decorativeId),
+        clickSpriteId: spriteId,
+        rollTick,
+      },
+      spriteOpacity: [{ spriteId, percent: 47 }],
+    });
+    const keyboard = { kind: 'stage-activity', input: 'keyboard' };
+    const key = await mcp<Run>(controls, 'POST', keyboard);
+    const keyTick = key.acceptedActivationTick!;
+    await expect.poll(current).toMatchObject({ inputState: { keyTick } });
+    const release = { ...drag, phase: 'upOutside' };
+    const up = await mcp<Run>(controls, 'POST', release);
+    const tick = up.acceptedActivationTick!;
+    await expect.poll(current).toMatchObject({
+      inputState: { button: 'none', spriteId: decorativeId },
+      spriteOpacity: [{ spriteId, percent: 79 }],
+    });
+    await rest(controls, 'POST', { kind: 'pause' });
+    const paused = await mcp<Run>(run);
+    const state = paused.state!;
+    const view = state.behaviors!;
+    expect(state.score.held).toBe(true);
+    expect(view.keyboard).toBeUndefined();
+    expect(state.inputs.slice(-3).map(({ tick, intent }) => ({ tick, intent }))).toEqual([
+      { tick: rollTick, intent: drag },
+      { tick: keyTick, intent: keyboard },
+      { tick, intent: release },
+    ]);
+    const index = view.trace.findIndex(
+      ({ event, outcome }) =>
+        event.kind === 'spritePointer' && event.phase === 'upOutside' && outcome === 'handled',
+    );
+    const observed = {
+      x: 61,
+      y: 119,
+      inside: true,
+      button: 'none',
+      spriteId: decorativeId,
+      castId: cast(decorativeId),
+      clickX: 61,
+      clickY: 45,
+      clickSpriteId: spriteId,
+      clickCastId: cast(spriteId),
+      clickTick,
+      rollTick,
+      keyTick,
+    };
+    expect(view.inputState).toEqual(observed);
+    expect(view.trace[index]).toMatchObject({
+      event: { spriteId, castId: cast(spriteId), tick },
+      inputState: observed,
+    });
+    expect(view.trace[index].event).not.toHaveProperty('hitSpriteId');
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex: index,
+    };
+    const trials = path + '/behavior-trials';
+    expect(await mcp(trials, 'POST', { source })).toMatchObject({
+      result: {
+        ok: true,
+        inputState: observed,
+        properties: {
+          hit: decorativeId,
+          clickAge: tick - clickTick,
+          rollAge: tick - rollTick,
+          keyAge: tick - keyTick,
+          eventAge: tick - keyTick,
+        },
+        effects: [{ kind: 'setSpriteOpacity', spriteId, percent: 79 }],
+      },
+    });
+    const outside = { ...observed, inside: false, spriteId: '', castId: '' };
+    expect(await rest(trials, 'POST', { source, inputState: outside })).toMatchObject({
+      result: { ok: true, inputState: outside, properties: { hit: '' }, effects: [] },
+    });
+    expect(
+      await rest(trials, 'POST', { source, inputState: { ...observed, keyTick: tick + 1 } }),
+    ).toMatchObject({ result: { ok: false, stage: 'parameters', path: 'inputState' } });
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.state?.behaviors).toEqual(view);
   } finally {
     await request.dispose();
   }

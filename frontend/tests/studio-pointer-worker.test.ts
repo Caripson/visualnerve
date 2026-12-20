@@ -253,6 +253,10 @@ it('allows live Stage input only and rejects malformed pointer or text-hit data 
     { shift: 'false' },
     { meta: null },
     { spriteId: 'unknown' },
+    { inside: true },
+    { hitSpriteId: target },
+    { inside: false, hitSpriteId: target },
+    { inside: true, hitSpriteId: 'unknown' },
     { spriteId: null },
     { wordIndex: 0 },
     { ...hit, lineIndex: 0 },
@@ -615,6 +619,151 @@ it('shares the per-tick handler limit across pointer peers and multiple deliveri
     instanceId: 'listener-127',
     event: { kind: 'spritePointer', phase: 'leave' },
     message: expect.stringMatching(/256 Behavior handlers/),
+  });
+  verify();
+});
+
+it('reads independent run clocks from a timer through Hold without requesting key text', () => {
+  const capture = fixture({ movie: [''] });
+  capture.behaviorSources[0].source = `global clickAge as number = 0
+global rollAge as number = 0
+global keyAge as number = 0
+global eventAge as number = 0
+global hit as text = ""
+global origin as text = ""
+on startMovie
+  start timer "inspect" every 10 ms
+end
+on timer
+  set clickAge to lastClickTicks()
+  set rollAge to lastRollTicks()
+  set keyAge to lastKeyTicks()
+  set eventAge to lastEventTicks()
+  set hit to mouseMember()
+  set origin to clickMember()
+end`;
+  const { run, send, history, verify } = start(capture);
+  history.apply(run, { kind: 'studio-input', intent: { kind: 'hold' } });
+  run.advance(0);
+  expect(run.state().behaviors?.keyboard).toBeUndefined();
+  expect(run.state().behaviors?.keyTargets).toBeUndefined();
+  expect(send()).toBe(1);
+  run.advance(10);
+  send(pointer({ phase: 'drag', x: 82, inside: true, hitSpriteId: shape }));
+  run.advance(14);
+  history.apply(run, {
+    kind: 'studio-input',
+    intent: { kind: 'stage-activity', input: 'keyboard' },
+  });
+  run.advance(20);
+  send(pointer({ phase: 'upOutside', x: 82, inside: true, hitSpriteId: shape }));
+  run.advance(30);
+  expect(run.state().score.held).toBe(true);
+  expect(run.state().behaviors).toMatchObject({
+    globals: { clickAge: 29, rollAge: 19, keyAge: 15, eventAge: 15, hit: 'box', origin: 'label' },
+    inputState: {
+      x: 82,
+      y: 15,
+      clickX: -10,
+      clickY: 15,
+      spriteId: shape,
+      clickSpriteId: target,
+      button: 'none',
+    },
+  });
+  send(pointer({ phase: 'move', x: 100, button: 'none', spriteId: '' }));
+  run.advance(60);
+  expect(run.state().behaviors?.globals).toMatchObject({
+    clickAge: 59,
+    rollAge: 29,
+    keyAge: 45,
+    eventAge: 29,
+    hit: '',
+    origin: 'label',
+  });
+  verify();
+  run.reset();
+  expect(run.state().behaviors?.inputState).toMatchObject({
+    inside: false,
+    button: 'none',
+    clickSpriteId: '',
+    clickTick: 0,
+    rollTick: 0,
+    keyTick: 0,
+  });
+});
+
+it('samples a queued press once on resume, without latching its button or delivering a letterbox move', () => {
+  const capture = fixture({ movie: ['set route to concat(route,mouseButton())'] });
+  const { run, send, history, verify } = start(capture);
+  run.advance(0);
+  send();
+  history.apply(run, { kind: 'studio-pause' });
+  history.apply(run, { kind: 'studio-play' });
+  run.advance(1);
+  expect(run.state().behaviors).toMatchObject({
+    globals: { route: 'secondary' },
+    inputState: { button: 'none', clickSpriteId: target },
+  });
+  send(
+    pointer({
+      spriteId: '',
+      phase: 'move',
+      button: 'none',
+      inside: false,
+      hitSpriteId: '',
+      x: -50,
+    }),
+  );
+  run.advance(2);
+  expect(run.state().behaviors).toMatchObject({
+    globals: { route: 'secondary' },
+    inputState: { inside: false, x: -50, clickSpriteId: target },
+  });
+  verify();
+});
+
+it('releases the button when the pressed runtime sprite was removed, without targeting the next occupant', () => {
+  const capture = fixture({
+    movie: [
+      `set route to concat(route,mouseButton())
+  if event.phase == "down" then
+    remove sprite 1
+    place sprite 1 from member "Label" at 0,0 size 30,40
+  end if`,
+    ],
+  });
+  capture.behaviorSources[0].source += `
+on startMovie
+  place sprite 1 from member "Box" at 0,0 size 30,40
+end`;
+  const { run, send, verify } = start(capture);
+  run.advance(0);
+  const old = run.state().behaviors!.runtimeSprites![0].spriteId;
+  send(pointer({ spriteId: old }));
+  run.advance(1);
+  const next = run.state().behaviors!.runtimeSprites![0].spriteId;
+  expect(old).not.toEqual(next);
+  // The host can still be showing the previous frame at release.
+  send(pointer({ spriteId: old, phase: 'up', inside: true, hitSpriteId: old }));
+  run.advance(2);
+  expect(run.state().behaviors?.inputState).toMatchObject({
+    button: 'none',
+    spriteId: '',
+    castId: '',
+    clickSpriteId: old,
+  });
+  send(pointer({ spriteId: old, phase: 'upOutside', inside: true, hitSpriteId: next }));
+  run.advance(3);
+  expect(run.state().behaviors).toMatchObject({
+    globals: { route: 'secondary' },
+    inputState: {
+      button: 'none',
+      clickSpriteId: old,
+      clickCastId: 'box',
+      spriteId: next,
+      castId: 'label',
+    },
   });
   verify();
 });

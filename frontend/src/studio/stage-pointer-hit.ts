@@ -6,7 +6,7 @@ import type { SpriteQuad } from './document';
 /** Use the rendered sprite as the hit area, including Matte, transform, z order
  * and the Stage frame's CSS clip. During pointer capture the dispatched target
  * is the capture owner, so callers use elementFromPoint for the underlying hit. */
-export function stagePointerHit(target: Element | null): HTMLElement | undefined {
+export function stagePointerSurface(target: Element | null): HTMLElement | 'letterbox' | undefined {
   if (
     !target ||
     target.closest(
@@ -19,8 +19,13 @@ export function stagePointerHit(target: Element | null): HTMLElement | undefined
   const canvas = target.closest<HTMLElement>('[data-stage-pointer-background]');
   if (!canvas) return;
   if (canvas.dataset.stageFrameMode === 'presentation' && !target.closest('[data-stage-frame]'))
-    return;
+    return 'letterbox';
   return canvas;
+}
+
+export function stagePointerHit(target: Element | null): HTMLElement | undefined {
+  const surface = stagePointerSurface(target);
+  return surface === 'letterbox' ? undefined : surface;
 }
 
 /** Only send indices, never the text itself. A transparent activation button may

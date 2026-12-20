@@ -803,6 +803,43 @@ func TestStudioPointerContract(t *testing.T) {
 	}
 }
 
+func TestStudioInputStateContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	flags := schemas["StudioAuthoringCapabilities"].(object)
+	if props("StudioAuthoringCapabilities")["studioInputState"].(object)["type"] != "boolean" ||
+		slices.Contains(flags["required"].([]any), any("studioInputState")) {
+		t.Fatal("Expected optional Stage input reader capability")
+	}
+	projection := props("StudioBehaviorRunProjection")
+	for _, key := range []string{"observePointer", "observeKeyActivity"} {
+		if projection[key].(object)["type"] != "boolean" {
+			t.Fatalf("Missing observation flag %s", key)
+		}
+	}
+	trace := projection["trace"].(object)["items"].(object)["properties"].(object)
+	for _, fields := range []object{projection, trace, props("StudioBehaviorTrialInput"), props("StudioBehaviorTrialSuccess")} {
+		if fields["inputState"].(object)["$ref"] != "#/components/schemas/StudioInputState" {
+			t.Fatal("Runtime, traces and trials must share one input state")
+		}
+	}
+	state := schemas["StudioInputState"].(object)
+	fields := props("StudioInputState")
+	if state["additionalProperties"] != false || len(fields) != 13 || len(state["required"].([]any)) != len(fields) {
+		t.Fatal("Input state must include every observation")
+	}
+	for _, key := range []string{"x", "y", "clickX", "clickY"} {
+		if fields[key].(object)["minimum"] != float64(-1000000) || fields[key].(object)["maximum"] != float64(1000000) {
+			t.Fatalf("Expected signed Stage coordinate %s", key)
+		}
+	}
+	for _, key := range []string{"clickTick", "rollTick", "keyTick"} {
+		if fields[key].(object)["minimum"] != float64(0) {
+			t.Fatalf("Expected non-negative tick %s", key)
+		}
+	}
+}
+
 func TestStudioSpriteTransformContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
@@ -1640,6 +1677,9 @@ func TestStudioActivationContractSeparatesRequestAndJournal(t *testing.T) {
 	pointer := findActivation(controls, "stage-pointer")
 	pointerIntent := findActivation(properties(inputs)["intent"].(map[string]any), "stage-pointer")
 	if !reflect.DeepEqual(pointer, pointerIntent) || pointer["additionalProperties"] != false ||
+		!reflect.DeepEqual(properties(pointer)["hitSpriteId"], properties(pointer)["spriteId"]) ||
+		properties(pointer)["inside"].(object)["type"] != "boolean" ||
+		len(pointer["oneOf"].([]any)) != 3 ||
 		!reflect.DeepEqual(pointer["required"], []any{"kind", "spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}) ||
 		properties(pointer)["x"].(object)["minimum"] != float64(-1000000) {
 		t.Fatal("Pointer controls and journal must preserve phase, signed coordinates and modifiers", pointer)

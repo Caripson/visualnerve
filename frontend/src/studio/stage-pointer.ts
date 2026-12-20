@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import type { StudioRunState, StudioStagePointerIntent } from '../simulation/protocol';
-import { stagePointerHit, stagePointerTextHit } from './stage-pointer-hit';
+import { stagePointerHit, stagePointerSurface, stagePointerTextHit } from './stage-pointer-hit';
 import type { StudioStageCoordinates } from './StudioStageViewport';
 
 type Phase = StudioStagePointerIntent['phase'];
@@ -13,6 +13,7 @@ export type StagePointerRoute = {
   targets: ReadonlySet<string>;
   moveable?: ReadonlySet<string>;
   phases?: ReadonlySet<Phase>;
+  observePointer?: boolean;
   send: (intent: StudioStagePointerIntent) => void;
 };
 
@@ -37,6 +38,7 @@ export function studioStagePointers(
     session,
     targets: new Set(targets),
     phases: phases && new Set(phases),
+    observePointer: state.behaviors?.observePointer,
     send,
     ...(moveable?.length && { moveable: new Set(moveable) }),
   };
@@ -108,15 +110,27 @@ function observePointers(
   ): StudioStagePointerIntent | undefined {
     const { route, coordinates } = current();
     if (!route || !listens(phase)) return;
-    if (target.hasAttribute('data-runtime-channel') && !canvas.contains(target)) return;
+    if (
+      !route.observePointer &&
+      target.hasAttribute('data-runtime-channel') &&
+      !canvas.contains(target)
+    )
+      return;
     const spriteId = target.dataset.spriteId ?? '';
     if (!route.targets.has('') && !route.targets.has(spriteId)) return;
     const point = coordinates({ x: event.clientX, y: event.clientY });
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+    // Capture keeps the event addressed to its original owner. Readers see
+    // the current hit, including an empty Stage or a release outside it.
+    const observed = phase === 'cancel' ? undefined : phase === 'doubleClick' ? target : hover;
     return {
       kind: 'stage-pointer',
       phase,
       spriteId,
+      ...(route.observePointer && {
+        hitSpriteId: observed?.dataset.spriteId ?? '',
+        inside: !!observed,
+      }),
       pointerType: phase === 'doubleClick' && lastClickType ? lastClickType : typeOfPointer(event),
       button,
       x: stagePixel(point.x),
@@ -139,9 +153,14 @@ function observePointers(
     if (intent) current().route?.send(intent);
   }
 
-  function hit(event: MouseEvent) {
+  function surface(event: MouseEvent) {
     const target = doc.elementFromPoint(event.clientX, event.clientY);
-    return canvas.contains(target) ? stagePointerHit(target) : undefined;
+    return canvas.contains(target) ? stagePointerSurface(target) : undefined;
+  }
+
+  function hit(event: MouseEvent) {
+    const target = surface(event);
+    return target === 'letterbox' ? undefined : target;
   }
 
   function checkWithin() {
@@ -161,8 +180,9 @@ function observePointers(
     if (target === hover) return;
     view.clearTimeout(within);
     within = undefined;
-    if (hover) send('leave', hover, event, press?.button);
+    const previous = hover;
     hover = target;
+    if (previous) send('leave', previous, event, press?.button);
     if (!hover) return;
     send('enter', hover, event, press?.button);
     if (listens('within')) within = view.setTimeout(checkWithin, withinMs);
@@ -175,9 +195,11 @@ function observePointers(
     pending = undefined;
     if (!event) return;
     lastMove = view.performance.now();
-    changeHover(hit(event), event);
+    const target = surface(event);
+    changeHover(target === 'letterbox' ? undefined : target, event);
     if (press) send('drag', press.target, event, press.button);
     else if (hover) send('move', hover, event);
+    else if (target === 'letterbox' && current().route?.observePointer) send('move', canvas, event);
   }
 
   function move(event: PointerEvent) {

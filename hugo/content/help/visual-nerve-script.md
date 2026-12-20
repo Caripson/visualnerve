@@ -897,6 +897,37 @@ Pointer scripts observe live playback, including Score holds. A paused or scrubb
 
 After 3,840 recorded inputs, Studio and Player stop recording motion and `within` events. A notice appears on Stage. You can still click and release. At 4,032 inputs, only release and cancellation events remain available to pointer scripts. At 4,064, the last 32 slots are reserved for other controls. Choose **Reset** to start a new recording.
 
+### Read the pointer from another script
+
+A frame, movie or timer can read the last Stage sample even if neither sprite has a pointer handler. To try it, put two sprites on Stage and attach the following movie script in **Code**. Review and allow the saved source. Choose **Preview Stage → Play**. Press on the first sprite, drag to the second and release. A line joins the original press to the moving pointer until you release the button or leave the picture.
+
+<!-- vn-script: pointer-monitor v4 -->
+```text
+on startMovie
+  start timer "guide" every 40 ms
+end
+
+on timer
+  if mouseInside() and mouseDown() and mouseLoc() != clickLoc() then
+    draw line "guide" from locH(clickLoc()), locV(clickLoc()) to mouseH(), mouseV() width 3 color "#f79034"
+  else
+    erase drawing "guide"
+  end if
+end
+```
+
+| What you want to know | VNS 4 |
+|---|---|
+| Where is the pointer? | `mouseLoc()` returns a point. `mouseH()` and `mouseV()` give its x and y in whole Stage pixels. Check `mouseInside()` before drawing. |
+| Is the button held? | `mouseDown()` and `mouseUp()` return opposite booleans. `mouseButton()` gives `primary`, `middle`, `secondary` or `none`. |
+| What is under the pointer? | `mouseSprite()` and `mouseMember()` give the sprite and Cast IDs from the latest hit. Both are empty on the background and outside the picture. |
+| Where did this press start? | `clickLoc()`, `clickOn()` and `clickMember()` keep the position, sprite ID and Cast ID of the last press, even after release. Pressing the background clears both IDs. |
+| How long since input? | `lastClickTicks()` measures time since a press, `lastRollTicks()` since pointer motion and `lastKeyTicks()` since a fresh key down on Stage. `lastEventTicks()` measures time since the most recent of those three. |
+
+A drag from A to B can still deliver `upOutside` to A. In that handler `event.spriteId` and `clickOn()` identify A while `mouseSprite()` identifies B. The sample stays fixed during a handler. Before the first input, both points are (0, 0), the IDs are empty and the button is up. Reading elapsed key time alone records the input category. Use `lastKey()` when you need the actual text.
+
+Each clock starts at zero when the run starts. Divide by 3,000 for seconds or by 50 for Director ticks (60 per second). A key repeat or release leaves the key clock alone. **Hold** keeps time running, **Pause** freezes time and releases the button, and **Reset** clears the sample. In **Behavior diagnostics**, select a recorded handler that reads input to inspect its sample or change a copy for a trial.
+
 ### Use the keyboard on Stage
 
 Draw a rectangle and attach this script to its sprite. Review and allow the saved source. Choose **Preview Stage** and **Play**. Click the rectangle or use **Tab** to focus it. Hold **A** and **B**, then release **A**. The rectangle stays at 80% opacity until you release **B**.

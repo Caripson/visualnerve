@@ -15,6 +15,7 @@ import {
   studioGeometryReaders,
   isStudioSpriteHitReader,
   studioStateReaders,
+  studioInputReaders,
   studioTimerReaders,
   studioFieldReaders,
   isStudioFieldText,
@@ -47,6 +48,18 @@ import {
   readTimer,
   type StudioTimerSnapshot,
 } from './timer-objects';
+import {
+  defaultStudioInputState,
+  isStudioInputState,
+  readStudioInput,
+  type StudioInputState,
+} from './input-state';
+export {
+  defaultStudioInputState,
+  initialStudioInputState,
+  isStudioInputState,
+  type StudioInputState,
+} from './input-state';
 import { readSelectionStyle, selectionAttributes } from './field-text';
 import {
   isStudioTextOffset as isStudioFieldOffset,
@@ -719,6 +732,8 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   vector?: (operation: StudioVectorOperation) => number | boolean | StudioPoint | void;
   keyboard?: StudioKeyboardState;
   timers?: readonly StudioTimerSnapshot[] | (() => readonly StudioTimerSnapshot[]);
+  inputState?: StudioInputState;
+  onReadInputState?: (state: StudioInputState) => void;
   timerBindingId?: string;
   fields?: StudioFieldState;
   onReadField?: (spriteId: string) => void;
@@ -767,6 +782,7 @@ type Expression =
       vector?: keyof typeof studioVectorReaders;
       keyboard?: true;
       timer?: keyof typeof studioTimerReaders;
+      input?: keyof typeof studioInputReaders;
       field?: true;
     });
 type StudioBindingTarget = BehaviorLocation & { kind: 'parameter'; type: 'text'; name: string };
@@ -783,9 +799,11 @@ interface StudioFunction {
   body: readonly Statement[];
   usesKeyboard?: true;
   usesFields?: true;
+  usesPointer?: true;
+  usesKeyActivity?: true;
 }
 type StateReader = StudioFunction | BehaviorEvent['kind'];
-type ReaderFlag = 'usesKeyboard' | 'usesFields';
+type ReaderFlag = 'usesKeyboard' | 'usesFields' | 'usesPointer' | 'usesKeyActivity';
 
 type Operator = BehaviorComparison;
 
@@ -986,6 +1004,9 @@ export interface BehaviorProgram {
   readonly usesBitmaps?: true;
   readonly usesVectors?: true;
   readonly usesTimers?: true;
+  readonly usesInputState?: true;
+  readonly usesPointer?: true;
+  readonly usesKeyActivity?: true;
   readonly usesKeyboard?: true;
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesFields?: true;
@@ -1413,6 +1434,8 @@ class Parser {
   private usesTimers = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
+  private readonly pointerReaders = new Set<StateReader>();
+  private readonly keyActivityReaders = new Set<StateReader>();
   private readonly localCallers = new Map<string, Set<StateReader>>();
   private readonly parameters = new Map<string, BehaviorParameter>();
   private readonly properties = new Map<string, BehaviorProperty>();
@@ -1537,6 +1560,8 @@ class Parser {
     );
     const keyboardReaderEvents = this.readerEvents(this.keyboardReaders, 'usesKeyboard');
     const fieldReaderEvents = this.readerEvents(this.fieldReaders, 'usesFields');
+    const pointer = this.readerEvents(this.pointerReaders, 'usesPointer').length > 0;
+    const keyActivity = this.readerEvents(this.keyActivityReaders, 'usesKeyActivity').length > 0;
     return {
       version: this.contract.version,
       ...(this.scriptKind && { scriptKind: this.scriptKind }),
@@ -1546,6 +1571,9 @@ class Parser {
         keyboardReaderEvents,
       }),
       ...(fieldReaderEvents.length && { usesFields: true as const, fieldReaderEvents }),
+      ...((pointer || keyActivity) && { usesInputState: true as const }),
+      ...(pointer && { usesPointer: true as const }),
+      ...(keyActivity && { usesKeyActivity: true as const }),
       ...(this.spriteGeometryParameters.size && {
         spriteGeometryParameters: [...this.spriteGeometryParameters],
       }),
@@ -1951,6 +1979,8 @@ class Parser {
         this.keyboardReaders.add(event);
       if (!this.fieldReaders.has(event) && invokesReader(owner, method, args, 'usesFields'))
         this.fieldReaders.add(event);
+      if (invokesReader(owner, method, args, 'usesPointer')) this.pointerReaders.add(event);
+      if (invokesReader(owner, method, args, 'usesKeyActivity')) this.keyActivityReaders.add(event);
     }
     return {
       ...location(start),
@@ -2201,6 +2231,20 @@ class Parser {
             const receiver = this.imports.get(alias.text);
             if (alias.kind !== 'word' || receiver?.program.scriptKind !== 'parent')
               fail('binding', alias, 'Expected a declared parent instance.');
+            // A second script can switch this timer to any compatible method.
+            // Observe only the input categories reachable by a child callback.
+            for (
+              let owner: MethodOwner | undefined = receiver;
+              owner;
+              owner = baseOf(owner.program)
+            ) {
+              for (const fn of owner.program.functions ?? []) {
+                if (fn.args.length && (fn.args.length !== 1 || fn.args[0].type !== 'text'))
+                  continue;
+                if (fn.usesPointer) this.pointerReaders.add(event);
+                if (fn.usesKeyActivity) this.keyActivityReaders.add(event);
+              }
+            }
             instance = alias.text;
           } else {
             line.expect('sprite');
@@ -3346,6 +3390,8 @@ class Parser {
       if (imported) {
         if (definition.usesKeyboard) this.keyboardReaders.add(caller);
         if (definition.usesFields) this.fieldReaders.add(caller);
+        if (definition.usesPointer) this.pointerReaders.add(caller);
+        if (definition.usesKeyActivity) this.keyActivityReaders.add(caller);
       } else {
         const callers = this.localCallers.get(token.text) ?? new Set<StateReader>();
         callers.add(caller);
@@ -3360,6 +3406,13 @@ class Parser {
         signature.args.some((type, i) => type !== args[i].type)
       )
         fail('type', token, `Expected ${name}(${signature.args.join(', ')}).`);
+      if (Object.hasOwn(studioInputReaders, name)) {
+        const input = name as keyof typeof studioInputReaders;
+        if (input !== 'lastKeyTicks') this.pointerReaders.add(caller);
+        if (input === 'lastKeyTicks' || input === 'lastEventTicks')
+          this.keyActivityReaders.add(caller);
+        return { ...location(token), kind: 'call', input, type: signature.result, name, args };
+      }
       if (Object.hasOwn(studioTimerReaders, name)) {
         const timer = name as keyof typeof studioTimerReaders;
         if (args[0]?.kind === 'literal') {
@@ -4577,8 +4630,20 @@ export function runBehavior(
     }
   }
 
+  let observedInput: StudioInputState | undefined;
   function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     chargeCall(expression);
+    if (expression.input) {
+      if (!('tick' in event)) fail('context', expression, 'Input reads need a Studio clock.');
+      if (!observedInput) {
+        const sample = options.inputState ?? defaultStudioInputState(event);
+        if (!isStudioInputState(sample, event.tick))
+          fail('type', expression, 'Invalid Stage input state or activity tick.');
+        observedInput = sample;
+        options.onReadInputState?.(sample);
+      }
+      return readStudioInput(observedInput, expression.input, event.tick);
+    }
     if (expression.timer) return timerCall(expression.timer, expression.args, expression);
     if (expression.field) return fieldCall(expression);
     if (expression.keyboard) {

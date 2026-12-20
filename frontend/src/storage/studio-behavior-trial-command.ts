@@ -48,6 +48,7 @@ export function studioBehaviorTrialCommand(
     spriteGeometry,
     spriteHits,
     keyboard,
+    inputState,
     fields,
     timers,
   } = record(input, 'body', [
@@ -58,6 +59,7 @@ export function studioBehaviorTrialCommand(
     'spriteGeometry',
     'spriteHits',
     'keyboard',
+    'inputState',
     'fields',
     'timers',
   ]);
@@ -104,6 +106,7 @@ export function studioBehaviorTrialCommand(
         spriteGeometry,
         spriteHits,
         keyboard,
+        inputState,
         fields,
         timers,
       }),
@@ -177,6 +180,7 @@ export function studioBehaviorTrialCommand(
       spriteGeometry: spriteGeometry === undefined ? seed.spriteGeometry : spriteGeometry,
       spriteHits: spriteHits === undefined ? seed.spriteHits : spriteHits,
       keyboard: keyboard === undefined ? seed.keyboard : keyboard,
+      inputState: inputState === undefined ? seed.inputState : inputState,
       fields: fields === undefined ? seed.fields : fields,
       timers: timers === undefined ? seed.timers : timers,
       timerBindingId: seed.timerBindingId,
