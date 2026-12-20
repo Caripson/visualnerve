@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import { acknowledge } from './fixtures';
 
@@ -15,6 +16,17 @@ async function index(page: Page): Promise<Guide[]> {
 }
 async function noOverflow(page: Page, width: number) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+}
+async function checkExamples(page: Page, guide: string) {
+  const file = new URL(`../../../hugo/content/help/${guide}.md`, import.meta.url);
+  const source = await readFile(file, 'utf8');
+  const examples = Array.from(source.matchAll(/^```text\r?\n([\s\S]*?)^```\s*$/gm), (m) =>
+    m[1].trim(),
+  );
+  expect(examples.length).toBeGreaterThan(0);
+  const code = page.locator('.help-article pre code');
+  await expect(code).toHaveText(examples);
+  return code;
 }
 async function imagesLoaded(page: Page) {
   await page.locator('.help-article img').evaluateAll((images) => {
@@ -100,11 +112,11 @@ test('the help hub and guides render their content, local links and anchors', as
       ).toBeVisible();
       await expect(page.locator('.help-toc summary')).toHaveText('On this page');
       if (guide.url === '/help/visual-nerve-script/') {
-        const code = page.locator('.help-article pre code');
-        await expect(code).toHaveCount(10);
+        const code = await checkExamples(page, 'visual-nerve-script');
         await expect(code.filter({ hasText: /export video from "nodes"/ })).toBeVisible();
         for (const statement of [
-          'highlight sprite with "#e59a28" for 1500 ticks',
+          /on spriteActivated\s+highlight sprite with "#e59a28" for 1500 ticks\s+end/,
+          'put event.frame',
           'send "show-result" to sprite recipient after 1500 ticks',
           'if event.message == "show-result" then',
         ]) {
@@ -116,8 +128,7 @@ test('the help hub and guides render their content, local links and anchors', as
         ).toBeVisible();
         expect(guide.text).toContain('Run workflow');
       } else if (guide.url === '/help/studio-recipes/') {
-        const code = page.locator('.help-article pre code');
-        await expect(code).toHaveCount(5);
+        const code = await checkExamples(page, 'studio-recipes');
         await expect(
           code.filter({
             hasText: /on spriteActivated\s+highlight sprite with "#e59a28" for 1500 ticks\s+end/,
@@ -134,7 +145,10 @@ test('the help hub and guides render their content, local links and anchors', as
         await expect(page.getByRole('heading', { name: 'Pick an example' })).toBeVisible();
       } else {
         if (guide.url === '/help/behaviors/') {
-          await expect(page.locator('.help-article pre code')).toHaveCount(5);
+          const code = await checkExamples(page, 'behaviors');
+          await expect(
+            code.filter({ hasText: 'keyframe "Fly in" at 59 position 450 250' }),
+          ).toBeVisible();
           await expect(
             page.getByRole('heading', { name: 'Troubleshoot a Behavior' }),
           ).toBeVisible();

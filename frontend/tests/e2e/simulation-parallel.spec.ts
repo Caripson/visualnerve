@@ -92,6 +92,13 @@ async function newRun(request: APIRequestContext, graph: Graph, previous: Set<st
     .toBe(true);
   return id;
 }
+async function waitForWorkerState(page: Page) {
+  // A registered run can be running before its first worker snapshot. The metrics
+  // toggle appears only once the active run has the state served by MCP.
+  await expect(
+    page.getByRole('button', { name: /^(Show|Hide) simulation metrics$/ }),
+  ).toBeVisible();
+}
 async function completedResult(request: APIRequestContext, graph: Graph, id: string) {
   const path = `/diagrams/${graph.diagram.id}/simulation/runs/${id}`;
   await expect
@@ -237,6 +244,7 @@ test('parallel delivery model runs real required branches with identical UI, RES
   await page.getByRole('button', { name: 'Play simulation', exact: true }).click();
   const animatedId = await newRun(request, graph, new Set([baseline.id]));
   const animatedPath = `/diagrams/${graph.diagram.id}/simulation/runs/${animatedId}`;
+  await waitForWorkerState(page);
   await expect
     .poll(
       async () =>
@@ -318,6 +326,7 @@ test('actual worker joins and work queues match MCP, and pause freezes time and 
   expect(runs).toHaveLength(1);
   const id = runs[0].id;
   const path = `/diagrams/${graph.diagram.id}/simulation/runs/${id}`;
+  await waitForWorkerState(page);
   await expect
     .poll(
       async () =>

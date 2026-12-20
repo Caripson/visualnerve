@@ -1117,24 +1117,32 @@ test('keeps keyboard transition and frame code selections visible while Score re
   await expect(code.getByLabel('Frame for code', { exact: true })).toHaveValue(String(lastFrame));
 });
 
-async function doubleClickScoreFrame(page: Page, score: Locator, frame: number) {
+async function doubleClickScoreFrame(score: Locator, frame: number) {
   const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
   const lane = score.getByRole('button', { name: 'Open frame code on timeline', exact: true });
-  const scrollport = score.getByRole('region', { name: 'Score channels and frames' });
   const frameCount = Number(await ruler.getAttribute('aria-valuemax')) + 1;
   const ratio = (frame + 0.5) / frameCount;
-  await lane.scrollIntoViewIfNeeded();
-  const initialBounds = (await lane.boundingBox())!;
-  const visibleBounds = (await scrollport.boundingBox())!;
-  const shift =
-    initialBounds.x + ratio * initialBounds.width - visibleBounds.x - visibleBounds.width * 0.6;
-  await scrollport.evaluate((port, shift) => {
-    port.scrollLeft += shift;
-  }, shift);
-  const bounds = (await lane.boundingBox())!;
-  await page.mouse.dblclick(bounds.x + bounds.width * ratio, bounds.y + bounds.height / 2, {
-    delay: 100,
-  });
+  // After unlock, restoring the dock layout can move the lane or reset its scroll
+  // position. Check the actual frame, which can be hidden behind the sticky headers.
+  let point: { x: number; y: number } | null = null;
+  await expect
+    .poll(async () => {
+      point = await lane.evaluate(async (element, ratio) => {
+        const port = element.closest('.studio-score-scroll')!;
+        element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        const area = port.getBoundingClientRect();
+        const row = element.getBoundingClientRect();
+        port.scrollLeft += row.x + ratio * row.width - area.x - area.width * 0.6;
+        await new Promise(requestAnimationFrame);
+        const bounds = element.getBoundingClientRect();
+        const x = bounds.x + ratio * bounds.width;
+        const y = bounds.y + bounds.height / 2;
+        return element.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+      }, ratio);
+      return point;
+    })
+    .not.toBeNull();
+  await score.page().mouse.dblclick(point!.x, point!.y, { delay: 100 });
 }
 
 test('double-click opens a frame script for direct editing in Score', async ({ page }) => {
@@ -1153,7 +1161,7 @@ test('double-click opens a frame script for direct editing in Score', async ({ p
   const source = form.getByRole('textbox', { name: /Visual Nerve Script/ });
   await expect(code).toBeHidden();
   await expect(point).toHaveCount(0);
-  await doubleClickScoreFrame(page, score, frame);
+  await doubleClickScoreFrame(score, frame);
   await expect(code.getByLabel('Frame for code', { exact: true })).toHaveValue(String(frame));
   await expect(source).toHaveValue('on frameEntered\nend');
   await expect(source).toBeFocused();
@@ -1163,7 +1171,7 @@ test('double-click opens a frame script for direct editing in Score', async ({ p
   const script = 'on frameEntered\n  signal score "opening"\nend';
   await name.fill(title);
   await source.fill(script);
-  await doubleClickScoreFrame(page, score, frame);
+  await doubleClickScoreFrame(score, frame);
   await expect(name).toHaveValue(title);
   await expect(source).toHaveValue(script);
   const save = form.getByRole('button', { name: 'Save and attach', exact: true });
@@ -1224,7 +1232,7 @@ test('keeps unsaved Code drafts separate when switching Score frames', async ({ 
   const first = { name: 'Opening draft', source: 'on frameEntered\n  signal score "opening"\nend' };
   const second = { name: 'Later draft', source: 'on frameEntered\n  signal score "later"\nend' };
   const openFrame = async (frame: number) => {
-    await doubleClickScoreFrame(page, score, frame);
+    await doubleClickScoreFrame(score, frame);
     await expect(code.getByLabel('Frame for code', { exact: true })).toHaveValue(String(frame));
     await expect(source).toBeFocused();
   };

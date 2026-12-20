@@ -137,11 +137,18 @@ for (const device of [
       status: 'running',
     });
     await expect
-      .poll(
-        async () =>
-          (await (await request.get(`${base}/runs/${firstRun.id}/state`)).json()).metrics.queue
-            .current,
-      )
+      .poll(async () => {
+        const response = await request.get(`${base}/runs/${firstRun.id}/state`);
+        // The run can be listed before the worker publishes its first state.
+        if (response.status() === 409) {
+          expect(await response.json()).toMatchObject({
+            error: 'Simulation is initializing; retry this read.',
+          });
+          return 0;
+        }
+        await expect(response).toBeOK();
+        return (await response.json()).metrics.queue.current;
+      })
       .toBeGreaterThan(0);
     await page.getByRole('button', { name: 'Pause simulation', exact: true }).tap();
     await expect
@@ -222,6 +229,9 @@ for (const device of [
       .toBe(2);
     const next = (await (await request.get(`${base}/runs`)).json()).at(-1);
     expect(next.options.scenarioId).toBe(scenario.id);
+    await expect
+      .poll(async () => (await (await request.get(`${base}/runs/${next.id}`)).json()).status)
+      .toBe('paused');
     expect(
       (await (await request.get(`${base}/runs/${next.id}/state`)).json()).nodes[work.id].capacity,
     ).toBe(3);

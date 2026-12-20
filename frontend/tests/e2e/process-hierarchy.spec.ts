@@ -331,10 +331,18 @@ test('MCP builds nested groups and shared work with UI/headless deterministic pa
   await page.getByLabel('Finish all generated work').check();
   await page.getByLabel('Simulation speed', { exact: true }).selectOption('max');
   await page.getByRole('button', { name: 'Play simulation', exact: true }).click();
+  // The status badge can still show the completed headless run while Play starts a new run.
+  let uiRunId: string | undefined;
+  await expect
+    .poll(async () => {
+      const runs = await mcp<{ id: string; status: string }[]>(request, `${base}/runs`);
+      const uiRun = runs.find((run) => run.id !== info.id);
+      uiRunId = uiRun?.id;
+      return uiRun?.status;
+    })
+    .toBe('completed');
   await expect(page.locator('.simulation-run-status')).toHaveText('completed');
-  const runs = await mcp<{ id: string }[]>(request, `${base}/runs`);
-  const uiRun = runs.find((run) => run.id !== info.id)!;
-  const ui = await mcp<SimulationResult>(request, `${base}/runs/${uiRun.id}/result`);
+  const ui = await mcp<SimulationResult>(request, `${base}/runs/${uiRunId}/result`);
   expect(ui.metrics).toEqual(headless.metrics);
   expect(ui.processes).toEqual(headless.processes);
   expect(ui.events).toEqual(headless.events);
