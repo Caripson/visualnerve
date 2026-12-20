@@ -1,3 +1,4 @@
+import { isStudioScoreEffectEnabled } from './score-effects';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -281,7 +282,11 @@ function Editor({
   const playFrom = useRef(first.frame);
   const tempo = useMemo(() => {
     const scene = project.channels.find((c) => c.id === span.channelId)?.sceneId;
-    return scene ? indexStudioTempoPoints(project.tempoPoints).get(scene) : undefined;
+    return scene
+      ? indexStudioTempoPoints(
+          isStudioScoreEffectEnabled(project, 'tempo') ? project.tempoPoints : undefined,
+        ).get(scene)
+      : undefined;
   }, [project, span.channelId]);
   useEffect(() => {
     if (!playing || saving) return;

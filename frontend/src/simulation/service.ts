@@ -79,6 +79,7 @@ import {
 } from '../studio/physics-definition';
 import { suggestedStudioPlaybackSeconds } from '../studio/score-duration';
 import { resolveStudioScoreStartPosition, type StudioScorePosition } from '../studio/score-runtime';
+import { activeScoreEffects } from '../studio/score-effects';
 import {
   captureStudioStageChart,
   studioStageLinkedNodeIds,
@@ -1310,9 +1311,11 @@ export class SimulationService {
         !isStudioRunTerminal(state?.status) &&
         (state?.behaviors?.timers?.length ||
           state?.behaviors?.inactivity ||
-          [project.movieBehaviors, project.sceneBehaviors, project.frameBehaviors].some(
-            (bindings) => bindings?.some((item) => item.enabled),
-          ))
+          [
+            project.movieBehaviors,
+            project.sceneBehaviors,
+            activeScoreEffects(project).frameBehaviors,
+          ].some((bindings) => bindings?.some((item) => item.enabled)))
       ) {
         live.stopping = true;
         try {

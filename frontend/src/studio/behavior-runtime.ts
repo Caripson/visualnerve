@@ -34,6 +34,7 @@ import {
 import { studioCueReader, type StudioMediaCueSample } from './media-cue-readers';
 import { isMediaAction, StudioMediaTransport, type StudioMediaSnapshot } from './media-transport';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
+import { activeScoreEffects, isStudioScoreEffectEnabled } from './score-effects';
 import { RuntimeBitmaps, type RuntimeBitmap } from './runtime-bitmaps';
 import { RuntimeVectors, type RuntimeVector } from './runtime-vectors';
 import { RuntimeSprites, runtimeTransform, type RuntimeSprite } from './runtime-sprites';
@@ -179,7 +180,7 @@ export function captureStudioBehaviorSources(
   project: StudioProjectV1,
   definitions: readonly StudioBehaviorSource[],
 ): StudioBehaviorSource[] {
-  const roots = studioBehaviorInstances(project)
+  const roots = studioBehaviorInstances(activeScoreEffects(project))
     .filter(({ enabled }) => enabled)
     .map(({ definitionId }) => definitionId);
   if (!roots.length) return [];
@@ -281,6 +282,7 @@ type StudioBehaviorProject = Pick<
   | 'mediaAssets'
   | 'behaviorInstances'
   | 'castBehaviors'
+  | 'disabledScoreEffects'
   | 'frameBehaviors'
   | 'movieBehaviors'
   | 'sceneBehaviors'
@@ -416,7 +418,10 @@ function compileStudioBehaviorPlan(
     const result = compileBinding(binding, { scope: 'sprite', spriteId, spanId }, index);
     if (result) compiled.push({ scope: 'sprite', binding, ...result });
   }
-  for (const [index, binding] of (project.frameBehaviors ?? []).entries()) {
+  const frames = isStudioScoreEffectEnabled(project, 'frameCode')
+    ? project.frameBehaviors
+    : undefined;
+  for (const [index, binding] of (frames ?? []).entries()) {
     const { sceneId, frame } = binding;
     const result = compileBinding(binding, { scope: 'frame', sceneId, frame }, index);
     if (result) compiled.push({ scope: 'frame', binding, ...result });
@@ -815,7 +820,7 @@ export class StudioBehaviorRuntime {
     this.runtimeSprites = new RuntimeSprites(project, this.runtimeVectors.empty);
     this.runtimeBitmaps = new RuntimeBitmaps(project);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
-    for (const { action } of project.cues ?? []) {
+    for (const { action } of activeScoreEffects(project).cues ?? []) {
       if (action.kind === 'waitMedia' && action.target === 'video')
         this.scoreWaitSpans.add(action.targetId);
     }

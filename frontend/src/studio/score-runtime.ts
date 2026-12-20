@@ -1,4 +1,5 @@
 import { createScoreGifs } from './score-gifs';
+import { activeScoreEffects, type StudioScoreEffect } from './score-effects';
 import type { StudioGifFrame } from './gif-time';
 import { createMediaWaitResolver, type StudioMediaWaitProject } from './score-media-waits';
 import type { ScorePuppets } from './score-puppets';
@@ -101,6 +102,7 @@ export interface StudioScoreMediaOffset {
 }
 
 export interface StudioScoreProgram extends StudioMediaWaitProject {
+  disabledScoreEffects?: readonly StudioScoreEffect[];
   scenes: readonly Scene[];
   channels?: readonly ScoreChannel[];
   spans?: readonly ScoreSpan[];
@@ -375,6 +377,7 @@ export class StudioScoreRuntime {
       onSpriteActivation?: ActivationHandler;
     } = {},
   ) {
+    program = activeScoreEffects(program);
     this.puppets = options.puppets;
     this.onArrival = options.onArrival;
     this.frameNavigation = options.frameNavigation;

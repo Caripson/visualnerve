@@ -1,3 +1,4 @@
+import { activeScoreEffects, hasDisabledScoreContent } from '../score-effects';
 import {
   getBehaviorLibrary,
   validateBehaviorLibrary,
@@ -611,7 +612,9 @@ export function projectStudioPlayer(
   selection: StudioPlayerSelection,
   options: StudioPlayerRunOptions,
 ): { content: StudioPlayerContent; dependencies: StudioPlayerDependencies } {
-  const original = checkedProject(graph);
+  // Resolve switches before collecting dependencies. A disabled cue must not
+  // publish another scene, or muted frame code a private script or its assets.
+  const original = activeScoreEffects(checkedProject(graph));
   const run = readOptions(options, original, graph.simulation);
   const scenes = index(original.scenes);
   const markers = index(original.markers);
@@ -919,6 +922,7 @@ export function projectStudioPlayer(
       ? { mediaAssets: original.mediaAssets.filter(({ id }) => mediaIds.has(id)) }
       : {}),
     ...(original.stageFrame ? { stageFrame: original.stageFrame } : {}),
+    ...(original.disabledScoreEffects && { disabledScoreEffects: original.disabledScoreEffects }),
     ...(original.stageLayerOrder ? { stageLayerOrder: original.stageLayerOrder } : {}),
     ...(original.tracks
       ? { tracks: original.tracks.filter(({ spanId }) => spanIds.has(spanId)) }
@@ -1202,6 +1206,7 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
   );
   const graph = validatePortableGraph(input.graph);
   const project = checkedProject(graph);
+  requireValue(!hasDisabledScoreContent(project), 'Player contains disabled Score effects.');
   const options = readOptions(input.options, project, graph.simulation);
   const controls = project.exploreControls ?? [];
   const exposed = selectedIds(input.exposedControlIds, index(controls), 'Explore control');

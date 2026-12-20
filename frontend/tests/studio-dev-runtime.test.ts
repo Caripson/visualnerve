@@ -326,6 +326,52 @@ async function studioPreviewFixture() {
   };
 }
 
+it('starts without trusting muted frame code, preserves the saved attachment and requires review again when enabled', async () => {
+  const { db, graph, diagramId, service, workers, cleanup, projectOf } =
+    await studioPreviewFixture();
+  const { resetBehaviorTrust } = await import('../src/behaviors/trust');
+  try {
+    const project = projectOf(graph)!;
+    const definition = {
+      id: crypto.randomUUID(),
+      name: 'Frame hold',
+      version: 4,
+      source: 'on frameEntered\n  hold score\nend',
+    };
+    graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+    project.frameBehaviors = [
+      {
+        id: crypto.randomUUID(),
+        definitionId: definition.id,
+        sceneId: project.scenes[0].id,
+        frame: 0,
+        enabled: true,
+        parameters: {},
+      },
+    ];
+    project.disabledScoreEffects = ['frameCode'];
+    await db.diagrams.put(graph.diagram);
+    resetBehaviorTrust(diagramId);
+    const view = await service.startStudio(graph);
+    expect(view.project).toEqual(project);
+    expect(view.behaviorSources).toBeUndefined();
+    workers[0].run!.play();
+    workers[0].run!.advance(100);
+    expect(workers[0].run!.state().score.position.frame).toBe(1);
+    service.stopStudio(diagramId, view.id);
+    delete project.disabledScoreEffects;
+    await db.diagrams.put(graph.diagram);
+    await expect(service.startStudio(graph)).rejects.toMatchObject({
+      status: 403,
+      code: 'SIMULATION_BEHAVIOR_NOT_APPROVED',
+    });
+    expect(workers).toHaveLength(1);
+  } finally {
+    resetBehaviorTrust(diagramId);
+    await cleanup();
+  }
+});
+
 it('rejects a Stage label capture when its linked Chart node moves to another diagram', async () => {
   const { db, graph, diagramId, service, workers, cleanup, projectOf, saveDiagram } =
     await studioPreviewFixture();

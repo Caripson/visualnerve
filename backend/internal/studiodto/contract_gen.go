@@ -764,6 +764,7 @@ func (*StudioActionSpanReverse) isStudioActionVariant()              {}
 func (*StudioActionSpanSpaceToTime) isStudioActionVariant()          {}
 func (*StudioActionSpanRecordMotion) isStudioActionVariant()         {}
 func (*StudioActionStageLayerOrderSet) isStudioActionVariant()       {}
+func (*StudioActionScoreEffectsSet) isStudioActionVariant()          {}
 func (*StudioActionChannelMove) isStudioActionVariant()              {}
 func (*StudioActionSpriteGroupUpdate) isStudioActionVariant()        {}
 func (*StudioActionFilmLoopCapture) isStudioActionVariant()          {}
@@ -841,6 +842,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "sceneId", "spanIds", "separation"}, path: []string{"type"}, values: []string{"span.spaceToTime"}},
 	{token: objectToken, required: []string{"type", "sceneId", "firstFrame", "takes"}, path: []string{"type"}, values: []string{"span.recordMotion"}},
 	{token: objectToken, required: []string{"type", "order"}, path: []string{"type"}, values: []string{"stageLayerOrder.set"}},
+	{token: objectToken, required: []string{"type", "disabled"}, path: []string{"type"}, values: []string{"scoreEffects.set"}},
 	{token: objectToken, required: []string{"type", "channelId", "index"}, path: []string{"type"}, values: []string{"channel.move"}},
 	{token: objectToken, required: []string{"type", "spriteIds", "changes"}, path: []string{"type"}, values: []string{"sprite.group.update"}},
 	{token: objectToken, required: []string{"type", "name", "sceneId", "spanIds", "firstFrame", "endFrame"}, path: []string{"type"}, values: []string{"filmLoop.capture"}},
@@ -991,24 +993,26 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 	case 64:
 		decoded = new(StudioActionStageLayerOrderSet)
 	case 65:
-		decoded = new(StudioActionChannelMove)
+		decoded = new(StudioActionScoreEffectsSet)
 	case 66:
-		decoded = new(StudioActionSpriteGroupUpdate)
+		decoded = new(StudioActionChannelMove)
 	case 67:
-		decoded = new(StudioActionFilmLoopCapture)
+		decoded = new(StudioActionSpriteGroupUpdate)
 	case 68:
-		decoded = new(StudioActionFilmLoopRestore)
+		decoded = new(StudioActionFilmLoopCapture)
 	case 69:
-		decoded = new(StudioActionFilmLoopUpdate)
+		decoded = new(StudioActionFilmLoopRestore)
 	case 70:
-		decoded = new(StudioActionSpriteFilmLoop)
+		decoded = new(StudioActionFilmLoopUpdate)
 	case 71:
-		decoded = new(StudioActionFramesInsert)
+		decoded = new(StudioActionSpriteFilmLoop)
 	case 72:
-		decoded = new(StudioActionFramesDelete)
+		decoded = new(StudioActionFramesInsert)
 	case 73:
-		decoded = new(StudioActionFramesCopy)
+		decoded = new(StudioActionFramesDelete)
 	case 74:
+		decoded = new(StudioActionFramesCopy)
+	case 75:
 		decoded = new(StudioActionChartNodeCreate)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1151,26 +1155,28 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 63
 	case *StudioActionStageLayerOrderSet:
 		expected = 64
-	case *StudioActionChannelMove:
+	case *StudioActionScoreEffectsSet:
 		expected = 65
-	case *StudioActionSpriteGroupUpdate:
+	case *StudioActionChannelMove:
 		expected = 66
-	case *StudioActionFilmLoopCapture:
+	case *StudioActionSpriteGroupUpdate:
 		expected = 67
-	case *StudioActionFilmLoopRestore:
+	case *StudioActionFilmLoopCapture:
 		expected = 68
-	case *StudioActionFilmLoopUpdate:
+	case *StudioActionFilmLoopRestore:
 		expected = 69
-	case *StudioActionSpriteFilmLoop:
+	case *StudioActionFilmLoopUpdate:
 		expected = 70
-	case *StudioActionFramesInsert:
+	case *StudioActionSpriteFilmLoop:
 		expected = 71
-	case *StudioActionFramesDelete:
+	case *StudioActionFramesInsert:
 		expected = 72
-	case *StudioActionFramesCopy:
+	case *StudioActionFramesDelete:
 		expected = 73
-	case *StudioActionChartNodeCreate:
+	case *StudioActionFramesCopy:
 		expected = 74
+	case *StudioActionChartNodeCreate:
+		expected = 75
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -1276,6 +1282,7 @@ type StudioAuthoringCapabilities struct {
 	StudioRuntimeBitmaps            *bool     `json:"studioRuntimeBitmaps,omitempty"`
 	StudioRuntimeSprites            *bool     `json:"studioRuntimeSprites,omitempty"`
 	StudioRuntimeVectors            *bool     `json:"studioRuntimeVectors,omitempty"`
+	StudioScoreEffects              *bool     `json:"studioScoreEffects,omitempty"`
 	StudioScorePuppets              *bool     `json:"studioScorePuppets,omitempty"`
 	StudioScoreTransport            *bool     `json:"studioScoreTransport,omitempty"`
 	StudioScriptInheritance         *bool     `json:"studioScriptInheritance,omitempty"`
@@ -3804,34 +3811,35 @@ type StudioProjectImportResult struct {
 
 // StudioProjectRecord. Saved Studio v1 project without original image, audio or video bytes, or null until Studio is enabled on this diagram.
 type StudioProjectRecord struct {
-	Assets            []StudioAssetMetadata       `json:"assets"`
-	AudioClips        *[]StudioAudioClip          `json:"audioClips,omitempty"`
-	BehaviorInstances *[]StudioSpriteBinding      `json:"behaviorInstances,omitempty"`
-	Bodies            *[]StudioPhysicsBody        `json:"bodies,omitempty"`
-	Cast              []StudioCastMember          `json:"cast"`
-	CastBehaviors     *[]StudioCastBinding        `json:"castBehaviors,omitempty"`
-	Channels          []StudioChannel             `json:"channels"`
-	ChartBindings     *[]StudioChartBinding       `json:"chartBindings,omitempty"`
-	Cues              *[]StudioCue                `json:"cues,omitempty"`
-	ExplainSteps      *[]StudioExplainStep        `json:"explainSteps,omitempty"`
-	ExploreControls   *[]StudioExploreControl     `json:"exploreControls,omitempty"`
-	FrameBehaviors    *[]StudioFrameBinding       `json:"frameBehaviors,omitempty"`
-	Markers           *[]StudioMarker             `json:"markers,omitempty"`
-	MediaAssets       *[]StudioMediaAssetMetadata `json:"mediaAssets,omitempty"`
-	MovieBehaviors    *[]StudioMovieBinding       `json:"movieBehaviors,omitempty"`
-	Physics           *StudioPhysicsWorld         `json:"physics,omitempty"`
-	PhysicsScenarios  *[]StudioPhysicsScenario    `json:"physicsScenarios,omitempty"`
-	PropertyBindings  *[]StudioPropertyBinding    `json:"propertyBindings,omitempty"`
-	SceneBehaviors    *[]StudioSceneBinding       `json:"sceneBehaviors,omitempty"`
-	Scenes            []StudioScene               `json:"scenes"`
-	SchemaVersion     int64                       `json:"schemaVersion"`
-	Spans             []StudioSpan                `json:"spans"`
-	Sprites           []StudioSprite              `json:"sprites"`
-	StageFrame        *StudioStageFrame           `json:"stageFrame,omitempty"`
-	StageLayerOrder   *string                     `json:"stageLayerOrder,omitempty"`
-	TempoPoints       *[]StudioTempoPoint         `json:"tempoPoints,omitempty"`
-	Tracks            *[]StudioTrack              `json:"tracks,omitempty"`
-	TransitionPoints  *[]StudioTransitionPoint    `json:"transitionPoints,omitempty"`
+	Assets               []StudioAssetMetadata       `json:"assets"`
+	AudioClips           *[]StudioAudioClip          `json:"audioClips,omitempty"`
+	BehaviorInstances    *[]StudioSpriteBinding      `json:"behaviorInstances,omitempty"`
+	Bodies               *[]StudioPhysicsBody        `json:"bodies,omitempty"`
+	Cast                 []StudioCastMember          `json:"cast"`
+	CastBehaviors        *[]StudioCastBinding        `json:"castBehaviors,omitempty"`
+	Channels             []StudioChannel             `json:"channels"`
+	ChartBindings        *[]StudioChartBinding       `json:"chartBindings,omitempty"`
+	Cues                 *[]StudioCue                `json:"cues,omitempty"`
+	DisabledScoreEffects *[]string                   `json:"disabledScoreEffects,omitempty"`
+	ExplainSteps         *[]StudioExplainStep        `json:"explainSteps,omitempty"`
+	ExploreControls      *[]StudioExploreControl     `json:"exploreControls,omitempty"`
+	FrameBehaviors       *[]StudioFrameBinding       `json:"frameBehaviors,omitempty"`
+	Markers              *[]StudioMarker             `json:"markers,omitempty"`
+	MediaAssets          *[]StudioMediaAssetMetadata `json:"mediaAssets,omitempty"`
+	MovieBehaviors       *[]StudioMovieBinding       `json:"movieBehaviors,omitempty"`
+	Physics              *StudioPhysicsWorld         `json:"physics,omitempty"`
+	PhysicsScenarios     *[]StudioPhysicsScenario    `json:"physicsScenarios,omitempty"`
+	PropertyBindings     *[]StudioPropertyBinding    `json:"propertyBindings,omitempty"`
+	SceneBehaviors       *[]StudioSceneBinding       `json:"sceneBehaviors,omitempty"`
+	Scenes               []StudioScene               `json:"scenes"`
+	SchemaVersion        int64                       `json:"schemaVersion"`
+	Spans                []StudioSpan                `json:"spans"`
+	Sprites              []StudioSprite              `json:"sprites"`
+	StageFrame           *StudioStageFrame           `json:"stageFrame,omitempty"`
+	StageLayerOrder      *string                     `json:"stageLayerOrder,omitempty"`
+	TempoPoints          *[]StudioTempoPoint         `json:"tempoPoints,omitempty"`
+	Tracks               *[]StudioTrack              `json:"tracks,omitempty"`
+	TransitionPoints     *[]StudioTransitionPoint    `json:"transitionPoints,omitempty"`
 }
 
 type StudioProjectUpload struct {
@@ -5545,6 +5553,12 @@ type StudioActionSpanRecordMotion struct {
 type StudioActionStageLayerOrderSet struct {
 	Order string `json:"order"`
 	Type  string `json:"type"`
+}
+
+// StudioActionScoreEffectsSet. Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID.
+type StudioActionScoreEffectsSet struct {
+	Disabled []string `json:"disabled"`
+	Type     string   `json:"type"`
 }
 
 // StudioActionChannelMove. Move a channel within its own Score scene. The channel and its spans keep their UUIDs. Simultaneous sprite entry and exit events in new runs follow the new channel order. Active runs keep their captured order. An unchanged position is a no-op. An out-of-range index or unknown channel returns 422. The result id is the channel UUID.

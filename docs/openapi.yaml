@@ -40843,6 +40843,40 @@
           },
           {
             "additionalProperties": false,
+            "description": "Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID.",
+            "properties": {
+              "disabled": {
+                "description": "All Score effects to switch off across the project. Send [] to enable every effect.",
+                "items": {
+                  "enum": [
+                    "cues",
+                    "frameCode",
+                    "tempo",
+                    "transition",
+                    "audio"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 5,
+                "minItems": 0,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "type": {
+                "enum": [
+                  "scoreEffects.set"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "disabled"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "description": "Move a channel within its own Score scene. The channel and its spans keep their UUIDs. Simultaneous sprite entry and exit events in new runs follow the new channel order. Active runs keep their captured order. An unchanged position is a no-op. An out-of-range index or unknown channel returns 422. The result id is the channel UUID.",
             "properties": {
               "channelId": {
@@ -41567,6 +41601,7 @@
                 "span.spaceToTime",
                 "span.recordMotion",
                 "stageLayerOrder.set",
+                "scoreEffects.set",
                 "channel.move",
                 "sprite.group.update",
                 "filmLoop.capture",
@@ -41846,6 +41881,10 @@
           },
           "studioRuntimeVectors": {
             "description": "Studio v4 handlers can create, edit, copy and place temporary named vector artwork with Bézier paths. Path and vertex indices start at one. Isolated trials start with no vectors.",
+            "type": "boolean"
+          },
+          "studioScoreEffects": {
+            "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all five channels.",
             "type": "boolean"
           },
           "studioScorePuppets": {
@@ -50208,7 +50247,7 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement and group update return the diagram UUID.",
+                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update and scoreEffects.set return the diagram UUID.",
                   "maxLength": 200,
                   "minLength": 1,
                   "type": "string"
@@ -54683,6 +54722,23 @@
               "$ref": "#/components/schemas/StudioCue"
             },
             "type": "array"
+          },
+          "disabledScoreEffects": {
+            "description": "Disabled Score effects in this project. Omitted when all effects are enabled. The authored data stays available for inspection and editing.",
+            "items": {
+              "enum": [
+                "cues",
+                "frameCode",
+                "tempo",
+                "transition",
+                "audio"
+              ],
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
           },
           "explainSteps": {
             "description": "Authored step order with at most 100,000 total Chart object and Explore control references.",

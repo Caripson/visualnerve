@@ -1678,6 +1678,18 @@ Use `tempo.upsert` with a `point` containing a stable `id`, `sceneId`, zero-base
 
 Use `transition.upsert` with a `point` containing `id`, `sceneId`, zero-based `frame`, positive `durationFrames` and a `kind` of `fadeIn` or `fadeOut`. The point finishes at `frame + durationFrames`, which must be an included frame of the scene. The transparency at the finish holds until the next transition in that scene. Overlap returns 422 `STUDIO_TRANSITION_OVERLAP`. Two transitions can share the finish of one and the start of the next. Use `transition.remove` with `pointId`. Read the track under `project.transitionPoints`. Stage, frame export and Player sample artwork opacity at the displayed Score frame. The runtime clocks continue to use their existing schedule.
 
+### Switch Score effects
+
+On `GET /diagrams/{diagramId}/studio`, check `capabilities.studioScoreEffects` and `authoringActions`. Take the current `baseVersion` and the full `project.disabledScoreEffects` list, defaulting to `[]`. To play just the saved cues among the five effect channels, use this action in the command batch.
+
+```json
+{"type":"scoreEffects.set","disabled":["frameCode","tempo","transition","audio"]}
+```
+
+Validate with `POST /diagrams/{diagramId}/studio/commands/validate`. Apply to `POST /diagrams/{diagramId}/studio/commands` and read the project again. The action replaces the complete list. Each of `cues`, `frameCode`, `tempo`, `transition` and `audio` may appear once. The result ID is the diagram ID. To turn everything on, send `{"type":"scoreEffects.set","disabled":[]}` with the latest version. The saved field disappears.
+
+The [effect switches](STUDIO_DEV_CONTRACT.md) apply to all scenes. Start a fresh run and check a known wait or fade before and after the edit. Switching off frame code excludes those handlers from execution. Switching off audio suppresses Score clips and skips their media waits. Script sound channels and the soundtrack of a video remain independent. Hiding the effects rows in the workspace leaves these settings unchanged.
+
 ### Edit Score frames
 
 Read `GET /diagrams/{diagramId}/studio` and check `capabilities.authoringActions`. All three actions take the source `sceneId`. Frame numbers start at zero. A range includes `firstFrame` and excludes `endFrame`.

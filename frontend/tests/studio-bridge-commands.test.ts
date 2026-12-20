@@ -2196,6 +2196,7 @@ describe('Studio bridge edits', () => {
       studioPanoramaScripts: true,
       studioAnimatedGifs: true,
       studioAudioFormats: ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'],
+      studioScoreEffects: true,
       studioScoreTransport: true,
       studioFrameNavigation: true,
       studioPlayContinuations: true,
@@ -2360,6 +2361,48 @@ describe('Studio bridge edits', () => {
       expect.objectContaining({ code: 'STUDIO_INVALID_INPUT' }),
     );
     expect(readStudioBridgeProjection(initialized).project?.stageFrame).toBeUndefined();
+  });
+
+  it('sets all Score effect switches together and retains the original authoring data', () => {
+    const { graph, actions } = fixture();
+    const verb = 'scoreEffects.set';
+    const send = (current: Graph, disabled: unknown) =>
+      applyStudioBridgeCommands(current, { baseVersion: 9, actions: [{ type: verb, disabled }] });
+    expect(send(graph, []).graph).toBe(graph);
+    expect(getStudioProject(send(graph, ['cues']).graph)?.disabledScoreEffects).toEqual(['cues']);
+    const initialized = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const { capabilities, project } = readStudioBridgeProjection(initialized);
+    expect(capabilities.authoringActions).toContain(verb);
+    expect(capabilities.studioScoreEffects).toBe(true);
+    expect(project).not.toHaveProperty('disabledScoreEffects');
+    const all = ['cues', 'frameCode', 'tempo', 'transition', 'audio'];
+    const muted = send(initialized, [...all].reverse());
+    expect(muted.results).toEqual([{ type: verb, id: graph.diagram.id }]);
+    expect(readStudioBridgeProjection(muted.graph).project).toEqual({
+      ...project,
+      disabledScoreEffects: all,
+    });
+    expect(send(muted.graph, all).graph).toBe(muted.graph);
+    expect(readStudioBridgeProjection(send(muted.graph, []).graph).project).toEqual(project);
+    for (const invalid of [
+      null,
+      false,
+      'cues',
+      ['tempo', 'tempo'],
+      [0],
+      ['sprite'],
+      ['Cues'],
+      new Array(1),
+      [...all, 'audio'],
+    ]) {
+      expect(() => send(muted.graph, invalid)).toThrow(
+        expect.objectContaining({
+          status: 422,
+          issues: [expect.objectContaining({ path: 'actions.0.disabled' })],
+        }),
+      );
+    }
+    expect(getStudioProject(muted.graph)?.disabledScoreEffects).toEqual(all);
   });
 
   it('advertises and saves Stage layer order while preserving projects that omit the setting', () => {
@@ -2561,6 +2604,7 @@ describe('Studio bridge edits', () => {
         studioPanoramaScripts: true,
         studioAnimatedGifs: true,
         studioAudioFormats: ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'],
+        studioScoreEffects: true,
         studioScoreTransport: true,
         studioFrameNavigation: true,
         studioPlayContinuations: true,

@@ -92,6 +92,55 @@ function expectReplay(history: StudioReplayHistory, run: StudioWorkerRun) {
   expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
 }
 
+it('ignores muted frame bindings even with supplied sources and keeps movie, scene, sprite and cue events live on replay', () => {
+  const capture = lifecycleCapture();
+  capture.project.disabledScoreEffects = ['frameCode'];
+  const original = structuredClone(capture);
+  const run = new StudioWorkerRun(capture);
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  run.advance(200);
+  expect(phases(run, 0)).toEqual([
+    'film.moviePrepared',
+    'film.movieStarted',
+    'a.scenePrepared',
+    'a.sceneEntered',
+    'back.spriteEntered',
+    'back.spriteStep',
+    'caption.spriteStep',
+  ]);
+  expect(run.state().score.position.frame).toBe(0);
+  expect(run.state().behaviors?.trace.some((row) => row.definitionId === 'frame')).toBe(false);
+  history.apply(run, { kind: 'studio-pause' });
+  expectReplay(history, run);
+  expect(capture).toEqual(original);
+});
+
+it('skips muted signal waits and loops without blocking frame handlers or explicit jumps', () => {
+  const capture = lifecycleCapture();
+  capture.project.cues!.push({
+    id: 'gate',
+    sceneId: 'a',
+    frame: 0,
+    action: { kind: 'wait', signal: 'open' },
+  });
+  capture.project.disabledScoreEffects = ['cues'];
+  const run = new StudioWorkerRun(capture);
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  run.advance(200);
+  expect(run.state().score.position).toEqual({ sceneId: 'a', frame: 2 });
+  expect(run.state().score.waits).toEqual([]);
+  expect(phases(run, 200)).toContain('a2.frameEntered');
+  expect(run.state().trace.some((row) => row.kind === 'cue')).toBe(false);
+  run.advance(
+    history.apply(run, { kind: 'studio-input', intent: { kind: 'goto', markerId: 'restart' } }),
+  );
+  expect(run.state().score.position.frame).toBe(0);
+  history.apply(run, { kind: 'studio-pause' });
+  expectReplay(history, run);
+});
+
 it('orders visits, including a same-tick loop and a jump, identically on replay', () => {
   const run = new StudioWorkerRun(lifecycleCapture());
   const history = new StudioReplayHistory();

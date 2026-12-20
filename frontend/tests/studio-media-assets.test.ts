@@ -19,7 +19,7 @@ import {
   verifyStudioMediaAssets,
 } from '../src/studio/media-assets';
 import { studioMediaLimits } from '../src/studio/media-definition';
-import { projectStudioPlayer } from '../src/studio/player/document';
+import { projectStudioPlayer, validateStudioPlayerContent } from '../src/studio/player/document';
 import {
   buildStudioPlayerPackage,
   openStudioPlayerPackage,
@@ -633,6 +633,21 @@ it('opens verified Player media and rejects substituted bytes even with a rewrit
   expect(dependencies.assetIds).toEqual([assetId]);
   expect(getStudioProject(content.graph)?.audioClips).toMatchObject([{ sceneId, castId }]);
   expect(getStudioProject(content.graph)?.cast).toMatchObject([{ id: castId }]);
+  const mutedCopy = structuredClone(content);
+  mutedCopy.graph.diagram.settings.studio = {
+    ...getStudioProject(content.graph)!,
+    disabledScoreEffects: ['audio'],
+  };
+  expect(() => validateStudioPlayerContent(mutedCopy)).toThrow(/disabled Score effects/);
+  const { content: muted } = projectStudioPlayer(
+    mutedCopy.graph,
+    { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
+    { seed: 1, durationSeconds: 1 },
+  );
+  const published = getStudioProject(validateStudioPlayerContent(muted).graph)!;
+  expect(published.cast).toEqual([]);
+  expect(published.mediaAssets ?? []).toEqual([]);
+  expect(published.audioClips).toBeUndefined();
   const index = new TextEncoder().encode('<main>Player</main>');
   const files = [{ path: 'index.html', bytes: index.length, sha256: sha(index) }];
   const runtime = await validateStudioPlayerRuntime({

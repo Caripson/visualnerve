@@ -546,6 +546,7 @@ func TestStudioPointerNavigationMCPGuide(t *testing.T) {
 		"capabilities.studioSoundMix", "set pan of sound 1 to -100", "fade in sound 1 over 2000 ms", "fade out sound 1 over 1500 ms", "fade sound 1 to 0.6 over 2000 ms", "pendingPan",
 		"studio-keyboard (Color keys)", "Play keys", "MP3, Ogg Vorbis, Ogg Opus and FLAC", "keys 1 to 4",
 		"studio-postcards, studio-night-mix, studio-keyboard, studio-sunrise", "studio-night-mix (Night mix)", "Tape start and Mix", "Bass line and Bells", "Bass, Bells, Both, Swap, Fade out and Fade in",
+		"capabilities.studioScoreEffects", "scoreEffects.set", "project.disabledScoreEffects", "disabled:[]", "frameCode",
 		"capabilities.studioScoreTransport", "state.score.scriptTempoFps", "frameTempo()", "step score forward", "puppetTempo 0", "authoredFrameTempo",
 		"capabilities.studioFrameNavigation", "go the frame", "go loop", "gotoScoreFrame", "loopScoreMarker",
 		"on castPointer", "go to marker target", `event.phase == "up"`, "upOutside",

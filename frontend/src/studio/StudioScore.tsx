@@ -17,6 +17,8 @@ import {
   Pencil,
   Plus,
   SquareDashedMousePointer,
+  ToggleLeft,
+  ToggleRight,
   Trash2,
   X,
   ZoomIn,
@@ -59,6 +61,11 @@ import {
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioMediaFrameCount } from './media-definition';
 import { scoreCueLabels } from './score-cue-labels';
+import {
+  isStudioScoreEffectEnabled,
+  toggleStudioScoreEffect,
+  type StudioScoreEffect,
+} from './score-effects';
 import { studioCastAudioDragType, studioCastDragType, studioLoopDragType } from './StudioCastPanel';
 import { StudioDockPanelVisibility } from './StudioDock';
 import type {
@@ -295,6 +302,43 @@ const pointLanes = {
   transition: { name: 'Transitions', icon: Blend },
 };
 
+interface ScoreEffectControl {
+  enabled: boolean;
+  saving: boolean;
+  toggle: (others: boolean) => void;
+}
+
+const effectOffDescription = 'Off during playback.';
+
+function ScoreEffectSwitch({ name, control }: { name: string; control: ScoreEffectControl }) {
+  const { enabled, saving, toggle } = control;
+  const Icon = enabled ? ToggleRight : ToggleLeft;
+  const shortcut = `Alt/Option-click or press Alt+Enter to turn all other Score effects ${enabled ? 'off' : 'on'}.`;
+  return (
+    <button
+      type="button"
+      className="studio-score-effect-switch"
+      aria-label={`${name} playback`}
+      aria-pressed={enabled}
+      aria-disabled={saving || undefined}
+      aria-description={shortcut}
+      aria-keyshortcuts="Alt+Enter"
+      title={`${name} playback is ${enabled ? 'on' : 'off'}. ${shortcut}`}
+      onClick={(event) => {
+        if (!saving) toggle(event.altKey);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || !event.altKey || event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!saving && !event.repeat) toggle(true);
+      }}
+    >
+      <Icon aria-hidden="true" size={18} />
+    </button>
+  );
+}
+
 interface ScorePoint {
   id: string;
   frame: number;
@@ -364,6 +408,7 @@ function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKin
 
 function ScorePointLane({
   kind,
+  effect,
   sceneId,
   points,
   pixelsPerFrame,
@@ -375,6 +420,7 @@ function ScorePointLane({
   placement,
 }: {
   kind: PointKind;
+  effect?: ScoreEffectControl;
   sceneId: string;
   points: ScorePoint[];
   pixelsPerFrame: number;
@@ -497,14 +543,17 @@ function ScorePointLane({
       });
     return { layout, height: rowEnds.length * pointSize + 1 };
   }, [points, pixelsPerFrame]);
-  if (!layout.length && !actions && !placement) return null;
+  if (!layout.length && !actions && !placement && !effect) return null;
   return (
     <div
       className="studio-score-row studio-score-point-lane"
       role="group"
       aria-label={`Score ${name.toLowerCase()}`}
+      aria-description={effect?.enabled === false ? effectOffDescription : undefined}
+      data-effect-off={effect?.enabled === false || undefined}
     >
       <div className="studio-score-track-label studio-score-point-label">
+        {effect && <ScoreEffectSwitch name={name} control={effect} />}
         <span>{name}</span>
         {actions && (
           <button
@@ -526,7 +575,9 @@ function ScorePointLane({
         ref={track}
         className="studio-score-track"
         data-frame-effect={kind === 'cues' ? 'cue' : kind}
-        style={{ height: actions || placement ? Math.max(pointSize + 1, height) : height }}
+        style={{
+          height: actions || placement || effect ? Math.max(pointSize + 1, height) : height,
+        }}
         onDragOver={frameDrop?.over}
         onDragLeave={frameDrop?.leave}
         onDrop={frameDrop?.drop}
@@ -1991,6 +2042,28 @@ export function StudioScore({
   const transitionDraft =
     currentPointEditor?.kind === 'transition' ? currentPointEditor : undefined;
   const effectsEditable = !!onEditScoreEntry && !effectsLanesHidden;
+  const effectSave = useScoreDraftSave();
+  const [effectSession, setEffectSession] = useState<number>();
+  const effectControl = (effect: StudioScoreEffect): ScoreEffectControl | undefined => {
+    if (!effectsEditable) return;
+    return {
+      enabled: isStudioScoreEffectEnabled(project, effect),
+      saving: effectSave.saving,
+      toggle(others) {
+        const expected = project.disabledScoreEffects ?? [];
+        const disabled = toggleStudioScoreEffect(project, effect, others);
+        if (disabled.length === expected.length && disabled.every((id) => expected.includes(id)))
+          return;
+        setEffectSession(documentSession);
+        void effectSave.save(
+          () => onEditScoreEntry({ kind: 'effects', disabled, expected }),
+          () => setEffectSession(undefined),
+        );
+      },
+    };
+  };
+  const audioEffect = effectControl('audio');
+  const audioOff = audioEffect?.enabled === false;
   const audioPlacement =
     onDropAudio &&
     !effectsLanesHidden &&
@@ -3613,6 +3686,21 @@ export function StudioScore({
           {selectionError}
         </p>
       )}
+      {onEditScoreEntry && effectSession === documentSession && effectSave.error && (
+        <div className="studio-score-move-error">
+          <p className="studio-score-error" role="alert">
+            {effectSave.error}
+          </p>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Dismiss Score effects error"
+            onClick={effectSave.clearError}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {activeChannelAction && channelSave.error && (
         <div className="studio-score-move-error">
           <p className="studio-score-error" role="alert" tabIndex={-1} ref={channelSave.alert}>
@@ -3843,6 +3931,7 @@ export function StudioScore({
               <ScorePointLane
                 key={kind}
                 kind={kind}
+                effect={kind === 'markers' ? undefined : effectControl(kind)}
                 sceneId={sceneId}
                 points={lanePoints[kind]}
                 pixelsPerFrame={pixelsPerFrame}
@@ -3904,21 +3993,26 @@ export function StudioScore({
                 }}
               />
             ))}
-            {audioPlacement && (
-              <div className="studio-score-row">
+            {(audioPlacement || audioEffect) && (
+              <div className="studio-score-row" data-effect-off={audioOff || undefined}>
                 <span
-                  className="studio-score-track-label"
-                  title="Drag audio from Cast onto a frame"
+                  className="studio-score-track-label studio-score-point-label"
+                  title={audioPlacement ? 'Drag audio from Cast onto a frame' : undefined}
                 >
-                  Audio
+                  {audioEffect && <ScoreEffectSwitch name="Audio" control={audioEffect} />}
+                  <span>Audio</span>
                 </span>
                 <div
                   className="studio-score-track"
                   data-frame-effect="audio"
-                  role="group"
-                  aria-label="Score audio placement"
+                  role={audioPlacement ? 'group' : undefined}
+                  aria-label={audioPlacement ? 'Score audio placement' : undefined}
                   onDragOver={(event) => {
-                    if (!event.dataTransfer.types.includes(studioCastAudioDragType)) return;
+                    if (
+                      !audioPlacement ||
+                      !event.dataTransfer.types.includes(studioCastAudioDragType)
+                    )
+                      return;
                     event.preventDefault();
                     event.stopPropagation();
                     event.dataTransfer.dropEffect = 'copy';
@@ -3931,7 +4025,11 @@ export function StudioScore({
                   }}
                   onDragLeave={() => setAudioDropPreview(undefined)}
                   onDrop={(event) => {
-                    if (!event.dataTransfer.types.includes(studioCastAudioDragType)) return;
+                    if (
+                      !audioPlacement ||
+                      !event.dataTransfer.types.includes(studioCastAudioDragType)
+                    )
+                      return;
                     event.preventDefault();
                     event.stopPropagation();
                     setAudioDropPreview(undefined);
@@ -3939,7 +4037,7 @@ export function StudioScore({
                     if (castId) onDropAudio(castId, { sceneId, firstFrame: dropFrame(event) });
                   }}
                 >
-                  {audioDropPreview?.sceneId === sceneId && (
+                  {audioPlacement && audioDropPreview?.sceneId === sceneId && (
                     <span
                       className="studio-score-cast-target"
                       aria-hidden="true"
@@ -3950,7 +4048,11 @@ export function StudioScore({
               </div>
             )}
             {visibleAudioClips.map((clip) => (
-              <div className="studio-score-row" key={clip.id}>
+              <div
+                className="studio-score-row"
+                key={clip.id}
+                data-effect-off={audioOff || undefined}
+              >
                 <span className="studio-score-track-label" title={clip.name}>
                   Audio · {clip.name}
                 </span>
@@ -3959,6 +4061,7 @@ export function StudioScore({
                     <button
                       type="button"
                       aria-label={`Audio clip ${clip.name}, frames ${clip.firstFrame} to ${clip.endFrame}`}
+                      aria-description={audioOff ? effectOffDescription : undefined}
                       aria-haspopup={effectsEditable ? 'dialog' : undefined}
                       aria-pressed={selectedAudio?.id === clip.id}
                       data-studio-request-focus={usageClipId === clip.id ? 'cast-usage' : undefined}

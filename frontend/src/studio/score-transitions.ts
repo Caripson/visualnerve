@@ -1,3 +1,6 @@
+import type { StudioProjectV1 } from './document';
+import { isStudioScoreEffectEnabled } from './score-effects';
+
 export const studioTransitionKinds = ['fadeIn', 'fadeOut'] as const;
 export type StudioTransitionKind = (typeof studioTransitionKinds)[number];
 export const studioTransitionLabels: Readonly<Record<StudioTransitionKind, string>> = {
@@ -11,6 +14,15 @@ export interface StudioTransitionPoint {
   frame: number;
   durationFrames: number;
   kind: StudioTransitionKind;
+}
+
+export function scoreTransitionOpacity(
+  project: Pick<StudioProjectV1, 'transitionPoints' | 'disabledScoreEffects'> | undefined,
+  position: { sceneId: string; frame: number } | undefined,
+) {
+  return project && isStudioScoreEffectEnabled(project, 'transition')
+    ? studioTransitionOpacity(project.transitionPoints, position)
+    : 1;
 }
 
 /** Project the visible frame without changing Score or starting a separate clock. */

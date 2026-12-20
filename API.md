@@ -482,6 +482,8 @@ Use `sprite.group.update {spriteIds, changes}` to set saved `opacity` or geometr
 
 Use `span.reverse` with `sceneId` and `spanIds` to reverse a sprite sequence as one saved edit. The selection keeps its overall time window, individual channels, durations and identities. Each animated track keeps its values and mirrors its timing and easing. Held Cast images reverse with their durations, subject to the 256-entry limit. A collision rejects the entire edit. The action returns the scene UUID. [Sequence reversal fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+When `capabilities.studioScoreEffects` is true, use [`scoreEffects.set`](docs/STUDIO_DEV_MCP.md#switch-score-effects) with a complete `disabled` list to change playback in every scene. Choose distinct values from `cues`, `frameCode`, `tempo`, `transition` and `audio`. Read `project.disabledScoreEffects` to check the saved settings. Send `disabled: []` to restore all five and omit the saved field. Original entries remain editable. Start a fresh run to see changes.
+
 `tempo.upsert` saves a scene's Score tempo point. `tempo.remove` removes it by ID. The captured rate changes automatic presentation timing and leaves the model clock intact. [Score tempo fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 `transition.upsert` saves a Stage fade on Score and `transition.remove` removes it by ID. The fade is sampled at the displayed frame in Stage, frame export and Player. An overlap returns 422 `STUDIO_TRANSITION_OVERLAP`. [Stage transition fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)

@@ -1966,15 +1966,23 @@ export class Workspace {
       marker: 'marker',
       tempo: 'tempo point',
       transition: 'transition point',
+      effects: 'effect channels',
     }[change.kind];
-    const action = 'move' in change && change.move ? 'Move' : change.edit.point ? 'Save' : 'Remove';
+    const action =
+      change.kind === 'effects'
+        ? 'Set'
+        : 'move' in change && change.move
+          ? 'Move'
+          : change.edit.point
+            ? 'Save'
+            : 'Remove';
     const label = `${action} Score ${item}`;
     await this.commitStudioGraphEdit(
       { ...destination, workspaceIdentity },
       {
         label,
         recovery: 'Reopen the Score editor before editing again.',
-        action: `editing a Score ${item}`,
+        action: change.kind === 'effects' ? 'switching Score effects' : `editing a Score ${item}`,
         conflict:
           'The Score entry was saved while this project was being edited. Your unsaved local edits are preserved.',
         retainBehaviorApprovals: true,

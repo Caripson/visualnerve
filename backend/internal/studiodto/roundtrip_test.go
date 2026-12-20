@@ -1212,6 +1212,26 @@ func TestStageSpriteArrangementRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStudioScoreEffectsRoundTrip(t *testing.T) {
+	const project = `{"schemaVersion":1,"assets":[],"cast":[],"sprites":[],"scenes":[],"channels":[],"spans":[]`
+	const effects = `["cues","frameCode","tempo","transition","audio"]`
+	var batch StudioCommandBatch
+	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"scoreEffects.set","disabled":`+effects+`},{"type":"scoreEffects.set","disabled":[]}]}`), &batch)
+	for i, expected := range [][]string{{"cues", "frameCode", "tempo", "transition", "audio"}, {}} {
+		action, ok := batch.Actions[i].Value.(*StudioActionScoreEffectsSet)
+		if !ok || !reflect.DeepEqual(action.Disabled, expected) {
+			t.Fatalf("Expected Score switches including the empty reset list, got %#v", batch.Actions[i].Value)
+		}
+	}
+	for _, field := range []string{"", `,"disabledScoreEffects":` + effects} {
+		var saved StudioProjectRecord
+		roundTrip(t, []byte(project+field+`}`), &saved)
+		if (field == "") != (saved.DisabledScoreEffects == nil) {
+			t.Fatalf("Preserve optional Score switches, got %#v", saved.DisabledScoreEffects)
+		}
+	}
+}
+
 func TestStageOrderAndScoreChannelMoveRoundTrip(t *testing.T) {
 	const channelID = "145b8bca-65ba-4414-bcc3-6886947d2487"
 	const input = `{"baseVersion":7,"actions":[{"type":"stageLayerOrder.set","order":"score"},{"type":"channel.move","channelId":"` + channelID + `","index":1}]}`

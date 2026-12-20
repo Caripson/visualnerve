@@ -1,3 +1,4 @@
+import { isStudioScoreEffectEnabled } from './score-effects';
 import type { Graph } from '../model/types';
 import { withStudioProject } from './authoring';
 import {
@@ -177,7 +178,9 @@ export function recordStudioMotion(graph: Graph, input: StudioMotionInput, path 
 
 /** Milliseconds at the start of each recorded frame, plus the exclusive end. */
 export function motionTimes(project: StudioProjectV1, plan: StudioMotionPlan) {
-  const tempo = indexStudioTempoPoints(project.tempoPoints).get(plan.scene.id);
+  const tempo = indexStudioTempoPoints(
+    isStudioScoreEffectEnabled(project, 'tempo') ? project.tempoPoints : undefined,
+  ).get(plan.scene.id);
   const times = [0];
   let ticks = 0;
   for (let i = 0; i < plan.maxFrames; i++) {

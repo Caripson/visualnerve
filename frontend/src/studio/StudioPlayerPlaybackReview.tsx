@@ -3,6 +3,7 @@ import type { SimulationModel } from '../simulation/types';
 import type { ScoreChannel, StudioExplainStep, StudioProjectV1 } from './document';
 import { studioPlayerStartPosition, type StudioPlayerRunOptions } from './player/document';
 import { studioTransitionLabels } from './score-transitions';
+import type { StudioScoreEffect } from './score-effects';
 import { scoreCueLabels } from './score-cue-labels';
 
 function scorePointsByScene<T extends { sceneId: string; frame: number }>(
@@ -17,6 +18,14 @@ function scorePointsByScene<T extends { sceneId: string; frame: number }>(
   for (const scenePoints of grouped.values()) scenePoints.sort((a, b) => a.frame - b.frame);
   return grouped;
 }
+
+const effectLabels: Record<StudioScoreEffect, string> = {
+  tempo: 'Tempo',
+  cues: 'Cues',
+  frameCode: 'Frame code',
+  audio: 'Score audio',
+  transition: 'Transitions',
+};
 
 export function StudioPlayerScoreReview({ project }: { project: StudioProjectV1 }) {
   const [open, setOpen] = useState(false);
@@ -58,6 +67,12 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
 
   return (
     <>
+      {!!project.disabledScoreEffects?.length && (
+        <p>
+          Off for all scenes ·{' '}
+          {project.disabledScoreEffects.map((effect) => effectLabels[effect]).join(', ')}
+        </p>
+      )}
       {cues?.some(({ action }) => action.kind === 'wait') && (
         <p>
           In Player, a signal wait responds to a matching signal from the published model or

@@ -211,6 +211,46 @@ it.each(['sprite', 'score', undefined] as const)(
   },
 );
 
+it('omits muted Score data and its private dependencies from the package while preserving the original', () => {
+  const { graph, studio, opening, waitTarget } = projectedFixture();
+  const sceneId = opening.id;
+  const source = {
+    id: id(),
+    name: 'Private frame',
+    version: 4,
+    source: 'on frameEntered\n  signal score "private"\nend',
+  };
+  graph.diagram.settings.behaviors!.definitions.push(source);
+  studio.frameBehaviors = [
+    { id: id(), definitionId: source.id, sceneId, frame: 1, parameters: {}, enabled: true },
+  ];
+  studio.tempoPoints = [{ id: id(), sceneId, frame: 0, rate: 2 }];
+  studio.transitionPoints = [{ id: id(), sceneId, frame: 0, kind: 'fadeIn', durationFrames: 3 }];
+  studio.disabledScoreEffects = ['cues', 'frameCode', 'tempo', 'transition'];
+  const before = structuredClone(graph);
+  const selection = { sceneIds: [sceneId], explainStepIds: [], controlIds: [] };
+  const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);
+  const { project } = createStudioPlayerCapture(validateStudioPlayerContent(content), id());
+  expect(project.disabledScoreEffects).toEqual(studio.disabledScoreEffects);
+  expect(dependencies.sceneIds).toEqual([sceneId]);
+  for (const prop of ['cues', 'frameBehaviors', 'tempoPoints', 'transitionPoints'])
+    expect(project).not.toHaveProperty(prop);
+  expect(JSON.stringify(content)).not.toContain('Private frame');
+  expect(graph).toEqual(before);
+  delete studio.disabledScoreEffects;
+  const restored = projectStudioPlayer(graph, selection, defaultRun);
+  expect(restored.dependencies.sceneIds).toContain(waitTarget.id);
+  expect(JSON.stringify(restored.content)).toContain('Private frame');
+  const exported = getStudioProject(restored.content.graph)!;
+  for (const effect of ['cues', 'frameCode', 'tempo', 'transition'] as const) {
+    restored.content.graph.diagram.settings.studio = {
+      ...exported,
+      disabledScoreEffects: [effect],
+    };
+    expect(() => validateStudioPlayerContent(restored.content)).toThrow(/disabled Score effects/);
+  }
+});
+
 it('rejects Player selections and opened packages beyond the shared Studio attachment budget', () => {
   const { graph, studio, opening, global } = projectedFixture();
   const frameSource = {

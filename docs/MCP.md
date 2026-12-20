@@ -606,6 +606,8 @@ Check `capabilities.studioScorePuppets` and [try Score handoff](STUDIO_DEV_MCP.m
 
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
 
+With `capabilities.studioScoreEffects`, use `visual_nerve_request` to [switch Score effects](STUDIO_DEV_MCP.md#switch-score-effects). The `scoreEffects.set` action replaces the disabled list for the entire project. Validate the batch and read back `project.disabledScoreEffects`. An empty `disabled` list restores all channels without recreating the entries.
+
 With `capabilities.studioScoreTransport`, [inspect script tempo](STUDIO_DEV_MCP.md#inspect-script-tempo) through `state.score.scriptTempoFps` and `tempo` trace rows. A captured trial can vary the live and saved frame rates without touching playback.
 
 Check `capabilities.studioAudioFormats` before [importing or replacing a Cast recording](STUDIO_DEV_MCP.md#import-and-place-cast-audio-and-video). Use `audio/wav` for WAV, `audio/mpeg` for MP3, `audio/ogg` for one Vorbis or Opus stream and `audio/flac` for native FLAC. If the list is absent, use WAV only. The browser must be able to decode the original. Validate the batch first to catch MIME mismatches or unreadable files without changing the project.

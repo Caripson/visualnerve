@@ -20,6 +20,7 @@ import {
 } from '../src/studio/document';
 import {
   applyStudioScoreChannelEdit,
+  applyStudioScoreEntryEdit,
   applyStudioScoreSceneEdit,
   applyStudioScoreSpanEdit,
   moveStudioChannel,
@@ -96,6 +97,65 @@ function fixture() {
     cue,
   };
 }
+
+it('changes Score playback without removing authored entries or their references', () => {
+  const { graph, marker, cue } = fixture();
+  const saved = getStudioProject(graph)!;
+  const muted = applyStudioScoreEntryEdit(graph, {
+    kind: 'effects',
+    expected: [],
+    disabled: ['audio', 'cues', 'frameCode'],
+  });
+  const expected = ['cues', 'frameCode', 'audio'] as const;
+  expect(getStudioProject(muted)).toEqual({ ...saved, disabledScoreEffects: expected });
+  expect(getStudioProject(graph)).not.toHaveProperty('disabledScoreEffects');
+  expect(() => removeStudioMarker(muted, marker.id)).toThrow(/cue/i);
+  expect(
+    applyStudioScoreEntryEdit(muted, {
+      kind: 'effects',
+      expected: [...expected],
+      disabled: ['frameCode', 'audio', 'cues'],
+    }),
+  ).toBe(muted);
+  expect(() =>
+    applyStudioScoreEntryEdit(muted, {
+      kind: 'effects',
+      expected: ['audio'],
+      disabled: [],
+    }),
+  ).toThrow(expect.objectContaining({ status: 409 }));
+  const moved = upsertStudioCue(muted, { ...cue, frame: 11 });
+  const restored = applyStudioScoreEntryEdit(moved, {
+    kind: 'effects',
+    expected: ['audio', 'cues', 'frameCode'],
+    disabled: [],
+  });
+  expect(getStudioProject(restored)).toEqual({ ...saved, cues: [{ ...cue, frame: 11 }] });
+});
+
+it('accepts unordered Score effects from a file and rejects invalid or empty saved lists', () => {
+  const { graph } = fixture();
+  const saved = getStudioProject(graph)!;
+  const imported = withStudioProject(graph, { ...saved, disabledScoreEffects: ['audio', 'tempo'] });
+  const normalized = applyStudioScoreEntryEdit(imported, {
+    kind: 'effects',
+    expected: ['tempo', 'audio'],
+    disabled: ['audio', 'tempo'],
+  });
+  expect(getStudioProject(normalized)?.disabledScoreEffects).toEqual(['tempo', 'audio']);
+  for (const disabledScoreEffects of [[], ['cues', 'cues'], ['other'], [null], null, {}, 'audio']) {
+    expect(() =>
+      withStudioProject(graph, {
+        ...saved,
+        disabledScoreEffects: disabledScoreEffects as typeof saved.disabledScoreEffects,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        issues: [expect.objectContaining({ path: 'diagram.settings.studio.disabledScoreEffects' })],
+      }),
+    );
+  }
+});
 
 function animationFixture(ranges: readonly (readonly [number, number])[], frameCount = 60) {
   const { graph } = fixture();

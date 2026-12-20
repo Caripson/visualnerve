@@ -14,7 +14,7 @@ import { projectStudioPropertyBindings } from '../property-bindings';
 import type { StudioMediaPlayback } from '../media-projection';
 import type { StudioPhysicsSnapshot } from '../physics-runtime';
 import type { StudioScorePosition } from '../score-runtime';
-import { studioTransitionOpacity } from '../score-transitions';
+import { scoreTransitionOpacity } from '../score-transitions';
 import { withRuntimeSprites } from '../runtime-sprites';
 import { projectStudioStage } from '../stage-projection';
 import type { StagePointerRoute } from '../stage-pointer';
@@ -65,7 +65,7 @@ export function PlayerStage({
   const coordinates = useRef<StudioStageCoordinates>(null);
   const sceneId = position?.sceneId;
   const frame = position?.frame;
-  const transitionOpacity = studioTransitionOpacity(project.transitionPoints, position);
+  const transitionOpacity = scoreTransitionOpacity(project, position);
   const physics = state?.physics ?? initialPhysics;
   const { sprites: boundProperties } = projectStudioPropertyBindings(
     project.propertyBindings,

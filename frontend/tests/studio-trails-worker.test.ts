@@ -117,6 +117,21 @@ it('retains the live trail across pause and preview, skipping unvisited frames o
   expect(run.state().trails).toBeUndefined();
 });
 
+it('keeps painting through muted transitions on playback and replay', () => {
+  const config = capture();
+  config.project.transitionPoints = [
+    { id: 'out', sceneId: 'paper', frame: 3, kind: 'fadeOut', durationFrames: 2 },
+  ];
+  config.project.disabledScoreEffects = ['transition'];
+  const run = new StudioWorkerRun(config);
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  run.advance(600);
+  expect(positions(run)).toEqual([10, 30, 50, 70, 90, 110]);
+  history.apply(run, { kind: 'studio-pause' });
+  verifyReplay(history, run);
+});
+
 it('clears trails on a Stage fade and omits the poses painted while the Stage is hidden', () => {
   const config = capture();
   config.project.markers![0].frame = 9;

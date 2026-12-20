@@ -11,6 +11,7 @@ import {
 } from './document';
 import { studioGifSample, studioGifSeekTicks, type StudioGifFrame } from './gif-time';
 import { indexStudioTempoPoints } from './score-tempo';
+import { isStudioScoreEffectEnabled } from './score-effects';
 import { studioFilmIndex, studioFilmSample } from './film-loop-time';
 import { puppetSamples, type StudioPuppetChannel } from './score-puppets';
 import type { StudioScorePosition } from './score-runtime';
@@ -415,9 +416,10 @@ export function projectStudioKeyframes(
     const gifFrames = new Map(liveGifFrames?.map((item) => [item.spriteId, item.frame]));
     const spans = new Map(project.spans.map((span) => [span.id, span]));
     const timed = new Set(project.spans.map((span) => span.spriteId));
-    const points = liveGifFrames
-      ? undefined
-      : indexStudioTempoPoints(project.tempoPoints).get(sceneId);
+    const points =
+      liveGifFrames || !isStudioScoreEffectEnabled(project, 'tempo')
+        ? undefined
+        : indexStudioTempoPoints(project.tempoPoints).get(sceneId);
     for (const sprite of project.sprites) {
       const gif = sources.get(sprite.castId);
       if (gif?.kind !== 'animatedGif') continue;

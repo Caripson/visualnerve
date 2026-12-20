@@ -46,6 +46,7 @@ import {
   getStudioProject,
   isHexColor,
   isStudioKeyframeEasing,
+  isStudioScoreEffectList,
   isStudioStageLayerOrder,
   isStudioTrackProperty,
   studioAssetLimits,
@@ -142,6 +143,7 @@ import {
   removeStudioSpan,
   removeStudioTempoPoint,
   removeStudioTransitionPoint,
+  setStudioScoreEffects,
   upsertStudioChannel,
   upsertStudioCue,
   upsertStudioAudioClip,
@@ -167,7 +169,7 @@ import { scoreFrameSampleLimit } from './score-frame-spans';
 import { reverseStudioSpanSequence } from './score-sequence';
 import { spaceToTimeStudioSpans } from './space-to-time';
 import { readStudioStillSpanDuration } from './placement-preferences';
-import { studioTransitionOpacity } from './score-transitions';
+import { scoreTransitionOpacity } from './score-transitions';
 import { projectStudioStage } from './stage-projection';
 import {
   arrangeStudioStageSprites,
@@ -219,6 +221,7 @@ const actionFields = {
   'explainStep.remove': ['stepId'],
   'exploreControl.upsert': ['control'],
   'exploreControl.remove': ['controlId'],
+  'scoreEffects.set': ['disabled'],
   'cue.upsert': ['cue'],
   'cue.remove': ['cueId'],
   'tempo.upsert': ['point'],
@@ -343,6 +346,7 @@ export interface StudioBridgeProjection {
     studioPanoramaScripts?: boolean;
     studioAnimatedGifs?: boolean;
     studioAudioFormats?: StudioAudioMime[];
+    studioScoreEffects?: boolean;
     studioScoreTransport?: boolean;
     studioFrameNavigation?: boolean;
     studioPlayContinuations?: boolean;
@@ -671,6 +675,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioPanoramaScripts: true,
       studioAnimatedGifs: true,
       studioAudioFormats: [...studioAudioMimes],
+      studioScoreEffects: true,
       studioScoreTransport: true,
       studioFrameNavigation: true,
       studioPlayContinuations: true,
@@ -764,6 +769,7 @@ function applyAction(
     graph.diagram.settings.studio === undefined &&
     !type.endsWith('.remove') &&
     type !== 'stageFrame.set' &&
+    type !== 'scoreEffects.set' &&
     type !== 'stageLayerOrder.set'
   )
     graph = withStudioProject(graph, project);
@@ -802,6 +808,12 @@ function applyAction(
         setStudioStageFrame(graph, frame === null ? undefined : (frame as StudioStageFrame)),
         graph.diagram.id,
       );
+    }
+    case 'scoreEffects.set': {
+      const { disabled } = input;
+      if (!isStudioScoreEffectList(disabled))
+        invalid(`${path}.disabled`, 'Choose each supported Score effect at most once.');
+      return done(setStudioScoreEffects(graph, disabled), graph.diagram.id);
     }
     case 'stageLayerOrder.set': {
       const { order } = input;
@@ -1215,7 +1227,7 @@ function applyAction(
             project,
           )
         : undefined;
-      if (!studioTransitionOpacity(project.transitionPoints, position))
+      if (!scoreTransitionOpacity(project, position))
         invalid(positionPath, 'Choose a saved Score position where the Stage is visible.');
       const pose =
         position && projectStudioKeyframes(project, position, animationsEnabled !== false);

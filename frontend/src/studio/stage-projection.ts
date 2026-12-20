@@ -16,7 +16,7 @@ import { projectStudioMedia } from './media-projection';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import { projectStudioPropertyBindings } from './property-bindings';
 import type { StudioScorePosition } from './score-runtime';
-import { studioTransitionOpacity } from './score-transitions';
+import { scoreTransitionOpacity } from './score-transitions';
 import type { StudioStageFrameExportSource } from './stage-frame-export';
 
 export interface StudioStageChart {
@@ -186,7 +186,7 @@ export function projectStudioStageEffects(
       ? projectStudioMedia(recording.project, { position: recording.position, preview: true })
           .videos
       : media.videos,
-    transitionOpacity: recording ? 1 : studioTransitionOpacity(project?.transitionPoints, position),
+    transitionOpacity: recording ? 1 : scoreTransitionOpacity(project, position),
     trails: preview || recording || !animationsEnabled ? undefined : live?.trails,
     behavior: preview || recording ? undefined : live?.behaviors,
     physics: preview || recording ? undefined : live?.physics,

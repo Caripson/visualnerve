@@ -16621,6 +16621,133 @@ test('keeps equal Studio bottlenecks in the same order across browser locales', 
   expect(observed[0]).toEqual(observed[1]);
 });
 
+async function approveOpeningFrameScript(
+  page: Page,
+  definition: { id: string; name: string; source: string },
+) {
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+  const code = page.getByRole('region', { name: 'Code panel', exact: true });
+  const frame = code.getByRole('region', { name: /Frame Behaviors.*Frame 0/ });
+  await frame
+    .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+    .selectOption(definition.id);
+  await frame.getByRole('button', { name: 'Review saved source', exact: true }).click();
+  const source = frame.getByRole('group', { name: `Review ${definition.name}`, exact: true });
+  expect(await source.locator('code').textContent()).toBe(definition.source);
+  await source.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+  await expect(source).toBeHidden();
+  await code.getByRole('button', { name: 'Close Code panel', exact: true }).click();
+}
+
+test('REST and MCP switch Score effects without deleting authored cues or scripts', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { sceneId, definition } = fixture;
+  const project = getStudioProject(graph)!;
+  definition.name = 'Release the opening cue';
+  definition.source = 'on frameEntered\n  signal score "opening"\nend';
+  delete project.behaviorInstances;
+  project.frameBehaviors = [
+    {
+      id: randomUUID(),
+      definitionId: definition.id,
+      sceneId,
+      frame: 0,
+      enabled: true,
+      parameters: {},
+    },
+  ];
+  project.tempoPoints = [{ id: randomUUID(), sceneId, frame: 0, rate: 2 }];
+  project.transitionPoints = [
+    { id: randomUUID(), sceneId, frame: 0, durationFrames: 4, kind: 'fadeIn' },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest'),
+      mcp = client(request, 'mcp');
+    const studio = '/diagrams/' + graph.diagram.id + '/studio',
+      commands = studio + '/commands';
+    const initial = await rest<StudioDocument>(studio);
+    const type = 'scoreEffects.set';
+    expect(initial.capabilities.studioScoreEffects).toBe(true);
+    expect(initial.capabilities.authoringActions).toContain(type);
+    expect(initial.project).not.toHaveProperty('disabledScoreEffects');
+    const batch = (baseVersion: number, disabled: unknown) => ({
+      baseVersion,
+      actions: [{ type, disabled }],
+    });
+    for (const disabled of [['audio', 'audio'], ['sprites'], null]) {
+      const bad = batch(initial.baseVersion, disabled);
+      const failed = await mcp(commands + '/validate', 'POST', bad, 422);
+      expect(await rest(commands, 'POST', bad, 422)).toEqual(failed);
+    }
+    const all = ['cues', 'frameCode', 'tempo', 'transition', 'audio'];
+    const mute = batch(initial.baseVersion, [...all].reverse());
+    await rest(commands + '/validate', 'POST', mute);
+    expect(await mcp(studio)).toEqual(initial);
+    const muted = await mcp<AuthoringResult>(commands, 'POST', mute);
+    expect(muted.results).toEqual([{ type, id: graph.diagram.id }]);
+    expect((await rest<StudioDocument>(studio)).project).toEqual({
+      ...initial.project,
+      disabledScoreEffects: all,
+    });
+    const play = async (baseVersion: number) => {
+      const { id } = await rest<Run>(
+        studio + '/runs',
+        'POST',
+        { baseVersion, durationSeconds: 30 },
+        201,
+      );
+      const route = studio + '/runs/' + id;
+      await mcp(route + '/controls', 'POST', { kind: 'play' });
+      return route;
+    };
+    const mutedRun = await play(muted.baseVersion);
+    await expect
+      .poll(async () => (await rest<Run>(mutedRun)).state?.score.position.frame)
+      .toBeGreaterThan(0);
+    expect((await mcp<Run>(mutedRun)).state?.score.waits).toEqual([]);
+    await rest(mutedRun + '/controls', 'POST', { kind: 'stop' });
+    const frameOff = await rest<AuthoringResult>(
+      commands,
+      'POST',
+      batch(muted.baseVersion, ['frameCode']),
+    );
+    const waitingRun = await play(frameOff.baseVersion);
+    await expect
+      .poll(async () => (await mcp<Run>(waitingRun)).state?.score.waits[0]?.signal)
+      .toBe('opening');
+    await mcp(waitingRun + '/controls', 'POST', { kind: 'stop' });
+    const reset = batch(frameOff.baseVersion, []);
+    await mcp(commands + '/validate', 'POST', reset);
+    await rest(commands, 'POST', reset);
+    const restored = await mcp<StudioDocument>(studio);
+    expect(restored.project).toEqual(initial.project);
+    expect(restored.definitions).toEqual(initial.definitions);
+    await approveOpeningFrameScript(page, definition);
+    const restoredRun = await play(restored.baseVersion);
+    await expect
+      .poll(async () => (await rest<Run>(restoredRun)).state?.trace)
+      .toContainEqual(
+        expect.objectContaining({ kind: 'signal', signal: 'opening', outcome: 'matched' }),
+      );
+    await rest(restoredRun + '/controls', 'POST', { kind: 'stop' });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('preserves exact Score wait signal names through Studio, Script, REST and MCP', async ({
   page,
   playwright,
@@ -16689,19 +16816,7 @@ test('preserves exact Score wait signal names through Studio, Script, REST and M
     const cues = (await rest<StudioDocument>(studio)).project?.cues;
     expect((await mcp<StudioDocument>(studio)).project?.cues).toEqual(cues);
 
-    await page.getByRole('button', { name: 'Window', exact: true }).click();
-    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
-    const code = page.getByRole('region', { name: 'Code panel', exact: true });
-    const frame = code.getByRole('region', { name: /Frame Behaviors.*Frame 0/ });
-    await frame
-      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
-      .selectOption(definition.id);
-    await frame.getByRole('button', { name: 'Review saved source', exact: true }).click();
-    const source = frame.getByRole('group', { name: `Review ${definition.name}`, exact: true });
-    expect(await source.locator('code').textContent()).toBe(definition.source);
-    await source.getByRole('button', { name: 'Allow saved source', exact: true }).click();
-    await expect(source).toBeHidden();
-    await code.getByRole('button', { name: 'Close Code panel', exact: true }).click();
+    await approveOpeningFrameScript(page, definition);
     await score.getByRole('button', { name: 'Play', exact: true }).click();
     await expect.poll(async () => (await rest<StudioDocument>(studio)).activeRunId).toBeDefined();
     const active = (await rest<StudioDocument>(studio)).activeRunId;

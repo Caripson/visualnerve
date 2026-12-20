@@ -192,7 +192,9 @@ An author can use `on timeOut` to react when the audience leaves Stage idle. Pre
 
 The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans, Cast members, frames, scenes and movies. Package preparation and loading check the source, scope, required parameters and known physics and Explore arguments of each retained attachment. A referenced body can start absent when its definition is retained. The Player checks event-dependent arguments during playback and reports the binding and source location if they cause a fault.
 
-The package includes the saved Tempo points in its retained scenes. The Tempo track sets the default timing for automatic advances. The selected run duration remains the shared horizon for the model and presentation.
+Expand **Included Score scenes and timing** to see any channels that are off across all scenes. The package excludes disabled effects and dependencies that only those effects need. For example, a disabled frame script cannot bring a private script into the package, and a disabled cue cannot pull in a destination scene. A Cast member or script needed elsewhere can still be included. Turning off Score audio also skips media waits for those clips. Video and script sound channels keep working. To restore a channel, change the switch in Score and export a new package.
+
+When Tempo is on, the package includes the saved Tempo points in its retained scenes. The Tempo track sets the default timing for automatic advances. The selected run duration remains the shared horizon for the model and presentation.
 
 Allow the reviewed [transport scripts](../hugo/content/help/visual-nerve-script.md#control-the-playhead-from-cast) in Player to try a different playback rate. **Script tempo** shows the live override in fps. The next visited tempo point, `puppetTempo 0` or Reset restores saved timing. Hold lets the audience use buttons to step frames. Pause suspends the entire run.
 

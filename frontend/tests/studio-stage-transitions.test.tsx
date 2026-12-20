@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { expect, it, vi } from 'vitest';
 import { blankGraph } from '../src/model/types';
 import { emptyStudioProject, type StudioProjectV1 } from '../src/studio/document';
+import { projectStudioStageEffects } from '../src/studio/stage-projection';
 import { PlayerStage } from '../src/studio/player/PlayerStage';
 import {
   studioTransitionOpacity,
@@ -119,6 +120,13 @@ it('uses the same scene sample when a detached Player changes position', () => {
   const artwork = container.querySelector('.studio-stage-artwork')!;
   expect(artwork).toHaveStyle({ opacity: '0' });
   expect(artwork).toHaveAttribute('inert');
+  const muted: StudioProjectV1 = { ...props.project, disabledScoreEffects: ['transition'] };
+  const preview = { preview: true, position: opening(16) };
+  expect(projectStudioStageEffects(muted, preview).transitionOpacity).toBe(1);
+  expect(projectStudioStageEffects(props.project, preview).transitionOpacity).toBe(0);
+  rerender(<PlayerStage {...props} project={muted} position={opening(16)} />);
+  expect((artwork as HTMLElement).style.opacity).toBe('');
+  expect(artwork).not.toHaveAttribute('inert');
   rerender(<PlayerStage {...props} position={afterward(1)} />);
   expect(artwork).toHaveStyle({ opacity: '0.5' });
   expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();

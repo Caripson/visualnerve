@@ -933,6 +933,152 @@ it('authors a tempo point at the visible cursor and retains its draft on rejecte
   expect(add).toHaveFocus();
 });
 
+it('switches effect playback independently of collapsing lanes and previewing sprite channels', async () => {
+  const props = {
+    ...scoreProps(),
+    onEditScoreEntry: vi.fn().mockResolvedValue(undefined),
+    onSetEffectsLanesHidden: vi.fn(),
+    onToggleChannelHidden: vi.fn(),
+    onToggleChannelSolo: vi.fn(),
+  };
+  const { rerender } = render(<StudioScore {...props} />);
+  const switches = () => screen.queryAllByRole('button', { name: / playback$/ });
+  expect(switches().map((button) => button.getAttribute('aria-label'))).toEqual([
+    'Cues playback',
+    'Frame code playback',
+    'Tempo playback',
+    'Transitions playback',
+    'Audio playback',
+  ]);
+  for (const button of switches()) expect(button).toHaveAttribute('aria-pressed', 'true');
+  const code = screen.getByRole('button', { name: 'Frame code playback' });
+  await act(async () => {
+    fireEvent.click(code);
+  });
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'effects',
+    expected: [],
+    disabled: ['frameCode'],
+  });
+  const project = { ...props.project, disabledScoreEffects: ['frameCode' as const] };
+  rerender(<StudioScore {...props} project={project} />);
+  expect(code).toHaveAttribute('aria-pressed', 'false');
+  const row = screen.getByRole('group', { name: 'Score frame code' });
+  expect(row).toHaveAttribute('aria-description', expect.stringContaining('Off during playback'));
+  expect(within(row).getByRole('button', { name: 'Open frame code on timeline' })).toBeEnabled();
+  expect(screen.getByRole('group', { name: 'Score markers' })).not.toHaveAttribute(
+    'aria-description',
+  );
+  expect(props.onToggleChannelSolo).not.toHaveBeenCalled();
+  expect(props.onToggleChannelHidden).not.toHaveBeenCalled();
+  expect(props.onSetEffectsLanesHidden).not.toHaveBeenCalled();
+  expect(props.onPreviewFrame).not.toHaveBeenCalled();
+  rerender(<StudioScore {...props} project={project} effectsLanesHidden />);
+  expect(switches()).toHaveLength(0);
+  expect(screen.getByRole('group', { name: 'Score markers' })).toBeVisible();
+  rerender(<StudioScore {...props} project={project} onEditScoreEntry={undefined} />);
+  expect(switches()).toHaveLength(0);
+});
+
+it('uses Alt-click and Alt+Enter to set only the other effects to the opposite of the target', async () => {
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
+  const { rerender } = render(<StudioScore {...props} />);
+  const cues = screen.getByRole('button', { name: 'Cues playback' });
+  const tempo = screen.getByRole('button', { name: 'Tempo playback' });
+  await act(async () => {
+    fireEvent.click(cues, { altKey: true });
+  });
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'effects',
+    expected: [],
+    disabled: ['frameCode', 'tempo', 'transition', 'audio'],
+  });
+  const project = { ...props.project };
+  project.disabledScoreEffects = ['frameCode', 'tempo', 'transition', 'audio'];
+  rerender(<StudioScore {...props} project={project} />);
+  expect(cues).toHaveAttribute('aria-pressed', 'true');
+  expect(tempo).toHaveAttribute('aria-pressed', 'false');
+  expect(tempo).toHaveAttribute('aria-keyshortcuts', 'Alt+Enter');
+  fireEvent.click(cues, { altKey: true });
+  expect(props.onEditScoreEntry).toHaveBeenCalledTimes(1);
+  tempo.focus();
+  await act(async () => {
+    fireEvent.keyDown(tempo, { key: 'Enter', altKey: true });
+  });
+  expect(props.onEditScoreEntry).toHaveBeenNthCalledWith(2, {
+    kind: 'effects',
+    expected: project.disabledScoreEffects,
+    disabled: ['tempo'],
+  });
+  expect(tempo).toHaveFocus();
+});
+
+it('offers one switch for all Score audio clips and leaves muted clips editable', async () => {
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
+  props.project.audioClips = ['Theme', 'Ending'].map((name, i) => ({
+    id: name,
+    sceneId,
+    castId: 'tone',
+    name,
+    firstFrame: i * 10,
+    endFrame: i * 10 + 10,
+    volume: 1,
+  }));
+  props.project.disabledScoreEffects = ['audio'];
+  render(<StudioScore {...props} />);
+  const audio = screen.getByRole('button', { name: 'Audio playback' });
+  expect(audio).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.queryByRole('group', { name: 'Score audio placement' })).toBeNull();
+  const clips = screen.getAllByRole('button', { name: /^Audio clip / });
+  expect(clips).toHaveLength(2);
+  for (const clip of clips) {
+    expect(clip).toHaveAttribute(
+      'aria-description',
+      expect.stringContaining('Off during playback'),
+    );
+    expect(clip).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(clip).toBeEnabled();
+  }
+  await act(async () => {
+    fireEvent.click(audio);
+  });
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'effects',
+    expected: ['audio'],
+    disabled: [],
+  });
+});
+
+it('keeps saved effect switches and focus after a failed change and blocks concurrent writes', async () => {
+  const props = {
+    ...scoreProps(),
+    onEditScoreEntry: vi
+      .fn()
+      .mockRejectedValueOnce(new Error('The saved Score effects changed.'))
+      .mockResolvedValue(undefined),
+  };
+  render(<StudioScore {...props} />);
+  const toggle = screen.getByRole('button', { name: 'Tempo playback' });
+  const other = screen.getByRole('button', { name: 'Transitions playback' });
+  toggle.focus();
+  fireEvent.click(toggle);
+  expect(other).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(other);
+  expect(await screen.findByRole('alert')).toHaveTextContent('The saved Score effects changed.');
+  expect(props.onEditScoreEntry).toHaveBeenCalledTimes(1);
+  expect(toggle).toHaveFocus();
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await act(async () => {
+    fireEvent.click(toggle);
+  });
+  expect(props.onEditScoreEntry).toHaveBeenNthCalledWith(2, {
+    kind: 'effects',
+    expected: [],
+    disabled: ['tempo'],
+  });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('seeks to a saved tempo marker and keeps its ID when it moves, changes rate or is removed', async () => {
   const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
   props.project.tempoPoints = [
@@ -944,6 +1090,7 @@ it('seeks to a saved tempo marker and keeps its ID when it moves, changes rate o
   const mark = lane.getByRole('button', { name: 'Tempo 2× at frame 6' });
   expect(mark).toHaveStyle({ left: '108px' });
   expect(lane.getAllByRole('button')).toEqual([
+    lane.getByRole('button', { name: 'Tempo playback' }),
     lane.getByRole('button', { name: 'Add tempo point at playhead' }),
     lane.getByRole('button', { name: 'Add tempo point on timeline' }),
     mark,
@@ -1060,8 +1207,7 @@ it('aligns a transition to its start and edits or removes it without changing it
   const mark = lane.getByRole('button', { name: 'Fade in at frame 6, 3 frames' });
   const add = lane.getByRole('button', { name: 'Add transition on timeline' });
   const buttons = lane.getAllByRole('button');
-  expect(buttons).toHaveLength(2);
-  expect(buttons).toEqual(expect.arrayContaining([add, mark]));
+  expect(buttons).toEqual([lane.getByRole('button', { name: 'Transitions playback' }), add, mark]);
   expect(mark).toHaveStyle({ left: '108px' });
   const tempo = screen.getByRole('button', { name: 'Tempo 2× at frame 5' });
   fireEvent.click(tempo);

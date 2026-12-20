@@ -15,7 +15,7 @@ import {
 } from './keyframes';
 import { translateStudioSpritesWithBodies } from './physics-authoring';
 import type { StudioScorePosition } from './score-runtime';
-import { studioTransitionOpacity } from './score-transitions';
+import { scoreTransitionOpacity } from './score-transitions';
 import {
   registeredTransform,
   spriteRegistration,
@@ -95,7 +95,7 @@ export function applyReviewedStageArrangement(
           position.frame >= 0 &&
           position.frame < frameCount,
       )) ||
-    !studioTransitionOpacity(project.transitionPoints, previewing ? position : undefined)
+    !scoreTransitionOpacity(project, previewing ? position : undefined)
   )
     throw new StorageError(
       409,

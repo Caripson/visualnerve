@@ -500,6 +500,9 @@ it('synchronizes independent phases, looping, hold, mute, pause, silence in gaps
   expect(first.audio.map(({ timeSeconds }) => timeSeconds)).toEqual([6.5 / 30, 2.5 / 30, 3.5 / 30]);
   expect(first.audio[1]).toMatchObject({ playing: true, playbackRate: 2, volume: 0.4 });
   expect(first.audio[1].id).not.toEqual(first.audio[2].id);
+  project.disabledScoreEffects = ['audio'];
+  expect(read(2).audio).toEqual(first.audio.slice(1));
+  delete project.disabledScoreEffects;
   expect(read(2, true).audio[1]).toMatchObject({ playing: false, timeSeconds: 2.5 / 30 });
   expect(read(2, true, true).audio).toEqual([]);
   expect(read(4).audio).toHaveLength(1);

@@ -60,6 +60,7 @@ import {
   type StudioPhysicsSettings,
 } from './physics-definition';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
+import { studioScoreEffects, type StudioScoreEffect } from './score-effects';
 import { createMediaWaitResolver } from './score-media-waits';
 import { studioTempoRates, type StudioTempoPoint } from './score-tempo';
 import { studioTransitionKinds, type StudioTransitionPoint } from './score-transitions';
@@ -613,6 +614,15 @@ export function getStudioStageLayerOrder(project?: StudioProjectV1): StudioStage
   return project?.stageLayerOrder ?? 'sprite';
 }
 
+export function isStudioScoreEffectList(value: unknown): value is StudioScoreEffect[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= studioScoreEffects.length &&
+    new Set(value).size === value.length &&
+    Array.from(value).every((effect) => studioScoreEffects.includes(effect))
+  );
+}
+
 export interface StudioProjectV1 {
   schemaVersion: 1;
   assets: StudioAssetV1[];
@@ -625,6 +635,7 @@ export interface StudioProjectV1 {
   audioClips?: StudioAudioClip[];
   stageFrame?: StudioStageFrame;
   stageLayerOrder?: StudioStageLayerOrder;
+  disabledScoreEffects?: StudioScoreEffect[];
   tracks?: StudioTrack[];
   markers?: StudioMarker[];
   cues?: StudioScoreCue[];
@@ -3312,10 +3323,17 @@ function readStudioProject(
     value,
     projectPath,
     ['schemaVersion', ...requiredCollections],
-    [...optionalCollections, 'physics', 'stageFrame', 'stageLayerOrder'],
+    [...optionalCollections, 'physics', 'stageFrame', 'stageLayerOrder', 'disabledScoreEffects'],
   );
   if (Object.hasOwn(project, 'stageFrame'))
     validateStageFrame(project.stageFrame, `${projectPath}.stageFrame`, fields);
+  if (Object.hasOwn(project, 'disabledScoreEffects'))
+    requireValue(
+      isStudioScoreEffectList(project.disabledScoreEffects) &&
+        project.disabledScoreEffects.length > 0,
+      `${projectPath}.disabledScoreEffects`,
+      'Choose distinct Score effects or omit disabledScoreEffects to enable all.',
+    );
   if (Object.hasOwn(project, 'stageLayerOrder'))
     requireValue(
       isStudioStageLayerOrder(project.stageLayerOrder),

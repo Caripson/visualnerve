@@ -555,13 +555,21 @@ func addStudioSchemas(schemas object) {
 	addStudioPropertyBindingSchemas(schemas)
 	sprites := behaviorArray(ref("StudioSprite"))
 	sprites["description"] = "Saved sprite instances in back-to-front layer order, before applying optional Score ordering to active timed sprites."
+	effects := object{
+		"type": "array", "uniqueItems": true, "minItems": 0, "maxItems": 5,
+		"items":       behaviorChoice("cues", "frameCode", "tempo", "transition", "audio"),
+		"description": "All Score effects to switch off across the project. Send [] to enable every effect.",
+	}
+	savedEffects := clone(effects)
+	savedEffects["minItems"] = 1
+	savedEffects["description"] = "Disabled Score effects in this project. Omitted when all effects are enabled. The authored data stays available for inspection and editing."
 	layerOrder := behaviorChoice("sprite", "score")
 	layerOrder["description"] = "Stage drawing order. Sprite uses the saved sprite order. Score sorts active timed sprites within their saved slots, with later channels in front. Untimed sprites retain their slots. An omitted setting uses sprite order for compatibility. New Studio projects use score order."
 	project := strictObject([]string{"schemaVersion", "assets", "cast", "sprites", "scenes", "channels", "spans"}, object{
 		"schemaVersion": object{"type": "integer", "enum": []int{1}}, "assets": behaviorArray(ref("StudioAssetMetadata")),
 		"cast": behaviorArray(ref("StudioCastMember")), "sprites": sprites,
 		"scenes": behaviorArray(ref("StudioScene")), "channels": behaviorArray(ref("StudioChannel")), "spans": behaviorArray(ref("StudioSpan")),
-		"stageFrame": ref("StudioStageFrame"), "stageLayerOrder": layerOrder,
+		"stageFrame": ref("StudioStageFrame"), "stageLayerOrder": layerOrder, "disabledScoreEffects": savedEffects,
 		"mediaAssets": behaviorArray(ref("StudioMediaAssetMetadata")), "audioClips": behaviorArray(ref("StudioAudioClip")),
 		"markers": behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
 		"tempoPoints":       behaviorArray(ref("StudioTempoPoint")),
@@ -665,6 +673,8 @@ func addStudioSchemas(schemas object) {
 		"allowAdditionalSpan": object{"type": "boolean", "default": false, "description": "Allow a new nonoverlapping placement of an existing timed sprite. A further still-artwork placement defaults to 30 frames, capped by the next placement or scene end."},
 	})
 	scheduleAtPlayhead["description"] = "Place an existing sprite in Score with the same channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. To add a placement for a timed sprite, set allowAdditionalSpan to true. Existing spans, sprite identity, Cast and transform are preserved. An unknown sprite, a timed sprite without opt-in, or a request inside another span of that sprite in the same scene returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit range edit."
+	setEffects := behaviorAction("scoreEffects.set", []string{"disabled"}, object{"disabled": effects})
+	setEffects["description"] = "Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID."
 	setLayerOrder := behaviorAction("stageLayerOrder.set", []string{"order"}, object{"order": layerOrder})
 	setLayerOrder["description"] = "Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture."
 	moveChannel := behaviorAction("channel.move", []string{"channelId", "index"}, object{
@@ -806,6 +816,7 @@ func addStudioSchemas(schemas object) {
 		spaceToTime,
 		recordMotion,
 		setLayerOrder,
+		setEffects,
 		moveChannel,
 		updateSpriteGroup,
 	}
@@ -897,6 +908,7 @@ func addStudioSchemas(schemas object) {
 		"studioMediaCueReads":       object{"type": "boolean", "description": "WAV import reads embedded cue points. In VNS 4, cuePointCount, cuePointNames and cuePointTimes read Cast cues by unique literal member name. Lists return up to 64 values starting at an optional one-based index. mostRecentCuePoint and isPastCuePoint read a sound channel or video sprite at handler entry. Captured trials reuse trace samples."},
 		"studioMediaWaits":          object{"type": "boolean", "description": "A waitMedia Score cue can wait for an active audio clip or video span to reach a Cast cue point or its trimmed end without a script."},
 		"studioSoundMix":            object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
+		"studioScoreEffects":        object{"type": "boolean", "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all five channels."},
 		"studioScoreTransport":      object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
 		"studioFrameNavigation":     object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
 		"studioPlayContinuations":   object{"type": "boolean", "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and resume it on return, including inside a repeat."},
@@ -917,7 +929,7 @@ func addStudioSchemas(schemas object) {
 	})
 	resultID, assetID := behaviorID(), studioUUID()
 	placedSpanID, placedChannelID := studioUUID(), studioUUID()
-	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement and group update return the diagram UUID."
+	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update and scoreEffects.set return the diagram UUID."
 	assetID["description"] = "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset."
 	placedSpanID["description"] = "New Score span UUID returned by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."
 	placedChannelID["description"] = "Actual Score channel UUID used by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."

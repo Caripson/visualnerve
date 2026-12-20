@@ -80,6 +80,18 @@ Drag the right grip to preview the last visible frame and duration, or press **S
 
 **Edit Score → Placement Preferences** saves a personal workspace duration in whole frames for new still artwork placed from Cast, Stage or the Sprite Inspector. A new placement ends at the earlier of the requested duration, the next occupied range on its channel or the scene end. A blank value restores the existing placement rules, including a 30-frame default for direct Score placement and the available interval for Stage and automatic placement. Video, audio and Film Loops use their source duration. Saved spans, active runs and exact placement through REST or MCP use their authored values.
 
+[Score effect switches](STUDIO_DEV_MCP.md#switch-score-effects) are part of the movie. Each of the five switches applies in every scene. The optional `disabledScoreEffects` array contains distinct names from `cues`, `frameCode`, `tempo`, `transition` and `audio`. Omit the field for normal playback. Switching a channel off preserves the complete authored project and its references. The playback view omits that channel. Existing runs use their captured settings.
+
+| Switch off | Playback result |
+| --- | --- |
+| Cues | Skip saved waits, jumps and loops. Marker navigation and script commands still work. |
+| Frame code | Skip frame bindings, including their preparation and exit handlers. Other script scopes remain active. |
+| Tempo | Ignore the saved tempo track, including on GIFs and synchronized media. A script can still set the playback rate. |
+| Transitions | Fades have no effect on the picture, pointer input, trail clearing or exported frames. |
+| Audio | Skip Score audio clips and any waits for their cue points or ends. Do not follow those waits’ destination markers. Keep video, Film Loop sound and script channels. |
+
+The switch beside the row toggles one effect. Alt/Option-click or Alt+Enter on an enabled switch disables the other four. On a disabled switch the same gesture enables the others. Neither operation changes the selected switch. See *Getting Started with Director MX 2004*, p. 24.
+
 Click the chevron beside **Channels** on the Score ruler or choose **Edit Score → Hide Effects Lanes** to give sprite channels more space. Markers stay visible for navigation. Cues, frame code, tempo, transitions and audio stay in the project and run as before. Opening an audio usage from Cast reveals its row. The encrypted workspace saves this view preference separately from the project. The Director tutorial describes hiding effects while editing sprite channels on printed pages 23–24.
 
 **Edit Score → Edit Frames…** edits an inclusive, zero-based range in the UI. The bridge uses a half-open range. Whole frames cover every channel and effects lane, including hidden rows. A rectangle selects consecutive rows. The audio row covers every sound clip in the interval. Shifting whole frames changes the scene length with a minimum of one frame. Selected rows grow the scene only as needed. Clear and overwrite preserve later timing. Insert extends still artwork and its tweens after the chosen frame. Audio, video and Film Loop spans split around inserted time and resume at the next source frame. A pasted transition requires room for a finishing frame.

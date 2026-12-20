@@ -1044,6 +1044,78 @@ function waitFilm() {
   return capture;
 }
 
+it('skips muted audio waits and jumps, keeps scripted sound and video running, and still waits on video', () => {
+  const capture = waitFilm();
+  const { project } = capture;
+  const scripted = film('play sound 1 member "music"');
+  capture.behaviorSources = scripted.behaviorSources;
+  project.movieBehaviors = scripted.project.movieBehaviors;
+  project.disabledScoreEffects = ['audio'];
+  project.cues!.push({
+    id: 'videoWait',
+    sceneId: 'a',
+    frame: 9,
+    action: { kind: 'waitMedia', target: 'video', targetId: 'span', cuePointMs: 500 },
+  });
+  const original = structuredClone(project);
+  const { run, advance, view, verify } = play(capture);
+  expect(view().audio).toMatchObject([{ id: 'sound:1', playing: true }]);
+  expect(view().videos.get(screen)).toMatchObject({ playing: true, volume: 0.6 });
+  advance(900);
+  expect(run.state().score.mediaWait).toMatchObject({ cueId: 'videoWait', target: 'video' });
+  expect(run.state().score.position).toEqual({ sceneId: 'a', frame: 9 });
+  expect(suggestedStudioPlaybackSeconds(project)).toBeCloseTo(302 / 30 + 0.2);
+  verify();
+  expect(project).toEqual(original);
+});
+
+it('allows video and tempo scripts to take control while their authored cue and tempo points are muted', () => {
+  const capture = film('set movieRate of sprite screen to 0.5\npuppetTempo the frameTempo / 2');
+  capture.project.tempoPoints = [{ id: 'fast', sceneId: 'a', frame: 0, rate: 2 }];
+  capture.project.cues = [
+    {
+      id: 'watch',
+      sceneId: 'a',
+      frame: 0,
+      action: { kind: 'waitMedia', target: 'video', targetId: 'span' },
+    },
+  ];
+  capture.project.disabledScoreEffects = ['cues', 'tempo'];
+  const { run, advance, view, verify } = play(capture);
+  advance(200);
+  expect(run.state().score.mediaWait).toBeUndefined();
+  expect(run.state().score.scriptTempoFps).toBe(15);
+  expect(run.state().score.position.frame).toBe(1);
+  expect(run.state().behaviors?.media?.videos).toMatchObject([
+    { spriteId: screen, movieRate: 0.5 },
+  ]);
+  expect(view().videos.get(screen)).toMatchObject({ playing: true, playbackRate: 0.5 });
+  verify();
+});
+
+it('mutes media cues independently of Score audio and tempo, including duration and preview timing', () => {
+  const capture = waitFilm();
+  const { project } = capture;
+  project.disabledScoreEffects = ['cues'];
+  project.tempoPoints = [{ id: 'fast', sceneId: 'a', frame: 0, rate: 2 }];
+  const fast = play(capture);
+  fast.advance(100);
+  expect(fast.run.state().score.position.frame).toBe(2);
+  expect(fast.view().audio).toMatchObject([
+    { id: 'tune', playing: true, playbackRate: 2 },
+    { id: 'other', playing: true },
+  ]);
+  expect(suggestedStudioPlaybackSeconds(project)).toBeCloseTo(152 / 30);
+  project.disabledScoreEffects = ['cues', 'tempo'];
+  const normal = play(capture);
+  normal.advance(100);
+  expect(normal.run.state().score.position.frame).toBe(1);
+  expect(normal.view().audio[0]).toMatchObject({ playing: true, playbackRate: 1 });
+  expect(normal.view(true).videos.get(screen)).toMatchObject({ playing: false, playbackRate: 1 });
+  expect(suggestedStudioPlaybackSeconds(project)).toBeCloseTo(302 / 30);
+  normal.verify();
+});
+
 it('waits for the next remaining Cast point, preserving native clip progress until end and replaying without scripts', () => {
   const { advance, run, view, verify } = play(waitFilm());
   expect(run.state().behaviors).toBeUndefined();

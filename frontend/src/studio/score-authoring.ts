@@ -23,7 +23,9 @@ import {
   studioScopedPrograms,
 } from './behavior-references';
 import {
+  emptyStudioProject,
   getStudioProject,
+  isStudioScoreEffectList,
   StudioDocumentError,
   validateStudioAudioClip,
   type Scene,
@@ -37,6 +39,7 @@ import {
   type StudioTrack,
 } from './document';
 import { studioMediaFrameCount } from './media-definition';
+import { studioScoreEffects, type StudioScoreEffect } from './score-effects';
 import type { StudioTempoPoint } from './score-tempo';
 import type { StudioTransitionPoint } from './score-transitions';
 
@@ -45,6 +48,7 @@ export type ScoreEntryEdit<Point> =
   | { point?: never; original: Point };
 
 export type StudioScoreEntryChange =
+  | { kind: 'effects'; disabled: StudioScoreEffect[]; expected: StudioScoreEffect[] }
   | { kind: 'tempo'; edit: ScoreEntryEdit<StudioTempoPoint> }
   | { kind: 'transition'; edit: ScoreEntryEdit<StudioTransitionPoint> }
   | { kind: 'marker'; edit: ScoreEntryEdit<StudioMarker>; move?: true }
@@ -624,7 +628,35 @@ export function removeStudioTransitionPoint(graph: Graph, pointId: string): Grap
   });
 }
 
+export function setStudioScoreEffects(
+  graph: Graph,
+  disabled: readonly StudioScoreEffect[],
+  expected?: readonly StudioScoreEffect[],
+): Graph {
+  const project = Object.hasOwn(graph.diagram.settings, 'studio')
+    ? scoreProject(graph)
+    : emptyStudioProject();
+  const { disabledScoreEffects = [], ...rest } = project;
+  if (!isStudioScoreEffectList(disabled))
+    throw new StorageError(422, 'Choose each supported Score effect at most once.');
+  if (
+    expected !== undefined &&
+    (!isStudioScoreEffectList(expected) ||
+      expected.length !== disabledScoreEffects.length ||
+      expected.some((effect) => !disabledScoreEffects.includes(effect)))
+  )
+    throw new StorageError(
+      409,
+      'The saved Score effects changed. Review them before trying again.',
+    );
+  const next = studioScoreEffects.filter((effect) => disabled.includes(effect));
+  if (stableJson(next) === stableJson(disabledScoreEffects)) return graph;
+  return withStudioProject(graph, next.length ? { ...rest, disabledScoreEffects: next } : rest);
+}
+
 export function applyStudioScoreEntryEdit(graph: Graph, change: StudioScoreEntryChange): Graph {
+  if (change.kind === 'effects')
+    return setStudioScoreEffects(graph, change.disabled, change.expected);
   const project = scoreProject(graph);
   const { point, original } = change.edit;
   const id = original?.id ?? point?.id;

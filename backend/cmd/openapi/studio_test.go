@@ -67,7 +67,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 75 {
+	if len(actions) != 76 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -95,6 +95,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		"sprite.update":              {"type", "spriteId", "changes"},
 		"sprite.group.update":        {"type", "spriteIds", "changes"},
 		"sprite.reorder":             {"type", "spriteId", "order"},
+		"scoreEffects.set":           {"type", "disabled"},
 		"stageLayerOrder.set":        {"type", "order"},
 		"channel.move":               {"type", "channelId", "index"},
 		"span.copy":                  {"type", "spanIds", "sceneId", "channelId", "frame"},
@@ -238,6 +239,23 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			}
 			if name == "sprite.reorder" && (props["spriteId"].(map[string]any)["format"] != "uuid" || !reflect.DeepEqual(props["order"].(map[string]any)["enum"], []any{"forward", "backward", "front", "back"})) {
 				t.Fatal("Sprite reorder must use a saved sprite UUID and exactly four layer commands", action)
+			}
+			if name == "scoreEffects.set" {
+				disabled := props["disabled"].(object)
+				choices := []any{"cues", "frameCode", "tempo", "transition", "audio"}
+				saved := schemas["StudioProjectRecord"].(object)
+				effects := saved["properties"].(object)["disabledScoreEffects"].(object)
+				if disabled["minItems"] != float64(0) || effects["minItems"] != float64(1) ||
+					slices.Contains(saved["required"].([]any), "disabledScoreEffects") ||
+					schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioScoreEffects"].(object)["type"] != "boolean" {
+					t.Fatal("Only the command can send an empty array to re-enable all Score effects")
+				}
+				for _, list := range []object{effects, disabled} {
+					if list["type"] != "array" || list["uniqueItems"] != true || list["maxItems"] != float64(len(choices)) ||
+						!reflect.DeepEqual(list["items"].(object)["enum"], choices) {
+						t.Fatal("Score effect switches require a set of known channels", list)
+					}
+				}
 			}
 			if name == "stageLayerOrder.set" && !reflect.DeepEqual(props["order"].(map[string]any)["enum"], []any{"sprite", "score"}) {
 				t.Fatal("Stage layer order must accept exactly the Sprite and Score modes", action)

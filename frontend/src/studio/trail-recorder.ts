@@ -9,6 +9,7 @@ import { spriteCorners, spriteQuadBounds } from './sprite-quad';
 import type { StudioTrailLayer, StudioTrailMark } from './sprite-trails';
 import { projectStudioStage } from './stage-projection';
 import { studioTransitionOpacity } from './score-transitions';
+import { activeScoreEffects } from './score-effects';
 
 type Stamp = Extract<StudioTrailMark, { sprite: unknown }>;
 type Bounds = ReturnType<typeof spriteQuadBounds>;
@@ -80,7 +81,7 @@ export class StudioTrailRecorder {
   private readonly project: StudioProjectV1;
   readonly needsModel: boolean;
   constructor(project: StudioProjectV1) {
-    this.project = project;
+    this.project = activeScoreEffects(project);
     this.channels = new Map(project.spans.map((s) => [s.id, s.channelId]));
     this.needsModel = !!project.propertyBindings?.some(({ source }) => source.kind === 'work');
     this.order = project.sprites.map((s) => s.id);

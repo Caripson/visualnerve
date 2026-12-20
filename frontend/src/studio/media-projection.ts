@@ -9,6 +9,7 @@ import {
   type VideoContent,
 } from './media-tracks';
 import { puppetSamples } from './score-puppets';
+import { isStudioScoreEffectEnabled } from './score-effects';
 import type { StudioScorePosition } from './score-runtime';
 import {
   indexStudioTempoPoints,
@@ -91,7 +92,7 @@ export function projectStudioMedia(
   const playbackRate =
     score?.scriptTempoFps !== undefined
       ? score.scriptTempoFps / framesPerSecond
-      : position
+      : position && isStudioScoreEffectEnabled(project, 'tempo')
         ? studioTempoRateAt(
             indexStudioTempoPoints(project.tempoPoints).get(position.sceneId),
             position.frame,
@@ -240,7 +241,7 @@ export function projectStudioMedia(
     audio.push(sound);
   }
   const films = score?.started ? studioFilmIndex(project) : undefined;
-  if (position && score?.started)
+  if (position && score?.started && isStudioScoreEffectEnabled(project, 'audio'))
     for (const clip of project.audioClips ?? [])
       if (clip.sceneId === position.sceneId) addAudio(clip, position.frame);
   const script = score?.started ? state?.behaviors?.media : undefined;

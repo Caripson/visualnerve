@@ -200,6 +200,15 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Mot fyren
+
+[Mot fyren](../frontend/tests/studio-e2e/score-effects-movie.ts) har tre scener och återanvänder fyrens vektororiginal i två storlekar. I **Behavior sources** i Player granskar och tillåter du **Farled**, **Etapp** och **Filmreglage** innan du trycker på **Play**.
+
+1. Vid kajen ritar filmskriptet **Farled** linjen och tre punkter i `on startMovie`. Bildrutekoden **Etapp** markerar aktuell punkt. Välj **Se rutten**.
+2. Sjökortet tonas in. En positionskurva flyttar färjan medan Score spelar musik med tempo 1,25×. Bildruta 89 går till filmens markör. **Visa filmen** hoppar direkt dit.
+3. Prova **Paus**, **Spela** och **Till start**. Här styr ett skript videon och en egen ljudkanal medan Score väntar. **Till kajen** öppnar första scenen igen. Välj **Pause → Verify replay**.
+4. I Studio, stoppa körningen och Alt/Option-klicka på den aktiva omkopplaren för **Cues**. Spela igen. Rutten finns kvar, men etappmarkeringen, intoningen och musiken på sjökortet försvinner. Videon har fortfarande musik. Ångra för att återställa alla fyra spåren på en gång. Jämför med **Hide Effects Lanes**, som bara ändrar vad du ser i Score.
+
 ## Vingparet
 
 [Filmskriptet Flygledare](../frontend/tests/studio-e2e/vector-layer-movie.ts) visar två spegelvända placeringar av samma vektororiginal. Öppna **Behavior sources → Flygledare · v4** i spelaren, välj **Allow Flygledare** och tryck på **Play**.

@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import type { StudioAnimatedGif, StudioGifPlayback, SpriteInstance } from '../src/studio/document';
 import { studioGifFrameCount, studioGifSample, studioGifSeekTicks } from '../src/studio/gif-time';
 import { StudioScoreRuntime, type StudioScoreProgram } from '../src/studio/score-runtime';
+import { emptyStudioProject } from '../src/studio/document';
+import { projectStudioKeyframes } from '../src/studio/keyframes';
 
 const gif: StudioAnimatedGif = {
   kind: 'animatedGif',
@@ -41,6 +43,31 @@ const get = (score: StudioScoreRuntime, tick: number, sprite = 'left') =>
   score.snapshot(tick).gifFrames?.find(({ spriteId }) => spriteId === sprite);
 
 describe('animated GIF clocks', () => {
+  it('uses the normal tempo in both scrub and runtime GIF samples when the tempo channel is off', () => {
+    const project = emptyStudioProject();
+    project.scenes = [{ id: 'scene', name: 'Dials', frameCount: 15 }];
+    project.cast = [{ id: 'dial', name: 'Dial', content: { ...gif, loopCount: 0 } }];
+    project.sprites = [
+      {
+        id: 'left',
+        castId: 'dial',
+        name: 'Left',
+        opacity: 1,
+        transform: { xPx: 0, yPx: 0, widthPx: 10, heightPx: 10, rotationRad: 0 },
+      },
+    ];
+    project.tempoPoints = [{ id: 'half', sceneId: 'scene', frame: 2, rate: 0.5 }];
+    const start = { sceneId: 'scene', frame: 5 };
+    const sample = () => {
+      const score = new StudioScoreRuntime(project, { start });
+      score.step(0);
+      return [projectStudioKeyframes(project, start).get('left')?.gifFrame, get(score, 0)?.frame];
+    };
+    expect(sample()).toEqual([0, 0]); // 800 ticks elapsed
+    project.disabledScoreEffects = ['tempo'];
+    expect(sample()).toEqual([2, 2]); // 500 ticks elapsed
+  });
+
   it('uses the original delays, the zero-delay fallback and exact end boundaries', () => {
     const sample = (tick: number) => studioGifSample(gif, undefined, tick, 0);
     expect([0, 299, 300, 419, 420, 599, 600].map((t) => sample(t).frame)).toEqual([

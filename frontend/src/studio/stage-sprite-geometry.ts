@@ -6,7 +6,7 @@ import { getStudioProject, validStudioQuad, type SpriteInstance } from './docume
 import { projectStudioKeyframes } from './keyframes';
 import { studioSpriteResizeKeepsSquare, updateStudioSpriteWithBody } from './physics-authoring';
 import type { StudioScorePosition } from './score-runtime';
-import { studioTransitionOpacity } from './score-transitions';
+import { scoreTransitionOpacity } from './score-transitions';
 import {
   isSpriteEdgeOn,
   spriteRegistration,
@@ -66,7 +66,7 @@ export function applyReviewedStageSpriteGeometry(
           position.frame >= 0 &&
           position.frame < frameCount,
       )) ||
-    !studioTransitionOpacity(project.transitionPoints, position)
+    !scoreTransitionOpacity(project, position)
   )
     throw new StorageError(409, 'Choose a visible stopped Score frame and edit the sprite again.');
 

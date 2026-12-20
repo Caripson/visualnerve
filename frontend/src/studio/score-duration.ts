@@ -1,10 +1,12 @@
 import type { StudioProjectV1 } from './document';
+import { activeScoreEffects } from './score-effects';
 import { createMediaWaitResolver } from './score-media-waits';
 import { studioScoreTicksPerSecond, suggestedStudioScoreDurationSeconds } from './score-tempo';
 
 /** Leave room for one forward pass through all scenes, including the time
  * the Score stands still. Explicit run durations and simulation defaults win. */
 export function suggestedStudioPlaybackSeconds(project: StudioProjectV1) {
+  project = activeScoreEffects(project);
   const ordinary = suggestedStudioScoreDurationSeconds(project.scenes, project.tempoPoints);
   if (!project.cues?.some((cue) => cue.action.kind === 'waitMedia')) return ordinary;
   const resolve = createMediaWaitResolver(project);
