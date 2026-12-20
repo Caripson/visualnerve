@@ -676,3 +676,27 @@ end`;
     expect([...scanBehaviorLine('😀')]).toEqual([{ kind: 'invalid', text: '😀', column: 1 }]);
   });
 });
+
+it('suggests primary handlers by device, including later handlers, reset, disconnection and flush', () => {
+  const text = 'on startMovie\n  ';
+  const tail = '\nend\non primaryPointer "paint"\nend\non primaryKey "type"\nend';
+  const choices = (line: string) =>
+    behaviorCompletions(text + line + tail, 4, text.length + line.length, 'movie').map(
+      (it) => it.label,
+    );
+  expect(choices('flush')).toEqual(['flushInputEvents()']);
+  expect(choices('set mouse')).toEqual(['mouseDownScript', 'mouseUpScript']);
+  expect(choices('set keyUpScript to ')).toEqual(
+    expect.arrayContaining(['"type"', '"primaryKey"', '""']),
+  );
+  expect(choices('set keyUpScript to ')).not.toContain('"paint"');
+  expect(choices('set mouseDownScript to ')).toEqual(
+    expect.arrayContaining(['"paint"', '"primaryPointer"', '""']),
+  );
+  expect(suggestions('on primaryPointer ', 4)).toContain('"gate"');
+  expect(suggestions('on movieKey ', 4)).toEqual([]);
+  expect(suggestions('on run\n  flush', 3)).toEqual([]);
+  expect(suggestions('on primaryPointer "gate"\n  signal score event.h', 4)).toContain(
+    'event.handler',
+  );
+});

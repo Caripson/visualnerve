@@ -1235,6 +1235,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
 	StudioMoveableSprites           *bool    `json:"studioMoveableSprites,omitempty"`
 	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
+	StudioPrimaryScripts            *bool    `json:"studioPrimaryScripts,omitempty"`
 	StudioRuntimeBitmaps            *bool    `json:"studioRuntimeBitmaps,omitempty"`
 	StudioRuntimeSprites            *bool    `json:"studioRuntimeSprites,omitempty"`
 	StudioRuntimeVectors            *bool    `json:"studioRuntimeVectors,omitempty"`
@@ -1421,6 +1422,7 @@ type StudioBehaviorRunProjection struct {
 	ObservePointer     *bool                                               `json:"observePointer,omitempty"`
 	PointerPhases      *[]StudioPointerPhase                               `json:"pointerPhases,omitempty"`
 	PointerTargets     *[]string                                           `json:"pointerTargets,omitempty"`
+	PrimaryScripts     *StudioPrimaryScripts                               `json:"primaryScripts,omitempty"`
 	PuppetChannels     *[]StudioPuppetChannel                              `json:"puppetChannels,omitempty"`
 	RuntimeBitmaps     *[]StudioRuntimeBitmap                              `json:"runtimeBitmaps,omitempty"`
 	RuntimeSprites     *[]StudioRuntimeSprite                              `json:"runtimeSprites,omitempty"`
@@ -1636,6 +1638,8 @@ func (*StudioBehaviorTrialEffectSetTimerPeriod) isStudioBehaviorTrialEffectVaria
 func (*StudioBehaviorTrialEffectCancelTimer) isStudioBehaviorTrialEffectVariant()         {}
 func (*StudioBehaviorTrialEffectSetTimeout) isStudioBehaviorTrialEffectVariant()          {}
 func (*StudioBehaviorTrialEffectCancelTimeout) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectSetPrimaryScript) isStudioBehaviorTrialEffectVariant()    {}
+func (*StudioBehaviorTrialEffectFlushInputEvents) isStudioBehaviorTrialEffectVariant()    {}
 func (*StudioBehaviorTrialEffectSetSpriteEditable) isStudioBehaviorTrialEffectVariant()   {}
 func (*StudioBehaviorTrialEffectSetMemberEditable) isStudioBehaviorTrialEffectVariant()   {}
 func (*StudioBehaviorTrialEffectDrawRectangle) isStudioBehaviorTrialEffectVariant()       {}
@@ -1690,6 +1694,8 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "name"}, path: []string{"kind"}, values: []string{"cancelTimer"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "periodMs", "activity"}, path: []string{"kind"}, values: []string{"setTimeout"}},
 	{token: objectToken, required: []string{"kind", "line", "column"}, path: []string{"kind"}, values: []string{"cancelTimeout"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "slot", "handler"}, path: []string{"kind"}, values: []string{"setPrimaryScript"}},
+	{token: objectToken, required: []string{"kind", "line", "column"}, path: []string{"kind"}, values: []string{"flushInputEvents"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "editable"}, path: []string{"kind"}, values: []string{"setSpriteEditable"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "editable"}, path: []string{"kind"}, values: []string{"setMemberEditable"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "name", "x", "y", "width", "height", "color"}, path: []string{"kind"}, values: []string{"drawRectangle"}},
@@ -1773,66 +1779,70 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	case 20:
 		decoded = new(StudioBehaviorTrialEffectCancelTimeout)
 	case 21:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteEditable)
+		decoded = new(StudioBehaviorTrialEffectSetPrimaryScript)
 	case 22:
-		decoded = new(StudioBehaviorTrialEffectSetMemberEditable)
+		decoded = new(StudioBehaviorTrialEffectFlushInputEvents)
 	case 23:
-		decoded = new(StudioBehaviorTrialEffectDrawRectangle)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteEditable)
 	case 24:
-		decoded = new(StudioBehaviorTrialEffectDrawEllipse)
+		decoded = new(StudioBehaviorTrialEffectSetMemberEditable)
 	case 25:
-		decoded = new(StudioBehaviorTrialEffectDrawLine)
+		decoded = new(StudioBehaviorTrialEffectDrawRectangle)
 	case 26:
-		decoded = new(StudioBehaviorTrialEffectEraseDrawing)
+		decoded = new(StudioBehaviorTrialEffectDrawEllipse)
 	case 27:
-		decoded = new(StudioBehaviorTrialEffectCreateBitmap)
+		decoded = new(StudioBehaviorTrialEffectDrawLine)
 	case 28:
-		decoded = new(StudioBehaviorTrialEffectPaintBitmap)
+		decoded = new(StudioBehaviorTrialEffectEraseDrawing)
 	case 29:
-		decoded = new(StudioBehaviorTrialEffectSetPixel)
+		decoded = new(StudioBehaviorTrialEffectCreateBitmap)
 	case 30:
-		decoded = new(StudioBehaviorTrialEffectCopyPixels)
+		decoded = new(StudioBehaviorTrialEffectPaintBitmap)
 	case 31:
-		decoded = new(StudioBehaviorTrialEffectPlaceBitmap)
+		decoded = new(StudioBehaviorTrialEffectSetPixel)
 	case 32:
-		decoded = new(StudioBehaviorTrialEffectPlaceSprite)
+		decoded = new(StudioBehaviorTrialEffectCopyPixels)
 	case 33:
-		decoded = new(StudioBehaviorTrialEffectRemoveSprite)
+		decoded = new(StudioBehaviorTrialEffectPlaceBitmap)
 	case 34:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteAngle)
+		decoded = new(StudioBehaviorTrialEffectPlaceSprite)
 	case 35:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteVisible)
+		decoded = new(StudioBehaviorTrialEffectRemoveSprite)
 	case 36:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteLayer)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteAngle)
 	case 37:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteText)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteVisible)
 	case 38:
-		decoded = new(StudioBehaviorTrialEffectPuppetSprite)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteLayer)
 	case 39:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteMoveable)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteText)
 	case 40:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteRect)
+		decoded = new(StudioBehaviorTrialEffectPuppetSprite)
 	case 41:
-		decoded = new(StudioBehaviorTrialEffectCreateVector)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteMoveable)
 	case 42:
-		decoded = new(StudioBehaviorTrialEffectCopyVector)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteRect)
 	case 43:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
+		decoded = new(StudioBehaviorTrialEffectCreateVector)
 	case 44:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectCopyVector)
 	case 45:
-		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
 	case 46:
-		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
 	case 47:
-		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
+		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
 	case 48:
-		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
+		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
 	case 49:
-		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
+		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
 	case 50:
-		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
+		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
 	case 51:
+		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
+	case 52:
+		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
+	case 53:
 		decoded = new(StudioBehaviorTrialEffectPlaceVector)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1887,68 +1897,72 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 19
 	case *StudioBehaviorTrialEffectCancelTimeout:
 		expected = 20
-	case *StudioBehaviorTrialEffectSetSpriteEditable:
+	case *StudioBehaviorTrialEffectSetPrimaryScript:
 		expected = 21
-	case *StudioBehaviorTrialEffectSetMemberEditable:
+	case *StudioBehaviorTrialEffectFlushInputEvents:
 		expected = 22
-	case *StudioBehaviorTrialEffectDrawRectangle:
+	case *StudioBehaviorTrialEffectSetSpriteEditable:
 		expected = 23
-	case *StudioBehaviorTrialEffectDrawEllipse:
+	case *StudioBehaviorTrialEffectSetMemberEditable:
 		expected = 24
-	case *StudioBehaviorTrialEffectDrawLine:
+	case *StudioBehaviorTrialEffectDrawRectangle:
 		expected = 25
-	case *StudioBehaviorTrialEffectEraseDrawing:
+	case *StudioBehaviorTrialEffectDrawEllipse:
 		expected = 26
-	case *StudioBehaviorTrialEffectCreateBitmap:
+	case *StudioBehaviorTrialEffectDrawLine:
 		expected = 27
-	case *StudioBehaviorTrialEffectPaintBitmap:
+	case *StudioBehaviorTrialEffectEraseDrawing:
 		expected = 28
-	case *StudioBehaviorTrialEffectSetPixel:
+	case *StudioBehaviorTrialEffectCreateBitmap:
 		expected = 29
-	case *StudioBehaviorTrialEffectCopyPixels:
+	case *StudioBehaviorTrialEffectPaintBitmap:
 		expected = 30
-	case *StudioBehaviorTrialEffectPlaceBitmap:
+	case *StudioBehaviorTrialEffectSetPixel:
 		expected = 31
-	case *StudioBehaviorTrialEffectPlaceSprite:
+	case *StudioBehaviorTrialEffectCopyPixels:
 		expected = 32
-	case *StudioBehaviorTrialEffectRemoveSprite:
+	case *StudioBehaviorTrialEffectPlaceBitmap:
 		expected = 33
-	case *StudioBehaviorTrialEffectSetSpriteAngle:
+	case *StudioBehaviorTrialEffectPlaceSprite:
 		expected = 34
-	case *StudioBehaviorTrialEffectSetSpriteVisible:
+	case *StudioBehaviorTrialEffectRemoveSprite:
 		expected = 35
-	case *StudioBehaviorTrialEffectSetSpriteLayer:
+	case *StudioBehaviorTrialEffectSetSpriteAngle:
 		expected = 36
-	case *StudioBehaviorTrialEffectSetSpriteText:
+	case *StudioBehaviorTrialEffectSetSpriteVisible:
 		expected = 37
-	case *StudioBehaviorTrialEffectPuppetSprite:
+	case *StudioBehaviorTrialEffectSetSpriteLayer:
 		expected = 38
-	case *StudioBehaviorTrialEffectSetSpriteMoveable:
+	case *StudioBehaviorTrialEffectSetSpriteText:
 		expected = 39
-	case *StudioBehaviorTrialEffectSetSpriteRect:
+	case *StudioBehaviorTrialEffectPuppetSprite:
 		expected = 40
-	case *StudioBehaviorTrialEffectCreateVector:
+	case *StudioBehaviorTrialEffectSetSpriteMoveable:
 		expected = 41
-	case *StudioBehaviorTrialEffectCopyVector:
+	case *StudioBehaviorTrialEffectSetSpriteRect:
 		expected = 42
-	case *StudioBehaviorTrialEffectAddVectorPath:
+	case *StudioBehaviorTrialEffectCreateVector:
 		expected = 43
-	case *StudioBehaviorTrialEffectAddVectorPoint:
+	case *StudioBehaviorTrialEffectCopyVector:
 		expected = 44
-	case *StudioBehaviorTrialEffectDeleteVectorPoint:
+	case *StudioBehaviorTrialEffectAddVectorPath:
 		expected = 45
-	case *StudioBehaviorTrialEffectSetVectorPoint:
+	case *StudioBehaviorTrialEffectAddVectorPoint:
 		expected = 46
-	case *StudioBehaviorTrialEffectSetVectorHandle:
+	case *StudioBehaviorTrialEffectDeleteVectorPoint:
 		expected = 47
-	case *StudioBehaviorTrialEffectSetVectorClosed:
+	case *StudioBehaviorTrialEffectSetVectorPoint:
 		expected = 48
-	case *StudioBehaviorTrialEffectSetVectorStroke:
+	case *StudioBehaviorTrialEffectSetVectorHandle:
 		expected = 49
-	case *StudioBehaviorTrialEffectSetVectorFill:
+	case *StudioBehaviorTrialEffectSetVectorClosed:
 		expected = 50
-	case *StudioBehaviorTrialEffectPlaceVector:
+	case *StudioBehaviorTrialEffectSetVectorStroke:
 		expected = 51
+	case *StudioBehaviorTrialEffectSetVectorFill:
+		expected = 52
+	case *StudioBehaviorTrialEffectPlaceVector:
+		expected = 53
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -1966,7 +1980,7 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named callback. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background.
+// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background.
 type StudioBehaviorTrialEvent struct {
 	Activity             *StudioTimeoutActivity       `json:"activity,omitempty"`
 	Alt                  *bool                        `json:"alt,omitempty"`
@@ -3218,6 +3232,14 @@ type StudioPreparedPlayerPackage struct {
 type StudioPreviewReplacement struct {
 	RunID      string `json:"runId"`
 	SnapshotID int64  `json:"snapshotId"`
+}
+
+// StudioPrimaryScripts. Current movie-wide Stage handlers for pointer and keyboard presses and releases. mouseUpScript includes upOutside. Other phases still use the unnamed primary handlers. Reset restores the defaults.
+type StudioPrimaryScripts struct {
+	KeyDownScript   string `json:"keyDownScript"`
+	KeyUpScript     string `json:"keyUpScript"`
+	MouseDownScript string `json:"mouseDownScript"`
+	MouseUpScript   string `json:"mouseUpScript"`
 }
 
 type StudioProjectDownload struct {
@@ -5368,6 +5390,20 @@ type StudioBehaviorTrialEffectCancelTimeout struct {
 	Line   int64  `json:"line"`
 }
 
+type StudioBehaviorTrialEffectSetPrimaryScript struct {
+	Column  int64  `json:"column"`
+	Handler string `json:"handler"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+	Slot    string `json:"slot"`
+}
+
+type StudioBehaviorTrialEffectFlushInputEvents struct {
+	Column int64  `json:"column"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+}
+
 // StudioBehaviorTrialEffectSetSpriteEditable. Sprite events only. Set field entry for the event sprite during its current span.
 type StudioBehaviorTrialEffectSetSpriteEditable struct {
 	Column   int64  `json:"column"`
@@ -6873,6 +6909,7 @@ func (value StudioRunInputStart) MarshalJSON() ([]byte, error) {
 type StudioRunStateInputsItem struct {
 	ChartActivation      *StudioRunStateInputsItemChartActivation `json:"chartActivation,omitempty"`
 	ExplainMarkerOrdinal *int64                                   `json:"explainMarkerOrdinal,omitempty"`
+	Flushed              *bool                                    `json:"flushed,omitempty"`
 	Intent               StudioRunStateInputsItemIntent           `json:"intent"`
 	Sequence             int64                                    `json:"sequence"`
 	Tick                 int64                                    `json:"tick"`

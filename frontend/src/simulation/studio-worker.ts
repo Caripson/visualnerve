@@ -100,6 +100,15 @@ type QueuedInput = {
   releaseFieldKeys?: true;
 };
 
+function flushable(intent: StudioRuntimeIntent) {
+  return (
+    intent.kind === 'stage-key' ||
+    intent.kind === 'stage-pointer' ||
+    intent.kind === 'stage-activity' ||
+    (intent.kind === 'stage-field' && (intent.action === 'insert' || intent.action === 'cut'))
+  );
+}
+
 interface Boundary {
   tick: number;
   nativeSlices: number;
@@ -168,6 +177,9 @@ export class StudioWorkerRun {
   private pausedExploreThrough = -1;
   private deferredQueueSignals: StudioScoreIntent[] = [];
   private pending: QueuedInput[] = [];
+  // A journal entry and its private delivery metadata share the same lifetime
+  // until dispatch. Remove the current event before its first handler runs.
+  private readonly waitingStage = new Map<QueuedInput, StudioRunState['inputs'][number]>();
   /** Includes accepted transitions still waiting for a tick. Reserve a release per code. */
   private projectedKeys = new Map<string, string>();
   private spriteMessages: PendingStudioSpriteMessage[] = [];
@@ -1139,6 +1151,7 @@ export class StudioWorkerRun {
         () => this.engine.state(),
         () => this.physics?.snapshot(),
       ),
+      (tick) => this.flushInputEvents(tick),
     );
   }
 
@@ -1323,9 +1336,10 @@ export class StudioWorkerRun {
       this.finishScorePhase(boundary);
     }
 
-    // A script or a departing field can change focus without a DOM keyup.
+    // A script can disconnect a handler before a queued press arrives, or a
+    // field can lose focus without a DOM keyup.
     // Keep only the keys still held or reserved by a later accepted press.
-    if (this.behaviors?.fields.size && this.projectedKeys.size) {
+    if (this.behaviors && this.projectedKeys.size) {
       for (const code of this.projectedKeys.keys())
         if (
           !this.behaviors.keyHeld(code) &&
@@ -1365,11 +1379,48 @@ export class StudioWorkerRun {
     this.pendingPreview = undefined;
   }
 
-  private takeScoreInputs(
-    tick: number,
-    exploreOnly = false,
-    stageInputs?: QueuedInput[],
-  ): StudioScoreBoundaryIntent[] {
+  private flushInputEvents(tick: number) {
+    let count = 0;
+    for (const entry of this.waitingStage.values()) {
+      if (entry.flushed || !flushable(entry.intent)) continue;
+      entry.flushed = true;
+      count++;
+    }
+    // A movie can flush before the first input tick, or while an Explore
+    // change defers input. Keep the accepted commands visible for replay.
+    this.pending = this.pending.filter((item) => {
+      if (!flushable(item.intent)) return true;
+      this.inputs.push({
+        tick,
+        sequence: this.inputs.length + 1,
+        intent: item.intent,
+        flushed: true,
+      });
+      this.releaseFlushedInput(item);
+      count++;
+      return false;
+    });
+    return count;
+  }
+
+  private releaseFlushedInput({ intent, pauseRelease }: QueuedInput) {
+    // Suppress callbacks without leaving a held code, drag or button stuck.
+    if (intent.kind === 'stage-key') {
+      if (intent.phase === 'up') this.behaviors?.clearHeldKeys(intent.code);
+      else if (intent.phase === 'cancel') this.behaviors?.clearHeldKeys();
+      else if (!intent.repeat) this.projectedKeys.delete(intent.code);
+    } else if (
+      intent.kind === 'stage-pointer' &&
+      (pauseRelease ||
+        intent.phase === 'up' ||
+        intent.phase === 'upOutside' ||
+        intent.phase === 'cancel')
+    ) {
+      this.behaviors?.releasePointer();
+    }
+  }
+
+  private takeScoreInputs(tick: number, exploreOnly = false): StudioScoreBoundaryIntent[] {
     let inputCount = 0;
     while (this.pending[inputCount]?.tick === tick) inputCount++;
     const queued = this.pending.splice(0, inputCount);
@@ -1384,21 +1435,21 @@ export class StudioWorkerRun {
       };
       // Input at the inactivity deadline postpones it before this tick's callbacks.
       if (intent.kind === 'stage-field') {
-        stageInputs?.push(item);
+        this.waitingStage.set(item, entry);
         if (intent.action === 'insert' || intent.action === 'cut')
           this.behaviors?.timers.activity('keyboard', tick);
         this.inputs.push(entry);
         return [];
       }
       if (intent.kind === 'stage-key') {
-        stageInputs?.push(item);
+        this.waitingStage.set(item, entry);
         if (intent.phase === 'down' && !intent.repeat)
           this.behaviors?.timers.activity('keyboard', tick);
         this.inputs.push(entry);
         return [];
       }
       if (intent.kind === 'stage-pointer') {
-        stageInputs?.push(item);
+        this.waitingStage.set(item, entry);
         if (intent.phase === 'down') this.behaviors?.timers.activity('pointer', tick);
         this.inputs.push(entry);
         return [];
@@ -1408,12 +1459,7 @@ export class StudioWorkerRun {
         intent.input !== 'api'
       )
         this.behaviors?.timers.activity(intent.input === 'touch' ? 'pointer' : intent.input, tick);
-      if (
-        intent.kind === 'stage-activity' &&
-        intent.input === 'keyboard' &&
-        this.behaviors?.observeKeyActivity
-      )
-        stageInputs?.push(item);
+      if (intent.kind === 'stage-activity') this.waitingStage.set(item, entry);
       if (
         intent.kind === 'explore-set' ||
         intent.kind === 'physics-command' ||
@@ -1451,8 +1497,7 @@ export class StudioWorkerRun {
       pointer: this.behaviors?.timers.acceptsActivity('pointer') ?? false,
       keyboard: this.behaviors?.timers.acceptsActivity('keyboard') ?? false,
     };
-    const stageInputs: QueuedInput[] = [];
-    const inputs = this.takeScoreInputs(tick, false, stageInputs);
+    const inputs = this.takeScoreInputs(tick);
     const behaviorSignals: BehaviorSignal[] = [];
     if (physics && this.physics) {
       const solverTick = tick - this.physicsDelayTicks;
@@ -1549,15 +1594,15 @@ export class StudioWorkerRun {
     // All targets use the live placement before this tick's Score transition.
     let stageScore: StudioScoreSnapshot | undefined;
     let processedStageInputs = 0;
-    for (const {
-      intent,
-      cutRevision,
-      fieldModeRevision,
-      releaseFieldKeys,
-      pauseRelease,
-    } of stageInputs) {
+    for (const [item, entry] of this.waitingStage) {
+      this.waitingStage.delete(item);
+      const { intent, cutRevision, fieldModeRevision, releaseFieldKeys, pauseRelease } = item;
+      if (entry.flushed) {
+        this.releaseFlushedInput(item);
+        continue;
+      }
       if (intent.kind === 'stage-activity') {
-        behaviors?.recordKeyActivity(tick);
+        if (intent.input === 'keyboard') behaviors?.recordKeyActivity(tick);
         continue;
       }
       if (
@@ -1637,7 +1682,8 @@ export class StudioWorkerRun {
     let stageInputs = 0;
     const applied = this.inputs
       .slice(start)
-      .filter(({ intent }) => {
+      .filter(({ intent, flushed }) => {
+        if (flushed) return true;
         if (intent.kind === 'stage-pointer')
           return (
             ++stageInputs <= processedStageInputs ||
@@ -1671,6 +1717,7 @@ export class StudioWorkerRun {
   }
 
   private halt(message: string, behaviorFault?: StudioBehaviorFault) {
+    this.waitingStage.clear();
     this.releaseStageKeys();
     this.behaviors?.releasePointer();
     this.behaviorFault = behaviorFault;

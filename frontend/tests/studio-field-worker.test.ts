@@ -996,3 +996,34 @@ it('releases the previous field’s keys even if a pending focus change is inval
   expect(fields().values[1].text).toBe('aaShared');
   verify();
 });
+
+it('flushes queued edits while keeping field focus and the key that requested the flush', () => {
+  const { run, send, fields, verify } = start(
+    fixture('abc', {
+      movie: `on startMovie
+  set keyDownScript to "accept"
+end
+on primaryKey "accept"
+  flushInputEvents()
+  pass
+end`,
+    }),
+  );
+  send(selection(3));
+  send(key('x', 'KeyX'));
+  send(insert('suppressed'));
+  send(key('x', 'KeyX', { phase: 'up' }));
+  send(selection(0, 0, second));
+  run.advance(1);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(fields().values[0].text).toBe('abcx');
+  expect(fields().focus).toBe(second);
+  expect(run.state().inputs.map((entry) => !!entry.flushed)).toEqual([
+    false,
+    false,
+    true,
+    true,
+    false,
+  ]);
+  verify();
+});

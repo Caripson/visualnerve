@@ -554,6 +554,16 @@ Choose **Save and attach → Review saved source → Allow saved source**, selec
 
 The mountains, sun and launch pad have saved Score spans. The script places the rocket, clock and button from Cast during playback. Open **Script channels** in Score to see the moving parts.
 
+### Constellation
+
+1. Choose **Window → Layout sets → Movie scripting → Apply layout**. In **Code**, review **Starlight** and choose **Allow saved source**.
+2. Choose **Preview Stage → Play**. Press in the sky to place a star. Release to light it. Each new star connects to the last one. After the sixth star, more clicks leave the picture intact.
+3. Press **R** with Stage focused or click **Restart**. Try a new shape, then choose **Pause → Verify replay**.
+
+Open **Score → Script channels** to find the counter, hint and restart control. The movie script places all three from Cast in `on startMovie`. The sky and title keep their saved Score spans. The script draws each star and line during playback, so you can clear the drawing without changing the saved sprites.
+
+**Try an edit.** Stop playback and open **Edit source**. Find the line that draws a link and replace `#70dee0` with `#ff90b8`. Save, review the script again and draw two stars to see the pink line. [How to switch primary handlers during playback](/help/visual-nerve-script/#switch-primary-handlers-during-playback)
+
 ### Pixel arcade
 
 Try a movie with two robots drawn by a script. They have no saved sprite spans. **Cast** holds the city, the caption and the **Pulse twins** movie script. The script creates the robot artwork each time you press Play.

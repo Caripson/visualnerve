@@ -14,6 +14,8 @@ import {
   isStudioKeyEvent,
   studioMessageReaders,
   studioPointerButtons,
+  studioPrimarySlots,
+  defaultPrimaryScripts,
   studioPointerPhases,
   studioPointerTypes,
   studioTimeoutActivities,
@@ -902,6 +904,7 @@ function candidateList(
   contract: SourceContract,
   studioScope: BehaviorStudioScope | StudioScriptKind | undefined,
   prefix: string,
+  primaryNames: (kind: string) => Candidate[],
 ): Candidate[] {
   const [first, second, third] = tokens.map(({ text }) => text);
   const studio = contract.version === BEHAVIOR_STUDIO_VERSION;
@@ -920,6 +923,14 @@ function candidateList(
         (!studioScope || contract.events[second]?.context === `studio-${studioScope}`)
       )
         return [{ label: '"pulse"', detail: 'Named timer handler', cursor: 1 }];
+      if (
+        studio &&
+        first === 'on' &&
+        tokens.length === 2 &&
+        (second === 'primaryPointer' || second === 'primaryKey') &&
+        (!studioScope || studioScope === 'movie')
+      )
+        return [{ label: '"gate"', detail: 'Named primary handler', cursor: 1 }];
       return [];
     }
     const options = Object.entries(contract.events)
@@ -1080,7 +1091,13 @@ function candidateList(
   if (!block && !second && endsMovie(event, first)) return [choice('startMovie')];
   if (!first) {
     return [
-      ...actions.map((entry) => {
+      ...actions.flatMap((entry) => {
+        if (entry === contract.actions.flushInputEvents)
+          return choice(entry.syntax, 'Discard waiting pointer and keyboard events');
+        if (entry === contract.actions.setPrimaryScript)
+          return studioPrimarySlots
+            .filter((slot) => !variables.has(slot))
+            .map((slot) => choice(`set ${slot} to`, 'Choose a movie handler'));
         const parts = actionParts(entry.syntax).required;
         const arguments_ = entry.arguments;
         const prefix = actionPrefix(parts, arguments_);
@@ -1204,6 +1221,33 @@ function candidateList(
   const matchingActions = actions.flatMap((entry) => {
     const { required, withOptional } = actionParts(entry.syntax);
     if (required[0] !== first) return [];
+    if (entry === contract.actions.setPrimaryScript) {
+      if (!second)
+        return studioPrimarySlots
+          .filter((slot) => !variables.has(slot))
+          .map((slot) => choice(slot, 'Primary event handler'));
+      const slot = studioPrimarySlots.find((slot) => slot === second);
+      if (!slot || variables.has(slot)) return [];
+      const kind = defaultPrimaryScripts[slot];
+      return completePattern(
+        tokens,
+        [
+          'set',
+          slot,
+          'to',
+          {
+            type: 'text',
+            preferred: [
+              ...primaryNames(kind),
+              choice('""', 'Disconnect this primary handler'),
+              choice(JSON.stringify(kind), 'Restore the default handler'),
+            ],
+          },
+        ],
+        operands,
+        extended,
+      );
+    }
     const bitmap = Object.hasOwn(entry.arguments, 'bitmapName');
     const vector = Object.hasOwn(entry.arguments, 'vectorName');
     if (vector && first === 'set' && third === 'to') return [];
@@ -1499,6 +1543,17 @@ export function behaviorCompletions(
     contract,
     studioScope,
     prefix,
+    (kind) =>
+      [source, ...definitions.filter((d) => d.version === version).map((d) => d.source)].flatMap(
+        (text) =>
+          text.split(behaviorLineBreak).flatMap((line) => {
+            if (!line.includes(kind)) return [];
+            const [start, event, name, end] = words(line, true);
+            return start?.text === 'on' && event?.text === kind && name?.kind === 'string' && !end
+              ? [choice(name.text, `Named ${kind} handler`)]
+              : [];
+          }),
+      ),
   )
     .map((candidate) =>
       hasArguments && candidate.label.endsWith('()')

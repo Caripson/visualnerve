@@ -24,6 +24,7 @@ const keys = [
   'studio-sunrise',
   'studio-pinwheels',
   'studio-launch-clock',
+  'studio-constellation',
   'studio-pixel-arcade',
   'studio-vector-wings',
   'studio-handoff',
@@ -460,4 +461,61 @@ it('counts down to the actual ignition deadline and changes the display timer in
   expect(advance(run, 30000).behaviors?.timers).toBeUndefined();
   expect(sprite(21)?.text).toBe('In orbit');
   expect(sprite(10)).toBeUndefined();
+});
+
+it('places the controls from Cast, draws six stars and re-arms the primary handlers', () => {
+  const graph = createStudioTemplateGraph('studio-constellation', 'Orion');
+  const run = new StudioWorkerRun({
+    project: getStudioProject(graph)!,
+    model: createEmptySimulationModel(),
+    options: { durationSeconds: 30, seed: 1, runId: 'stars' },
+    behaviorSources: getBehaviorLibrary(graph).definitions,
+  });
+  run.play();
+  expect(advance(run, 0).behaviorFault).toBeUndefined();
+  const scripts = { mouseDownScript: 'plot', mouseUpScript: 'light', keyUpScript: 'reset' };
+  const state = () => run.state().behaviors!;
+  expect(state().primaryScripts).toMatchObject(scripts);
+  expect(state().runtimeSprites?.map(({ channel }) => channel)).toEqual([1, 2, 3]);
+  const modifiers = { shift: false, alt: false, meta: false, ctrl: false };
+  const click = (x: number) => {
+    for (const phase of ['down', 'up'] as const) {
+      run.input({
+        kind: 'stage-pointer',
+        spriteId: '',
+        pointerType: 'mouse',
+        button: 'primary',
+        x,
+        y: 200,
+        phase,
+        ...modifiers,
+      });
+    }
+    expect(advance(run, run.tick + 10).behaviorFault).toBeUndefined();
+  };
+  click(40);
+  click(40);
+  expect(state().drawings).toHaveLength(4);
+  for (let i = 1; i < 6; i++) click(40 + 90 * i);
+  expect(state().primaryScripts).toMatchObject({ mouseDownScript: '', mouseUpScript: '' });
+  const result = state().drawings;
+  expect(result).toHaveLength(24);
+  click(640);
+  expect(state().drawings).toEqual(result);
+  for (const phase of ['down', 'up'] as const) {
+    run.input({
+      kind: 'stage-key',
+      spriteId: '',
+      key: 'r',
+      code: 'KeyR',
+      phase,
+      repeat: false,
+      ...modifiers,
+    });
+  }
+  expect(advance(run, run.tick + 10).behaviorFault).toBeUndefined();
+  expect(state().primaryScripts).toMatchObject(scripts);
+  expect(state().drawings).toHaveLength(1);
+  click(120);
+  expect(state().drawings).toHaveLength(4);
 });

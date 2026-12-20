@@ -819,6 +819,7 @@ func addStudioSchemas(schemas object) {
 		"studioSpriteEditability":  object{"type": "boolean", "description": "Override a text member's editable setting with sprite.update changes.editable. In Studio v4 read fieldEditable(id). In sprite events use set editable of sprite to enabled for the current span or set editable of member to enabled for all fields sharing the Cast member during this run."},
 		"studioTextRuns":           object{"type": "boolean", "description": "Cast text and editable fields support inline character styles. Studio v4 scripts can read, select and replace the selected text."},
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
+		"studioPrimaryScripts":     object{"type": "boolean", "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback."},
 		"studioInputState":         object{"type": "boolean", "description": "Studio v4 can read the last Stage hit, pointer position, held button, press origin and elapsed input ticks from other scripts. Inspect state.behaviors.inputState, observePointer and observeKeyActivity. Captured trials can reuse an inputState snapshot."},
 		"studioPointerEvents":      object{"type": "boolean", "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers."},
 		"studioTimerObjects":       object{"type": "boolean", "description": "Studio v4 scripts can inspect named timers in registration order, set a custom handler and target a movie-owned child instance. Supply timers at handler entry in isolated trials."},
@@ -1045,6 +1046,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"fields":             ref("StudioFieldSnapshot"),
 		"keyboard":           ref("StudioKeyboardState"),
 		"inputState":         ref("StudioInputState"),
+		"primaryScripts":     ref("StudioPrimaryScripts"),
 		"observePointer":     object{"type": "boolean", "description": "Capture the observed Stage hit separately from the pointer recipient."},
 		"observeKeyActivity": object{"type": "boolean", "description": "Stage keyboard activity can update the input clock without collecting the typed key."},
 		"pointerTargets":     object{"type": "array", "items": spriteReference, "description": "Sprite IDs with pointer handlers or active direct dragging. An empty string includes every captured sprite and the Stage background."},
@@ -1114,9 +1116,10 @@ func addStudioRunSchemas(schemas object, signal object) {
 	explainMarkerOrdinal["description"] = "Admission ordinal of an executed named Explain jump within the current playback since Reset. The ordinal survives a deferred jump. The input's tick is its actual execution boundary."
 	inputs := object{"type": "array", "maxItems": 4096, "items": strictObject([]string{"tick", "sequence", "intent"}, object{
 		"tick": count, "sequence": ordinal, "intent": intent,
+		"flushed":              object{"type": "boolean", "enum": []bool{true}, "description": "A script discarded this queued Stage input with flushInputEvents() before delivery. Replay retains its place in the journal."},
 		"chartActivation":      strictObject([]string{"nodeId", "bindingId", "markerId"}, object{"nodeId": id, "bindingId": id, "markerId": id}),
 		"explainMarkerOrdinal": explainMarkerOrdinal,
-	}), "description": "Ordered executed viewer and Score inputs. Pending input count is separate. Reset clears this journal."}
+	}), "description": "Ordered viewer and Score inputs, including Stage inputs marked flushed before delivery. Pending input count is separate. Reset clears this journal."}
 	exploreChanges := behaviorArray(strictObject([]string{"tick", "sequence", "controlId", "value", "source"}, object{
 		"tick": count, "sequence": ordinal, "controlId": id, "value": ref("StudioExploreValue"), "source": behaviorChoice("user", "behavior"),
 	}))

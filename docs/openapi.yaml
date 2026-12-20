@@ -11731,6 +11731,7 @@
                         "studio-sunrise",
                         "studio-pinwheels",
                         "studio-launch-clock",
+                        "studio-constellation",
                         "studio-pixel-arcade",
                         "studio-vector-wings",
                         "studio-handoff",
@@ -11830,6 +11831,7 @@
                       "studio-sunrise",
                       "studio-pinwheels",
                       "studio-launch-clock",
+                      "studio-constellation",
                       "studio-pixel-arcade",
                       "studio-vector-wings",
                       "studio-handoff",
@@ -11987,7 +11989,7 @@
             "type": "array"
           },
           "template": {
-            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-launch-clock (Launch clock) to inspect active timers and change handlers during playback. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-vector-wings (Vector wings) to create and change a butterfly wing from a movie script. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Use studio-orbit-lights (Orbit lights) to combine three tinted placements of one PNG on a freeform Stage. Compare Add Pin with Add on Cobalt during the animation. Try studio-light-trails (Light trails) to draw paths with Aurora and Ember on a freeform Stage, then drag Light pen and Eraser without scripts. Source review is local to the new diagram. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
+            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-launch-clock (Launch clock) to inspect active timers and change handlers during playback. Use studio-constellation (Constellation) to draw six connected stars and reset the drawing with primary input scripts. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-vector-wings (Vector wings) to create and change a butterfly wing from a movie script. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Use studio-orbit-lights (Orbit lights) to combine three tinted placements of one PNG on a freeform Stage. Compare Add Pin with Add on Cobalt during the animation. Try studio-light-trails (Light trails) to draw paths with Aurora and Ember on a freeform Stage, then drag Light pen and Eraser without scripts. Source review is local to the new diagram. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
             "enum": [
               "time-series-analysis",
               "ibm-flowcharting",
@@ -12028,6 +12030,7 @@
               "studio-sunrise",
               "studio-pinwheels",
               "studio-launch-clock",
+              "studio-constellation",
               "studio-pixel-arcade",
               "studio-vector-wings",
               "studio-handoff",
@@ -41583,6 +41586,10 @@
             "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers.",
             "type": "boolean"
           },
+          "studioPrimaryScripts": {
+            "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback.",
+            "type": "boolean"
+          },
           "studioRuntimeBitmaps": {
             "description": "Studio v4 handlers can create named RGBA bitmaps, draw or fill shapes, set and read pixels with getPixel, copy pixels with an optional alpha mask and share the image across runtime sprites. A trial starts with an empty collection.",
             "type": "boolean"
@@ -41679,6 +41686,28 @@
       },
       "StudioBehaviorEvent": {
         "additionalProperties": false,
+        "anyOf": [
+          {
+            "not": {
+              "required": [
+                "handler"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "timer",
+                  "spriteTimer",
+                  "primaryPointer",
+                  "primaryKey"
+                ],
+                "type": "string"
+              }
+            }
+          }
+        ],
         "not": {
           "required": [
             "payload",
@@ -42297,6 +42326,9 @@
               ]
             },
             "type": "array"
+          },
+          "primaryScripts": {
+            "$ref": "#/components/schemas/StudioPrimaryScripts"
           },
           "puppetChannels": {
             "description": "Pinned placements in ascending scoreChannel order. Omitted while empty. Release, scene exit and Reset clear pins. Release resumes the current Score frame, including keyframes and default field editability. Field text edits persist on release.",
@@ -43814,6 +43846,80 @@
           },
           {
             "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "handler": {
+                "description": "One case-sensitive handler name of up to 80 UTF-16 units without control characters. Use an empty string to disconnect this phase, or primaryPointer or primaryKey to restore the matching unnamed handler.",
+                "maxLength": 80,
+                "not": {
+                  "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+                },
+                "pattern": "^$|\\S",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "setPrimaryScript"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "slot": {
+                "enum": [
+                  "mouseDownScript",
+                  "mouseUpScript",
+                  "keyDownScript",
+                  "keyUpScript"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "slot",
+              "handler"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "flushInputEvents"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "description": "Sprite events only. Set field entry for the event sprite during its current span.",
             "properties": {
               "column": {
@@ -45232,7 +45338,29 @@
       },
       "StudioBehaviorTrialEvent": {
         "additionalProperties": false,
-        "description": "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named callback. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background.",
+        "anyOf": [
+          {
+            "not": {
+              "required": [
+                "handler"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "timer",
+                  "spriteTimer",
+                  "primaryPointer",
+                  "primaryKey"
+                ],
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background.",
         "not": {
           "required": [
             "payload",
@@ -50345,6 +50473,55 @@
         ],
         "type": "object"
       },
+      "StudioPrimaryScripts": {
+        "additionalProperties": false,
+        "description": "Current movie-wide Stage handlers for pointer and keyboard presses and releases. mouseUpScript includes upOutside. Other phases still use the unnamed primary handlers. Reset restores the defaults.",
+        "properties": {
+          "keyDownScript": {
+            "description": "One case-sensitive handler name of up to 80 UTF-16 units without control characters. Use an empty string to disconnect this phase, or primaryPointer or primaryKey to restore the matching unnamed handler.",
+            "maxLength": 80,
+            "not": {
+              "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+            },
+            "pattern": "^$|\\S",
+            "type": "string"
+          },
+          "keyUpScript": {
+            "description": "One case-sensitive handler name of up to 80 UTF-16 units without control characters. Use an empty string to disconnect this phase, or primaryPointer or primaryKey to restore the matching unnamed handler.",
+            "maxLength": 80,
+            "not": {
+              "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+            },
+            "pattern": "^$|\\S",
+            "type": "string"
+          },
+          "mouseDownScript": {
+            "description": "One case-sensitive handler name of up to 80 UTF-16 units without control characters. Use an empty string to disconnect this phase, or primaryPointer or primaryKey to restore the matching unnamed handler.",
+            "maxLength": 80,
+            "not": {
+              "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+            },
+            "pattern": "^$|\\S",
+            "type": "string"
+          },
+          "mouseUpScript": {
+            "description": "One case-sensitive handler name of up to 80 UTF-16 units without control characters. Use an empty string to disconnect this phase, or primaryPointer or primaryKey to restore the matching unnamed handler.",
+            "maxLength": 80,
+            "not": {
+              "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+            },
+            "pattern": "^$|\\S",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mouseDownScript",
+          "mouseUpScript",
+          "keyDownScript",
+          "keyUpScript"
+        ],
+        "type": "object"
+      },
       "StudioProjectDownload": {
         "additionalProperties": false,
         "properties": {
@@ -52033,7 +52210,7 @@
             "type": "integer"
           },
           "inputs": {
-            "description": "Ordered executed viewer and Score inputs. Pending input count is separate. Reset clears this journal.",
+            "description": "Ordered viewer and Score inputs, including Stage inputs marked flushed before delivery. Pending input count is separate. Reset clears this journal.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -52065,6 +52242,13 @@
                   "maximum": 9007199254740991,
                   "minimum": 1,
                   "type": "integer"
+                },
+                "flushed": {
+                  "description": "A script discarded this queued Stage input with flushInputEvents() before delivery. Replay retains its place in the journal.",
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
                 },
                 "intent": {
                   "oneOf": [
@@ -58522,7 +58706,7 @@
         "summary": "List diagrams"
       },
       "post": {
-        "description": "An explicit settings.studio returns 422 before creating a diagram, including with null or a template. Ordinary settings are accepted. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-launch-clock (Launch clock) to inspect active timers and change handlers during playback. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-vector-wings (Vector wings) to create and change a butterfly wing from a movie script. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Use studio-orbit-lights (Orbit lights) to combine three tinted placements of one PNG on a freeform Stage. Compare Add Pin with Add on Cobalt during the animation. Try studio-light-trails (Light trails) to draw paths with Aurora and Ember on a freeform Stage, then drag Light pen and Eraser without scripts. Source review is local to the new diagram. Classic Flowcharting is the ibm-flowcharting template (Based on the IBM GX20-8020 stencil) on existing type flowchart. Its reusable symbol appearance is available across ordinary diagrams and canonical node types; Process Simulator and Time Series \u0026 Signal Analysis retain their specialized UI tools. Optional node.flowchartSymbol is a stable IBM catalog ID; it changes appearance without changing identity, relationships or semantic nodeType. GET /flowchart/symbols returns the full shared 43-entry catalog with labels, nodeType defaults, category, construction, revisions, physicalCutout, normalized outline/detail geometry, 0..100 SVG paths and normalized contentBox. There are 38 revised-stencil entries: 32 completed symbols, two raw apertures and four arrowheads; five legacy entries preserve the original Input/Output, Predefined Process, Program Modification, Clerical Operation and Perforated Tape forms. category is symbol|outline|arrowhead|legacy, and revisions lists GX20-8020|GX20-8020-1|GX20-8020-2 outline membership; historical names/functions may differ for shared outlines. physicalCutout identifies only the 26 apertures of GX20-8020-1/-2. GET /flowchart/stencils returns each revision with its exact physicalCutoutSymbolIds: original GX20-8020 has 25, each revised stencil has 26, including four arrowheads. Optional symbolLabels maps catalog IDs to source-backed historical names so shared outlines preserve revision-specific meanings. GET discovery permits Read only. POST /diagrams with {name,template:ibm-flowcharting,type?:flowchart} creates the editable built-in example with Read + write; no mode option is accepted. Node creation, children, bulk upserts, versioned PATCH, graph replacement, JSON imports/exports, backups and templates preserve flowchartSymbol. Omitted partial-update fields preserve appearance; PATCH or an existing bulk upsert with flowchartSymbol:null removes it and restores the ordinary node appearance. Complete node/graph records accept omission or a catalog ID, never null, empty strings or unknown IDs; invalid inputs return 422 without partial writes. No storage schema or exchange format migration is required. Bridge/browser 0.11.1 advertises standard-notations-v1. GET /notation/collections discovers hipo, dfd-yourdon, dfd-gane-sarson, uml and bpmn. Exact collection, symbols and connectors paths return public source-backed catalog metadata; collection IDs are stable strings, not UUIDs. Optional diagram.notation selects schemaVersion:1, collection and diagramKind; node.notation and edge.notation retain semantic symbols, applicable properties, compartments, ports, native references, end labels/multiplicities and waypoints. Ordinary graph CRUD retains existing native types. A node can have either notation or flowchartSymbol; clear the alternate field with null in the same versioned PATCH or existing bulk upsert when switching, or the complete edit returns 422 INVALID_NOTATION. Omission preserves an optional field; a supplied notation object replaces it as a whole. Versioned PATCH and existing bulk upserts accept notation:null to clear it; complete/new/import/replacement records reject null. Unsupported fields/combinations, malformed or dangling references and bounds return structured 422 INVALID_NOTATION without partial saves. Profile placement and incomplete semantics remain editable drafts reported by pure POST /diagrams/{diagramId}/notation/validate, permitted with Read only and accepting only an omitted body or exactly {}. Host moves through PATCH or bulk translate native group contents and attached ports, boundary events and executions once. Explicit child or attachment coordinates in the same bulk request take precedence independently of entry order; related-node links do not imply movement. Read the resulting graph and entity versions before subsequent edits. Native JSON, templates, copy/remapping, encryption, history, backup and collaboration preserve notation. Fixed HIPO ipo-chart layouts permit at most three compartments, or four when properties.detail is detail or node diagramKind is detail-ipo; BPMN choreography-task, sub-choreography and call-choreography permit three. Extra sections reject with 422 INVALID_NOTATION; valid custom section IDs and content are preserved. These graphical models do not implement a complete metamodel, XMI/BPMN XML interchange, simulation execution or conformance certification. New notation rooms pin CRDT document contract version 3, retained after clearing notation; older clients reject it before projection. Existing version-1/2 rooms reject adding notation with 409 COLLABORATION_NOTATION_REQUIRED; refresh all participants and create a new room. Owner authority and role checks remain unchanged. Process Simulator and Time Series \u0026 Signal Analysis retain specialized tools.",
+        "description": "An explicit settings.studio returns 422 before creating a diagram, including with null or a template. Ordinary settings are accepted. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-launch-clock (Launch clock) to inspect active timers and change handlers during playback. Use studio-constellation (Constellation) to draw six connected stars and reset the drawing with primary input scripts. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-vector-wings (Vector wings) to create and change a butterfly wing from a movie script. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Use studio-orbit-lights (Orbit lights) to combine three tinted placements of one PNG on a freeform Stage. Compare Add Pin with Add on Cobalt during the animation. Try studio-light-trails (Light trails) to draw paths with Aurora and Ember on a freeform Stage, then drag Light pen and Eraser without scripts. Source review is local to the new diagram. Classic Flowcharting is the ibm-flowcharting template (Based on the IBM GX20-8020 stencil) on existing type flowchart. Its reusable symbol appearance is available across ordinary diagrams and canonical node types; Process Simulator and Time Series \u0026 Signal Analysis retain their specialized UI tools. Optional node.flowchartSymbol is a stable IBM catalog ID; it changes appearance without changing identity, relationships or semantic nodeType. GET /flowchart/symbols returns the full shared 43-entry catalog with labels, nodeType defaults, category, construction, revisions, physicalCutout, normalized outline/detail geometry, 0..100 SVG paths and normalized contentBox. There are 38 revised-stencil entries: 32 completed symbols, two raw apertures and four arrowheads; five legacy entries preserve the original Input/Output, Predefined Process, Program Modification, Clerical Operation and Perforated Tape forms. category is symbol|outline|arrowhead|legacy, and revisions lists GX20-8020|GX20-8020-1|GX20-8020-2 outline membership; historical names/functions may differ for shared outlines. physicalCutout identifies only the 26 apertures of GX20-8020-1/-2. GET /flowchart/stencils returns each revision with its exact physicalCutoutSymbolIds: original GX20-8020 has 25, each revised stencil has 26, including four arrowheads. Optional symbolLabels maps catalog IDs to source-backed historical names so shared outlines preserve revision-specific meanings. GET discovery permits Read only. POST /diagrams with {name,template:ibm-flowcharting,type?:flowchart} creates the editable built-in example with Read + write; no mode option is accepted. Node creation, children, bulk upserts, versioned PATCH, graph replacement, JSON imports/exports, backups and templates preserve flowchartSymbol. Omitted partial-update fields preserve appearance; PATCH or an existing bulk upsert with flowchartSymbol:null removes it and restores the ordinary node appearance. Complete node/graph records accept omission or a catalog ID, never null, empty strings or unknown IDs; invalid inputs return 422 without partial writes. No storage schema or exchange format migration is required. Bridge/browser 0.11.1 advertises standard-notations-v1. GET /notation/collections discovers hipo, dfd-yourdon, dfd-gane-sarson, uml and bpmn. Exact collection, symbols and connectors paths return public source-backed catalog metadata; collection IDs are stable strings, not UUIDs. Optional diagram.notation selects schemaVersion:1, collection and diagramKind; node.notation and edge.notation retain semantic symbols, applicable properties, compartments, ports, native references, end labels/multiplicities and waypoints. Ordinary graph CRUD retains existing native types. A node can have either notation or flowchartSymbol; clear the alternate field with null in the same versioned PATCH or existing bulk upsert when switching, or the complete edit returns 422 INVALID_NOTATION. Omission preserves an optional field; a supplied notation object replaces it as a whole. Versioned PATCH and existing bulk upserts accept notation:null to clear it; complete/new/import/replacement records reject null. Unsupported fields/combinations, malformed or dangling references and bounds return structured 422 INVALID_NOTATION without partial saves. Profile placement and incomplete semantics remain editable drafts reported by pure POST /diagrams/{diagramId}/notation/validate, permitted with Read only and accepting only an omitted body or exactly {}. Host moves through PATCH or bulk translate native group contents and attached ports, boundary events and executions once. Explicit child or attachment coordinates in the same bulk request take precedence independently of entry order; related-node links do not imply movement. Read the resulting graph and entity versions before subsequent edits. Native JSON, templates, copy/remapping, encryption, history, backup and collaboration preserve notation. Fixed HIPO ipo-chart layouts permit at most three compartments, or four when properties.detail is detail or node diagramKind is detail-ipo; BPMN choreography-task, sub-choreography and call-choreography permit three. Extra sections reject with 422 INVALID_NOTATION; valid custom section IDs and content are preserved. These graphical models do not implement a complete metamodel, XMI/BPMN XML interchange, simulation execution or conformance certification. New notation rooms pin CRDT document contract version 3, retained after clearing notation; older clients reject it before projection. Existing version-1/2 rooms reject adding notation with 409 COLLABORATION_NOTATION_REQUIRED; refresh all participants and create a new room. Owner authority and role checks remain unchanged. Process Simulator and Time Series \u0026 Signal Analysis retain specialized tools.",
         "operationId": "post_diagrams",
         "parameters": [
           {
@@ -96643,7 +96827,7 @@
     },
     "/templates": {
       "get": {
-        "description": "An enabled Studio development workspace also lists read-only previews for its built-in templates. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-launch-clock (Launch clock) to inspect active timers and change handlers during playback. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-vector-wings (Vector wings) to create and change a butterfly wing from a movie script. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Use studio-orbit-lights (Orbit lights) to combine three tinted placements of one PNG on a freeform Stage. Compare Add Pin with Add on Cobalt during the animation. Try studio-light-trails (Light trails) to draw paths with Aurora and Ember on a freeform Stage, then drag Light pen and Eraser without scripts. Source review is local to the new diagram.",
+        "description": "An enabled Studio development workspace also lists read-only previews for its built-in templates. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-launch-clock (Launch clock) to inspect active timers and change handlers during playback. Use studio-constellation (Constellation) to draw six connected stars and reset the drawing with primary input scripts. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-vector-wings (Vector wings) to create and change a butterfly wing from a movie script. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Use studio-orbit-lights (Orbit lights) to combine three tinted placements of one PNG on a freeform Stage. Compare Add Pin with Add on Cobalt during the animation. Try studio-light-trails (Light trails) to draw paths with Aurora and Ember on a freeform Stage, then drag Light pen and Eraser without scripts. Source review is local to the new diagram.",
         "operationId": "get_templates",
         "responses": {
           "200": {
@@ -96781,7 +96965,7 @@
     },
     "/templates/{templateId}": {
       "get": {
-        "description": "A built-in Studio template preview is available in the enabled Studio development workspace. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-launch-clock (Launch clock) to inspect active timers and change handlers during playback. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-vector-wings (Vector wings) to create and change a butterfly wing from a movie script. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Use studio-orbit-lights (Orbit lights) to combine three tinted placements of one PNG on a freeform Stage. Compare Add Pin with Add on Cobalt during the animation. Try studio-light-trails (Light trails) to draw paths with Aurora and Ember on a freeform Stage, then drag Light pen and Eraser without scripts. Source review is local to the new diagram.",
+        "description": "A built-in Studio template preview is available in the enabled Studio development workspace. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-launch-clock (Launch clock) to inspect active timers and change handlers during playback. Use studio-constellation (Constellation) to draw six connected stars and reset the drawing with primary input scripts. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-vector-wings (Vector wings) to create and change a butterfly wing from a movie script. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Use studio-orbit-lights (Orbit lights) to combine three tinted placements of one PNG on a freeform Stage. Compare Add Pin with Add on Cobalt during the animation. Try studio-light-trails (Light trails) to draw paths with Aurora and Ember on a freeform Stage, then drag Light pen and Eraser without scripts. Source review is local to the new diagram.",
         "operationId": "get_templates_templateId",
         "parameters": [
           {

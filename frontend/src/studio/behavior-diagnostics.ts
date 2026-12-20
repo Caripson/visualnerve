@@ -320,7 +320,7 @@ function timerInstance(record: Record<string, unknown>, path: string) {
   return { instance };
 }
 
-function timerName(value: unknown, path: string) {
+function checkedName(value: unknown, path: string) {
   if (!isBehaviorMessageName(value))
     throw new TrialInputError(
       path,
@@ -342,7 +342,7 @@ function namedTimerFields(record: Record<string, unknown>, tick: number, path = 
     ...timerFields(record, tick, path),
     ...target,
     ...((target.instance || Object.hasOwn(record, 'handler')) && {
-      handler: timerName(record.handler, `${path}.handler`),
+      handler: checkedName(record.handler, `${path}.handler`),
     }),
     repeating: record.repeating,
     persistent: record.persistent,
@@ -353,7 +353,7 @@ function namedTimerFields(record: Record<string, unknown>, tick: number, path = 
 
 function namedTimer(record: Record<string, unknown>, tick: number) {
   return {
-    timerName: timerName(record.timerName, 'event.timerName'),
+    timerName: checkedName(record.timerName, 'event.timerName'),
     ...namedTimerFields(record, tick),
   };
 }
@@ -366,7 +366,7 @@ function readTimers(input: unknown): StudioTimerSnapshot[] | undefined {
     if (!value || typeof value !== 'object')
       throw new TrialInputError(path, 'Enter a timer object.');
     const row = readObject(value, path);
-    const name = timerName(row.name, `${path}.name`);
+    const name = checkedName(row.name, `${path}.name`);
     if (names.has(name))
       throw new TrialInputError(`${path}.name`, 'Use each timer name only once.');
     names.add(name);
@@ -647,6 +647,10 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
   for (const field of Object.keys(record)) {
     if (isStudioMessageEvent(kind) && (field === 'payload' || field === 'args')) continue;
     if (field === 'handler' && (kind === 'timer' || kind === 'spriteTimer')) continue;
+    if (field === 'handler' && (kind === 'primaryKey' || kind === 'primaryPointer')) {
+      checkedName(record.handler, 'event.handler');
+      continue;
+    }
     if (
       field === 'instance' &&
       scope === 'movie' &&
@@ -863,17 +867,21 @@ export function evaluateStudioBehaviorTrial(
   if (!parsed.ok) return { ...parsed, stage: 'event' };
   const { event } = parsed;
   const handler = behaviorHandlerLocation(program, event);
-  if (!handler)
+  if (!handler) {
+    const name = 'handler' in event ? event.handler : undefined;
     return {
       ok: false,
       stage: 'handler',
       diagnostic: {
         ...start,
         code: 'context',
-        message: `This source has no ${event.kind} handler.`,
+        message: name
+          ? `This source has no ${event.kind} handler named “${name}”.`
+          : `This source has no ${event.kind} handler.`,
       },
-      path: 'event.kind',
+      path: name ? 'event.handler' : 'event.kind',
     };
+  }
 
   let parameters: BehaviorBindings;
   let listeners: string[];

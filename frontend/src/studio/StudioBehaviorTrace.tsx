@@ -163,6 +163,8 @@ export function StageInputDetails({
           : `${event.key === ' ' ? 'Space' : event.key} (${event.code})${event.repeat ? ' · Repeat' : ''}`
         : `${event.pointerType} · ${event.button} · (${event.x}, ${event.y}) px`}
       {modifiers.length > 0 && ` · ${modifiers.join(' + ')}`}
+      {(event.kind === 'primaryPointer' || event.kind === 'primaryKey') &&
+        ` · Primary handler · ${event.handler ?? event.kind}`}
       {'charIndex' in event &&
         event.charIndex > 0 &&
         ` · Character ${event.charIndex} · Word ${event.wordIndex} · Line ${event.lineIndex}`}

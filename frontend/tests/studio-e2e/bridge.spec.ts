@@ -2675,6 +2675,182 @@ async function approveMovieSource(page: Page, definitionId: string) {
   await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
 }
 
+test('REST and MCP switch named primary pointer and key scripts and replay a captured trial', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  const definition = {
+    ...fixture.definition,
+    name: 'Movie input',
+    source: `property route as text = ""
+on startMovie
+  set mouseDownScript to "P"
+  set mouseUpScript to "R"
+  set keyDownScript to "K"
+  set keyUpScript to "U"
+end
+on primaryPointer "P"
+  set route to concat(route, event.handler)
+  set mouseDownScript to ""
+  pass
+end
+on primaryPointer "R"
+  set route to concat(route, event.handler)
+  set mouseUpScript to "primaryPointer"
+end
+on primaryPointer
+  if event.phase == "up" then
+    set route to concat(route, "r")
+  end if
+end
+on moviePointer
+  if event.phase == "down" then
+    set route to concat(route, "p")
+  end if
+end
+on primaryKey "K"
+  set route to concat(route, event.handler)
+  set keyDownScript to ""
+end
+on primaryKey "U"
+  set route to concat(route, event.handler)
+  set keyUpScript to ""
+  flushInputEvents()
+  pass
+end
+on movieKey
+  set route to concat(route, event.phase)
+end`,
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await mcp<StudioDocument>(path);
+    expect(initial.capabilities.studioPrimaryScripts).toBe(true);
+    await approveMovieSource(page, definition.id);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: initial.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const current = async () => (await rest<Run>(run)).state?.behaviors;
+    await mcp(controls, 'POST', { kind: 'hold' });
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect.poll(current).toMatchObject({
+      primaryScripts: {
+        mouseDownScript: 'P',
+        mouseUpScript: 'R',
+        keyDownScript: 'K',
+        keyUpScript: 'U',
+      },
+    });
+    const flags = { spriteId: '', shift: false, ctrl: false, alt: false, meta: false };
+    const pointer = {
+      ...flags,
+      kind: 'stage-pointer',
+      pointerType: 'mouse',
+      button: 'primary',
+      x: 10,
+      y: 15,
+    };
+    const key = { ...flags, kind: 'stage-key', key: 'a', code: 'KeyA', repeat: false };
+    for (const phase of ['upOutside', 'up']) {
+      await mcp(controls, 'POST', { ...pointer, phase: 'down' });
+      await rest(controls, 'POST', { ...pointer, phase });
+    }
+    await expect.poll(current).toMatchObject({
+      primaryScripts: {
+        mouseDownScript: '',
+        mouseUpScript: 'primaryPointer',
+        keyDownScript: 'K',
+        keyUpScript: 'U',
+      },
+      instanceProperties: [{ values: { route: 'PpRpr' } }],
+    });
+    for (let i = 0; i < 2; i++) {
+      await rest(controls, 'POST', { ...key, phase: 'down' });
+      await mcp(controls, 'POST', { ...key, phase: 'up' });
+      if (!i)
+        await expect
+          .poll(current)
+          .toMatchObject({ instanceProperties: [{ values: { route: 'PpRprKUup' } }] });
+    }
+    await expect.poll(current).toMatchObject({
+      primaryScripts: {
+        mouseDownScript: '',
+        mouseUpScript: 'primaryPointer',
+        keyDownScript: '',
+        keyUpScript: '',
+      },
+      instanceProperties: [{ values: { route: 'PpRprKUupdownup' } }],
+    });
+    await rest(controls, 'POST', { kind: 'pause' });
+    const paused = await mcp<Run>(run);
+    const view = paused.state!.behaviors!;
+    const captured = (kind: 'primaryKey' | 'primaryPointer', phase: 'down' | 'up') => ({
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex: view.trace.findIndex(
+        ({ event, outcome }) =>
+          event.kind === kind && event.phase === phase && outcome === 'handled',
+      ),
+    });
+    const trials = path + '/behavior-trials';
+    expect(await mcp(trials, 'POST', { source: captured('primaryPointer', 'down') })).toMatchObject(
+      {
+        result: {
+          ok: true,
+          event: { kind: 'primaryPointer', handler: 'P' },
+          propagation: 'pass',
+          effects: [{ kind: 'setPrimaryScript', slot: 'mouseDownScript', handler: '' }],
+        },
+      },
+    );
+    const source = captured('primaryKey', 'up');
+    expect(await rest(trials, 'POST', { source })).toMatchObject({
+      result: {
+        ok: true,
+        event: { kind: 'primaryKey', handler: 'U' },
+        propagation: 'pass',
+        effects: [
+          { kind: 'setPrimaryScript', slot: 'keyUpScript', handler: '' },
+          { kind: 'flushInputEvents' },
+        ],
+      },
+    });
+    const invalid = { ...view.trace[source.traceIndex].event, handler: '' };
+    expect(await mcp(trials, 'POST', { source, event: invalid })).toMatchObject({
+      result: { ok: false, stage: 'event' },
+    });
+    const verified = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(verified.state?.behaviors).toEqual(view);
+    await rest(controls, 'POST', { kind: 'reset' });
+    expect((await current())?.primaryScripts).toBeUndefined();
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Stage background hits use primary and movie handlers with one idle reset in Studio', async ({
   page,
   playwright,
@@ -18389,6 +18565,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
     ).toEqual([
       'studio-blank',
       'studio-bouncing-ball',
+      'studio-constellation',
       'studio-countdown',
       'studio-fields',
       'studio-handoff',
@@ -18489,6 +18666,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-sunrise', 'freeform'],
       ['studio-pinwheels', 'freeform'],
       ['studio-launch-clock', 'freeform'],
+      ['studio-constellation', 'freeform'],
       ['studio-pixel-arcade', 'freeform'],
       ['studio-vector-wings', 'freeform'],
       ['studio-handoff', 'freeform'],
@@ -18532,6 +18710,19 @@ test('REST and MCP discover Studio templates and make independent editable copie
       if (templateKey === 'studio-launch-clock') {
         expect(document.capabilities.studioTimerObjects).toBe(true);
         expect(document.project?.movieBehaviors?.length).toBeGreaterThan(0);
+      }
+      if (templateKey === 'studio-constellation') {
+        expect(document.capabilities.studioPrimaryScripts).toBe(true);
+        expect(document.project?.scenes).toMatchObject([{ name: 'Night sky' }]);
+        const copy = await rest<Graph>(`/diagrams/${created.id}`);
+        const script = copy.diagram.settings.behaviors?.definitions[0];
+        expect(script).toMatchObject({
+          name: 'Starlight',
+          source: expect.stringMatching(/on startMovie/i),
+        });
+        expect(document.project?.movieBehaviors).toMatchObject([
+          { definitionId: script?.id, enabled: true },
+        ]);
       }
       if (templateKey === 'studio-fields') {
         expect(document.capabilities.studioEditableFields).toBe(true);

@@ -45,8 +45,12 @@ import {
 import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_STUDIO_VERSION,
+  defaultPrimaryScripts,
+  type StudioPrimaryScripts,
+  type StudioPrimarySlot,
   STUDIO_DRAWING_LIMIT,
   isStudioKeyEvent,
+  isStudioPointerEvent,
   type StudioPointerPhase,
   type StudioPositionEventKind,
 } from '../behaviors/language-contract';
@@ -58,7 +62,7 @@ import {
   compileStudioBehaviorHostChecks,
   createStudioBehaviorHostCatalog,
 } from './behavior-host-validation';
-import { validateStudioMessageTargets } from './behavior-references';
+import { studioBehaviorStatements, validateStudioMessageTargets } from './behavior-references';
 import {
   fitStudioSpriteRect,
   measureStudioSprite,
@@ -521,6 +525,7 @@ export interface StudioBehaviorSnapshot {
   pointerTargets?: string[];
   observePointer?: boolean;
   observeKeyActivity?: boolean;
+  primaryScripts?: StudioPrimaryScripts;
   inputState?: StudioInputState;
   pointerPhases?: StudioPointerPhase[];
   /** Exact focus targets. An empty ID enables the Stage itself. */
@@ -577,12 +582,18 @@ export class StudioBehaviorRuntime {
   private readonly movieListeners: ActiveBinding[] = [];
   private readonly untimedListeners: string[] = [];
   private readonly primaryPointers: ActiveBinding[] = [];
+  private readonly namedPrimaries = {
+    primaryKey: new Map<string, ActiveBinding[]>(),
+    primaryPointer: new Map<string, ActiveBinding[]>(),
+  };
+  private primaryScripts?: StudioPrimaryScripts;
   private readonly spritePointers = new Map<string, ActiveBinding[]>();
   private readonly castPointers = new Map<string, ActiveBinding[]>();
   private readonly framePointers = new Map<string, ActiveBinding[]>();
   private readonly moviePointers: ActiveBinding[] = [];
   private readonly pointerTargets = new Set<string>();
   private readonly pointerPhases = new Set<StudioPointerPhase>();
+  private readonly releaseSelectors = new Set<string | undefined>();
   readonly observePointer: boolean = false;
   readonly observeKeyActivity: boolean = false;
   private inputState?: StudioInputState;
@@ -664,6 +675,7 @@ export class StudioBehaviorRuntime {
       spanId: string,
       frame: number,
     ) => StudioSpriteLayout | undefined,
+    private readonly flushInputEvents?: (tick: number) => number,
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     this.fields = new StudioFields(project);
@@ -749,12 +761,16 @@ export class StudioBehaviorRuntime {
           this.childOwners.set(binding.id, active);
         if (program.handlers.some(({ kind }) => kind === 'movieMessage'))
           this.movieListeners.push(active);
-        if (program.handlers.some(({ kind }) => kind === 'primaryPointer'))
-          this.primaryPointers.push(active);
+        // Only approved, enabled movie bindings from the immutable run can be selected.
+        for (const handler of program.handlers) {
+          if (handler.kind !== 'primaryPointer' && handler.kind !== 'primaryKey') continue;
+          if (handler.primaryHandler)
+            register(this.namedPrimaries[handler.kind], handler.primaryHandler, active);
+          else if (handler.kind === 'primaryPointer') this.primaryPointers.push(active);
+          else this.primaryKeys.push(active);
+        }
         if (program.handlers.some(({ kind }) => kind === 'moviePointer'))
           this.moviePointers.push(active);
-        if (program.handlers.some(({ kind }) => kind === 'primaryKey'))
-          this.primaryKeys.push(active);
         if (program.handlers.some(({ kind }) => kind === 'movieKey')) this.movieKeys.push(active);
       }
       // Reading a key inside a focused key callback must not also turn on
@@ -784,7 +800,38 @@ export class StudioBehaviorRuntime {
       for (const phase of studioPointerPhasesForProgram(program)) this.pointerPhases.add(phase);
       if (program.properties?.length) this.propertyBindings.push(active);
     }
-    if (this.primaryKeys.length || this.movieKeys.length || this.frameKeys.size)
+    // A fast click can finish before either host sees the result of its press.
+    // Reserve releases for a press that can select a named callback, including
+    // assignments in later tiers (undefined), without sampling pointer motion.
+    const releases = new Set(
+      [...this.namedPrimaries.primaryPointer].flatMap(([name, bindings]) =>
+        bindings.length === 1 ? [name] : [],
+      ),
+    );
+    if (releases.size) {
+      for (const program of new Set(plan.bindings.map((item) => item.program))) {
+        for (const handler of program.handlers) {
+          if (!isStudioPointerEvent(handler.kind)) continue;
+          for (const action of studioBehaviorStatements(handler.body)) {
+            if (action.kind !== 'setPrimaryScript' || action.slot !== 'mouseUpScript') continue;
+            const name = action.handler;
+            if (name.kind === 'literal' && !releases.has(String(name.value))) continue;
+            this.releaseSelectors.add(
+              handler.kind === 'primaryPointer'
+                ? (handler.primaryHandler ?? handler.kind)
+                : undefined,
+            );
+            break;
+          }
+        }
+      }
+    }
+    if (
+      this.primaryKeys.length ||
+      this.namedPrimaries.primaryKey.size ||
+      this.movieKeys.length ||
+      this.frameKeys.size
+    )
       this.keyTargets.add('');
     // Admission must cover the whole capture, including releases after a
     // member has changed. Only the sampled member gets focus and delivery.
@@ -841,6 +888,7 @@ export class StudioBehaviorRuntime {
     if (
       this.observePointer ||
       this.primaryPointers.length ||
+      this.namedPrimaries.primaryPointer.size ||
       this.moviePointers.length ||
       this.framePointers.size
     )
@@ -1000,14 +1048,25 @@ export class StudioBehaviorRuntime {
             return span.moveable && this.canMove(span.spriteId, id) ? [span.spriteId] : [];
           })
         : [...this.moveable].filter((id) => this.canMove(id));
+    const phases = new Set(this.pointerPhases);
+    const down = this.primaryScripts?.mouseDownScript ?? 'primaryPointer';
+    const up = this.primaryScripts?.mouseUpScript;
+    if (down && down !== 'primaryPointer') phases.add('down');
+    if (
+      (up && up !== 'primaryPointer') ||
+      (phases.has('down') &&
+        (this.releaseSelectors.has(undefined) || this.releaseSelectors.has(down)))
+    ) {
+      phases.add('up');
+      phases.add('upOutside');
+    }
     if (!moveableSprites.length)
       return targets.length
         ? {
             pointerTargets: targets,
-            pointerPhases: [...this.pointerPhases],
+            pointerPhases: [...phases],
           }
         : {};
-    const phases = new Set(this.pointerPhases);
     for (const phase of ['down', 'drag', 'up', 'upOutside', 'cancel'] as const) phases.add(phase);
     return {
       moveableSprites,
@@ -1046,6 +1105,7 @@ export class StudioBehaviorRuntime {
         keyboard: structuredClone(this.keyboard),
       }),
       ...this.pointerSnapshot(opening),
+      ...(this.primaryScripts && { primaryScripts: { ...this.primaryScripts } }),
       ...(this.observePointer && { observePointer: true }),
       ...(this.observeKeyActivity && { observeKeyActivity: true }),
       ...(this.inputState && { inputState: { ...this.inputState } }),
@@ -1733,7 +1793,8 @@ export class StudioBehaviorRuntime {
     const sceneId = opening?.position.sceneId ?? this.liveSceneId;
     const frame = frameKey(sceneId, opening?.position.frame ?? this.liveFrame);
     return !!(
-      this.primaryKeys.length ||
+      this.primaryBindings('keyDownScript')?.length ||
+      this.primaryBindings('keyUpScript')?.length ||
       this.movieKeys.length ||
       this.movieReader ||
       this.hasInstanceKeyReader() ||
@@ -1766,8 +1827,12 @@ export class StudioBehaviorRuntime {
     return this.keyboard?.heldCodes.includes(code) ?? false;
   }
 
-  clearHeldKeys() {
-    if (this.keyboard?.heldCodes.length) this.keyboard = { ...this.keyboard, heldCodes: [] };
+  clearHeldKeys(code?: string) {
+    if (this.keyboard?.heldCodes.length) {
+      const heldCodes =
+        code === undefined ? [] : this.keyboard.heldCodes.filter((key) => key !== code);
+      this.keyboard = { ...this.keyboard, heldCodes };
+    }
   }
 
   // A prior input in this same worker boundary may just have released a channel.
@@ -1881,7 +1946,7 @@ export class StudioBehaviorRuntime {
     const cut = operation === 'cut' ? this.fields.scriptRevision(spriteId) : undefined;
     const fault = this.dispatchChain(
       [
-        [this.primaryKeys, { ...context, kind: 'primaryKey' }],
+        this.primaryDelivery({ ...context, kind: 'primaryKey' }),
         [this.spriteKeys.get(spriteId), { ...context, kind: 'spriteKey' }],
         [this.castKeys.get(castId), { ...context, kind: 'castKey' }],
         [this.frameKeys.get(frameKey(sceneId, frame)), { ...context, kind: 'frameKey' }],
@@ -1960,7 +2025,7 @@ export class StudioBehaviorRuntime {
     const signals: string[] = [];
     const fault = this.dispatchChain(
       [
-        [this.primaryPointers, { ...context, kind: 'primaryPointer' }],
+        this.primaryDelivery({ ...context, kind: 'primaryPointer' }),
         [this.spritePointers.get(spriteId), { ...context, kind: 'spritePointer' }],
         [this.castPointers.get(castId), { ...context, kind: 'castPointer' }],
         [this.framePointers.get(frameKey(sceneId, frame)), { ...context, kind: 'framePointer' }],
@@ -2031,6 +2096,38 @@ export class StudioBehaviorRuntime {
     return fault
       ? { signals: [], fault }
       : { signals: signals.map((signal) => ({ signal, depth: depth + 1, cause: contactCause })) };
+  }
+
+  private primaryBindings(slot: StudioPrimarySlot) {
+    const kind = defaultPrimaryScripts[slot];
+    const name = this.primaryScripts?.[slot] ?? kind;
+    if (name !== kind) return this.namedPrimaries[kind].get(name);
+    return kind === 'primaryPointer' ? this.primaryPointers : this.primaryKeys;
+  }
+
+  private primaryDelivery(
+    event: Extract<BehaviorStudioEvent, { kind: 'primaryPointer' | 'primaryKey' }>,
+  ): [ActiveBinding[] | undefined, BehaviorStudioEvent] {
+    const { kind, phase } = event;
+    const slot =
+      kind === 'primaryKey'
+        ? phase === 'down'
+          ? 'keyDownScript'
+          : phase === 'up'
+            ? 'keyUpScript'
+            : undefined
+        : phase === 'down'
+          ? 'mouseDownScript'
+          : phase === 'up' || phase === 'upOutside'
+            ? 'mouseUpScript'
+            : undefined;
+    if (!slot) return [kind === 'primaryKey' ? this.primaryKeys : this.primaryPointers, event];
+    // Freeze the route for this delivery. A handler can redirect the next one.
+    const handler = this.primaryScripts?.[slot];
+    return [
+      this.primaryBindings(slot),
+      handler && handler !== kind ? { ...event, handler } : event,
+    ];
   }
 
   private dispatchChain(
@@ -2313,7 +2410,28 @@ export class StudioBehaviorRuntime {
           !!this.liveSpanIds &&
           this.activeSpans.get(event.spriteId) !== event.spanId);
       for (const effect of evaluation.actions) {
-        if (effect.kind === 'signalScore') {
+        if (effect.kind === 'setPrimaryScript') {
+          const { handler, slot } = effect;
+          const kind = defaultPrimaryScripts[slot];
+          if (handler && handler !== kind) {
+            const bindings = this.namedPrimaries[kind].get(handler);
+            if (!bindings?.length)
+              return fail(effect, `Choose an enabled movie script with on ${kind} "${handler}".`);
+            if (bindings.length !== 1)
+              return fail(
+                effect,
+                `More than one movie binding defines on ${kind} "${handler}". Choose a unique name.`,
+              );
+          }
+          this.primaryScripts = {
+            ...(this.primaryScripts ?? defaultPrimaryScripts),
+            [slot]: handler,
+          };
+          record('applied', effect, `${slot} · ${handler || 'Disconnected'}`);
+        } else if (effect.kind === 'flushInputEvents') {
+          const count = this.flushInputEvents?.(event.tick) ?? 0;
+          record('applied', effect, `Flushed ${count} waiting Stage inputs.`);
+        } else if (effect.kind === 'signalScore') {
           if (activationIntents) activationIntents.push({ kind: 'signal', signal: effect.signal });
           else signals.push(effect.signal);
           record('applied', effect, `Score signal: ${effect.signal}`);

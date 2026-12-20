@@ -80,6 +80,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-sunrise` | Review **First light** and [draw on movie start](#draw-on-movie-start). Press on Stage to move the sun. |
 | `studio-pinwheels` | [Try runtime sprite channels](#try-runtime-sprite-channels) and compare the live placements with their shared Cast artwork. |
 | `studio-launch-clock` | [Inspect timer objects](#inspect-timer-objects) and change which handler fires during a countdown. |
+| `studio-constellation` | [Try Constellation](#try-constellation). Connect six stars, then press **R** to draw again. |
 | `studio-pixel-arcade` | [Try Pixel arcade](#try-pixel-arcade). Click Stage to repaint the eyes of both robots in one shared bitmap. |
 | `studio-vector-wings` | [Try Vector wings](#try-vector-wings). Draw two butterfly wings from one script and reshape only the right wing. |
 | `studio-handoff` | [Try Score handoff](#try-score-handoff). Keep the sun in place as Score crosses a gap, then release it to the current frame. |
@@ -889,6 +890,42 @@ Malformed observations and unknown targets return 422. A paused run, a stale act
 A 409 can also indicate a [journal reservation](STUDIO_DEV_CONTRACT.md#stage-pointer-input). Check the recorded count and pending inputs before retrying. Movement sampling stops at 3,840 inputs. At 4,032 only release and cancellation phases remain. From 4,064 the remaining 32 slots are reserved for other controls.
 
 For explicit trials include `sceneId`, `frame`, `arrivalOrdinal`, `tick`, the four IDs (`spriteId`, `castId`, `spanId`, `bodyId`) and all pointer fields. Use empty strings for inapplicable IDs and zeros for all three text indices when the pointer missed text. [Event order, positions and text hits](STUDIO_DEV_CONTRACT.md#stage-pointer-input)
+
+### Try Constellation
+
+1. Create a freeform copy with `POST /diagrams` and `{"name":"My stars","template":"studio-constellation"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioPrimaryScripts`.
+2. Review and approve **Starlight** in **Window > Code > Movie**. Choose **Play** in **Night sky**. The `startMovie` handler creates runtime sprites.
+3. Inspect `state.behaviors.primaryScripts` for `mouseDownScript: "plot"`, `mouseUpScript: "light"` and `keyUpScript: "reset"`. Click six places on the sky. The stars stay connected and further clicks add no stars.
+4. Click **Restart** or press **R**. The script clears the drawing, discards pending Stage input with `flushInputEvents()` and lets you draw again.
+
+### Switch primary input scripts
+
+Check `capabilities.studioPrimaryScripts`. Review and enable this movie Behavior before starting a run. It handles the first pointer press and first key release independently. Each callback disconnects itself and forwards its event.
+
+```text
+on startMovie
+  set mouseDownScript to "first press"
+  set keyUpScript to "first release"
+end
+
+on primaryPointer "first press"
+  set mouseDownScript to ""
+  pass
+end
+
+on primaryKey "first release"
+  set keyUpScript to ""
+  flushInputEvents()
+  pass
+end
+```
+
+1. Choose **Play** and inspect `state.behaviors.primaryScripts`. Look for `mouseDownScript: "first press"` and `keyUpScript: "first release"`. The two other slots keep the [default names](STUDIO_DEV_CONTRACT.md#primary-input-scripts).
+2. Send a [pointer press](#inspect-a-stage-pointer-event) to the background using `spriteId: ""`. Send the matching release. Only `mouseDownScript` becomes empty.
+3. Send [key down and up](#try-simultaneous-keys) using `spriteId: ""` for both. Pause. Now `keyUpScript` is also empty. A `flushed: true` journal row identifies an input already waiting when the handler ran. When sending one request at a time there may be no waiting inputs.
+4. [Try the captured handler](#try-a-studio-behavior-handler) from the `primaryKey` row with `event.handler: "first release"`. Expect `setPrimaryScript` with `slot: "keyUpScript"` and `handler: ""`, then `flushInputEvents`. The trial leaves live assignments and input history untouched. Use **Verify replay** to compare the original run.
+
+For a saved trial, supply `handler` in the event when selecting a named callback. For the default handler omit that field. Use the empty string in the assignment command to disconnect a slot.
 
 ### Compare the pointer hit and the press
 

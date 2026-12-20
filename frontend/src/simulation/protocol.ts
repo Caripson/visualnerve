@@ -160,6 +160,8 @@ export interface StudioRunState {
     tick: number;
     sequence: number;
     intent: StudioRuntimeIntent;
+    /** Accepted by the host but discarded by a movie script before delivery. */
+    flushed?: true;
     chartActivation?: StudioChartActivation & { markerId: string };
     explainMarkerOrdinal?: number;
   }[];

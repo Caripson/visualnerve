@@ -131,3 +131,46 @@ it('validates signed Stage pixels and rejects partial, mixed or out-of-range gly
   ])
     expect(isStudioPointerData(bad)).toBe(false);
 });
+
+it('selects exact primary names, exposes the original event and preserves assignments with older variable names', () => {
+  const program = compile(
+    `property keyUpScript as text = ""
+on primaryPointer
+  signal score event.handler
+end
+on primaryPointer "new"
+  set keyUpScript to "value"
+  set mouseDownScript to concat(keyUpScript,"1")
+  flushInputEvents()
+  pass
+end`,
+    'movie',
+  );
+  const event = { ...hit, ...target, kind: 'primaryPointer' as const };
+  expect(runBehavior(program, {}, event)).toMatchObject({
+    ok: true,
+    actions: [{ kind: 'signalScore', signal: 'primaryPointer' }],
+  });
+  expect(runBehavior(program, {}, { ...event, handler: 'new' })).toMatchObject({
+    ok: true,
+    propagation: 'pass',
+    actions: [
+      { kind: 'setPrimaryScript', slot: 'mouseDownScript', handler: 'value1' },
+      { kind: 'flushInputEvents' },
+    ],
+  });
+});
+
+it.each([
+  'on primaryPointer "primaryPointer"\nend',
+  'on primaryKey "gate"\nend\non primaryKey "gate"\nend',
+  'on primaryPointer ""\nend',
+  'on moviePointer "gate"\nend',
+  'on movieKey\n  signal score event.handler\nend',
+  'on movieKey\n  set keyUpScript to 42\nend',
+  'on movieKey\n  set mouseDownScript to "  "\nend',
+  'on startMovie\n  flushInputEvents(1)\nend',
+  'on startMovie\n  flushInputEvents\nend',
+])('rejects invalid routing syntax %s', (source) => {
+  expect(compileStudioBehavior(source, 4, 'movie').ok).toBe(false);
+});

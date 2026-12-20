@@ -68,6 +68,7 @@ const exampleVersions = {
   'bell-id': 4,
   'child-clock': 4,
   'pointer-release': 4,
+  'primary-stamp': 4,
   'pointer-monitor': 4,
   'held-keys': 4,
   'digits-only': 4,
@@ -115,6 +116,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'watch-clock' ||
               id === 'child-clock' ||
               id === 'pointer-monitor' ||
+              id === 'primary-stamp' ||
               id === 'draw-on-start' ||
               id === 'shared-beacon' ||
               id === 'draw-wing' ||
@@ -410,6 +412,36 @@ describe('published Visual Nerve Script reference', () => {
     expect(press(1)).toMatchObject([
       { kind: 'setSpriteAngle', channel: 1, angle: 45 },
       { kind: 'setSpriteVisible', channel: 2, visible: true },
+    ]);
+  });
+
+  it('runs the published one-shot stamp and rearms it on release of R', () => {
+    const pointer = defaultStudioBehaviorTrialEvent('primaryPointer'),
+      key = defaultStudioBehaviorTrialEvent('primaryKey');
+    if (pointer.kind !== 'primaryPointer' || key.kind !== 'primaryKey')
+      throw Error('Missing primary events.');
+    const stamp = { kind: 'setPrimaryScript', slot: 'mouseDownScript', handler: 'stamp' };
+    expect(
+      execute('primary-stamp', {}, defaultStudioBehaviorTrialEvent('movieStarted')).actions,
+    ).toMatchObject([stamp, { kind: 'setPrimaryScript', slot: 'keyUpScript', handler: 'reset' }]);
+    expect(
+      execute('primary-stamp', {}, { ...pointer, handler: 'stamp', phase: 'down', x: 50, y: 60 }),
+    ).toMatchObject({
+      propagation: 'pass',
+      actions: [
+        { kind: 'drawEllipse', name: 'pin', x: 38, y: 48 },
+        { ...stamp, handler: '' },
+      ],
+    });
+    const up = { ...key, handler: 'reset', phase: 'up' as const, repeat: false };
+    expect(execute('primary-stamp', {}, { ...up, key: 'a', code: 'KeyA' })).toMatchObject({
+      propagation: 'pass',
+      actions: [],
+    });
+    expect(execute('primary-stamp', {}, { ...up, key: 'r', code: 'KeyR' }).actions).toMatchObject([
+      { kind: 'eraseDrawing', name: 'pin' },
+      { kind: 'flushInputEvents' },
+      stamp,
     ]);
   });
 

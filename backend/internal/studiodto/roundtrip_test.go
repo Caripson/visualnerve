@@ -517,6 +517,17 @@ func TestStudioPointerRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"pointerTargets":[""],"pointerPhases":["upOutside","drag"]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioPrimaryScriptsRoundTrip(t *testing.T) {
+	const binding = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const event = `{"kind":"primaryKey","handler":"once","sceneId":` + binding + `,"frame":0,"arrivalOrdinal":1,"tick":4,"spriteId":"","spanId":"","castId":"","bodyId":"","phase":"down","key":"a","code":"KeyA","repeat":false,"shift":false,"ctrl":false,"alt":false,"meta":false}`
+	const scripts = `{"mouseDownScript":"primaryPointer","mouseUpScript":"finish","keyDownScript":"","keyUpScript":"primaryKey"}`
+	const row = `{"instanceId":` + binding + `,"definitionId":"gate","name":"Gate","event":` + event + `,"outcome":"handled","line":2,"column":1}`
+	roundTrip(t, []byte(`{"source":{"kind":"saved","baseVersion":7,"definitionId":"gate","scope":"movie"},"event":`+event+`}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},"initialProperties":{},"properties":{},"effects":[{"kind":"setPrimaryScript","slot":"keyDownScript","handler":"","line":3,"column":3},{"kind":"flushInputEvents","line":4,"column":3}],"handler":{"line":2,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[`+row+`],"primaryScripts":`+scripts+`}`), &StudioBehaviorRunProjection{})
+	roundTrip(t, []byte(`{"tick":4,"sequence":2,"intent":{"kind":"stage-activity","input":"keyboard"},"flushed":true}`), &StudioRunStateInputsItem{})
+}
+
 func TestStudioInputStateRoundTrip(t *testing.T) {
 	const sprite = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const hit = `"9e41b120-1832-4414-9a5d-fad0392e844e"`

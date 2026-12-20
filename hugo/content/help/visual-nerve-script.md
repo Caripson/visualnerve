@@ -213,12 +213,12 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | `on timer` | Movie | A movie timer fires. Add a quoted name for a custom handler. | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.handler` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
 | `on spriteTimer` | Sprite or Score span | A timer fires for this active placement. Add a quoted name for a custom handler. | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.handler` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
 | `on timeOut` | Movie | The Stage has been idle for the requested interval | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.activity` (text) |
-| `on primaryPointer` | Movie | The movie sees a pointer event before its target | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
+| `on primaryPointer` | Movie | The movie sees a pointer event before its target | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number), `event.handler` (text) |
 | `on spritePointer` | Sprite or Score span | The pointer targets the active placement | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
 | `on castPointer` | Cast member | A placement forwards a pointer event to its Cast member | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
 | `on framePointer` | Score frame | Pointer input reaches the current frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
 | `on moviePointer` | Movie | Pointer input reaches the movie after the frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
-| `on primaryKey` | Movie | The movie receives a key event before the focused target | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.key` (text), `event.code` (text), `event.repeat` (boolean), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean) |
+| `on primaryKey` | Movie | The movie receives a key event before the focused target | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.key` (text), `event.code` (text), `event.repeat` (boolean), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.handler` (text) |
 | `on spriteKey` | Sprite or Score span | A keyboard-enabled placement has focus | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.key` (text), `event.code` (text), `event.repeat` (boolean), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean) |
 | `on castKey` | Cast member | A focused placement forwards the event to its Cast member | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.key` (text), `event.code` (text), `event.repeat` (boolean), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean) |
 | `on frameKey` | Score frame | Keyboard input reaches the current frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.key` (text), `event.code` (text), `event.repeat` (boolean), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean) |
@@ -245,6 +245,8 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `cancel timer name` | All Studio handlers | Cancel this timer if active. |
 | `set period of timer name to periodMs ms` | All Studio handlers | Reschedule an active timer from this tick. |
 | `set handler of timer name to handler` | All Studio handlers | Change the next callback without restarting the timer. |
+| `set slot to handler` | All Studio handlers | Choose a named primary handler for a mouse or key press or release, or disconnect it with `""`. |
+| `flushInputEvents()` | All Studio handlers | Discard waiting Stage input and keep the current event and Score commands. |
 | `set timeout to periodMs ms [using activity]` | All Studio handlers | Restart the inactivity countdown. Choose `keyboard`, `pointer` or `both` (default). |
 | `cancel timeout` | All Studio handlers | Clear the inactivity countdown. |
 | `draw rectangle name at x, y size width, height color color` | All Studio handlers | Fill a rectangle from its top-left corner. |
@@ -896,6 +898,53 @@ The movie can intercept input first with `on primaryPointer`. Delivery proceeds 
 Pointer scripts observe live playback, including Score holds. A paused or scrubbed preview does not accept pointer events. Replay uses recorded observations and text indices. The browser samples movement and skips unused phases for simple phase guards like the ones above. The journal includes Stage coordinates and modifier flags, without any text from the hit. If you pause during a press, the script can handle `cancel` when you resume.
 
 After 3,840 recorded inputs, Studio and Player stop recording motion and `within` events. A notice appears on Stage. You can still click and release. At 4,032 inputs, only release and cancellation events remain available to pointer scripts. At 4,064, the last 32 slots are reserved for other controls. Choose **Reset** to start a new recording.
+
+### Switch primary handlers during playback
+
+For an editable movie, open **New diagram → Studio examples → [Constellation](/help/studio-templates/#constellation)**. In **Starlight**, `on startMovie` connects the mouse to two handlers. Press to plot a star and release to light it. The script disconnects them after six stars. Press **R** or click **Restart** to clear the drawing and reconnect them.
+
+A primary handler runs before the sprite, Cast member, frame and movie handlers. Try this as a movie script in **Code**. Review and allow the saved source. Choose **Preview Stage → Play** and click once to place an orange pin. A second click leaves the pin in place. Focus Stage and release **R** to clear it and allow another stamp.
+
+<!-- vn-script: primary-stamp v4 -->
+```text
+on startMovie
+  set mouseDownScript to "stamp"
+  set keyUpScript to "reset"
+end
+
+on primaryPointer "stamp"
+  draw ellipse "pin" at event.x - 12, event.y - 12 size 24, 24 color "#f79034"
+  set mouseDownScript to ""
+  pass
+end
+
+on primaryKey "reset"
+  if event.code == "KeyR" then
+    erase drawing "pin"
+    flushInputEvents()
+    set mouseDownScript to "stamp"
+  else
+    pass
+  end if
+end
+```
+
+Choose the press and release handlers independently. The slot is a keyword. The handler name is a text expression. An empty string disconnects only that slot, allowing the rest of the delivery chain to run. Use the default name in quotes to restore the original unnamed handlers.
+
+| Slot | When it runs | Default name |
+|---|---|---|
+| `mouseDownScript` | Pointer press | `"primaryPointer"` |
+| `mouseUpScript` | Release on the original target or outside it | `"primaryPointer"` |
+| `keyDownScript` | Key down, including auto-repeat | `"primaryKey"` |
+| `keyUpScript` | Key release | `"primaryKey"` |
+
+A custom name must match one enabled and approved movie binding for the right device. Case matters. The name can refer to a handler in another movie script. Studio stops at the assignment if the name is missing or ambiguous. A selection takes effect on the next delivery. Other phases, including cancellation, continue to use their unnamed handlers. Read `event.handler` in a primary callback to see its name.
+
+**Forward an event.** Use `pass` to leave the current handler and let the next location respond. Without it, the primary handler normally consumes the event. **Reset** clears all four choices. The next play runs the opening scripts again.
+
+**Discard waiting input.** `flushInputEvents()` ignores queued pointer, keyboard and activity observations, including pending field inserts and cuts. The current event can still pass. Field focus, selection, blur, sprite activation, timers and Score commands remain in order. Discarding a release clears the held key or button. A press that already reset the inactivity clock keeps that effect.
+
+**Check the result.** Open **Window → Behavior diagnostics → Trace → Primary handlers** to see all four choices and the count of flushed inputs. The run log keeps the accepted inputs for replay, including discarded ones. **Use event in trial** keeps the handler name from that delivery, even after you switch it.
 
 ### Read the pointer from another script
 

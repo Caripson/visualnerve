@@ -233,6 +233,36 @@ export function StudioTemplateCard({
             </text>
           </svg>
         )}
+        {template.key === 'studio-constellation' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" aria-hidden="true">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#122345" />
+            <path
+              stroke="#a8bfdf"
+              strokeWidth="2"
+              strokeLinecap="round"
+              d="M17 16h0M41 49h0M57 15h0M84 23h0M104 51h0M69 56h0"
+            />
+            <path
+              fill="none"
+              stroke="#70dee0"
+              strokeWidth="1.5"
+              d="M16 40L33 24L50 42L66 32L86 42L106 17"
+            />
+            {[
+              [16, 40],
+              [33, 24],
+              [50, 42],
+              [66, 32],
+              [86, 42],
+              [106, 17],
+            ].map(([x, y]) => (
+              <g key={x} transform={`translate(${x} ${y})`}>
+                <circle r="3" fill="#ffe498" />
+                <path d="M-6 0H6M0 -6V6" stroke="#fff5c8" />
+              </g>
+            ))}
+          </svg>
+        )}
         {template.key === 'studio-pixel-arcade' && (
           <svg
             width="124"

@@ -679,3 +679,179 @@ end`;
   expect(run.state().behaviors?.keyboard).toBeUndefined();
   verify();
 });
+
+it('flushes only waiting Stage events, preserving the current delivery, pressed keys and Score commands', () => {
+  const { run, send, verify } = start(
+    fixture({
+      script: `global route as text = ""
+on startMovie
+  set mouseDownScript to "gate"
+end
+on primaryPointer "gate"
+  flushInputEvents()
+  flushInputEvents()
+  set mouseDownScript to ""
+  pass
+end
+on moviePointer
+  if mouseDown() and keyPressed("KeyB") then
+    ${append('P')}
+  end if
+end
+on movieKey
+  set route to concat(route,event.code)
+end`,
+    }),
+  );
+  run.advance(0);
+  send(key('A'));
+  send(key('B'));
+  send(pointer);
+  send(key('C'));
+  send({ kind: 'hold' });
+  send(key('A', { phase: 'up' }));
+  send({ ...pointer, phase: 'upOutside' });
+  send({ kind: 'signal', signal: 'done' });
+  run.advance(1);
+  const state = run.state();
+  expect(state.behaviorFault).toBeUndefined();
+  expect(state.score.held).toBe(true);
+  expect(state.inputs.map((entry) => entry.flushed ?? false)).toEqual([
+    false,
+    false,
+    false,
+    true,
+    false,
+    true,
+    true,
+    false,
+  ]);
+  expect(state.inputs.map((entry) => entry.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(state.behaviors).toMatchObject({
+    globals: { route: 'KeyAKeyBP' },
+    keyboard: { heldCodes: ['KeyB'], lastCode: 'KeyB' },
+    inputState: { button: 'none', clickTick: 1 },
+    primaryScripts: { mouseDownScript: '' },
+  });
+  expect(
+    state.behaviors?.trace
+      .filter((row) => row.detail?.startsWith('Flushed'))
+      .map((row) => row.detail),
+  ).toEqual(['Flushed 3 waiting Stage inputs.', 'Flushed 0 waiting Stage inputs.']);
+  send(key('C'));
+  send(key('B', { phase: 'up' }));
+  run.advance(2);
+  expect(run.state().behaviors?.keyboard?.heldCodes).toEqual(['KeyC']);
+  verify();
+  run.reset();
+  expect(run.state().behaviors?.primaryScripts).toBeUndefined();
+  expect(run.state().inputs).toEqual([]);
+});
+
+it('can flush already admitted presses at movie startup and immediately accept a fresh press', () => {
+  const { run, send, verify } = start(
+    fixture({
+      script: `global route as text = ""
+on startMovie
+  flushInputEvents()
+end
+on movieKey
+  ${append('K')}
+end
+on moviePointer
+  ${append('P')}
+end`,
+    }),
+  );
+  expect(send(key())).toBe(1);
+  expect(send(pointer)).toBe(1);
+  send({ kind: 'hold' });
+  run.advance(0);
+  expect(run.state().inputs).toMatchObject([
+    { flushed: true, tick: 0 },
+    { flushed: true, tick: 0 },
+  ]);
+  expect(run.state().pendingInputs).toBe(1);
+  send(key());
+  run.advance(1);
+  expect(run.state().score.held).toBe(true);
+  expect(run.state().behaviors?.globals?.route).toBe('K');
+  verify();
+});
+
+it('a timer flush precedes key and pointer callbacks, without blocking the next tick', () => {
+  const { run, send, verify } = start(
+    fixture({
+      script: `global route as text = ""
+on startMovie
+  start timer "quiet" after 1 ms
+end
+on timer
+  flushInputEvents()
+end
+on moviePointer
+  ${append('P')}
+end
+on movieKey
+  set route to concat(route,asText(lastEventTicks()))
+end`,
+    }),
+  );
+  run.advance(2);
+  send(key());
+  send(pointer);
+  send({ kind: 'stage-activity', input: 'keyboard' });
+  run.advance(3);
+  expect(run.state().inputs.every((entry) => entry.flushed)).toBe(true);
+  expect(run.state().behaviors).toMatchObject({
+    globals: { route: '' },
+    inputState: { keyTick: 0, clickTick: 0 },
+  });
+  send(key());
+  send(pointer);
+  run.advance(4);
+  expect(run.state().behaviors?.globals?.route).toBe('0P');
+  verify();
+});
+
+it('does not capture keyboard text for dormant named handlers and releases held keys when disconnected', () => {
+  const { run, send, verify } = start(
+    fixture({
+      script: `global route as text = ""
+on primaryKey "gate"
+  ${append('K')}
+  set keyDownScript to ""
+end
+on moviePointer
+  set keyDownScript to "gate"
+end`,
+    }),
+  );
+  run.advance(0);
+  expect(run.state().behaviors?.keyTargets).toEqual([]);
+  expect(() => send(key())).toThrow(/no longer active/);
+  send(pointer);
+  run.advance(1);
+  expect(run.state().behaviors?.keyTargets).toEqual(['']);
+  send(key());
+  send(key('B'));
+  run.advance(2);
+  expect(run.state().behaviors?.keyTargets).toEqual([]);
+  expect(run.state().behaviors?.keyboard?.heldCodes).toEqual(['KeyA']);
+  send(key('A', { phase: 'up' }));
+  run.advance(3);
+  expect(run.state().behaviors).toMatchObject({
+    globals: { route: 'K' },
+    keyboard: { heldCodes: [] },
+  });
+  // Pressing A disconnected the handler. The skipped B must not require a keyup.
+  send(pointer);
+  run.advance(4);
+  send(key('B'));
+  run.advance(5);
+  expect(run.state().behaviors).toMatchObject({
+    globals: { route: 'KK' },
+    keyboard: { heldCodes: ['KeyB'] },
+  });
+  verify();
+});

@@ -59,6 +59,7 @@ function Stage({
   keys = ['', 'rail', 'handle', 'button', 'invisible', 'outside'],
   count = 0,
   idle = true,
+  pointers = false,
 }: {
   status?: StudioRunState['status'];
   preview?: boolean;
@@ -68,6 +69,7 @@ function Stage({
   keys?: string[];
   count?: number;
   idle?: boolean;
+  pointers?: boolean;
 }) {
   const state = {
     status,
@@ -98,6 +100,7 @@ function Stage({
             transitionOpacity={visible ? 1 : 0}
             onActivateSprite={activate}
             spriteActivationIds={new Set(['handle', 'button', 'silent'])}
+            pointerTargets={pointers ? new Set(['']) : undefined}
             keyTargets={route.targets}
             audienceFrame={{ widthPx: 95, heightPx: 20 }}
           />
@@ -136,6 +139,23 @@ it('gives visible key targets a single tab stop and reuses both kinds of activat
     send.mockClear();
   }
   expect(container.querySelectorAll('[data-stage-key-target]')).toHaveLength(4);
+});
+
+it('keeps Stage focus when pressing passive artwork without overriding a sprite or button target', () => {
+  const { container, rerender } = render(<Stage keys={['']} pointers idle={false} />);
+  const stage = screen.getByLabelText('Stage');
+  const rail = container.querySelector('[data-sprite-id="rail"] span')!;
+  const button = screen.getByRole('button', { name: 'Next' });
+  button.focus();
+  expect(fireEvent.pointerDown(rail, { ...mouse, button: 2 })).toBe(true);
+  expect(button).toHaveFocus();
+  expect(fireEvent.pointerDown(rail, mouse)).toBe(false);
+  expect(stage).toHaveFocus();
+  expect(fireEvent.pointerDown(button, mouse)).toBe(true);
+  expect(button).toHaveFocus();
+  rerender(<Stage keys={['', 'rail']} pointers idle={false} />);
+  expect(fireEvent.pointerDown(rail, mouse)).toBe(true);
+  expect(screen.getByLabelText('Keyboard input for rail')).toHaveFocus();
 });
 
 it('routes focused keys, repeats and releases by physical code without duplicate inactivity events', () => {

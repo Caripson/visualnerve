@@ -26,6 +26,8 @@ import {
   studioMessageReaders,
   studioTimeoutActivities,
   studioPointerButtons,
+  studioPrimarySlots,
+  type StudioPrimarySlot,
   studioPointerPhases,
   studioPointerTypes,
   isStudioPointerEvent,
@@ -313,7 +315,11 @@ export function isStudioPointerData(value: unknown): value is StudioPointerData 
 
 type StudioPointerEvent = Required<StudioPointerData & StudioSpritePosition> & {
   castId: string;
-} & { [K in StudioPointerEventKind]: { kind: K } }[StudioPointerEventKind];
+} & {
+    [K in StudioPointerEventKind]: { kind: K } & (K extends 'primaryPointer'
+      ? { handler?: string }
+      : {});
+  }[StudioPointerEventKind];
 
 export interface StudioKeyData {
   phase: (typeof studioKeyPhases)[number];
@@ -487,7 +493,9 @@ export function isStudioKeyboardState(value: unknown): value is StudioKeyboardSt
 type StudioKeyEvent = StudioKeyData &
   Required<StudioSpritePosition> & {
     castId: string;
-  } & { [K in StudioKeyEventKind]: { kind: K } }[StudioKeyEventKind];
+  } & {
+    [K in StudioKeyEventKind]: { kind: K } & (K extends 'primaryKey' ? { handler?: string } : {});
+  }[StudioKeyEventKind];
 
 export type StudioTimeoutActivity = (typeof studioTimeoutActivities)[number];
 type StudioClockEvent = StudioEventPosition & {
@@ -661,6 +669,8 @@ export type StudioVectorOperation =
 export type BehaviorStudioAction = BehaviorLocation &
   (
     | StudioTimerAction
+    | { kind: 'setPrimaryScript'; slot: StudioPrimarySlot; handler: string }
+    | { kind: 'flushInputEvents' }
     | StudioDrawingAction
     | StudioBitmapAction
     | StudioVectorAction
@@ -824,6 +834,8 @@ type Statement = BehaviorLocation &
     | { kind: 'writeProperty'; name: string; value: Expression }
     | { kind: 'writeGlobal'; name: string; value: Expression }
     | { kind: 'clearGlobals' }
+    | { kind: 'setPrimaryScript'; slot: StudioPrimarySlot; handler: Expression }
+    | { kind: 'flushInputEvents' }
     | { kind: 'pass' | 'stopEvent' }
     | {
         kind: 'invoke';
@@ -923,7 +935,7 @@ function canonicalHandlerKind(kind: BehaviorLanguageEventKind): BehaviorLanguage
   return kind === 'spriteContact' ? 'spriteContactBegin' : kind;
 }
 type Handler = BehaviorLocation & { body: readonly Statement[] } & (
-    | { kind: NamedEventKind; timerHandler?: string }
+    | { kind: NamedEventKind; timerHandler?: string; primaryHandler?: string }
     | { kind: 'message'; name: string }
   );
 
@@ -1027,6 +1039,9 @@ export function studioPointerPhasesForProgram(
   const phases = new Set<StudioPointerPhase>();
   for (const handler of program.handlers) {
     if (!isStudioPointerEvent(handler.kind)) continue;
+    // Named movie callbacks only observe the press or release assigned
+    // at runtime. An unguarded callback must not opt in to motion capture.
+    if (handler.kind === 'primaryPointer' && handler.primaryHandler) continue;
     for (const statement of handler.body) {
       const first = statement.kind === 'if' && !statement.otherwise && statement.conditions[0];
       if (
@@ -1855,12 +1870,15 @@ class Parser {
 
   private parseHandler(line: SourceLine, start: Token): void {
     const event = line.take();
-    const timerHandler =
+    const primary = event.text === 'primaryPointer' || event.text === 'primaryKey';
+    const callback =
       this.studio &&
-      (event.text === 'timer' || event.text === 'spriteTimer') &&
+      (primary || event.text === 'timer' || event.text === 'spriteTimer') &&
       line.peek().kind !== 'end'
         ? messageName(line.take())
         : undefined;
+    if (primary && callback === event.text)
+      fail('syntax', event, 'Use an unquoted primary handler for the default callback.');
     line.finish();
     const name = this.studio && isStartMovieAlias(event.text) ? 'movieStarted' : event.text;
     if (event.kind === 'word' && name !== 'message' && Object.hasOwn(this.contract.events, name)) {
@@ -1870,7 +1888,7 @@ class Parser {
           (handler) =>
             handler.kind !== 'message' &&
             canonicalHandlerKind(handler.kind) === canonicalHandlerKind(kind) &&
-            (handler.timerHandler ?? kind) === (timerHandler ?? kind),
+            (handler.timerHandler ?? handler.primaryHandler ?? kind) === (callback ?? kind),
         )
       ) {
         fail('syntax', event, 'This event already has a handler.');
@@ -1878,7 +1896,7 @@ class Parser {
       this.handlers.push({
         ...location(start),
         kind,
-        ...(timerHandler && { timerHandler }),
+        ...(callback && (primary ? { primaryHandler: callback } : { timerHandler: callback })),
         body: this.parseBlock(kind, 0).body,
       });
       return;
@@ -2268,6 +2286,12 @@ class Parser {
           ...(handler && { handler }),
         };
       }
+      case 'flushInputEvents':
+        this.actionArguments('flushInputEvents', event, start);
+        line.expect('(');
+        line.expect(')');
+        line.finish();
+        return { ...where, kind: 'flushInputEvents' };
       case 'cancel': {
         if (!this.studio) break;
         if (line.accept('timeout')) {
@@ -3147,6 +3171,17 @@ class Parser {
     const property = this.readProperty(name, event);
     const global = this.globals.get(name.text);
     const mutable = variable ?? property ?? global;
+    // Prior scripts may already have variables named after a primary slot.
+    const slot = this.studio && !mutable && studioPrimarySlots.find((key) => key === name.text);
+    if (slot) {
+      const args = this.actionArguments('setPrimaryScript', event, start);
+      line.expect('to');
+      const handler = this.parseExpression(line, event, args.handler);
+      if (handler.kind === 'literal' && handler.value !== '')
+        signalName(handler.value, handler, 'A primary handler');
+      line.finish();
+      return { ...location(start), kind: 'setPrimaryScript', slot, handler };
+    }
     // Keep assignments to existing variables named fieldFocus legal.
     if (this.studio && name.text === 'fieldFocus' && !mutable) {
       const args = this.actionArguments('setFieldFocus', event, start);
@@ -3834,6 +3869,9 @@ function findHandler(program: BehaviorProgram, event: BehaviorEvent): Handler | 
   return program.handlers.find(
     (handler) =>
       canonicalHandlerKind(handler.kind) === canonicalHandlerKind(event.kind) &&
+      ((event.kind !== 'primaryPointer' && event.kind !== 'primaryKey') ||
+        (handler.kind !== 'message' &&
+          (handler.primaryHandler ?? handler.kind) === (event.handler ?? event.kind))) &&
       ((event.kind !== 'timer' && event.kind !== 'spriteTimer') ||
         (handler.kind !== 'message' &&
           (handler.timerHandler ?? handler.kind) === (event.handler ?? event.kind))) &&
@@ -3984,6 +4022,9 @@ function eventFields(
             }
           : {}),
         ...(event.kind === 'spriteActivated' ? { 'event.input': event.input } : {}),
+        ...(event.kind === 'primaryPointer' || event.kind === 'primaryKey'
+          ? { 'event.handler': event.handler ?? event.kind }
+          : {}),
         ...('phase' in event
           ? {
               'event.phase': event.phase,
@@ -5357,6 +5398,19 @@ export function runBehavior(
             kind: 'cancelTimer',
             name: signalName(read(statement.name), statement.name, 'A timer name'),
           });
+          break;
+        case 'setPrimaryScript': {
+          const label = read(statement.handler);
+          actions.push({
+            ...where,
+            kind: 'setPrimaryScript',
+            slot: statement.slot,
+            handler: label === '' ? '' : signalName(label, statement.handler, 'A primary handler'),
+          });
+          break;
+        }
+        case 'flushInputEvents':
+          actions.push({ ...where, kind: 'flushInputEvents' });
           break;
         case 'setTimerHandler':
           actions.push({

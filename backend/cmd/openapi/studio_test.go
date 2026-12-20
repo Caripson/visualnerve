@@ -803,6 +803,45 @@ func TestStudioPointerContract(t *testing.T) {
 	}
 }
 
+func TestStudioPrimaryScriptsContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	flags := schemas["StudioAuthoringCapabilities"].(object)
+	if props("StudioAuthoringCapabilities")["studioPrimaryScripts"].(object)["type"] != "boolean" ||
+		slices.Contains(flags["required"].([]any), any("studioPrimaryScripts")) {
+		t.Fatal("Expected optional primary script capability")
+	}
+	if props("StudioBehaviorRunProjection")["primaryScripts"].(object)["$ref"] != "#/components/schemas/StudioPrimaryScripts" {
+		t.Fatal("Primary handler selection must be visible during playback")
+	}
+	slots := []any{"mouseDownScript", "mouseUpScript", "keyDownScript", "keyUpScript"}
+	state := schemas["StudioPrimaryScripts"].(object)
+	if state["additionalProperties"] != false || !reflect.DeepEqual(state["required"], slots) {
+		t.Fatal("Expected all four slots in a primary script snapshot")
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	set := effects["setPrimaryScript"]["properties"].(object)
+	if !reflect.DeepEqual(set["slot"].(object)["enum"], slots) || effects["flushInputEvents"] == nil {
+		t.Fatal("Trial effects must describe primary script changes and input flushing")
+	}
+	for _, slot := range slots {
+		handler := props("StudioPrimaryScripts")[slot.(string)].(object)
+		if !reflect.DeepEqual(handler, set["handler"]) || handler["minLength"] != nil || handler["maxLength"] != float64(80) {
+			t.Errorf("Expected an empty or bounded handler name in %s", slot)
+		}
+	}
+	for _, name := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent"} {
+		kinds := schemas[name].(object)["anyOf"].([]any)[1].(object)["properties"].(object)["kind"].(object)["enum"]
+		if !reflect.DeepEqual(kinds, []any{"timer", "spriteTimer", "primaryPointer", "primaryKey"}) {
+			t.Errorf("Unexpected named handlers in %s", name)
+		}
+	}
+	input := props("StudioRunState")["inputs"].(object)["items"].(object)
+	if !reflect.DeepEqual(input["properties"].(object)["flushed"].(object)["enum"], []any{true}) || slices.Contains(input["required"].([]any), any("flushed")) {
+		t.Fatal("A flushed journal row should carry an optional true flag")
+	}
+}
+
 func TestStudioInputStateContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	props := func(name string) object { return schemas[name].(object)["properties"].(object) }

@@ -135,7 +135,12 @@ export function useStageKeyboard(
     const focus = target.closest<HTMLElement>(
       '[data-stage-key-target], button[data-stage-activation]',
     );
-    if (focus && keyboardTarget(focus) !== undefined) focus.focus({ preventScroll: true });
+    if (!focus || keyboardTarget(focus) === undefined) return;
+    // On passive sprites the browser would focus the artwork group (tabindex -1)
+    // after this handler and cancel keys held on the Stage during the drag.
+    if (focus === event.currentTarget && target.closest('[data-stage-pointer-sprite]'))
+      event.preventDefault();
+    focus.focus({ preventScroll: true });
   };
   const key = (event: KeyboardEvent, phase: 'down' | 'up') => {
     const target = event.target;

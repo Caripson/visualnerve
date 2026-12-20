@@ -777,7 +777,7 @@ export function StudioBehaviorEditor({
       <BehaviorCodeEditor
         inputRef={draftSourceField}
         studioScope={scope}
-        studioDefinitions={definitions}
+        studioDefinitions={definitions.filter((item) => item.id !== draft.id)}
         version={BEHAVIOR_STUDIO_VERSION}
         value={draft.source}
         maxLength={behaviorDocumentLimits.source}

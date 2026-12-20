@@ -23,6 +23,7 @@ export type StudioTemplateKey =
   | 'studio-sunrise'
   | 'studio-pinwheels'
   | 'studio-launch-clock'
+  | 'studio-constellation'
   | 'studio-pixel-arcade'
   | 'studio-vector-wings'
   | 'studio-handoff'
@@ -208,6 +209,20 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'The display counts down. At liftoff its timer switches to moving the rocket.',
     edit: 'Change the ignition delay in Flight control, or edit the rocket artwork in Cast.',
+  },
+  {
+    key: 'studio-constellation',
+    name: 'Constellation',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Draw six connected stars with a movie script.',
+    assumptions: 'The script places three Cast members and draws on Stage while the Score waits.',
+    steps: [
+      'Apply the Movie scripting layout. Review and allow Starlight in Code.',
+      'Choose Preview Stage and Play. Click six points in the sky. Press R or click Restart.',
+    ],
+    result: 'Press to place a star and release to light it. Drawing stops after the sixth star.',
+    edit: 'In Starlight, change the line color or the size of the stars.',
   },
   {
     key: 'studio-pixel-arcade',

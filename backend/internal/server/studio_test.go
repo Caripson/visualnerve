@@ -471,6 +471,18 @@ func TestStudioRuntimeBitmapsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioPrimaryScriptsMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioPrimaryScripts", "state.behaviors.primaryScripts", "state.inputs[].flushed",
+		"studio-constellation (Constellation)",
+		`set mouseDownScript to "gate"`, "mouseUpScript", "keyDownScript", "keyUpScript", "flushInputEvents()",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing primary script guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioInputStateMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioInputState", "state.behaviors.inputState", "observeKeyActivity",

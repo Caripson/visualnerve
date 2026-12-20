@@ -248,6 +248,18 @@ For example, offsets 2 and 5 in `abcdefg` select `cde`. A replacement inherits t
 
 A trial supplies `fields` with `focus` and an array of `values`. Each sample contains a unique `spriteId`, `text`, `start` and `end`. The optional boolean `editable` gives the effective value for this sprite. For compatibility with older trials, an omitted trial value means `true`. Optional `style` and `runs` carry the explicit base character attributes and inline styles. The trial rejects invalid selection offsets and reports a missing sample if the handler reads an unknown field. A captured trace stores the values actually read. [Digits-only filter](../hugo/content/help/visual-nerve-script.md#validate-an-editable-field) · [Control timing](STUDIO_DEV_CONTRACT.md#editable-stage-fields)
 
+### Switch primary Stage handlers at runtime
+
+Use `set mouseDownScript to "gate"` to route the next press to `on primaryPointer "gate"`. The other slots are `mouseUpScript` for `up` and `upOutside`, `keyDownScript` for keyboard presses and repeats, and `keyUpScript` for key releases. The key slots select `on primaryKey "name"`. The handler name is a text expression. An existing writable variable with the slot name still takes precedence.
+
+- Choose a case-sensitive name from exactly one enabled movie binding in the approved run. A missing, disabled, wrong-device or ambiguous target faults at the statement. A name selects compiled code. It never evaluates source text.
+- An empty name skips the primary tier for that slot. Use `"primaryPointer"` or `"primaryKey"` to restore the unnamed handlers. Those names are reserved for the corresponding defaults. Other phases, including cancellation, always use the unnamed handlers.
+- A handler can redirect the next delivery and use `pass` to continue the current one. In either primary event, `event.handler` is the current name. A named handler used only for a press or release does not itself enable motion sampling.
+- `flushInputEvents()` discards waiting Stage pointer and keyboard observations, activity and pending insert or cut operations. It preserves current propagation, focus changes, selection, blur, sprite activation, timers, messages and Score commands. A discarded release clears its held state without running callbacks. An inactivity deadline already postponed in this tick stays postponed.
+- The accepted-input journal retains discarded entries with `flushed: true`. They count toward the run limit. Replay repeats the decision. Reset discards all assignments. Trials return proposals and leave live assignments and pending input alone.
+
+[Stamp example](../hugo/content/help/visual-nerve-script.md#switch-primary-handlers-during-playback) · [Run snapshot and journal](STUDIO_DEV_CONTRACT.md#primary-input-scripts)
+
 ### Read Stage input from any VNS 4 handler
 
 The worker holds the last delivered Stage observation for the run. A reachable pointer reader enables samples even when no pointer handler is attached. `lastKeyTicks()` alone enables keyboard activity without requesting key text. `lastEventTicks()` enables both categories. The worker applies observations in input order after timers due at the same tick. A handler sees one sample throughout its execution, including calls to child methods. A trace captures it on the first read.

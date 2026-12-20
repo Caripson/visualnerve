@@ -767,3 +767,99 @@ end`;
   });
   verify();
 });
+
+it('reserves the matching release when a press switches movie handlers before the next snapshot', () => {
+  const capture = fixture({ movie: ['', '', ''] });
+  capture.behaviorSources[0].source = `on startMovie
+  set mouseDownScript to "gate"
+end`;
+  capture.behaviorSources[1].source = `global route as text = ""
+on primaryPointer "gate"
+  set route to event.handler
+  set mouseDownScript to ""
+  if event.phase == "down" then
+    set mouseUpScript to "release"
+  end if
+end
+on primaryPointer "release"
+  set route to concat(route,event.phase)
+end`;
+  capture.behaviorSources[2].source = 'on primaryPointer "gate"\nend';
+  capture.project.movieBehaviors![2].enabled = false;
+  const { run, send, verify } = start(capture);
+  run.advance(0);
+  expect(run.state().behaviors?.pointerPhases).toEqual(['down', 'up', 'upOutside']);
+  send();
+  send(pointer({ phase: 'upOutside' }));
+  run.advance(1);
+  expect(run.state().behaviors?.pointerPhases).toEqual(['up', 'upOutside']);
+  expect(run.state().behaviors?.globals?.route).toBe('gateupOutside');
+  verify();
+});
+
+it('keeps a quick release when a sprite arms a named callback using a text expression', () => {
+  const capture = fixture({
+    sprite: [
+      `if event.phase == "down" then
+    set mouseUpScript to concat("re", "lease")
+  end if`,
+    ],
+    movie: [''],
+  });
+  capture.behaviorSources[1].source = `global route as text = ""
+on primaryPointer "release"
+  set route to event.handler
+end`;
+  const { run, send, verify } = start(capture);
+  run.advance(0);
+  expect(run.state().behaviors?.pointerPhases).toEqual(['down', 'up', 'upOutside']);
+  send();
+  send(pointer({ phase: 'up' }));
+  run.advance(1);
+  expect(run.state().behaviors?.globals?.route).toBe('release');
+  verify();
+});
+
+it.each(['missing', 'disabled', 'ambiguous'])(
+  'does not reserve releases for a %s named movie callback',
+  (mode) => {
+    const capture = fixture({ movie: ['', '', ''] });
+    capture.behaviorSources[0].source = `on startMovie
+  set mouseDownScript to "press"
+end
+on primaryPointer "press"
+  set mouseUpScript to "release"
+end`;
+    capture.behaviorSources[1].source = capture.behaviorSources[2].source =
+      'on primaryPointer "release"\nend';
+    for (const binding of capture.project.movieBehaviors!.slice(1))
+      binding.enabled = mode !== 'disabled';
+    if (mode === 'missing') capture.behaviorSources.splice(1);
+    const { run } = start(capture);
+    run.advance(0);
+    expect(run.state().behaviors?.pointerPhases).toEqual(['down']);
+    run.dispose();
+  },
+);
+
+it.each(['missing', 'ambiguous', 'wrong-device', 'disabled'])(
+  'reports %s primary routes without running any matching code',
+  (mode) => {
+    const capture = fixture({ movie: ['', '', ''] });
+    capture.behaviorSources[0].source = `on startMovie
+  set mouseDownScript to "gate"
+end`;
+    const kind = mode === 'wrong-device' ? 'primaryKey' : 'primaryPointer';
+    capture.behaviorSources[1].source = `on ${kind} "gate"
+  signal score "unexpected"
+end`;
+    capture.behaviorSources[2].source = capture.behaviorSources[1].source;
+    if (mode === 'missing') capture.behaviorSources[1].source = 'on moviePointer\nend';
+    capture.project.movieBehaviors![2].enabled = mode === 'ambiguous';
+    if (mode === 'disabled') capture.project.movieBehaviors![1].enabled = false;
+    const { run } = start(capture);
+    run.advance(0);
+    expect(run.state().behaviorFault?.message).toContain('on primaryPointer "gate"');
+    expect(run.state().behaviors?.primaryScripts).toBeUndefined();
+  },
+);

@@ -26,6 +26,7 @@ import {
   studioPointerButtons,
   studioPointerPhases,
   studioPointerTypes,
+  studioPrimarySlots,
   studioTimeoutActivities,
 } from '../behaviors/language-contract';
 import type { StudioSimulationView } from '../simulation/service';
@@ -215,7 +216,9 @@ function ValueField({
         <select value={value} onChange={(event) => onChange(event.currentTarget.value)}>
           <option value="">Choose a value</option>
           {choices.map((choice) => (
-            <option key={choice}>{choice}</option>
+            <option key={choice} value={choice}>
+              {choice}
+            </option>
           ))}
         </select>
       ) : (
@@ -438,6 +441,27 @@ function PointerCapture({ capture }: { capture: StudioSimulationView }) {
           ))}
         </ul>
       )}
+    </details>
+  );
+}
+
+function PrimaryCapture({ capture }: { capture: StudioSimulationView }) {
+  const scripts = capture.state?.behaviors?.primaryScripts;
+  const flushed = capture.state?.inputs?.reduce((count, row) => count + (row.flushed ? 1 : 0), 0);
+  if (!scripts && !flushed) return null;
+  return (
+    <details className="studio-pointer-capture">
+      <summary>Primary handlers</summary>
+      {scripts && (
+        <ul aria-label="Current primary handlers">
+          {studioPrimarySlots.map((slot) => (
+            <li key={slot}>
+              <code>{slot}</code> · {scripts[slot] || 'Disconnected'}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!!flushed && <p>Flushed inputs · {flushed}</p>}
     </details>
   );
 }
@@ -736,23 +760,20 @@ function HandlerTrial({
       ? fromCapture.event
       : defaultStudioBehaviorTrialEvent(kind)
     : undefined;
-  const timerHandlers =
-    program?.handlers.flatMap((handler) =>
-      (handler.kind === 'timer' || handler.kind === 'spriteTimer') && handler.kind === kind
-        ? [handler.timerHandler ?? handler.kind]
-        : [],
-    ) ?? [];
-  const timerHandlerOptions =
-    kind &&
-    (kind === 'timer' || kind === 'spriteTimer') &&
+  const primary = kind === 'primaryKey' || kind === 'primaryPointer';
+  const handlerOptions =
+    (primary || kind === 'timer' || kind === 'spriteTimer') &&
     initialEvent &&
-    !('instance' in initialEvent) &&
-    timerHandlers.length
-      ? timerHandlers
+    !('instance' in initialEvent)
+      ? program?.handlers.flatMap((handler) => {
+          if (handler.kind !== kind) return [];
+          const name = primary ? handler.primaryHandler : handler.timerHandler;
+          return [name ?? handler.kind];
+        })
       : undefined;
   const eventFields = Object.entries({
-    ...(timerHandlerOptions && {
-      handler: fromCapture?.event.kind === kind ? kind : timerHandlerOptions[0],
+    ...(handlerOptions?.length && {
+      handler: fromCapture?.event.kind === kind ? kind : handlerOptions[0],
     }),
     ...initialEvent,
   })
@@ -1074,14 +1095,16 @@ function HandlerTrial({
             {eventFields.map(({ name, type, value }) => (
               <ValueField
                 key={name}
-                label={traceLabels[name] ?? name}
+                label={
+                  name === 'handler' && primary ? 'Primary handler' : (traceLabels[name] ?? name)
+                }
                 type={type}
                 value={value}
                 options={
                   name === 'phase' && keyEvent
                     ? studioKeyPhasesFor(keyEvent.kind)
                     : name === 'handler'
-                      ? timerHandlerOptions
+                      ? handlerOptions
                       : fieldOptions[name]
                 }
                 onChange={(raw) => {
@@ -1548,6 +1571,7 @@ export function StudioBehaviorDiagnostics({
             {capture.diagramVersion}
           </p>
         )}
+        {capture && <PrimaryCapture capture={capture} />}
         {capture && <PointerCapture capture={capture} />}
         {capture?.state?.behaviors?.inputState && (
           <InputTraceDetails

@@ -185,6 +185,21 @@ export function isStudioPositionEvent(
   return positionEvents.some((event) => event === kind);
 }
 export const studioTimeoutActivities = ['both', 'keyboard', 'pointer'] as const;
+export const studioPrimarySlots = [
+  'mouseDownScript',
+  'mouseUpScript',
+  'keyDownScript',
+  'keyUpScript',
+] as const;
+export type StudioPrimarySlot = (typeof studioPrimarySlots)[number];
+export type StudioPrimaryScripts = Record<StudioPrimarySlot, string>;
+export const defaultPrimaryScripts = {
+  mouseDownScript: 'primaryPointer',
+  mouseUpScript: 'primaryPointer',
+  keyDownScript: 'primaryKey',
+  keyUpScript: 'primaryKey',
+} as const satisfies StudioPrimaryScripts;
+
 export const studioPointerPhases = [
   'down',
   'up',
@@ -259,6 +274,8 @@ export type BehaviorActionKind =
   | 'cancelTimer'
   | 'setTimerPeriod'
   | 'setTimerHandler'
+  | 'setPrimaryScript'
+  | 'flushInputEvents'
   | 'setTimeout'
   | 'cancelTimeout'
   | 'openReserve'
@@ -358,6 +375,8 @@ interface ActionArguments {
   cancelTimer: 'name';
   setTimerPeriod: 'name' | 'periodMs';
   setTimerHandler: 'name' | 'handler';
+  setPrimaryScript: 'slot' | 'handler';
+  flushInputEvents: never;
   setTimeout: 'periodMs';
   cancelTimeout: never;
   openReserve: 'staffing';
@@ -903,12 +922,20 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       syntax: 'on timeOut',
       fields: { ...scoreEventFields, ...clockFields, 'event.activity': 'text' },
     },
-    primaryPointer: { context: 'studio-movie', syntax: 'on primaryPointer', fields: pointerFields },
+    primaryPointer: {
+      context: 'studio-movie',
+      syntax: 'on primaryPointer',
+      fields: { ...pointerFields, 'event.handler': 'text' },
+    },
     spritePointer: { context: 'studio-sprite', syntax: 'on spritePointer', fields: pointerFields },
     castPointer: { context: 'studio-cast', syntax: 'on castPointer', fields: pointerFields },
     framePointer: { context: 'studio-frame', syntax: 'on framePointer', fields: pointerFields },
     moviePointer: { context: 'studio-movie', syntax: 'on moviePointer', fields: pointerFields },
-    primaryKey: { context: 'studio-movie', syntax: 'on primaryKey', fields: keyFields },
+    primaryKey: {
+      context: 'studio-movie',
+      syntax: 'on primaryKey',
+      fields: { ...keyFields, 'event.handler': 'text' },
+    },
     spriteKey: { context: 'studio-sprite', syntax: 'on spriteKey', fields: keyFields },
     castKey: { context: 'studio-cast', syntax: 'on castKey', fields: keyFields },
     frameKey: { context: 'studio-frame', syntax: 'on frameKey', fields: keyFields },
@@ -948,6 +975,18 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { name: 'text', handler: 'text' },
       unavailable: timersUnavailable,
+    },
+    setPrimaryScript: {
+      syntax: 'set slot to handler',
+      events: studioEvents,
+      arguments: { slot: 'text', handler: 'text' },
+      unavailable: 'Primary handlers are only available during a Studio event.',
+    },
+    flushInputEvents: {
+      syntax: 'flushInputEvents()',
+      events: studioEvents,
+      arguments: {},
+      unavailable: 'The Stage input queue is only available during a Studio event.',
     },
     setTimeout: {
       syntax: 'set timeout to periodMs ms [using activity]',
