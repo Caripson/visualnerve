@@ -73,6 +73,8 @@ const exampleVersions = {
   'turn-card': 4,
   'opening-tempo': 4,
   'transport-buttons': 4,
+  'opening-media': 4,
+  'media-buttons': 4,
   'wait-for-click': 4,
   'start-animation': 4,
   'repeat-animation': 4,
@@ -131,6 +133,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
         : id === 'counter-id' || id === 'tracked-id' || id === 'bell-id'
           ? 'parent'
           : id === 'opening-tempo' ||
+              id === 'opening-media' ||
               id === 'movie-id' ||
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
@@ -1162,6 +1165,37 @@ describe('published Visual Nerve Script reference', () => {
     expect(press('Next')).toMatchObject([{ kind: 'holdScore' }, { kind: 'stepScoreForward' }]);
     expect(press('Faster')).toMatchObject([{ kind: 'puppetTempo', fps: 18 }]);
     expect(press('Score')).toMatchObject([{ kind: 'puppetTempo', fps: 0 }]);
+  });
+
+  it('starts the video at three seconds and controls playback from all five media buttons', () => {
+    const screen = '00000000-0000-4000-8000-000000000034';
+    const start = defaultStudioBehaviorTrialEvent('movieStarted');
+    expect(execute('opening-media', { screen }, start).actions).toMatchObject([
+      { kind: 'holdScore' },
+      { kind: 'setMovieTime', spriteId: screen, time: 180 },
+      { kind: 'setMovieRate', spriteId: screen, rate: 1 },
+      { kind: 'setSoundVolume', channel: 1, volume: 0.5 },
+      { kind: 'setSoundLoop', channel: 1, enabled: false },
+      { kind: 'playSound', channel: 1, member: 'Theme' },
+      { kind: 'queueSound', channel: 1, member: 'Outro' },
+    ]);
+    const button = defaultStudioBehaviorTrialEvent('spriteActivated');
+    const press = (choice: string) => execute('media-buttons', { screen, choice }, button).actions;
+    expect(press('Pause')).toMatchObject([
+      { kind: 'setMovieRate', spriteId: screen, rate: 0 },
+      { kind: 'pauseSound', channel: 1 },
+    ]);
+    expect(press('Resume')).toMatchObject([
+      { kind: 'setMovieRate', spriteId: screen, rate: 1 },
+      { kind: 'resumeSound', channel: 1 },
+    ]);
+    expect(press('Rewind')).toMatchObject([
+      { kind: 'setMovieRate', spriteId: screen, rate: 0 },
+      { kind: 'setMovieTime', spriteId: screen, time: 0 },
+      { kind: 'stopSound', channel: 1 },
+    ]);
+    expect(press('Mute')).toMatchObject([{ kind: 'setSoundMute', channel: 1, enabled: true }]);
+    expect(press('Unmute')).toMatchObject([{ kind: 'setSoundMute', channel: 1, enabled: false }]);
   });
 
   it('repeats the title, opens the animation and loops from the last frame in the guide', () => {

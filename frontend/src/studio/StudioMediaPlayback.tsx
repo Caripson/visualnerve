@@ -281,11 +281,16 @@ export function StudioMediaStatus({
 
 function StudioAudioElement({ clip }: { clip: StudioMediaPlayback }) {
   const ref = useLocalPlayback<HTMLAudioElement>(clip);
-  return <audio ref={ref} hidden preload="auto" />;
+  return <audio ref={ref} data-sound-channel={clip.soundChannel} hidden preload="auto" />;
 }
 
 export function StudioScoreAudio({ clips }: { clips: readonly StudioMediaPlayback[] }) {
-  return clips.map((clip) => <StudioAudioElement clip={clip} key={clip.id} />);
+  return clips.map((clip) => (
+    <StudioAudioElement
+      clip={clip}
+      key={clip.soundChannel ? 'channel:' + clip.soundChannel : 'score:' + clip.id}
+    />
+  ));
 }
 
 export function StudioStageVideo({ clip }: { clip: StudioMediaPlayback }) {

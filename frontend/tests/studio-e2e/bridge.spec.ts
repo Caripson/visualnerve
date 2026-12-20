@@ -49,6 +49,7 @@ import {
   swatchVideo,
   toneWav,
 } from './media-clip-fixtures';
+import { mediaAsset } from './media-transport-fixtures';
 import {
   openPresentationBindingFixture,
   presentationBindingFixture,
@@ -577,6 +578,141 @@ end`;
       expect(replay.state?.trace).toEqual(trace);
       expect(replay.state?.score).toEqual(score);
     }
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP inspect scripted video and sound channels and replay captured media actions', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  const screen = fixture.decorativeId;
+  const film = mediaAsset(
+    await readFile(new URL('../fixtures/studio/cast-original.webm', import.meta.url)),
+    {
+      kind: 'video',
+      mime: 'video/webm',
+      widthPx: 160,
+      heightPx: 96,
+      durationMs: 1000,
+    },
+  );
+  const wave = mediaAsset(toneWav().buffer, { kind: 'audio', mime: 'audio/wav', durationMs: 1000 });
+  project.mediaAssets = [film, wave];
+  const screenCast = project.sprites.find(({ id }) => id === screen)!.castId;
+  project.cast.find(({ id }) => id === screenCast)!.content = { kind: 'media', assetId: film.id };
+  const [theme, next] = ['Theme', 'Next'].map((name) => ({
+    id: randomUUID(),
+    name,
+    content: { kind: 'media' as const, assetId: wave.id },
+  }));
+  project.cast.push(theme, next);
+  fixture.definition.source = `parameter screen as text
+on spriteActivated
+  set movieTime of sprite screen to 30
+  set movieRate of sprite screen to 0
+  play sound 1 member "Theme"
+  queue sound 1 member "Next"
+  set volume of sound 1 to 0.5
+  set mute of sound 1 to true
+  set loop of sound 1 to true
+  pause sound 1
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: { screen } }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const { capabilities, baseVersion } = await rest<StudioDocument>(path);
+    expect(capabilities.studioMediaTransport).toBe(true);
+    expect((await mcp<StudioDocument>(path)).capabilities.studioMediaTransport).toBe(true);
+    const { id } = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + id;
+    const controls = run + '/controls';
+    await rest(controls, 'POST', { kind: 'play' });
+    const { acceptedActivationTick } = await mcp<Run>(controls, 'POST', {
+      kind: 'sprite-activate',
+      spriteId: fixture.spriteId,
+    });
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.behaviors?.media)
+      .toMatchObject({
+        videos: [
+          {
+            spriteId: screen,
+            movieTime: 30,
+            movieRate: 0,
+            status: 'paused',
+            timeSeconds: 0.5,
+            revision: expect.any(Number),
+          },
+        ],
+        sounds: [
+          {
+            channel: 1,
+            castId: theme.id,
+            volume: 0.5,
+            muted: true,
+            loop: true,
+            queue: [next.id],
+            status: 'paused',
+            timeSeconds: 0,
+            revision: expect.any(Number),
+          },
+        ],
+      });
+    await rest(controls, 'POST', { kind: 'pause' });
+    const { state, snapshotId } = await mcp<Run>(run);
+    const { media, trace } = state!.behaviors!;
+    expect(media).toEqual((await rest<Run>(run)).state?.behaviors?.media);
+    const traceIndex = trace.findIndex(
+      ({ event, outcome }) =>
+        event.kind === 'spriteActivated' &&
+        event.tick === acceptedActivationTick &&
+        outcome === 'handled',
+    );
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    const source = { kind: 'captured', runId: id, snapshotId, traceIndex };
+    const trials = path + '/behavior-trials';
+    const trial = await rest(trials, 'POST', { source });
+    expect(trial).toMatchObject({
+      result: {
+        ok: true,
+        parameters: { screen },
+        effects: [
+          { kind: 'setMovieTime', spriteId: screen, time: 30 },
+          { kind: 'setMovieRate', spriteId: screen, rate: 0 },
+          { kind: 'playSound', channel: 1, member: 'Theme' },
+          { kind: 'queueSound', channel: 1, member: 'Next' },
+          { kind: 'setSoundVolume', channel: 1, volume: 0.5 },
+          { kind: 'setSoundMute', channel: 1, enabled: true },
+          { kind: 'setSoundLoop', channel: 1, enabled: true },
+          { kind: 'pauseSound', channel: 1 },
+        ],
+      },
+    });
+    expect(await mcp(trials, 'POST', { source })).toEqual(trial);
+    expect(await rest<Run>(run)).toMatchObject({ snapshotId, state });
+    const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: state!.tick, inputCount: 1 });
+    expect(replay.state?.behaviors?.media).toEqual(media);
   } finally {
     await request.dispose();
   }

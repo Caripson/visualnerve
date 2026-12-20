@@ -222,6 +222,27 @@ All Studio handlers accept Hold, Play and tempo. Use steps in activation, pointe
 
 `frameTempo()` and `the frameTempo` return the effective rate in frames per second as a decimal. The interpreter sees earlier tempo statements in the same handler. For example, `puppetTempo the frameTempo + 10` changes 7.5 to 17.5. After `puppetTempo 0` it reads the underlying saved rate. A trial can use the live and saved rates recorded at handler entry. See [the timing rules](STUDIO_DEV_CONTRACT.md#scripted-score-playback).
 
+### Video sprites and sound channels
+
+[VNS 4 example with five Stage buttons](../hugo/content/help/visual-nerve-script.md#play-a-video-and-queue-a-soundtrack). These commands work in Studio handlers, including `on startMovie`, frame scripts and sprite activations. Trials return the effects below without playing media.
+
+| Statement | Effect | Meaning |
+| --- | --- | --- |
+| `set movieTime of sprite screen to 180` | `setMovieTime` with `spriteId`, `time` | Seek to three seconds. Use 0–36,288,000 whole sixtieths. The position stops at the source end. |
+| `set movieRate of sprite screen to 1` | `setMovieRate` with `spriteId`, `rate` | Use 0 to pause or 0.0625–16 for forward playback. Seek back before playing a finished video. |
+| `play sound 1 member "Theme"` | `playSound` with `channel`, `member` | Replace playback and the queue. Start at zero, even on a repeated click. |
+| `queue sound 1 member "Outro"` | `queueSound` with `channel`, `member` | Start an idle channel or append up to 32 waiting sounds. Overflow faults at this line. |
+| `pause sound 1` | `pauseSound` with `channel` | Freeze this sound and keep its queue. |
+| `resume sound 1` | `resumeSound` with `channel` | Continue from pause or restart a stopped member. Use play after a natural end. |
+| `stop sound 1` | `stopSound` with `channel` | Return to zero and discard waiting members. Keep settings. |
+| `set volume of sound 1 to 0.6` | `setSoundVolume` with `channel`, `volume` | Change channel gain within 0–1. |
+| `set mute of sound 1 to true` | `setSoundMute` with `channel`, `enabled` | Silence the channel while its clock runs. |
+| `set loop of sound 1 to true` | `setSoundLoop` with `channel`, `enabled` | Repeat the current member. Set false to let the queue advance at the next end. |
+
+Bind a required text parameter to a saved video sprite UUID or use `event.spriteId` on a video. A command for a sprite outside its span records a conflict. An audio name is a quoted literal and must identify exactly one WAV member across the whole Cast. Sound channel numbers are integers from 1 to 8, separate from Score tracks and runtime sprites.
+
+The [run clock](STUDIO_DEV_CONTRACT.md#scripted-media-playback) advances these media during Hold and waits. The initial sound level is 1 with mute and loop off. Scene changes and Reset clear all settings. A read-only scrub shows the authored video frame silently.
+
 ### Choose the next frame
 
 Attach [the title and animation scripts](../hugo/content/help/visual-nerve-script.md#wait-for-a-click-and-loop-an-animation) to Score frames 10 and 50 and a button. VNS 4 accepts the case-insensitive alias `on exitFrame` for `on frameExited` with `end` or `end exitFrame`. The two names share one frame handler slot. An active child can still have a separate `function exitFrame()` method.

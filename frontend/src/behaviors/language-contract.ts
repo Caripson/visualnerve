@@ -394,6 +394,16 @@ export type BehaviorActionKind =
   | 'playScore'
   | 'stepScoreForward'
   | 'stepScoreBackward'
+  | 'setMovieRate'
+  | 'setMovieTime'
+  | 'playSound'
+  | 'queueSound'
+  | 'pauseSound'
+  | 'resumeSound'
+  | 'stopSound'
+  | 'setSoundVolume'
+  | 'setSoundLoop'
+  | 'setSoundMute'
   | 'gotoScoreMarker'
   | 'gotoScoreFrame'
   | 'loopScoreMarker'
@@ -509,6 +519,16 @@ interface ActionArguments {
   setExploreControl: 'controlId';
   signalScore: 'name';
   puppetTempo: 'fps';
+  setMovieRate: 'target' | 'rate';
+  setMovieTime: 'target' | 'time';
+  playSound: 'channel' | 'memberName';
+  queueSound: 'channel' | 'memberName';
+  pauseSound: 'channel';
+  resumeSound: 'channel';
+  stopSound: 'channel';
+  setSoundVolume: 'channel' | 'volume';
+  setSoundLoop: 'channel' | 'enabled';
+  setSoundMute: 'channel' | 'enabled';
   gotoScoreMarker: 'target';
   gotoScoreFrame: 'destination';
   playScoreMarker: 'target';
@@ -881,6 +901,22 @@ const placementUnavailable = 'Runtime sprites are only available during a Studio
 const bitmapUnavailable = 'Runtime bitmaps are only available during a Studio event.';
 const bitmapSizeArguments = { bitmapName: 'text', width: 'number', height: 'number' } as const;
 const bitmapBoxArguments = { ...bitmapSizeArguments, x: 'number', y: 'number' } as const;
+const soundChannel = { channel: 'number' } as const;
+const soundMember = { ...soundChannel, memberName: 'text' } as const;
+const soundSwitch = { ...soundChannel, enabled: 'boolean' } as const;
+function mediaAction<const A extends Record<string, BehaviorParameterType>>(
+  syntax: string,
+  args: A,
+  decimal?: keyof A & string,
+) {
+  return {
+    syntax,
+    events: studioEvents,
+    arguments: args,
+    ...(decimal && { decimalArguments: [decimal] }),
+    unavailable: 'Media controls require a Studio handler.',
+  };
+}
 function vectorAction<const A extends Record<string, BehaviorParameterType | 'point'>>(
   syntax: string,
   args: A,
@@ -1491,6 +1527,27 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       arguments: {},
       unavailable: stepUnavailable,
     },
+    setMovieRate: mediaAction(
+      'set movieRate of sprite target to rate',
+      { target: 'text', rate: 'number' },
+      'rate',
+    ),
+    setMovieTime: mediaAction('set movieTime of sprite target to time', {
+      target: 'text',
+      time: 'number',
+    }),
+    playSound: mediaAction('play sound channel member "member name"', soundMember),
+    queueSound: mediaAction('queue sound channel member "member name"', soundMember),
+    pauseSound: mediaAction('pause sound channel', soundChannel),
+    resumeSound: mediaAction('resume sound channel', soundChannel),
+    stopSound: mediaAction('stop sound channel', soundChannel),
+    setSoundVolume: mediaAction(
+      'set volume of sound channel to volume',
+      { ...soundChannel, volume: 'number' },
+      'volume',
+    ),
+    setSoundLoop: mediaAction('set loop of sound channel to enabled', soundSwitch),
+    setSoundMute: mediaAction('set mute of sound channel to enabled', soundSwitch),
     gotoScoreMarker: {
       syntax: 'go to marker target',
       events: goEvents,

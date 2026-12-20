@@ -73,6 +73,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('retries only active sound channels and restarts a repeated click inside the drift tolerance', async () => {
+  const { gate, play, create, revoke } = mediaBrowser();
+  gate.allowPlayback = false;
+  const theme = { ...clip, id: 'sound:1', soundChannel: 1 };
+  const click = { ...clip, id: 'sound:2', soundChannel: 2, timeSeconds: 0.08 };
+  const view = (music: StudioMediaPlayback, effect: StudioMediaPlayback) => (
+    <StudioMediaScope>
+      <StudioScoreAudio clips={[music, effect]} />
+      <StudioMediaStatus />
+    </StudioMediaScope>
+  );
+  const { container, rerender, unmount } = render(view(theme, click));
+  const enable = await screen.findByRole('button', { name: 'Enable media playback' });
+  const [music, effect] = container.querySelectorAll('audio');
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(create).toHaveBeenCalledOnce();
+  const silent = { ...theme, playing: false };
+  rerender(view(silent, click));
+  gate.allowPlayback = true;
+  fireEvent.click(enable);
+  await waitFor(() => expect(enable).not.toBeInTheDocument());
+  expect(play).toHaveBeenCalledTimes(3);
+  expect(music.paused).toBe(true);
+  expect(effect.paused).toBe(false);
+  rerender(view(silent, { ...click, timeSeconds: 0, seekKey: 'restart' }));
+  expect(container.querySelectorAll('audio')).toHaveLength(2);
+  expect(effect.currentTime).toBe(0);
+  expect(music.currentTime).toBe(0.25);
+  unmount();
+  expect(revoke).toHaveBeenCalledOnce();
+});
+
 it('waits for a user playback gesture and seeks or silences the shared Score clip', async () => {
   const browser = mediaBrowser();
   browser.gate.allowPlayback = false;

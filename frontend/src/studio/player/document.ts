@@ -23,6 +23,7 @@ import type { StudioQueueSignals, StudioRunCapture } from '../../simulation/prot
 import { resolveScenario } from '../../simulation/schema';
 import { createEmptySimulationModel } from '../../simulation/starter';
 import type { SimulationModel } from '../../simulation/types';
+import { studioBehaviorMediaCatalog } from '../behavior-media';
 import { studioFieldDependencies, studioPointTextIds } from '../behavior-reference-remap';
 import {
   studioBehaviorStatements,
@@ -355,17 +356,29 @@ function readOptions(
 
 // Resolve names only in reachable programs. Each literal is independent of the
 // binding parameters, even when the same script runs on several Cast members.
-function collectPlacedMembers(project: StudioProjectV1, add: (id: string) => void) {
+function collectScriptMembers(project: StudioProjectV1, add: (id: string) => void) {
   const visited = new Set<BehaviorProgram>();
   const names = new Set<string>();
+  const soundNames = new Set<string>();
+  let media: ReturnType<typeof studioBehaviorMediaCatalog> | undefined;
   return (program: BehaviorProgram) => {
     if (visited.has(program)) return;
     visited.add(program);
     for (const { body } of program.handlers)
       for (const statement of studioBehaviorStatements(body)) {
-        if (statement.kind !== 'placeSprite' || names.has(statement.member)) continue;
-        names.add(statement.member);
-        add(resolveRuntimeMember(project, statement.member).id);
+        if (statement.kind === 'placeSprite' && !names.has(statement.member)) {
+          names.add(statement.member);
+          add(resolveRuntimeMember(project, statement.member).id);
+        } else if (
+          (statement.kind === 'playSound' || statement.kind === 'queueSound') &&
+          !soundNames.has(statement.member)
+        ) {
+          media ??= studioBehaviorMediaCatalog(project.cast, project.mediaAssets);
+          const sound = media.sounds.get(statement.member);
+          requireValue(sound, `Choose an audio Cast member uniquely named “${statement.member}”.`);
+          soundNames.add(statement.member);
+          add(sound.id);
+        }
       }
   };
 }
@@ -412,10 +425,10 @@ function checkStudioSources(
   );
   for (const span of project.spans)
     for (const key of span.castFrames ?? []) usedMembers.add(key.castId);
-  const addPlacements = collectPlacedMembers(project, (id) => usedMembers.add(id));
+  const addScriptMembers = collectScriptMembers(project, (id) => usedMembers.add(id));
   for (const entry of compiled) {
     const { source, program, parameters } = entry;
-    if (entry.scope !== 'cast') addPlacements(program);
+    if (entry.scope !== 'cast') addScriptMembers(program);
     needsPhysics ||= entry.needsPhysics;
     declaredParameters.set(source.id, new Set(program.parameters.map(({ name }) => name)));
     const resolveFields = fieldDependencies.get(source.id) ?? studioFieldDependencies(program);
@@ -436,7 +449,7 @@ function checkStudioSources(
     ({ binding }) => binding.castId,
   );
   for (const id of usedMembers)
-    for (const { program } of memberBindings.get(id) ?? []) addPlacements(program);
+    for (const { program } of memberBindings.get(id) ?? []) addScriptMembers(program);
   // Masks and Film Loop originals supply artwork and samples without activating Cast scripts.
   for (const { ink } of project.sprites)
     if (ink?.kind === 'mask') {
@@ -711,7 +724,7 @@ export function projectStudioPlayer(
     includedCast.add(id);
     pending.push({ kind: 'cast', id });
   };
-  const addPlacements = collectPlacedMembers(original, addMember);
+  const addScriptMembers = collectScriptMembers(original, addMember);
   const add = (kind: 'scene' | 'node', id: string) => {
     const current = kind === 'scene' ? includedScenes : includedNodes;
     const available = kind === 'scene' ? scenes : nodes;
@@ -743,7 +756,7 @@ export function projectStudioPlayer(
         requireValue(typeof markerId === 'string', `Set the Score marker for “${name}”.`);
         addMarker(markerId);
       }
-      addPlacements(targets.program);
+      addScriptMembers(targets.program);
       const fields = targets.fields(parameters, validateField);
       computedFieldTarget ||= fields.computed;
       computedPointTarget ||= fields.computed && !!fields.allTextPoints;

@@ -1,0 +1,290 @@
+import { expect, it } from 'vitest';
+import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
+import { blankGraph } from '../src/model/types';
+import { removeStudioSprite, withStudioProject } from '../src/studio/authoring';
+import { setStudioBehaviorBinding } from '../src/studio/behavior-authoring';
+import {
+  defaultStudioBehaviorTrialEvent,
+  evaluateStudioBehaviorTrial,
+} from '../src/studio/behavior-diagnostics';
+import { resolveStudioSound } from '../src/studio/behavior-media';
+import { compileStudioBehaviorBindings } from '../src/studio/behavior-runtime';
+import {
+  deleteStudioCastMember,
+  renameStudioCastMember,
+  updateStudioCastContent,
+} from '../src/studio/cast-authoring';
+import {
+  createStudioCastCollection,
+  importStudioCastCollection,
+  previewStudioCastCollectionImport,
+} from '../src/studio/cast-collections';
+import { emptyStudioProject, getStudioProject, validateStudioGraph } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
+import type { StudioMediaAssetV1 } from '../src/studio/media-definition';
+import {
+  createStudioPlayerCapture,
+  projectStudioPlayer,
+  validateStudioPlayerContent,
+} from '../src/studio/player/document';
+
+const id = () => crypto.randomUUID();
+const script = `parameter screen as text
+on startMovie
+  set movieRate of sprite screen to 1
+  set movieTime of sprite screen to 180
+  play sound 1 member "Theme"
+  if true then
+    queue sound 1 member "Outro"
+  end if
+end`;
+
+function fixture(source = script) {
+  const definition = { id: 'cinema', name: 'Cinema', source, version: 4 };
+  const graph = setBehaviorLibrary(blankGraph('Cinema'), {
+    definitions: [definition],
+    bindings: [],
+  });
+  const project = emptyStudioProject();
+  const [intro, feature, hidden] = ['Intro', 'Film', 'Private'].map((name) => ({
+    id: id(),
+    name,
+    frameCount: 150,
+  }));
+  project.scenes.push(intro, feature, hidden);
+  const channel = { id: id(), sceneId: feature.id, name: 'Picture' };
+  project.channels.push(channel);
+  const asset = (byte: number) =>
+    ({
+      id: id(),
+      formatVersion: 1,
+      encoding: 'base64',
+      byteLength: 1,
+      durationMs: 4000,
+      data: btoa(String.fromCharCode(byte)),
+      sha256: String(byte).repeat(64),
+    }) as const;
+  const media: StudioMediaAssetV1[] = [
+    { ...asset(1), kind: 'video', mime: 'video/webm', widthPx: 640, heightPx: 480 },
+    ...[2, 3, 4].map((n) => ({ ...asset(n), kind: 'audio' as const, mime: 'audio/wav' as const })),
+  ];
+  project.mediaAssets = media;
+  const [movie, theme, outro, unused] = ['Movie', 'Theme', 'Outro', 'Private audio'].map(
+    (name, i) => ({
+      name,
+      id: id(),
+      content: { kind: 'media', assetId: media[i].id } as const,
+    }),
+  );
+  const badge = { id: id(), name: 'Title', content: { kind: 'text', text: 'Cinema' } as const };
+  project.cast.push(movie, theme, outro, unused, badge);
+  const [screen, title] = [movie, badge].map((member) => ({
+    id: id(),
+    name: member.name,
+    castId: member.id,
+    opacity: 1,
+    transform: { xPx: 0, yPx: 0, widthPx: 160, heightPx: 120, rotationRad: 0 },
+  }));
+  project.sprites.push(screen, title);
+  project.spans.push({
+    id: id(),
+    spriteId: screen.id,
+    channelId: channel.id,
+    firstFrame: 0,
+    endFrame: 120,
+  });
+  const binding = {
+    id: id(),
+    definitionId: definition.id,
+    enabled: true,
+    parameters: { screen: screen.id },
+  };
+  return {
+    graph,
+    project,
+    definition,
+    binding,
+    intro,
+    feature,
+    hidden,
+    screen,
+    title,
+    movie,
+    theme,
+    outro,
+    unused,
+    badge,
+  };
+}
+
+it('preflights the same video and exact unique audio targets in admissions and private trials', () => {
+  const { project, definition, binding, title, badge, screen } = fixture();
+  const compile = (parameters = binding.parameters) =>
+    compileStudioBehaviorBindings({ ...project, movieBehaviors: [{ ...binding, parameters }] }, [
+      definition,
+    ]);
+  const trial = (parameters = binding.parameters) =>
+    evaluateStudioBehaviorTrial({
+      project,
+      source: definition,
+      scope: 'movie',
+      event: defaultStudioBehaviorTrialEvent('movieStarted'),
+      parameters,
+    });
+  expect(compile()[0].needsPhysics).toBe(false);
+  expect(trial()).toMatchObject({
+    ok: true,
+    effects: [
+      { kind: 'setMovieRate', spriteId: screen.id },
+      { kind: 'setMovieTime', spriteId: screen.id },
+      { kind: 'playSound', member: 'Theme' },
+      { kind: 'queueSound', member: 'Outro' },
+    ],
+  });
+  expect(() => compile({ screen: title.id })).toThrow(/video sprite/i);
+  expect(trial({ screen: title.id })).toMatchObject({
+    ok: false,
+    stage: 'parameters',
+    path: 'parameters.screen',
+  });
+  expect(resolveStudioSound(project, 'theme')).toBeUndefined();
+  expect(resolveStudioSound(project, 'Movie')).toBeUndefined();
+  project.cast.push({ ...badge, id: id(), name: 'Outro' });
+  expect(resolveStudioSound(project, 'Outro')).toBeUndefined();
+  expect(() => compile()).toThrow(/Outro/);
+  expect(trial()).toMatchObject({ ok: false, diagnostic: { code: 'binding', line: 7 } });
+});
+
+it('checks the actual pointer target only if a movie-level trial reaches its video command', () => {
+  const { project, title, screen, definition } = fixture(`on moviePointer
+  if event.phase == "up" then
+    set movieRate of sprite event.spriteId to 0
+  end if
+end`);
+  const trial = (phase: string, target: typeof title) =>
+    evaluateStudioBehaviorTrial({
+      project,
+      source: definition,
+      scope: 'movie',
+      event: {
+        ...defaultStudioBehaviorTrialEvent('moviePointer'),
+        phase,
+        spriteId: target.id,
+        castId: target.castId,
+      },
+    });
+  expect(trial('down', title)).toMatchObject({ ok: true, effects: [] });
+  expect(trial('up', title)).toMatchObject({
+    ok: false,
+    stage: 'evaluate',
+    diagnostic: { line: 3 },
+  });
+  expect(trial('up', screen)).toMatchObject({
+    ok: true,
+    effects: [{ spriteId: screen.id, rate: 0 }],
+  });
+});
+
+it('checks event.spriteId against the owning sprite or Cast member', () => {
+  const { graph, project, screen, title, definition, binding, movie, badge } = fixture(
+    'on spriteActivated\n  set movieRate of sprite event.spriteId to 0\nend',
+  );
+  const saved = withStudioProject(graph, project);
+  const attached = { ...binding, parameters: {} };
+  expect(() => setStudioBehaviorBinding(saved, { spriteId: title.id }, attached)).toThrow(
+    /video sprite/,
+  );
+  expect(() => setStudioBehaviorBinding(saved, { spriteId: screen.id }, attached)).not.toThrow();
+  const castScript = {
+    ...definition,
+    source: 'on castPointer\n  set movieTime of sprite event.spriteId to 0\nend',
+  };
+  const cast = (castId: string) =>
+    compileStudioBehaviorBindings(
+      {
+        ...project,
+        castBehaviors: [{ ...attached, castId }],
+      },
+      [castScript],
+    );
+  expect(() => cast(badge.id)).toThrow(/video sprite/);
+  expect(cast(movie.id)).toHaveLength(1);
+});
+
+it('protects linked media through edits and imports and remaps video IDs when copying', () => {
+  const { graph, project, binding, theme, screen, badge } = fixture();
+  project.movieBehaviors = [binding];
+  const saved = withStudioProject(graph, project);
+  expect(() => renameStudioCastMember(saved, theme.id, 'New theme')).toThrow(/Theme/);
+  expect(() => deleteStudioCastMember(saved, theme.id)).toThrow(/Theme/);
+  expect(() => updateStudioCastContent(saved, theme.id, badge.content)).toThrow(/Theme/);
+  expect(() => renameStudioCastMember(saved, badge.id, theme.name)).toThrow(/Theme/);
+  expect(() => removeStudioSprite(saved, screen.id)).toThrow(/Cinema/);
+  const invalid = structuredClone(saved);
+  getStudioProject(invalid)!.cast.find(({ id }) => id === theme.id)!.name = 'theme';
+  expect(() => validateStudioGraph(invalid)).toThrow(/Theme/);
+  const copy = remapStudioGraph(saved, new Map(), { clone: true });
+  const cloned = getStudioProject(copy)!;
+  expect(cloned.sprites[0].id).not.toBe(screen.id);
+  expect(cloned.movieBehaviors![0].parameters.screen).toBe(cloned.sprites[0].id);
+  expect(resolveStudioSound(cloned, 'Theme')?.id).not.toBe(theme.id);
+  expect(getBehaviorLibrary(copy).definitions[0].source).toBe(script);
+});
+
+it('packages a timed video on another scene and audio reached only from selected scripts', () => {
+  const { graph, project, intro, feature, hidden, binding, theme, outro, unused } = fixture();
+  project.movieBehaviors = [binding];
+  const excluded = {
+    id: 'private-source',
+    name: 'Private',
+    version: 4,
+    source: 'on frameEntered\n  play sound 2 member "Private audio"\nend',
+  };
+  project.frameBehaviors = [
+    {
+      ...binding,
+      id: id(),
+      parameters: {},
+      definitionId: excluded.id,
+      sceneId: hidden.id,
+      frame: 0,
+    },
+  ];
+  const source = setBehaviorLibrary(graph, {
+    definitions: [...getBehaviorLibrary(graph).definitions, excluded],
+    bindings: [],
+  });
+  const { content, dependencies } = projectStudioPlayer(
+    withStudioProject(source, project),
+    { sceneIds: [intro.id], controlIds: [], explainStepIds: [] },
+    { seed: 1, durationSeconds: 10 },
+  );
+  expect(dependencies.sceneIds).toEqual([intro.id, feature.id]);
+  expect(dependencies.castIds).toEqual(expect.arrayContaining([theme.id, outro.id]));
+  expect(dependencies.castIds).not.toContain(unused.id);
+  expect(dependencies.assetIds).toEqual(project.mediaAssets!.slice(0, 3).map(({ id }) => id));
+  const capture = createStudioPlayerCapture(validateStudioPlayerContent(content), id());
+  expect(capture.project.mediaAssets).toEqual(project.mediaAssets!.slice(0, 3));
+  expect(capture.project.audioClips ?? []).toEqual([]);
+});
+
+it('copies script-only audio into Cast collections and rewrites just the two sound names on a collision', () => {
+  const source =
+    'on startMovie\n  local label as text = "Theme"\n  play sound 1 member "Theme"\n  queue sound 1 member "Theme"\nend';
+  const { graph, project, definition, theme } = fixture(source);
+  const saved = withStudioProject(graph, project);
+  const selection = { memberIds: [], behaviorIds: [definition.id] };
+  const collection = createStudioCastCollection(saved, 'Music', selection);
+  expect(collection.members).toEqual([theme]);
+  expect(collection.mediaAssets).toHaveLength(1);
+  const preview = previewStudioCastCollectionImport(saved, collection, selection);
+  expect(preview.members).toMatchObject([{ name: 'Theme (2)' }]);
+  const copy = importStudioCastCollection(saved, collection, selection);
+  const imported = getBehaviorLibrary(copy.graph).definitions.find(
+    ({ id }) => id === copy.behaviorIds[0],
+  );
+  expect(imported?.source).toBe(source.replaceAll('member "Theme"', 'member "Theme (2)"'));
+  expect(resolveStudioSound(getStudioProject(copy.graph)!, 'Theme (2)')?.id).toBe(
+    copy.memberIds[0],
+  );
+});

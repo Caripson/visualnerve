@@ -358,6 +358,9 @@ export function highlightBehaviorSource(source: string, version: number) {
           if (
             command === contract.actions.createScene ||
             command === contract.actions.keyframePosition ||
+            command === contract.actions.setMovieRate ||
+            command === contract.actions.setMovieTime ||
+            prefix.includes('sound') ||
             head?.text === 'place' ||
             (studio &&
               (head?.text === 'draw' || vector || Object.hasOwn(command.arguments, 'bitmapName')))
@@ -1248,6 +1251,12 @@ function candidateList(
     }
   }
   const eventFields = currentEvent?.fields ?? {};
+  const spriteTargets = () => [
+    ...(Object.hasOwn(eventFields, 'event.spriteId')
+      ? [choice('event.spriteId', 'Current sprite')]
+      : []),
+    ...scope.bindingTargets.map((name) => choice(name, 'Stage sprite')),
+  ];
   const fields = Object.entries(eventFields);
   const operandType = (token: BehaviorSourceToken): SourceType | undefined =>
     variables.get(token.text) ??
@@ -1449,13 +1458,7 @@ function candidateList(
           ? 'number'
           : undefined,
       );
-    if (args.spriteTarget)
-      return [
-        ...(Object.hasOwn(eventFields, 'event.spriteId')
-          ? [choice('event.spriteId', 'Current sprite')]
-          : []),
-        ...scope.bindingTargets.map((name) => choice(name, 'Stage sprite')),
-      ];
+    if (args.spriteTarget) return spriteTargets();
     if (args.bitmapName || args.vectorName)
       return operands('text').map((item) =>
         item.label === '""'
@@ -1502,7 +1505,13 @@ function candidateList(
   const beforeOperator = tokens.at(-2);
   if (studio && last && beforeOperator && arithmeticOperators.includes(last)) {
     const leftType = termType(tokens, tokens.length - 2, scope, operandType);
-    if (first === 'puppetTempo' && (leftType === 'decimal' || leftType === 'number'))
+    const adjustment =
+      first === 'puppetTempo' ||
+      (first === 'set' &&
+        third === 'of' &&
+        (second === 'movieRate' || second === 'volume') &&
+        tokens.some(({ text }) => text === 'to'));
+    if (adjustment && (leftType === 'decimal' || leftType === 'number'))
       return [...operands('number'), ...operands('decimal')];
     if (leftType === 'decimal') return last === '+' ? [] : operands('decimal');
     if (leftType && isGeometryType(leftType))
@@ -1576,7 +1585,9 @@ function candidateList(
           return {
             type: 'text',
             quoted:
-              entry === contract.actions.placeSprite
+              entry === contract.actions.placeSprite ||
+              entry === contract.actions.playSound ||
+              entry === contract.actions.queueSound
                 ? { label: part, detail: 'Exact Cast member name', cursor: 1 }
                 : bitmap || vector
                   ? { label: part, detail: bitmap ? 'Bitmap name' : 'Vector name', cursor: 1 }
@@ -1667,6 +1678,11 @@ function candidateList(
             identifier: true,
             preferred: scope.bindingTargets.map((name) => choice(name, 'Stage sprite')),
           };
+        if (
+          part === 'target' &&
+          (entry === contract.actions.setMovieRate || entry === contract.actions.setMovieTime)
+        )
+          return { type: 'text', identifier: true, preferred: spriteTargets() };
         if (entry === contract.actions.setTimeout && part === 'activity')
           return {
             type: 'text',
@@ -1699,6 +1715,10 @@ function candidateList(
         };
       });
       const options = completePattern(tokens, pattern, operands, extended);
+      if (last === 'sound' && parts.includes('sound'))
+        return options.map((item) =>
+          item.label === '0' ? choice('1', 'Sound channel (1–8)') : item,
+        );
       if (
         (entry === contract.actions.createScene && last === 'frames') ||
         (entry === contract.actions.placeNode && last === 'for')

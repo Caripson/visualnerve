@@ -64,6 +64,11 @@ import {
   validateStudioMessageTargets,
   type StudioBehaviorCollections,
 } from './behavior-references';
+import {
+  studioBehaviorMediaCatalog,
+  studioBehaviorMediaReferences,
+  validateStudioBehaviorMedia,
+} from './behavior-media';
 import { studioFieldCastIds } from './field-placements';
 
 export { studioBehaviorBindingGroups, studioFieldCastIds };
@@ -2631,6 +2636,8 @@ function validateBehaviorInstances(
   const definitions = new Map(library.definitions.map((definition) => [definition.id, definition]));
   const programs = new Map<string, ReturnType<typeof compileBehavior>>();
   const markerParameters = new Map<string, ReadonlySet<string>>();
+  const mediaReferences = new Map<string, ReturnType<typeof studioBehaviorMediaReferences>>();
+  let media: ReturnType<typeof studioBehaviorMediaCatalog> | undefined;
   const validateDefinition = (
     instance: StudioMovieBehaviorInstance,
     path: string,
@@ -2671,6 +2678,27 @@ function validateBehaviorInstances(
     );
     if (recipient)
       requireValue(false, `${path}.parameters.${recipient.name}`, recipient.diagnostic.message);
+    const referencesToMedia =
+      mediaReferences.get(key) ?? studioBehaviorMediaReferences(compiled.program);
+    mediaReferences.set(key, referencesToMedia);
+    if (referencesToMedia.length) {
+      media ??= studioBehaviorMediaCatalog(cast.values(), mediaAssets?.values(), sprites.values());
+      const issue = validateStudioBehaviorMedia(
+        referencesToMedia,
+        instance.parameters,
+        media,
+        { scope, ...instance },
+        !instance.enabled,
+      );
+      if (issue) {
+        const field = issue.parameter ? `parameters.${issue.parameter}` : 'definitionId';
+        requireValue(
+          false,
+          `${path}.${field}`,
+          `“${definition.name}” — ${issue.diagnostic.message}`,
+        );
+      }
+    }
     const references = markerParameters.get(key) ?? studioMarkerParameters(compiled.program);
     markerParameters.set(key, references);
     for (const name of references) {

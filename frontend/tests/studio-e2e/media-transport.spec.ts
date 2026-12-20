@@ -1,0 +1,171 @@
+import { expect, test, type Locator } from '@playwright/test';
+import { openWorkspace } from './fixtures';
+import { mediaTransport } from './media-transport-fixtures';
+import { offlinePackage } from './offline-playback';
+import { button } from './player-preview-fixtures';
+
+test.use({ viewport: { width: 1660, height: 1080 }, actionTimeout: 10_000 });
+
+// Read the actual decoded frame. Only the ferry's painted hull is orange on this row.
+async function hullCenter(video: Locator) {
+  return video.evaluate((film: HTMLVideoElement) => {
+    if (film.seeking || film.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return -1;
+    const canvas = document.createElement('canvas');
+    canvas.width = film.videoWidth;
+    canvas.height = 1;
+    const paint = canvas.getContext('2d')!;
+    paint.drawImage(film, 0, -183);
+    const row = paint.getImageData(0, 0, canvas.width, 1).data;
+    const hull = [];
+    for (let x = 0; x < canvas.width; x++) {
+      if (row[x * 4] > 190 && row[x * 4 + 1] < 115 && row[x * 4 + 2] < 80) hull.push(x);
+    }
+    return hull.length >= 100 ? (hull[0] + hull[hull.length - 1]) / 2 : -1;
+  });
+}
+
+const time = (media: Locator) => media.evaluate((element: HTMLMediaElement) => element.currentTime);
+
+async function exercise(stage: Locator, controls: Locator) {
+  const page = stage.page();
+  const film = stage.locator('video');
+  const theme = page.locator('audio[data-sound-channel="1"]');
+  const click = page.locator('audio[data-sound-channel="2"]');
+  const clicks = await page.evaluateHandle(() => {
+    let count = 0;
+    document.addEventListener(
+      'playing',
+      ({ target }) => {
+        if (target instanceof HTMLAudioElement && target.dataset.soundChannel === '2') count++;
+      },
+      true,
+    );
+    return () => count;
+  });
+  async function press(label: string) {
+    const before = await clicks.evaluate((read) => read());
+    await button(stage, label).click();
+    await expect.poll(() => clicks.evaluate((read) => read())).toBeGreaterThan(before);
+    await expect(click).toHaveJSProperty('duration', 0.15);
+    await expect(click).toHaveJSProperty('paused', true);
+    await expect.poll(() => time(click)).toBeCloseTo(0.15, 2);
+  }
+  async function position(seconds: number, x: number) {
+    await expect(film).toHaveJSProperty('paused', true);
+    await expect.poll(() => time(film)).toBeCloseTo(seconds, 1);
+    // Allow a single frame of decoder rounding at a boundary.
+    await expect.poll(async () => Math.abs((await hullCenter(film)) - x)).toBeLessThan(9);
+  }
+  const held = controls.getByText(/Score held$/);
+  await button(controls, 'Play').click();
+  await expect(held).toBeVisible();
+  for (const media of [film, theme]) {
+    await expect(media).toHaveJSProperty('paused', false);
+    await expect.poll(() => time(media)).toBeGreaterThan(0.4);
+  }
+  await expect(theme).toHaveJSProperty('muted', false);
+  await expect.poll(() => hullCenter(film)).toBeGreaterThan(100);
+
+  await press('Paus');
+  await expect(film).toHaveJSProperty('paused', true);
+  await expect(theme).toHaveJSProperty('paused', true);
+  const stoppedFilm = await time(film);
+  const stoppedTheme = await time(theme);
+  const stoppedHull = await hullCenter(film);
+  await press('24 fps');
+  await expect(controls.getByText('Script tempo 24 fps', { exact: true })).toBeVisible();
+  expect(await time(film)).toBeCloseTo(stoppedFilm, 2);
+  expect(await time(theme)).toBeCloseTo(stoppedTheme, 2);
+  expect(await hullCenter(film)).toBe(stoppedHull);
+
+  await press('Spela');
+  await expect.poll(() => time(film)).toBeGreaterThan(stoppedFilm + 0.2);
+  await expect.poll(() => time(theme)).toBeGreaterThan(stoppedTheme + 0.2);
+  await expect.poll(() => hullCenter(film)).toBeGreaterThan(stoppedHull + 5);
+  await press('Till start');
+  await position(0, 81);
+  await expect(theme).toHaveJSProperty('paused', true);
+  await expect.poll(() => time(theme)).toBeCloseTo(0, 2);
+
+  // The seek is in 60ths of a second even after changing the Score tempo.
+  await press('Bild 3 s');
+  await position(3, 291);
+  expect(await time(theme)).toBe(0);
+  await press('Spela');
+  await expect.poll(() => time(theme)).toBeGreaterThan(0.1);
+  await expect.poll(() => time(film)).toBeGreaterThan(3.1);
+  await position(6, 497);
+  await expect(theme).toHaveJSProperty('paused', true);
+  await expect.poll(() => time(theme)).toBeCloseTo(6, 1);
+  await expect(held).toBeVisible();
+  await expect(controls.getByText('Live frame 0', { exact: true })).toBeVisible();
+
+  await press('Till start');
+  await press('Spela');
+  await expect.poll(() => time(theme)).toBeGreaterThan(0.5);
+  await button(stage, 'Om filmen').click();
+  await expect(button(stage, 'Visa filmen')).toBeVisible();
+  await expect(film).toHaveCount(0);
+  await expect(theme).toHaveCount(0);
+  await expect(click).toHaveCount(0);
+  await button(stage, 'Visa filmen').click();
+  await expect(theme).toHaveCount(1);
+  await expect.poll(() => time(theme)).toBeGreaterThan(0.2);
+  await expect.poll(() => time(film)).toBeGreaterThan(0.2);
+  await expect(click).toHaveCount(0);
+  await press('Paus');
+  await expect(theme).toHaveJSProperty('paused', true);
+  await expect(film).toHaveJSProperty('paused', true);
+  await press('Till start');
+  await position(0, 81);
+  await expect.poll(() => time(theme)).toBeCloseTo(0, 2);
+}
+
+test('movie and sprite scripts operate native video and sound channels in Studio and the offline Player', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  await openWorkspace(page);
+  const { envelope, definitions } = await mediaTransport(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'media.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, level: 1, exact: true }),
+  ).toBeVisible();
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  for (const { name, source } of definitions) {
+    if (!(await cast.getByRole('list', { name: 'Behavior definitions' }).isVisible()))
+      await cast.getByText('Behaviors (2)', { exact: true }).click();
+    const panel = source.includes('on startMovie') ? 'Code' : 'Inspector';
+    await button(cast, `Open in ${panel} · ${name}`).click();
+    const editor = page.getByRole('region', { name: panel + ' panel', exact: true });
+    await button(editor, 'Review saved source').click();
+    const review = editor.getByRole('group', { name: 'Review ' + name, exact: true });
+    expect(await review.locator('code').textContent()).toBe(source);
+    await button(review, 'Allow saved source').click();
+    await expect(button(editor, 'Revoke execution trust')).toBeVisible();
+    if (panel === 'Code') await button(editor, 'Close Code panel').click();
+  }
+  const stage = page.locator('.studio-dock-stage');
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await button(stage, 'Preview Stage').click();
+  await exercise(stage, controls);
+  await button(controls, 'Stop run').click();
+
+  await offlinePackage(page, browser, async (player) => {
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    for (const { name, version, source } of definitions) {
+      await sources.getByText(`${name} · v${version}`, { exact: true }).click();
+      await expect(sources.getByLabel('Source for ' + name, { exact: true })).toHaveJSProperty(
+        'textContent',
+        source,
+      );
+      await button(sources, 'Allow ' + name).click();
+    }
+    await exercise(player.getByRole('region', { name: 'Stage', exact: true }), player);
+  });
+});

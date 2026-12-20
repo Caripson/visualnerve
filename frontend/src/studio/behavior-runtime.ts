@@ -4,6 +4,8 @@ import {
   type StudioInputState,
   type StudioPointerHit,
 } from '../behaviors/input-state';
+import { isMediaAction, StudioMediaTransport, type StudioMediaSnapshot } from './media-transport';
+import { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
 import { RuntimeBitmaps, type RuntimeBitmap } from './runtime-bitmaps';
 import { RuntimeVectors, type RuntimeVector } from './runtime-vectors';
 import { RuntimeSprites, runtimeTransform, type RuntimeSprite } from './runtime-sprites';
@@ -243,6 +245,8 @@ export class StudioBehaviorAdmissionError extends StorageError {
 
 type StudioBehaviorProject = Pick<
   StudioProjectV1,
+  | 'cast'
+  | 'mediaAssets'
   | 'behaviorInstances'
   | 'castBehaviors'
   | 'frameBehaviors'
@@ -355,7 +359,7 @@ function compileStudioBehaviorPlan(
         `${path}.parameters.${recipient.name}`,
         recipient.diagnostic,
       );
-    const hostIssue = hostChecks.validate(parameters.bindings, hostCatalog);
+    const hostIssue = hostChecks.validate(parameters.bindings, hostCatalog, target);
     if (hostIssue) {
       const field = hostIssue.parameter ? `parameters.${hostIssue.parameter}` : 'definitionId';
       throw new StudioBehaviorAdmissionError(
@@ -548,6 +552,7 @@ export interface PendingStudioSpriteMessage {
 export type StudioDrawing = Exclude<StudioDrawingAction, { kind: 'eraseDrawing' }>;
 
 export interface StudioBehaviorSnapshot {
+  media?: StudioMediaSnapshot;
   drawings?: StudioDrawing[];
   runtimeSprites?: RuntimeSprite[];
   runtimeBitmaps?: RuntimeBitmap[];
@@ -718,6 +723,7 @@ export class StudioBehaviorRuntime {
   private readonly transforms = new Map<string, StudioSpriteLayout['transform']>();
   private readonly edgeOnSprites = new Set<string>();
   private liveFrame = 0;
+  private media?: StudioMediaTransport;
   private readonly highlights = new Map<string, StudioSpriteHighlight>();
   // Map keeps painting order stable when a handler redraws a named object.
   private readonly drawings = new Map<string, StudioDrawing>();
@@ -727,7 +733,7 @@ export class StudioBehaviorRuntime {
   private handlersAtTick = 0;
 
   constructor(
-    project: StudioProjectV1,
+    private readonly project: StudioProjectV1,
     sources: readonly StudioBehaviorSource[],
     private readonly applyExplore?: (id: string, value: boolean | number) => void,
     private readonly applyPhysics?: (command: StudioPhysicsCommand, contactDepth?: number) => void,
@@ -743,6 +749,7 @@ export class StudioBehaviorRuntime {
     ) => StudioSpriteLayout | undefined,
     private readonly flushInputEvents?: (tick: number) => number,
     private readonly readTempo?: () => TempoSample,
+    private readonly readNextBoundary?: () => number | undefined,
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     for (const scene of project.scenes) this.sceneLengths.set(scene.id, scene.frameCount);
@@ -1178,6 +1185,7 @@ export class StudioBehaviorRuntime {
 
   snapshot(tick = this.previousTick, opening?: StudioScoreSnapshot): StudioBehaviorSnapshot {
     const inputState = this.currentInputState();
+    const media = this.media?.snapshot(tick);
     const spriteHighlights = this.highlights.size
       ? [...this.highlights.values()].filter(({ untilTick }) => tick < untilTick)
       : undefined;
@@ -1186,6 +1194,7 @@ export class StudioBehaviorRuntime {
       ...(this.runtimeBitmaps.size && { runtimeBitmaps: this.runtimeBitmaps.snapshot() }),
       ...(this.runtimeVectors.size && { runtimeVectors: this.runtimeVectors.snapshot() }),
       ...this.spriteOverrides(),
+      ...(media && { media }),
       ...(this.drawings.size && { drawings: structuredClone([...this.drawings.values()]) }),
       ...(this.fields.size || this.fields.state.revision ? { fields: this.fields.state } : {}),
       editShortCutsEnabled: this.editShortCutsEnabled,
@@ -1567,6 +1576,26 @@ export class StudioBehaviorRuntime {
     return fault ? { scoreIntents: [], fault, activated: true } : { scoreIntents, activated: true };
   }
 
+  // Take over the current local source time once, including a partial Score
+  // frame. Subsequent seeks and rate changes follow the run clock alone.
+  private mediaOrigin(spriteId: string, tick: number) {
+    const id = this.activeSpans.get(spriteId);
+    const span = id && this.spans.get(id);
+    if (!span) return { frame: 0, rate: 0 };
+    const pinned = this.puppets.get(spriteId)?.frame;
+    const next = pinned === undefined ? this.readNextBoundary?.() : undefined;
+    const fps = this.readTempo?.().frameTempo ?? studioScoreTicksPerSecond / studioScoreFrameTicks;
+    const fraction =
+      next === undefined
+        ? 0
+        : Math.max(0, Math.min(1, 1 - ((next - tick) * fps) / studioScoreTicksPerSecond));
+    return {
+      frame:
+        (pinned ?? this.liveFrame) - span.firstFrame + (span.sourceOffsetFrames ?? 0) + fraction,
+      rate: next === undefined ? 0 : (fps * studioScoreFrameTicks) / studioScoreTicksPerSecond,
+    };
+  }
+
   private enterSpan(id: string) {
     const span = this.spans.get(id)!;
     this.activeSpans.set(span.spriteId, id);
@@ -1579,6 +1608,7 @@ export class StudioBehaviorRuntime {
       this.hitTextRevision = undefined;
     }
     if (this.drag?.spriteId === spriteId) this.drag = undefined;
+    this.media?.release(spriteId);
     this.moveable.delete(spriteId);
     this.opacity.delete(spriteId);
     this.color.delete(spriteId);
@@ -1737,6 +1767,7 @@ export class StudioBehaviorRuntime {
     if (sceneChanged) {
       this.cancelDrag();
       this.puppets.clear();
+      this.media?.clear();
     }
     this.authored = arrival.authored ?? {
       position,
@@ -2776,6 +2807,39 @@ export class StudioBehaviorRuntime {
         } else if (effect.kind === 'flushInputEvents') {
           const count = this.flushInputEvents?.(event.tick) ?? 0;
           record('applied', effect, `Flushed ${count} waiting Stage inputs.`);
+        } else if (isMediaAction(effect)) {
+          if (
+            event.sceneId !== this.liveSceneId ||
+            (event.kind === 'spriteExited' &&
+              !this.puppets.spanInScene(event.spanId, event.sceneId))
+          ) {
+            record('conflict', effect, 'The previous scene has already closed.');
+            continue;
+          }
+          try {
+            const media = (this.media ??= new StudioMediaTransport(this.project));
+            if ('channel' in effect) {
+              record('applied', effect, media.sound(effect, event.tick));
+            } else {
+              const { spriteId } = effect;
+              if (
+                (this.scheduledSprites.has(spriteId) && !this.activeSpans.has(spriteId)) ||
+                ('spriteId' in event && event.spriteId === spriteId && leftSpan())
+              ) {
+                record('conflict', effect, 'The video sprite is outside its Score span.');
+                continue;
+              }
+              record(
+                'applied',
+                effect,
+                media.video(effect, event.tick, this.activeCast(spriteId), () =>
+                  this.mediaOrigin(spriteId, event.tick),
+                ),
+              );
+            }
+          } catch (error) {
+            return fail(effect, error instanceof Error ? error.message : String(error));
+          }
         } else if (
           effect.kind === 'holdScore' ||
           effect.kind === 'playScore' ||

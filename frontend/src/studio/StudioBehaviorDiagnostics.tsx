@@ -992,6 +992,7 @@ function HandlerTrial({
         );
         setResult(
           evaluateStudioBehaviorTrial({
+            project: fromCapture?.project ?? project,
             source,
             definitions: library,
             scope,
@@ -1823,6 +1824,7 @@ export function StudioBehaviorDiagnostics({
                           capture.diagramVersion,
                           parameters,
                           capture.behaviorSources,
+                          capture.project,
                         )
                       : undefined;
                   return (

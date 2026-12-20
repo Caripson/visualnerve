@@ -1,5 +1,5 @@
 import { getBehaviorLibrary } from '../behaviors/document';
-import { studioBehaviorInstances } from '../studio/document';
+import { getStudioProject, studioBehaviorInstances } from '../studio/document';
 import { BEHAVIOR_STUDIO_VERSION, isStudioBehaviorScope } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
@@ -105,6 +105,7 @@ export function studioBehaviorTrialCommand(
       diagramId,
       source: { kind, definitionId, name, version, source, scope, baseVersion: revision },
       result: evaluateStudioBehaviorTrial({
+        project: getStudioProject(graph),
         source: definition,
         definitions,
         scope,
@@ -183,6 +184,7 @@ export function studioBehaviorTrialCommand(
       ...(row.resumedFromLine && { resumedFromLine: row.resumedFromLine }),
     },
     result: evaluateStudioBehaviorTrial({
+      project: run.project,
       source: definition,
       definitions: run.behaviorSources,
       scope: seed.scope,

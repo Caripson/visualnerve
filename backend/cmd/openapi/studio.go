@@ -843,6 +843,7 @@ func addStudioSchemas(schemas object) {
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
 		"studioPrimaryScripts":     object{"type": "boolean", "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback."},
 		"studioInputState":         object{"type": "boolean", "description": "Studio v4 can read the last Stage hit, pointer position, held button, press origin and elapsed input ticks from other scripts. Inspect state.behaviors.inputState, observePointer and observeKeyActivity. Captured trials can reuse an inputState snapshot."},
+		"studioMediaTransport":     object{"type": "boolean", "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback."},
 		"studioScoreTransport":     object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
 		"studioFrameNavigation":    object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
 		"studioPlayContinuations":  object{"type": "boolean", "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and resume it on return, including inside a repeat."},
@@ -972,6 +973,30 @@ func studioLiveDimension() object {
 		"description": "Transform dimension in pixels. Resizing a scaled or rotated sprite can produce fractional dimensions."}
 }
 
+func studioSoundChannel() object {
+	return object{"type": "integer", "minimum": 1, "maximum": 8, "description": "Script sound channel, independent of Score channels and runtime sprite channels."}
+}
+
+func studioScriptMedia() object {
+	seconds := object{"type": "number", "minimum": 0}
+	video := strictObject([]string{"spriteId", "movieTime", "movieRate", "timeSeconds", "status", "revision"}, object{
+		"spriteId": studioUUID(), "movieTime": behaviorInteger(0), "movieRate": studioNumber(0, 16),
+		"timeSeconds": seconds, "status": behaviorChoice("playing", "paused", "ended"), "revision": behaviorInteger(0),
+	})
+	sound := strictObject([]string{"channel", "status", "queue", "volume", "muted", "loop", "timeSeconds", "revision"}, object{
+		"channel": studioSoundChannel(), "castId": studioUUID(), "timeSeconds": seconds,
+		"status": behaviorChoice("playing", "paused", "stopped", "ended"), "revision": behaviorInteger(0),
+		"queue": object{"type": "array", "maxItems": 32, "items": studioUUID()}, "volume": studioNumber(0, 1),
+		"muted": object{"type": "boolean"}, "loop": object{"type": "boolean"},
+	})
+	media := strictObject([]string{"videos", "sounds"}, object{
+		"videos": behaviorArray(video),
+		"sounds": object{"type": "array", "maxItems": 8, "items": sound},
+	})
+	media["description"] = "Live media controlled by scripts. Logical status advances with the run clock during Score Hold or waits. Browser autoplay permission and monitor gain are separate. movieTime counts whole sixtieths of a second. Queued sounds are Cast UUIDs in playback order. Revision changes on explicit seeks or restarts and on queue and loop boundaries."
+	return media
+}
+
 func addStudioRunSchemas(schemas object, signal object) {
 	id, count, ordinal := studioUUID(), behaviorInteger(0), behaviorInteger(1)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
@@ -1058,6 +1083,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	delimiter["default"] = ","
 	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
 		"moveableSprites": object{"type": "array", "minItems": 1, "uniqueItems": true, "items": id, "description": "Sprite UUIDs currently eligible for direct dragging on Stage. Omitted while empty. Read spritePosition for the resulting offsets."},
+		"media":           studioScriptMedia(),
 		"puppetChannels":  object{"type": "array", "minItems": 1, "maxItems": 1000000, "items": ref("StudioPuppetChannel"), "description": "Pinned placements in ascending scoreChannel order. Omitted while empty. Release, scene exit and Reset clear pins. Release resumes the current Score frame, including keyframes and default field editability. Field text edits persist on release."},
 		"spritePosition":  behaviorArray(spritePosition),
 		"spriteOpacity": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "percent"}, object{

@@ -41648,6 +41648,10 @@
             "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival.",
             "type": "boolean"
           },
+          "studioMediaTransport": {
+            "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback.",
+            "type": "boolean"
+          },
           "studioMessageArguments": {
             "description": "Sprite messages can carry 2–16 typed scalar arguments instead of one payload. Argument indices start at 1.",
             "type": "boolean"
@@ -42417,6 +42421,132 @@
           },
           "keyboard": {
             "$ref": "#/components/schemas/StudioKeyboardState"
+          },
+          "media": {
+            "additionalProperties": false,
+            "description": "Live media controlled by scripts. Logical status advances with the run clock during Score Hold or waits. Browser autoplay permission and monitor gain are separate. movieTime counts whole sixtieths of a second. Queued sounds are Cast UUIDs in playback order. Revision changes on explicit seeks or restarts and on queue and loop boundaries.",
+            "properties": {
+              "sounds": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "castId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "channel": {
+                      "description": "Script sound channel, independent of Score channels and runtime sprite channels.",
+                      "maximum": 8,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "loop": {
+                      "type": "boolean"
+                    },
+                    "muted": {
+                      "type": "boolean"
+                    },
+                    "queue": {
+                      "items": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "maxItems": 32,
+                      "type": "array"
+                    },
+                    "revision": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "status": {
+                      "enum": [
+                        "playing",
+                        "paused",
+                        "stopped",
+                        "ended"
+                      ],
+                      "type": "string"
+                    },
+                    "timeSeconds": {
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "volume": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "channel",
+                    "status",
+                    "queue",
+                    "volume",
+                    "muted",
+                    "loop",
+                    "timeSeconds",
+                    "revision"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              "videos": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "movieRate": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "movieTime": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "revision": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "spriteId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "playing",
+                        "paused",
+                        "ended"
+                      ],
+                      "type": "string"
+                    },
+                    "timeSeconds": {
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "spriteId",
+                    "movieTime",
+                    "movieRate",
+                    "timeSeconds",
+                    "status",
+                    "revision"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "videos",
+              "sounds"
+            ],
+            "type": "object"
           },
           "moveableSprites": {
             "description": "Sprite UUIDs currently eligible for direct dragging on Stage. Omitted while empty. Read spritePosition for the resulting offsets.",
@@ -43732,6 +43862,388 @@
               "kind",
               "line",
               "column"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setMovieRate"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "rate": {
+                "maximum": 16,
+                "minimum": 0,
+                "not": {
+                  "exclusiveMaximum": true,
+                  "exclusiveMinimum": true,
+                  "maximum": 0.0625,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "type": "number"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "rate"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setMovieTime"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              },
+              "time": {
+                "description": "Sixtieths of a second. Playback clamps to the source duration.",
+                "maximum": 36288000,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "time"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "description": "Script sound channel, independent of Score channels and runtime sprite channels.",
+                "maximum": 8,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "playSound"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "member": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel",
+              "member"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "description": "Script sound channel, independent of Score channels and runtime sprite channels.",
+                "maximum": 8,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "queueSound"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "member": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel",
+              "member"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "description": "Script sound channel, independent of Score channels and runtime sprite channels.",
+                "maximum": 8,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "pauseSound"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "description": "Script sound channel, independent of Score channels and runtime sprite channels.",
+                "maximum": 8,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "resumeSound"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "description": "Script sound channel, independent of Score channels and runtime sprite channels.",
+                "maximum": 8,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "stopSound"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "description": "Script sound channel, independent of Score channels and runtime sprite channels.",
+                "maximum": 8,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setSoundVolume"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "volume": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel",
+              "volume"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "description": "Script sound channel, independent of Score channels and runtime sprite channels.",
+                "maximum": 8,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "setSoundLoop"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "description": "Script sound channel, independent of Score channels and runtime sprite channels.",
+                "maximum": 8,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "setSoundMute"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel",
+              "enabled"
             ],
             "type": "object"
           },

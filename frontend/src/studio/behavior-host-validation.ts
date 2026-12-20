@@ -6,6 +6,12 @@ import type {
   BehaviorValue,
 } from '../behaviors/language';
 import { StorageError } from '../model/errors';
+import {
+  studioBehaviorMediaCatalog,
+  studioBehaviorMediaReferences,
+  validateStudioBehaviorMedia,
+  type StudioMediaBindingTarget,
+} from './behavior-media';
 import { studioBehaviorStatements } from './behavior-references';
 import {
   validateStudioExploreValue,
@@ -25,6 +31,7 @@ type Expression = ExploreStatement['value'];
 type Operand = Exclude<Expression, { kind: 'sum' }>;
 
 export interface StudioBehaviorHostCatalog {
+  readonly media: ReturnType<typeof studioBehaviorMediaCatalog>;
   readonly bodies: ReadonlyMap<string, StudioPhysicsBody>;
   readonly controls: ReadonlyMap<string, StudioExploreControl>;
 }
@@ -39,13 +46,16 @@ export interface StudioBehaviorHostChecks {
   validate(
     resolvedBindings: BehaviorBindings,
     catalog: StudioBehaviorHostCatalog,
+    target?: StudioMediaBindingTarget,
   ): StudioBehaviorHostIssue | undefined;
 }
 
 export function createStudioBehaviorHostCatalog(
-  project: Pick<StudioProjectV1, 'physics' | 'bodies' | 'exploreControls'>,
+  project: Pick<StudioProjectV1, 'physics' | 'bodies' | 'exploreControls'> &
+    Partial<Pick<StudioProjectV1, 'cast' | 'mediaAssets' | 'sprites'>>,
 ): StudioBehaviorHostCatalog {
   return {
+    media: studioBehaviorMediaCatalog(project.cast, project.mediaAssets, project.sprites),
     bodies: new Map(project.physics ? project.bodies?.map((body) => [body.id, body]) : undefined),
     controls: new Map(project.exploreControls?.map((control) => [control.id, control])),
   };
@@ -159,6 +169,7 @@ function validateExplore(
 export function compileStudioBehaviorHostChecks(
   program: BehaviorProgram,
 ): StudioBehaviorHostChecks {
+  const media = studioBehaviorMediaReferences(program);
   const statements: (PhysicsStatement | ExploreStatement)[] = [];
   for (const { body } of program.handlers)
     for (const statement of studioBehaviorStatements(body))
@@ -171,7 +182,7 @@ export function compileStudioBehaviorHostChecks(
 
   return {
     needsPhysics: statements.some(({ kind }) => kind !== 'setExploreControl'),
-    validate(resolvedBindings, catalog) {
+    validate(resolvedBindings, catalog, target) {
       const read: ReadStaticOperand = (operand) => {
         if (operand.kind === 'literal') return operand.value;
         if (operand.kind === 'parameter') return resolvedBindings[operand.name];
@@ -183,6 +194,7 @@ export function compileStudioBehaviorHostChecks(
             : validatePhysics(statement, catalog, read);
         if (issue) return issue;
       }
+      return validateStudioBehaviorMedia(media, resolvedBindings, catalog.media, target);
     },
   };
 }

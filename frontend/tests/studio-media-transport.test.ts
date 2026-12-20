@@ -1,0 +1,292 @@
+import { expect, it } from 'vitest';
+import type { StudioRunCapture, StudioRuntimeIntent } from '../src/simulation/protocol';
+import { createEmptySimulationModel } from '../src/simulation/starter';
+import { StudioReplayHistory } from '../src/simulation/studio-replay';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { emptyStudioProject } from '../src/studio/document';
+import { projectStudioMedia } from '../src/studio/media-projection';
+import { StudioMediaTransport } from '../src/studio/media-transport';
+
+const screen = '55555555-5555-4555-8555-555555555555';
+
+function film(opening: string, press = 'pause sound 1'): StudioRunCapture {
+  const project = emptyStudioProject();
+  project.scenes = [
+    { id: 'a', name: 'Film', frameCount: 300 },
+    { id: 'b', name: 'Credits', frameCount: 2 },
+  ];
+  project.markers = [
+    { id: 'again', name: 'Again', sceneId: 'a', frame: 0 },
+    { id: 'end', name: 'Credits', sceneId: 'b', frame: 0 },
+  ];
+  project.channels = [{ id: 'track', sceneId: 'a', name: 'Picture' }];
+  const base = {
+    formatVersion: 1,
+    encoding: 'base64',
+    data: 'AA==',
+    byteLength: 1,
+    sha256: '0'.repeat(64),
+  } as const;
+  project.mediaAssets = [
+    {
+      ...base,
+      id: 'video',
+      kind: 'video',
+      mime: 'video/webm',
+      widthPx: 30,
+      heightPx: 30,
+      durationMs: 6000,
+    },
+    { ...base, id: 'music', kind: 'audio', mime: 'audio/wav', durationMs: 2000 },
+    { ...base, id: 'click', kind: 'audio', mime: 'audio/wav', durationMs: 150 },
+  ];
+  project.cast = project.mediaAssets.map(({ id }) => ({
+    id,
+    name: id,
+    content: { kind: 'media', assetId: id },
+  }));
+  project.cast.push({ id: 'control', name: 'Button', content: { kind: 'text', text: 'Press' } });
+  project.sprites = [screen, 'button'].map((id) => ({
+    id,
+    name: id,
+    castId: id === screen ? 'video' : 'control',
+    opacity: 1,
+    transform: { xPx: 0, yPx: 0, widthPx: 30, heightPx: 30, rotationRad: 0 },
+  }));
+  project.spans = [
+    {
+      id: 'span',
+      spriteId: screen,
+      channelId: 'track',
+      firstFrame: 0,
+      endFrame: 300,
+      mediaVolume: 0.6,
+    },
+  ];
+  const binding = (id: string) => ({
+    id,
+    definitionId: id,
+    enabled: true,
+    parameters: { screen },
+  });
+  project.movieBehaviors = [binding('opening')];
+  project.behaviorInstances = [{ ...binding('button'), spriteId: 'button' }];
+  const script = (id: string, event: string, body: string) => ({
+    id,
+    name: id,
+    version: 4,
+    source: 'parameter screen as text\non ' + event + '\n' + body + '\nend',
+  });
+  return {
+    project,
+    behaviorSources: [
+      script('opening', 'startMovie', opening),
+      script('button', 'spriteActivated', press),
+    ],
+    model: createEmptySimulationModel(),
+    options: { durationSeconds: 12, seed: 1, runId: 'cinema' },
+  };
+}
+
+function play(capture: StudioRunCapture) {
+  const run = new StudioWorkerRun(capture);
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  function advance(tick: number) {
+    for (let i = 0; i < 200; i++) {
+      if (!run.advance(tick)) continue;
+      const state = run.state();
+      expect(state.behaviorFault).toBeUndefined();
+      expect(state.score.fault).toBeUndefined();
+      return state.behaviors?.media;
+    }
+    throw new Error('Pending boundary');
+  }
+  const input = (intent: StudioRuntimeIntent) =>
+    advance(history.apply(run, { kind: 'studio-input', intent }));
+  const press = () => input({ kind: 'sprite-activate', spriteId: 'button', input: 'api' });
+  const view = (preview = false) => {
+    const state = run.state();
+    return projectStudioMedia(capture.project, { position: state.score.position, state, preview });
+  };
+  function verify() {
+    history.apply(run, { kind: 'studio-pause' });
+    const verification = history.prepare(run);
+    let done = false;
+    for (let i = 0; i < 200 && !done; i++) done = verification.advance();
+    expect(done).toBe(true);
+    expect(verification.candidate.replayProjection()).toEqual(run.replayProjection());
+  }
+  advance(0);
+  return { advance, run, view, input, press, verify };
+}
+
+const opening = 'hold score\nset movieRate of sprite screen to 1\nplay sound 1 member "music"';
+
+it('keeps movieTime independent of Score, freezes on global pause and verifies a captured replay', () => {
+  const capture = film(
+    opening,
+    'set movieRate of sprite screen to 0\nset movieTime of sprite screen to 180\npuppetTempo 24\npause sound 1\nplay sound 2 member "click"',
+  );
+  const { advance, run, press, view, verify } = play(capture);
+  expect(advance(1499)?.videos[0].movieTime).toBe(29);
+  expect(advance(1500)?.videos[0]).toMatchObject({ movieTime: 30, movieRate: 1, timeSeconds: 0.5 });
+  expect(view().videos.get(screen)).toMatchObject({
+    volume: 0.6,
+    playing: true,
+    timeSeconds: 0.5,
+  });
+  const paused = press()!;
+  expect(run.state().score).toMatchObject({
+    held: true,
+    position: { frame: 0 },
+    scriptTempoFps: 24,
+  });
+  expect(paused.videos[0]).toMatchObject({
+    movieTime: 180,
+    movieRate: 0,
+    timeSeconds: 3,
+    status: 'paused',
+  });
+  expect(view().audio).toMatchObject([
+    { soundChannel: 1, playing: false },
+    { soundChannel: 2, playing: true },
+  ]);
+  expect(view(true).audio).toEqual([]);
+  expect(view(true).videos.get(screen)).toMatchObject({ timeSeconds: 0, playing: false });
+  expect(advance(6000)).toMatchObject({
+    videos: paused.videos,
+    sounds: [paused.sounds[0], { status: 'ended', timeSeconds: 0.15 }],
+  });
+  const clicked = press()!;
+  expect(clicked.sounds[1].revision).toBeGreaterThan(paused.sounds[1].revision);
+  expect(clicked.sounds[1].timeSeconds).toBe(0);
+  verify();
+  expect(view().audio[1].playing).toBe(false);
+  run.reset();
+  expect(run.state().behaviors?.media).toBeUndefined();
+});
+
+it('plays independently through a waiting cue and releases the sprite when the scene closes', () => {
+  const capture = film(opening.replace('hold score', 'puppetTempo 24'));
+  capture.project.cues = [
+    { id: 'wait', sceneId: 'a', frame: 0, action: { kind: 'wait', signal: 'ready' } },
+  ];
+  const { advance, run, view, input, verify } = play(capture);
+  expect(advance(3000)).toMatchObject({
+    videos: [{ movieTime: 60 }],
+    sounds: [{ timeSeconds: 1 }],
+  });
+  expect(run.state().score.waits).toMatchObject([{ signal: 'ready' }]);
+  expect(view().videos.get(screen)).toMatchObject({ playing: true, playbackRate: 1 });
+  expect(view().audio[0].playing).toBe(true);
+  input({ kind: 'signal', signal: 'ready' });
+  expect(advance(4500)?.videos[0].movieTime).toBe(90);
+  expect(input({ kind: 'goto', markerId: 'end' })).toBeUndefined();
+  expect(input({ kind: 'goto', markerId: 'again' })).toBeUndefined();
+  verify();
+});
+
+it('preserves fractional time at takeover and releases a video at span exit, then resets sound on scene change', () => {
+  const capture = film('play sound 1 member "music"', 'set movieRate of sprite screen to 0');
+  Object.assign(capture.project.spans[0], { sourceOffsetFrames: 30, endFrame: 3 });
+  const { advance, press, run, input, verify } = play(capture);
+  advance(145);
+  const frozen = press()!.videos[0];
+  expect(frozen.timeSeconds).toBeCloseTo(1 + run.tick / 3000, 10);
+  expect(advance(299)?.videos[0]).toEqual(frozen);
+  expect(advance(300)).toMatchObject({ videos: [], sounds: [{ status: 'playing' }] });
+  expect(press()?.videos).toEqual([]);
+  expect(input({ kind: 'goto', markerId: 'end' })).toBeUndefined();
+  expect(input({ kind: 'goto', markerId: 'again' })).toBeUndefined();
+  expect(press()?.videos[0].movieRate).toBe(0);
+  verify();
+});
+
+it('clamps a seek at the end, requires a rewind and resumes at fractional speed in a fresh run', () => {
+  const { advance, press, view } = play(
+    film(
+      'hold score\nset movieTime of sprite screen to 600\nset movieRate of sprite screen to 1',
+      'set movieTime of sprite screen to 1\nset movieRate of sprite screen to 0.5',
+    ),
+  );
+  expect(advance(100)?.videos[0]).toMatchObject({ status: 'ended', timeSeconds: 6, movieRate: 0 });
+  press();
+  expect(view().videos.get(screen)).toMatchObject({
+    timeSeconds: 1 / 60,
+    playing: true,
+    playbackRate: 0.5,
+  });
+  expect(advance(200)?.videos[0].movieTime).toBe(1);
+  expect(advance(201)?.videos[0].movieTime).toBe(2);
+});
+
+it('mixes Score and script audio separately and advances a muted queue across exact sample boundaries', () => {
+  const capture = film(
+    'hold score\nset volume of sound 8 to 0.4\nset mute of sound 8 to true\nqueue sound 8 member "click"\nqueue sound 8 member "music"\nqueue sound 8 member "click"',
+    'set mute of sound 8 to false',
+  );
+  capture.project.audioClips = [
+    {
+      id: 'audio',
+      castId: 'music',
+      sceneId: 'a',
+      name: 'Score',
+      firstFrame: 0,
+      endFrame: 30,
+      volume: 0.2,
+    },
+  ];
+  const { advance, press, view, verify } = play(capture);
+  expect(view().audio).toMatchObject([
+    { volume: 0.2, playing: false },
+    { volume: 0, playing: true },
+  ]);
+  const start = advance(449)!.sounds[0];
+  expect(start.queue).toEqual(['music', 'click']);
+  start.queue.length = 0;
+  expect(advance(450)?.sounds[0]).toMatchObject({
+    castId: 'music',
+    timeSeconds: 0,
+    queue: ['click'],
+  });
+  press();
+  expect(view().audio[1]).toMatchObject({ volume: 0.4, playing: true });
+  expect(advance(6600)?.sounds[0]).toMatchObject({ castId: 'click', timeSeconds: 0.05, queue: [] });
+  expect(advance(6900)?.sounds[0].status).toBe('ended');
+  verify();
+});
+
+it('accounts for multiple loops in one observation, pauses the queue, then stops and restarts the current sound', () => {
+  const transport = new StudioMediaTransport(film(opening).project);
+  const where = { channel: 1, line: 1, column: 1 };
+  transport.sound({ ...where, kind: 'playSound', member: 'click' }, 0);
+  transport.sound({ ...where, kind: 'setSoundLoop', enabled: true }, 0);
+  transport.sound({ ...where, kind: 'queueSound', member: 'music' }, 0);
+  const at = (tick: number) => transport.snapshot(tick)!.sounds[0];
+  expect(at(4500000300)).toMatchObject({ castId: 'click', timeSeconds: 0.1, queue: ['music'] });
+  expect(at(0).timeSeconds).toBe(0);
+  transport.sound({ ...where, kind: 'pauseSound' }, 750);
+  transport.sound({ ...where, kind: 'setSoundLoop', enabled: false }, 770);
+  expect(at(1200)).toMatchObject({ status: 'paused', timeSeconds: 0.1, queue: ['music'] });
+  transport.sound({ ...where, kind: 'resumeSound' }, 1200);
+  expect(at(1350)).toMatchObject({ castId: 'music', timeSeconds: 0 });
+  transport.sound({ ...where, kind: 'queueSound', member: 'click' }, 1360);
+  transport.sound({ ...where, kind: 'stopSound' }, 1370);
+  expect(at(1400)).toMatchObject({ status: 'stopped', timeSeconds: 0, queue: [] });
+  transport.sound({ ...where, kind: 'resumeSound' }, 1400);
+  expect(at(1700)).toMatchObject({ castId: 'music', timeSeconds: 0.1, status: 'playing' });
+});
+
+it('bounds each of eight queues and replaces the playing member without retaining stale entries', () => {
+  const transport = new StudioMediaTransport(film(opening).project);
+  for (let channel = 1; channel <= 8; channel++) {
+    const queue = { channel, line: 1, column: 1, kind: 'queueSound', member: 'click' } as const;
+    for (let i = 0; i <= 32; i++) transport.sound(queue, 0);
+    expect(() => transport.sound(queue, 0)).toThrow('32');
+    transport.sound({ ...queue, kind: 'playSound', member: 'music' }, 20);
+  }
+  const snapshot = transport.snapshot(20)!;
+  expect(snapshot.sounds).toHaveLength(8);
+  expect(snapshot.sounds.every((s) => s.queue.length === 0 && s.castId === 'music')).toBe(true);
+});

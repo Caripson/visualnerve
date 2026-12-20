@@ -609,6 +609,29 @@ func TestStudioScriptTransportContract(t *testing.T) {
 	}
 }
 
+func TestStudioScriptMediaContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(schema any) object { return schema.(object)["properties"].(object) }
+	effects := studioTrialEffectsByKind(schemas)
+	projection := schemas["StudioBehaviorRunProjection"].(object)
+	media := properties(properties(projection)["media"])
+	sounds := media["sounds"].(object)
+	if properties(schemas["StudioAuthoringCapabilities"])["studioMediaTransport"].(object)["type"] != "boolean" ||
+		slices.Contains(projection["required"].([]any), "media") || sounds["maxItems"] != float64(8) ||
+		properties(sounds["items"])["queue"].(object)["maxItems"] != float64(32) {
+		t.Error("Missing optional script media state or limits")
+	}
+	for _, action := range []string{"playSound", "queueSound", "pauseSound", "resumeSound", "stopSound", "setSoundVolume", "setSoundLoop", "setSoundMute"} {
+		if !reflect.DeepEqual(properties(effects[action])["channel"], properties(sounds["items"])["channel"]) {
+			t.Errorf("Sound channel mismatch for %s", action)
+		}
+	}
+	if properties(effects["setMovieTime"])["time"].(object)["maximum"] != float64(36288000) ||
+		properties(effects["setMovieRate"])["rate"].(object)["not"].(object)["maximum"] != 0.0625 {
+		t.Error("Missing movie rate or sixtieths contract")
+	}
+}
+
 func TestStudioScoreTransportContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(schema any) object { return schema.(object)["properties"].(object) }

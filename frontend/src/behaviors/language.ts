@@ -745,9 +745,27 @@ type ScoreTransport =
   | { kind: 'stepScoreForward' }
   | { kind: 'stepScoreBackward' };
 
+type SoundCommand<N, B, Source = unknown> = { channel: N } & (
+  | ({ kind: 'playSound'; member: string } & Source)
+  | ({ kind: 'queueSound'; member: string } & Source)
+  | { kind: 'pauseSound' }
+  | { kind: 'resumeSound' }
+  | { kind: 'stopSound' }
+  | { kind: 'setSoundVolume'; volume: N }
+  | { kind: 'setSoundLoop'; enabled: B }
+  | { kind: 'setSoundMute'; enabled: B }
+);
+export type StudioMediaAction = BehaviorLocation &
+  (
+    | { kind: 'setMovieRate'; spriteId: string; rate: number }
+    | { kind: 'setMovieTime'; spriteId: string; time: number }
+    | SoundCommand<number, boolean>
+  );
+
 export type BehaviorStudioAction = BehaviorLocation &
   (
     | StudioTimerAction
+    | StudioMediaAction
     | { kind: 'setPrimaryScript'; slot: StudioPrimarySlot; handler: string }
     | { kind: 'flushInputEvents' }
     | StudioDrawingAction
@@ -898,6 +916,9 @@ type Expression =
       field?: true;
     });
 type StudioBindingTarget = BehaviorLocation & { kind: 'parameter'; type: 'text'; name: string };
+type MovieTarget =
+  | StudioBindingTarget
+  | (BehaviorLocation & { kind: 'field'; type: 'text'; name: 'event.spriteId' });
 
 interface LocalVariable {
   slot: number;
@@ -1008,6 +1029,15 @@ type Statement = BehaviorLocation &
         width: Expression;
       }
     | StudioPlacement<Expression, Expression, Expression>
+    | { kind: 'setMovieRate'; target: MovieTarget; rate: Expression }
+    | { kind: 'setMovieTime'; target: MovieTarget; time: Expression }
+    | SoundCommand<
+        Expression,
+        Expression,
+        {
+          memberLocation: BehaviorLocation & { kind: 'literal'; type: 'text'; value: string };
+        }
+      >
     | BitmapWrite<Expression, Expression>
     | VectorStatement
     | { kind: 'puppetSprite' | 'setSpriteMoveable'; scoreChannel?: Expression; enabled: Expression }
@@ -1359,6 +1389,13 @@ function messageName(token: Token): string {
   return signalName(stringValue(token), token, 'A message name');
 }
 
+// Keep an exact, statically discoverable Cast reference for Player packaging.
+function memberLiteral(token: Token) {
+  const member = stringValue(token);
+  if (!member.trim()) fail('binding', token, 'Enter a nonblank Cast member name.');
+  return member;
+}
+
 export function isBehaviorMessageName(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -1561,6 +1598,27 @@ function scoreFrame(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, Number.MAX_SAFE_INTEGER, where, 'Score frame');
 }
 
+function soundChannel(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, 8, where, 'Sound channel', 1);
+}
+
+function movieTime(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, 7 * 24 * 60 * 60 * 60, where, 'Movie time in sixtieths of a second');
+}
+
+function movieRate(value: BehaviorValue, where: BehaviorLocation) {
+  if (value === 0) return 0;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0.0625 || value > 16)
+    fail('limit', where, 'Use a movie rate from 0.0625 to 16, or 0 to pause.');
+  return value;
+}
+
+function soundVolume(value: BehaviorValue, where: BehaviorLocation) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1)
+    fail('limit', where, 'Use a sound volume from 0 to 1.');
+  return value;
+}
+
 function scoreTempo(value: BehaviorValue, where: BehaviorLocation, allowRelease = false) {
   if (allowRelease && value === 0) return 0;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 3000)
@@ -1708,7 +1766,7 @@ class Parser {
   private usesVectors = false;
   private usesTimers = false;
   private usesFrameTempo = false;
-  private parsingTempo = false;
+  private parsingAdjustment = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
   private readonly textPointReaders = new Set<StateReader>();
@@ -2661,20 +2719,52 @@ class Parser {
       case 'puppetTempo': {
         if (!this.studio) break;
         const args = this.actionArguments('puppetTempo', event, start);
-        this.parsingTempo = true;
-        const fps = this.parseExpression(line, event, args.fps, 'decimal');
-        this.parsingTempo = false;
+        const fps = this.parseAdjustment(line, event, args.fps);
         if (fps.kind === 'literal') scoreTempo(fps.value, fps, true);
         line.finish();
         return { ...where, kind: 'puppetTempo', fps };
       }
       case 'step':
       case 'hold':
-      case 'resume':
       case 'go':
-      case 'play':
         if (this.studio) return this.parseScoreNavigation(line, start, event);
         break;
+      case 'resume':
+      case 'play':
+      case 'queue':
+      case 'pause':
+      case 'stop': {
+        if (!this.studio) break;
+        if ((start.text === 'play' || start.text === 'resume') && line.peek().text !== 'sound')
+          return this.parseScoreNavigation(line, start, event);
+        const kind = (
+          {
+            play: 'playSound',
+            queue: 'queueSound',
+            pause: 'pauseSound',
+            resume: 'resumeSound',
+            stop: 'stopSound',
+          } as const
+        )[start.text];
+        const args = this.actionArguments(kind, event, start);
+        line.expect('sound');
+        const channel = this.stageArgument(line, event, args.channel, soundChannel);
+        if (kind === 'playSound' || kind === 'queueSound') {
+          line.expect('member');
+          const literal = line.take();
+          const member = memberLiteral(literal);
+          line.finish();
+          return {
+            ...where,
+            kind,
+            channel,
+            member,
+            memberLocation: { ...location(literal), kind: 'literal', type: 'text', value: member },
+          };
+        }
+        line.finish();
+        return { ...where, kind, channel };
+      }
       case 'apply': {
         if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
         const command = line.take();
@@ -2779,7 +2869,7 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go, play, hold, resume, step, puppetTempo, apply, add, delete or remove.',
+          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go, play, queue, pause, stop, hold, resume, step, puppetTempo, apply, add, delete or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
@@ -2852,12 +2942,23 @@ class Parser {
         'syntax',
         line.peek(),
         play
-          ? 'Expected score, marker or done after play.'
+          ? 'Expected score, sound, marker or done after play.'
           : 'Expected marker, frame or the frame after go to.',
       );
     const operand = this.parseExpression(line, event, args.target);
     line.finish();
     return { ...where, kind, target: this.studioBindingTarget(operand, 'marker') };
+  }
+
+  private parseAdjustment(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    type: BehaviorParameterType,
+  ) {
+    this.parsingAdjustment = true;
+    const value = this.parseExpression(line, event, type, 'decimal');
+    this.parsingAdjustment = false;
+    return value;
   }
 
   private stageArgument(
@@ -2952,10 +3053,7 @@ class Parser {
       return { ...location(start), kind: 'placeBitmap', channel, bitmap, ...box };
     }
     line.expect('member');
-    // Keep an exact, statically discoverable Cast reference for Player packaging.
-    const literal = line.take();
-    const member = stringValue(literal);
-    if (!member.trim()) fail('binding', literal, 'Enter a nonblank Cast member name.');
+    const member = memberLiteral(line.take());
     const box = this.parseStageBox(line, event, args);
     line.finish();
     return { ...location(start), kind: 'placeSprite', channel, member, ...box };
@@ -3395,6 +3493,51 @@ class Parser {
       const property = line.peek().text;
       if (property === 'pixel' && line.peek(1).text === 'of')
         return this.parseBitmapWrite(line, event, start);
+      if ((property === 'movieRate' || property === 'movieTime') && line.peek(1).text === 'of') {
+        const kind = property === 'movieRate' ? 'setMovieRate' : 'setMovieTime';
+        const args = this.actionArguments(kind, event, start);
+        line.take();
+        line.take();
+        line.expect('sprite');
+        const sprite = this.parseExpression(line, event, args.target);
+        const target: MovieTarget =
+          sprite.kind === 'field' && sprite.name === 'event.spriteId'
+            ? { ...location(sprite), kind: 'field', type: 'text', name: 'event.spriteId' }
+            : this.geometryTarget(sprite, 'Stage sprite');
+        line.expect('to');
+        if (kind === 'setMovieRate') {
+          const rate = this.parseAdjustment(line, event, args.rate);
+          if (rate.kind === 'literal') movieRate(rate.value, rate);
+          line.finish();
+          return { ...location(start), kind, target, rate };
+        }
+        const time = this.stageArgument(line, event, args.time, movieTime);
+        line.finish();
+        return { ...location(start), kind, target, time };
+      }
+      if (
+        (property === 'volume' || property === 'loop' || property === 'mute') &&
+        line.peek(1).text === 'of'
+      ) {
+        const kind = (
+          { volume: 'setSoundVolume', loop: 'setSoundLoop', mute: 'setSoundMute' } as const
+        )[property];
+        const args = this.actionArguments(kind, event, start);
+        line.take();
+        line.take();
+        line.expect('sound');
+        const channel = this.stageArgument(line, event, args.channel, soundChannel);
+        line.expect('to');
+        if (kind === 'setSoundVolume') {
+          const volume = this.parseAdjustment(line, event, args.volume);
+          if (volume.kind === 'literal') soundVolume(volume.value, volume);
+          line.finish();
+          return { ...location(start), kind, channel, volume };
+        }
+        const enabled = this.parseExpression(line, event, args.enabled);
+        line.finish();
+        return { ...location(start), kind, channel, enabled };
+      }
       if (property === 'moveableSprite' && line.peek(1).text === 'of') {
         line.take();
         line.take();
@@ -3922,9 +4065,9 @@ class Parser {
         operations.push({ operator, operand });
         continue;
       }
-      // Fractional frame rates can be adjusted by whole frame increments.
+      // Playback settings can mix whole and fractional increments.
       if (
-        this.parsingTempo &&
+        this.parsingAdjustment &&
         (type === 'number' || type === 'decimal') &&
         (operand.type === 'number' || operand.type === 'decimal')
       ) {
@@ -5937,6 +6080,54 @@ export function runBehavior(
             const { shape, filled } = statement;
             artworkEffect({ ...base, kind: statement.kind, shape, filled, width, height, color });
           }
+          break;
+        }
+        case 'setMovieRate':
+        case 'setMovieTime': {
+          const { target } = statement;
+          const spriteId =
+            target.kind === 'field'
+              ? 'spriteId' in event && event.spriteId
+              : studioBindingId(read(target), target, 'Choose a saved Stage sprite UUID.');
+          if (!spriteId) fail('binding', target, 'Choose a video sprite for playback.');
+          if (statement.kind === 'setMovieRate')
+            actions.push({
+              ...where,
+              kind: statement.kind,
+              spriteId,
+              rate: movieRate(read(statement.rate), statement.rate),
+            });
+          else
+            actions.push({
+              ...where,
+              kind: statement.kind,
+              spriteId,
+              time: movieTime(read(statement.time), statement.time),
+            });
+          break;
+        }
+        case 'playSound':
+        case 'queueSound':
+        case 'pauseSound':
+        case 'resumeSound':
+        case 'stopSound':
+        case 'setSoundVolume':
+        case 'setSoundLoop':
+        case 'setSoundMute': {
+          const channel = soundChannel(read(statement.channel), statement.channel);
+          const { kind } = statement;
+          if (kind === 'playSound' || kind === 'queueSound')
+            actions.push({ ...where, kind, channel, member: statement.member });
+          else if (kind === 'setSoundVolume')
+            actions.push({
+              ...where,
+              kind,
+              channel,
+              volume: soundVolume(read(statement.volume), statement.volume),
+            });
+          else if (kind === 'setSoundLoop' || kind === 'setSoundMute')
+            actions.push({ ...where, kind, channel, enabled: read(statement.enabled) as boolean });
+          else actions.push({ ...where, kind, channel });
           break;
         }
         case 'placeVector':

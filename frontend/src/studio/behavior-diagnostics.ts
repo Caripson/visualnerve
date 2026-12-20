@@ -50,6 +50,12 @@ import {
   isStudioPointerEvent,
 } from '../behaviors/language-contract';
 import { RuntimeBitmaps } from './runtime-bitmaps';
+import {
+  studioBehaviorMediaCatalog,
+  studioBehaviorMediaReferences,
+  validateStudioBehaviorMedia,
+} from './behavior-media';
+import type { StudioProjectV1 } from './document';
 import { RuntimeVectors } from './runtime-vectors';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
 import type { StudioTimerSnapshot } from './timers';
@@ -59,6 +65,8 @@ type TrialSpriteGeometry = StudioSpriteGeometry & { spriteId: string };
 export const trialGeometryFields = ['x', 'y', 'left', 'right', 'top', 'bottom'] as const;
 
 export interface StudioBehaviorTrialInput {
+  /** Private to the host. A captured trial must use its own media and placements. */
+  project?: StudioProjectV1;
   definitions?: readonly StudioBehaviorSource[];
   source: { source: string; version: number };
   scope: BehaviorStudioScope;
@@ -80,6 +88,7 @@ export interface StudioBehaviorTrialInput {
 }
 
 export interface StudioBehaviorTrialSeed {
+  project?: StudioProjectV1;
   definitions?: readonly StudioBehaviorSource[];
   source: StudioBehaviorSource;
   scope: BehaviorStudioScope;
@@ -114,8 +123,10 @@ export function studioBehaviorTraceTrialSeed(
   revision: number,
   parameters: BehaviorBindings,
   definitions?: readonly StudioBehaviorSource[],
+  project?: StudioProjectV1,
 ): StudioBehaviorTrialSeed {
   return {
+    ...(project && { project }),
     ...(definitions && { definitions }),
     source,
     scope:
@@ -975,6 +986,24 @@ export function evaluateStudioBehaviorTrial(
   }
   const resolved = validateBehaviorBindings(program, parameters);
   if (!resolved.ok) return { ok: false, stage: 'parameters', diagnostic: resolved.error };
+  const media = studioBehaviorMediaReferences(program);
+  let catalog: ReturnType<typeof studioBehaviorMediaCatalog> | undefined;
+  if (media.length) {
+    const { project } = input;
+    catalog = studioBehaviorMediaCatalog(project?.cast, project?.mediaAssets, project?.sprites);
+    const issue = validateStudioBehaviorMedia(media, resolved.bindings, catalog, {
+      scope: input.scope,
+      spriteId: 'spriteId' in event ? event.spriteId : undefined,
+      castId: 'castId' in event ? event.castId : undefined,
+    });
+    if (issue)
+      return {
+        ok: false,
+        stage: 'parameters',
+        diagnostic: issue.diagnostic,
+        ...(issue.parameter && { path: `parameters.${issue.parameter}` }),
+      };
+  }
 
   const initialProperties = createBehaviorInstanceState(program);
   const initialGlobals = program.globals?.length
@@ -1021,6 +1050,24 @@ export function evaluateStudioBehaviorTrial(
     budget: createBehaviorBudget(),
   });
   if (!result.ok) return { ok: false, stage: 'evaluate', diagnostic: result.error };
+  // Movie and frame inputs may hit the Stage background or a non-video sprite.
+  // An event target only needs a video when the handler actually addresses it.
+  if (catalog)
+    for (const action of result.actions)
+      if (
+        (action.kind === 'setMovieRate' || action.kind === 'setMovieTime') &&
+        !catalog.videoSprites.has(action.spriteId)
+      )
+        return {
+          ok: false,
+          stage: 'evaluate',
+          diagnostic: {
+            code: 'binding',
+            line: action.line,
+            column: action.column,
+            message: 'Choose a video sprite for “event.spriteId”.',
+          },
+        };
   return {
     ok: true,
     event,

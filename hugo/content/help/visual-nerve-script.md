@@ -338,6 +338,16 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `play score` | All Studio handlers | Release Hold. A pending wait still needs its signal. |
 | `step score forward` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `primaryKey`, `spriteKey`, `castKey`, `frameKey`, `movieKey`, `frameEntered`, `timer`, `spriteTimer`, `timeOut`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage` | Move to the following frame. |
 | `step score backward` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `primaryKey`, `spriteKey`, `castKey`, `frameKey`, `movieKey`, `frameEntered`, `timer`, `spriteTimer`, `timeOut`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage` | Move to the preceding frame. |
+| `set movieRate of sprite target to rate` | All Studio handlers | Set video speed from 0.0625 to 16. Use 1 for normal speed or 0 to pause. |
+| `set movieTime of sprite target to time` | All Studio handlers | Seek in whole sixtieths of a second. Use 0 to rewind. |
+| `play sound channel member "member name"` | All Studio handlers | Start the named WAV from the beginning on channel 1–8. |
+| `queue sound channel member "member name"` | All Studio handlers | Add a WAV to the end of the channel's queue. Start immediately on an idle, stopped or finished channel. |
+| `pause sound channel` | All Studio handlers | Keep the current position and queue while paused. |
+| `resume sound channel` | All Studio handlers | Continue a paused sound or restart a stopped sound. |
+| `stop sound channel` | All Studio handlers | Return the current sound to zero and clear its queue. Keep the clip and channel settings. |
+| `set volume of sound channel to volume` | All Studio handlers | Set the channel level from 0 to 1. |
+| `set loop of sound channel to enabled` | All Studio handlers | Repeat the current sound while `enabled` is true. |
+| `set mute of sound channel to enabled` | All Studio handlers | Silence the channel while playback continues. Use `false` to hear it again. |
 | `go to marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
 | `go to frame destination` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited` | Jump within this scene. Use `go the frame` to repeat the current frame. |
 | `go loop` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited` | Return to the nearest marker on or before this frame, or frame 0 if there is none. |
@@ -1025,6 +1035,67 @@ Review and allow both sources. Enable the attachments and choose **Preview Stage
 - A step moves one frame in the chosen direction. Use `hold score` first to stay there. An active selection loop wraps at its boundaries.
 - `frameTempo()` and `the frameTempo` read the current rate in frames per second. `puppetTempo` accepts 1 through 3,000 fps including fractions, or 0 to release control. The next saved tempo point you visit also takes over. Reset clears the override. No saved frames or tempo points change.
 - For a reproducible trial, select the handler in **Behavior diagnostics**. Enter the live and saved rates, or use a recorded handler that read the tempo. A trial shows proposed changes without moving the playhead.
+
+### Play a video and queue a soundtrack
+
+Build a small video player on one Score frame. The video starts three seconds in. Two sounds play in order while the playhead stays still.
+
+1. In **Cast → Add media**, import a silent MP4 or WebM longer than six seconds and two short WAV files. Name the audio members **Theme** and **Outro**. Each quoted name must match exactly one member in the whole Cast, including capitalization.
+2. Place the video on Stage at frame 0 of the first scene. Keep the WAV files in Cast. The script plays them directly.
+3. Choose **Cast → New movie script** and save this script. Attach it to the movie and choose the video sprite for **screen**.
+
+<!-- vn-script: opening-media v4 -->
+```text
+parameter screen as text
+
+on startMovie
+  hold score
+  set movieTime of sprite screen to 180
+  set movieRate of sprite screen to 1
+  set volume of sound 1 to 0.5
+  set loop of sound 1 to false
+  play sound 1 member "Theme"
+  queue sound 1 member "Outro"
+end
+```
+
+4. Place five button sprites on the same frame. Save this sprite script once and attach it to each button. Select the same video sprite for **screen** on every attachment. Set **choice** to the corresponding button label, **Pause**, **Resume**, **Rewind**, **Mute** or **Unmute**.
+
+<!-- vn-script: media-buttons v4 -->
+```text
+parameter screen as text
+parameter choice as text
+
+on spriteActivated
+  if choice == "Pause" then
+    set movieRate of sprite screen to 0
+    pause sound 1
+  end if
+  if choice == "Resume" then
+    set movieRate of sprite screen to 1
+    resume sound 1
+  end if
+  if choice == "Rewind" then
+    set movieRate of sprite screen to 0
+    set movieTime of sprite screen to 0
+    stop sound 1
+  end if
+  if choice == "Mute" then
+    set mute of sound 1 to true
+  end if
+  if choice == "Unmute" then
+    set mute of sound 1 to false
+  end if
+end
+```
+
+5. Review and allow both saved sources, enable the attachments and choose **Preview Stage → Play**. Try **Pause** during Theme, then **Resume**. Theme continues from the same point and Outro follows. Try **Mute** and **Unmute** while the video plays. **Rewind** stops the current sound and clears the queue. Press **Resume** to play the video and the current sound from the beginning. Restart the run to restore the opening sequence.
+
+**Video timing.** Use a required text parameter without a default for a saved video sprite. In a handler on the video itself you can use `event.spriteId` instead. Set `movieTime` from 0 through 36,288,000 (seven days). A seek past the clip lands at its end. Playback reports elapsed time rounded down to whole sixtieths of a second. Seeking keeps the active rate or stays paused. Rewind a finished video before starting it again. A video override lasts only for the current sprite span.
+
+**Sound channels.** Use a whole channel number from 1 through 8. Each channel plays up to 32 waiting sounds in order. Trying to queue a 33rd waiting sound raises an error. `play sound` clears the queue and starts the requested clip at zero, even if it is already playing. Use it again after the last sound ends. `pause sound` keeps the queue. Muting or setting volume to zero lets time advance. To repeat Theme, set loop to `true`. Set it back to `false` to let Theme finish and Outro begin.
+
+**Playback controls.** Video and sound clocks continue during Score Hold and Wait while the run is playing. The global **Pause** suspends the entire run, including input to the buttons. Changing scenes or restarting the run resets all channels and video controls.
 
 ### Wait for a click and loop an animation
 

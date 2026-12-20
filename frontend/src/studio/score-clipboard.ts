@@ -8,6 +8,7 @@ import { compileStudioBehavior } from '../behaviors/language';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { studioSpanRangeEditLimit, withStudioProject } from './authoring';
+import { studioBehaviorMediaCatalog } from './behavior-media';
 import {
   remapStudioBehaviorDefinitionReferences,
   remapStudioBehaviorParameter,
@@ -217,13 +218,18 @@ export function scoreClipboardDependencies(
     instances.map(({ definitionId }) => definitionId),
   ))
     remember('Behavior source', id);
+  let media: ReturnType<typeof studioBehaviorMediaCatalog> | undefined;
   const commandTargets = new Map(
     [...programs].map(([definitionId, program]) => {
-      const actions = new Set(
-        program.handlers.flatMap(({ body }) =>
-          [...studioBehaviorStatements(body)].map(({ kind }) => kind),
-        ),
-      );
+      const actions = new Set<string>();
+      for (const { body } of program.handlers)
+        for (const statement of studioBehaviorStatements(body)) {
+          actions.add(statement.kind);
+          if (statement.kind !== 'playSound' && statement.kind !== 'queueSound') continue;
+          media ??= studioBehaviorMediaCatalog(studio.cast, studio.mediaAssets);
+          const sound = media.sounds.get(statement.member);
+          if (sound) remember('Cast member', sound.id);
+        }
       return [
         definitionId,
         {

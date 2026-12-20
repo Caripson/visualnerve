@@ -24,6 +24,7 @@ export interface StudioMediaPlayback {
   playing: boolean;
   playbackRate: number;
   volume: number;
+  soundChannel?: number;
   /** Changes at discrete repositioning boundaries so even a short jump seeks exactly. */
   seekKey: string;
 }
@@ -189,6 +190,23 @@ export function projectStudioMedia(
   if (position && score?.started)
     for (const clip of project.audioClips ?? [])
       if (clip.sceneId === position.sceneId) addAudio(clip, position.frame);
+  const script = score?.started ? state?.behaviors?.media : undefined;
+  const running = state?.status === 'running' && !state.behaviorFault && !score?.fault;
+  for (const sound of script?.sounds ?? []) {
+    const entry = sound.castId && castMedia.get(sound.castId);
+    if (!entry || entry.asset.kind !== 'audio') continue;
+    audio.push({
+      ...entry,
+      id: 'sound:' + sound.channel,
+      soundChannel: sound.channel,
+      timeSeconds: sound.timeSeconds,
+      playing: running && sound.status === 'playing',
+      playbackRate: 1,
+      volume: sound.muted ? 0 : sound.volume,
+      seekKey: 'sound:' + sound.revision,
+    });
+  }
+  const movies = script && new Map(script.videos.map((movie) => [movie.spriteId, movie]));
   const videos = new Map<string, StudioMediaPlayback>();
   for (const sprite of project.sprites) {
     const span = activeSpans.get(sprite.id);
@@ -212,17 +230,22 @@ export function projectStudioMedia(
     }
     const entry = castMedia.get(sprite.castId);
     if (entry?.asset.kind !== 'video') continue;
-    videos.set(
-      sprite.id,
-      playback(
-        span?.id ?? sprite.id,
-        sprite.name,
-        entry.asset,
-        span ? elapsed : undefined,
-        span?.mediaVolume ?? 1,
-        pinned,
-      ),
+    const clip = playback(
+      span?.id ?? sprite.id,
+      sprite.name,
+      entry.asset,
+      span ? elapsed : undefined,
+      span?.mediaVolume ?? 1,
+      pinned,
     );
+    const movie = movies?.get(sprite.id);
+    if (movie) {
+      clip.timeSeconds = movie.timeSeconds;
+      clip.playing = running && movie.status === 'playing';
+      clip.playbackRate = movie.movieRate || 1;
+      clip.seekKey = 'movie:' + movie.revision;
+    }
+    videos.set(sprite.id, clip);
   }
   return { audio, videos };
 }

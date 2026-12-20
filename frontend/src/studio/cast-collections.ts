@@ -15,6 +15,7 @@ import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import { blankGraph, type Graph } from '../model/types';
 import { withStudioProject } from './authoring';
+import { studioBehaviorMediaCatalog, studioBehaviorMediaReferences } from './behavior-media';
 import {
   copyStudioDefinitions,
   remapStudioBehaviorDefinitionReferences,
@@ -190,12 +191,36 @@ function requireSelection<T extends { id: string }>(
   return chosen;
 }
 
-function selectedCastMembers(members: readonly CastMember[], selection: readonly string[]) {
+function selectedCastMembers(
+  members: readonly CastMember[],
+  selection: readonly string[],
+  definitions: readonly BehaviorDefinition[],
+  mediaAssets: readonly StudioMediaAssetV1[] = [],
+) {
   const chosen = requireSelection(members, selection, 'Cast member');
   const ids = new Set(selection);
   for (const { content } of chosen)
     if (content.kind === 'filmLoop')
       for (const id of studioFilmLoopCastIds(content.source)) ids.add(id);
+  let media: ReturnType<typeof studioBehaviorMediaCatalog> | undefined;
+  for (const definition of definitions) {
+    if (definition.version !== BEHAVIOR_STUDIO_VERSION) continue;
+    for (const text of new Set([definition.source, definition.draftSource])) {
+      if (!text) continue;
+      const result = compileStudioBehavior(text, definition.version, undefined, definitions);
+      if (!result.ok) continue;
+      for (const reference of studioBehaviorMediaReferences(result.program)) {
+        if (!('member' in reference)) continue;
+        media ??= studioBehaviorMediaCatalog(members, mediaAssets);
+        const sound = media.sounds.get(reference.member);
+        requireValue(
+          sound,
+          `“${definition.name}” needs an audio Cast member uniquely named “${reference.member}”.`,
+        );
+        ids.add(sound.id);
+      }
+    }
+  }
   return requireSelection(members, [...ids], 'Cast member');
 }
 
@@ -304,10 +329,15 @@ export function createStudioCastCollection(
   selection: StudioCastCollectionSelection,
 ): StudioCastCollection {
   const project = supportedProject(graph);
-  const members = selectedCastMembers(project.cast, selection.memberIds);
   const definitions = studioScriptSelection(
     getBehaviorLibrary(graph).definitions,
     selection.behaviorIds,
+  );
+  const members = selectedCastMembers(
+    project.cast,
+    selection.memberIds,
+    definitions,
+    project.mediaAssets,
   );
   const used = readDependencyIds(members);
   const collection: StudioCastCollection = {
@@ -425,6 +455,10 @@ function behaviorReferences(
     for (const { body } of program.handlers) {
       for (const statement of studioBehaviorStatements(body)) {
         switch (statement.kind) {
+          case 'playSound':
+          case 'queueSound':
+            add('cast', statement.member);
+            break;
           case 'gotoScoreMarker':
           case 'playScoreMarker':
             add('marker', statement.target.name, stringDefault(statement.target.name));
@@ -488,7 +522,13 @@ export function previewStudioCastCollectionImport(
     library.definitions.map(({ name }) => studioCastCollectionNameKey(name)),
   );
   const markers = new Map(collection.markers.map((marker) => [marker.id, marker]));
-  const members = selectedCastMembers(collection.members, selection.memberIds);
+  const definitions = studioScriptSelection(collection.behaviors, selection.behaviorIds);
+  const members = selectedCastMembers(
+    collection.members,
+    selection.memberIds,
+    definitions,
+    collection.mediaAssets,
+  );
   const destinationIds = {
     bodies: new Set(project.bodies?.map(({ id }) => id)),
     exploreControls: new Set(project.exploreControls?.map(({ id }) => id)),
@@ -511,7 +551,7 @@ export function previewStudioCastCollectionImport(
         ...(marker ? { marker } : {}),
       };
     }),
-    behaviors: studioScriptSelection(collection.behaviors, selection.behaviorIds).map((source) => ({
+    behaviors: definitions.map((source) => ({
       source,
       name: destinationName(source.name, behaviorNames, behaviorDocumentLimits.name),
       references: behaviorReferences(source, collection.behaviors, destinationIds),
@@ -642,6 +682,17 @@ export function importStudioCastCollection(
   const memberIds = new Map(
     preview.members.map(({ source }, index) => [source.id, cast[index].id]),
   );
+  const soundNames = new Map<string, string>();
+  const audio = new Set(
+    collection.mediaAssets.filter(({ kind }) => kind === 'audio').map(({ id }) => id),
+  );
+  for (const { source, name } of preview.members)
+    if (
+      source.name !== name &&
+      source.content.kind === 'media' &&
+      audio.has(source.content.assetId)
+    )
+      soundNames.set(source.name, name);
   for (const { content } of cast)
     if (content.kind === 'filmLoop') remapFilmLoopCast(content.source, (id) => memberIds.get(id)!);
   const definitions = copyStudioDefinitions(
@@ -649,7 +700,7 @@ export function importStudioCastCollection(
       try {
         return remapStudioBehaviorDefinitionReferences(
           { ...source, name },
-          { cast: memberIds },
+          { cast: memberIds, soundNames },
           false,
           collection.behaviors,
           'defaults',

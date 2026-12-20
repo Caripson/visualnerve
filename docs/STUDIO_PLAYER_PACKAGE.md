@@ -196,9 +196,11 @@ The package includes the saved Tempo points in its retained scenes. The Tempo tr
 
 Allow the reviewed [transport scripts](../hugo/content/help/visual-nerve-script.md#control-the-playhead-from-cast) in Player to try a different playback rate. **Script tempo** shows the live override in fps. The next visited tempo point, `puppetTempo 0` or Reset restores saved timing. Hold lets the audience use buttons to step frames. Pause suspends the entire run.
 
-The media clock follows the live tempo relative to 30 fps. Some browsers mute audio at extreme rates. If the browser rejects or clamps a requested speed, Player pauses continuous playback and seeks the medium to the current Score position. It retries playback on a supported rate change.
+Score clips follow the live tempo relative to 30 fps. Some browsers mute audio at extreme rates. If the browser rejects or clamps a requested speed, Player pauses continuous playback and seeks the medium to the current Score position. It retries playback on a supported rate change.
 
-The package also includes the referenced WAV audio and MP4/WebM video originals for retained clips and sprites. Their checksummed bytes are local to the package. At load the browser checks the originals and shows a compatibility error if it cannot decode them. Play, Pause and Reset use the same Score transport as Studio. If the browser blocks audio playback, select **Enable media playback**. Video uses its authored span volume, and each named audio track uses its own saved volume and frame range.
+A reviewed [video and soundtrack script](../hugo/content/help/visual-nerve-script.md#play-a-video-and-queue-a-soundtrack) can start a video and queue WAV members during Score Hold. The eight script channels and controlled video sprites follow the run clock. Their positions stay fixed during global Pause. Leaving the scene releases them. A read-only seek previews the authored video silently.
+
+The package includes WAV and MP4/WebM originals referenced by retained clips, sprites and scripts. A WAV played only by name needs no Score placement. Their checksummed bytes are local to the package. At load the browser checks the originals and shows a compatibility error if it cannot decode them. Play, Pause and Reset use the same Score transport as Studio. If the browser blocks audio playback, select **Enable media playback**. Video uses its authored span volume, and each named audio track uses its own saved volume and frame range.
 
 If **Enable media playback** is focused when permission is confirmed, focus moves to **Playback**. Press Tab to reach the next available playback control.
 

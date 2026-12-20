@@ -41,7 +41,9 @@ type IdentityCollection =
   | 'markers'
   | keyof StudioBehaviorCollections;
 type ReferenceMaps = Readonly<
-  Partial<{ [Key in IdentityCollection]: ReadonlyMap<string, string> }>
+  Partial<{ [Key in IdentityCollection]: ReadonlyMap<string, string> }> & {
+    soundNames?: ReadonlyMap<string, string>;
+  }
 >;
 export type StudioBehaviorReferenceTarget =
   | Exclude<IdentityCollection, keyof StudioBehaviorCollections>
@@ -333,6 +335,8 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         targets.set(statement.control, 'exploreControls');
         break;
       case 'setSpriteConstraint':
+      case 'setMovieRate':
+      case 'setMovieTime':
         if (statement.target) targets.set(statement.target, 'sprites');
         break;
       case 'scrollByLine':
@@ -891,6 +895,13 @@ function remapSource(
   }
   for (const [target, location] of computedComparisons) checkComputed(target, location);
   const edits: SourceEdit[] = [];
+  if (maps.soundNames?.size)
+    for (const statement of analysis.statements) {
+      if (statement.kind !== 'playSound' && statement.kind !== 'queueSound') continue;
+      const replacement = maps.soundNames.get(statement.member);
+      if (replacement && replacement !== statement.member)
+        edits.push({ ...statement.memberLocation, replacement, literal: statement.memberLocation });
+    }
   // Cast collections copy definitions without bindings. An ID in a text parameter
   // default therefore has to move in the declaration itself.
   if (

@@ -14,6 +14,80 @@ import { StudioBehaviorEditor } from '../src/studio/StudioBehaviorEditor';
 import { StudioBehaviorFaultNotice } from '../src/studio/StudioBehaviorFaultNotice';
 import { StudioModelBehaviors } from '../src/studio/StudioModelBehaviors';
 
+it('offers only video sprites for movie commands and lets an old selection be corrected', () => {
+  const project = emptyStudioProject();
+  const assetId = crypto.randomUUID();
+  project.mediaAssets = [
+    {
+      id: assetId,
+      formatVersion: 1,
+      encoding: 'base64',
+      byteLength: 1,
+      durationMs: 200,
+      data: 'AA==',
+      sha256: 'a'.repeat(64),
+      kind: 'video',
+      mime: 'video/webm',
+      widthPx: 640,
+      heightPx: 480,
+    },
+  ];
+  project.cast.push(
+    { id: crypto.randomUUID(), name: 'Title', content: { kind: 'text', text: 'Intro' } },
+    { id: crypto.randomUUID(), name: 'Movie', content: { kind: 'media', assetId } },
+  );
+  project.sprites = project.cast.map(({ id, name }) => ({
+    id: crypto.randomUUID(),
+    name,
+    castId: id,
+    opacity: 1,
+    transform: { xPx: 0, yPx: 0, widthPx: 160, heightPx: 90, rotationRad: 0 },
+  }));
+  const definition = {
+    id: 'cinema',
+    name: 'Playback',
+    version: 4,
+    source: 'parameter screen as text\non startMovie\n  set movieRate of sprite screen to 1\nend',
+  };
+  const graph = setBehaviorLibrary(withStudioProject(blankGraph('Cinema'), project), {
+    definitions: [definition],
+    bindings: [],
+  });
+  const binding = {
+    id: crypto.randomUUID(),
+    definitionId: definition.id,
+    enabled: false,
+    parameters: { screen: project.sprites[0].id },
+  };
+  const onEditBinding = vi.fn();
+  render(
+    <StudioBehaviorEditor
+      graph={graph}
+      scope="movie"
+      targetLabel="Movie"
+      bindings={[binding]}
+      onSaveDefinition={vi.fn()}
+      onEditBinding={onEditBinding}
+    />,
+  );
+  const selector = screen.getByRole('combobox', { name: 'Video sprite · screen' });
+  expect(selector).toHaveValue('');
+  expect(
+    within(selector)
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['Unavailable video sprite', 'Movie']);
+  const value = project.sprites[1].id;
+  fireEvent.change(selector, { target: { value } });
+  expect(onEditBinding).toHaveBeenCalledWith({
+    kind: 'parameter',
+    original: binding,
+    definition,
+    name: 'screen',
+    value,
+  });
+});
+
 it('keeps the captured fault source when its exact frame attachment is moved or removed', () => {
   const definition = {
     id: 'command',
