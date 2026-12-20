@@ -72,7 +72,23 @@ async function exercise(stage: Locator, controls: Locator) {
   await expect(theme).toHaveJSProperty('muted', false);
   await expect.poll(() => hullCenter(film)).toBeGreaterThan(100);
 
+  // A 150 ms click can expire during the first native load. Capture the
+  // ready original before the gesture and verify the same decoder plays it.
+  const prepared = await page.evaluateHandle(() => {
+    const sound = Array.from(document.querySelectorAll('audio')).find(
+      (a) => a.duration === 0.15 && a.paused && a.readyState >= 2,
+    );
+    return { sound, source: sound?.currentSrc };
+  });
   await press('Paus');
+  expect(
+    await click.evaluate(
+      (audio: HTMLAudioElement, before) =>
+        audio === before.sound && !!before.source && audio.currentSrc === before.source,
+      prepared,
+    ),
+  ).toBe(true);
+  await prepared.dispose();
   await expect(film).toHaveJSProperty('paused', true);
   await expect(theme).toHaveJSProperty('paused', true);
   const stoppedFilm = await time(film);

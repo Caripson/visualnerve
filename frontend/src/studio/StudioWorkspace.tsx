@@ -6886,7 +6886,14 @@ function StudioWorkspaceView({
       data-studio-fullscreen={fullscreen.mode}
       data-fullscreen-fallback={fullscreen.fallback}
     >
-      <StudioScoreAudio clips={media.audio} />
+      <StudioScoreAudio
+        clips={media.audio}
+        soundAssets={
+          live?.behaviors && (live.status === 'running' || live.status === 'paused')
+            ? capture?.mediaAssets
+            : undefined
+        }
+      />
       <StudioMediaStatus />
       {fullscreen.mode && (
         <button

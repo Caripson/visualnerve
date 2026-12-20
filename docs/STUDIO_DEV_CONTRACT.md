@@ -795,6 +795,8 @@ Director MX Lingo Dictionary covers track changes on p. 597 and queries on pp. 6
 
 When `capabilities.studioMediaTransport` is true, reviewed VNS 4 handlers can [control a video sprite or use a sound channel](BEHAVIOR_LANGUAGE_CONTRACT.md#video-sprites-and-sound-channels). These commands change the current run. They leave the saved media, Score spans and audio clips intact.
 
+During scripted playback, Studio and Player prepare up to eight short WAV originals in project order. Each must be at most 250 ms and 256 KiB. A prepared decoder is silent until a channel uses it. Concurrent channels play independently. A failed preload is retried on use. Preparation adds no script events or entries to the captured media state.
+
 Read the optional `state.behaviors.media` object once a script takes control. Both arrays are present, including when one is empty.
 
 - `videos[]` identifies each active override by `spriteId`. `movieTime` gives the source position rounded down to whole sixtieths of a second. `movieRate` is the current speed multiplier, zero for paused or ended video. `status` is `playing`, `paused` or `ended`.

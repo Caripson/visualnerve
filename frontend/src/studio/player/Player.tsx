@@ -413,7 +413,14 @@ function PlayerSession({
   );
   return (
     <section className="standalone-player" aria-label="Studio Player">
-      <StudioScoreAudio clips={media.audio} />
+      <StudioScoreAudio
+        clips={media.audio}
+        soundAssets={
+          live?.behaviors && (live.status === 'running' || live.status === 'paused')
+            ? project?.mediaAssets
+            : undefined
+        }
+      />
       <StudioMediaStatus focusFallback={playbackControls} />
       <header className="standalone-player-title">
         <div>

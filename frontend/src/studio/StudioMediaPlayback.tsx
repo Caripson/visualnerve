@@ -65,6 +65,8 @@ export function useStudioMediaUrl(asset?: StudioMediaAssetV1): string | undefine
   return source?.asset === asset ? source?.url : undefined;
 }
 
+type LocalClip = StudioMediaPlayback & { preloading?: true };
+
 function attachMedia(
   element: HTMLMediaElement,
   asset: StudioMediaAssetV1,
@@ -76,7 +78,7 @@ function attachMedia(
   let nativeOnly = false;
   let panWarning = false;
   const source = localSource(asset);
-  let clip: StudioMediaPlayback | undefined;
+  let clip: LocalClip | undefined;
   let seekKey: string | undefined;
   let lastSeekTime = 0;
   let rejectedRate: number | undefined;
@@ -93,7 +95,7 @@ function attachMedia(
     if (closed || failed || !clip) return;
     cancelStop();
     failed = true;
-    onIssue({ name: clip.name });
+    if (!clip.preloading) onIssue({ name: clip.name });
   }
 
   // Native playback limits vary by browser. Keep seeking the paused element
@@ -247,12 +249,18 @@ function attachMedia(
   element.addEventListener('error', reportFailure);
   element.src = source.url;
   return {
-    update(next: StudioMediaPlayback, gain: number) {
+    update(next: LocalClip, gain: number) {
       const mixOnly = clip === next;
       const resumed = !clip?.playing && next.playing;
+      const retryPreload = failed && clip?.preloading && !next.preloading;
       clip = next;
       // Mix at the output so changing the monitor level never seeks or restarts a clip.
       try {
+        // Only a failed playback request should report a named Cast error.
+        if (retryPreload) {
+          failed = false;
+          element.load();
+        }
         if (
           !output &&
           !nativeOnly &&
@@ -437,13 +445,83 @@ function StudioEmbeddedSound({ clip }: { clip: StudioMediaPlayback }) {
   );
 }
 
-export function StudioScoreAudio({ clips }: { clips: readonly StudioMediaPlayback[] }) {
-  return clips.map((clip) => (
-    <StudioAudioElement
-      clip={clip}
-      key={clip.soundChannel ? 'channel:' + clip.soundChannel : 'score:' + clip.id}
-    />
-  ));
+// The first native load can outlast an entire button sound. Keep one
+// paused decoder ready per short original during scripted playback.
+function ShortSound({
+  asset,
+  clips,
+}: {
+  asset: StudioMediaAssetV1;
+  clips: readonly StudioMediaPlayback[];
+}) {
+  const idle = useMemo<LocalClip>(
+    () => ({
+      id: 'preload:' + asset.id,
+      preloading: true,
+      name: '',
+      asset,
+      timeSeconds: 0,
+      playing: false,
+      playbackRate: 1,
+      volume: 0,
+      seekKey: 'preload',
+    }),
+    [asset],
+  );
+  // Once a channel claims the ready decoder, another simultaneous play
+  // of the same original must not take it away, even if it sorts first.
+  const [owner, setOwner] = useState<number>();
+  const channel = clips.length ? (owner ?? clips[0].soundChannel) : undefined;
+  if (owner !== channel) setOwner(channel);
+  const first = clips.find((c) => c.soundChannel === channel);
+  // A run owns a snapshot of the workspace. Do not reload the same bytes
+  // just because its media descriptor was cloned.
+  const primary = first && first.asset !== asset ? { ...first, asset } : first;
+  return (
+    <>
+      <StudioAudioElement clip={primary ?? idle} />
+      {clips.map((c) => c !== first && <StudioAudioElement key={c.soundChannel} clip={c} />)}
+    </>
+  );
+}
+
+export function StudioScoreAudio({
+  clips,
+  soundAssets,
+}: {
+  clips: readonly StudioMediaPlayback[];
+  soundAssets?: readonly StudioMediaAssetV1[];
+}) {
+  // At most eight 256 KiB originals, matching the eight script channels.
+  const ready = useMemo(
+    () =>
+      new Map(
+        soundAssets
+          ?.filter(
+            (a) => a.mime === 'audio/wav' && a.durationMs <= 250 && a.byteLength <= 256 * 1024,
+          )
+          .slice(0, 8)
+          .map((a) => [a.id, a]),
+      ),
+    [soundAssets],
+  );
+  const preparedId = (c: StudioMediaPlayback) =>
+    c.soundChannel && ready.get(c.asset.id)?.sha256 === c.asset.sha256 ? c.asset.id : undefined;
+  return (
+    <>
+      {clips.map((clip) =>
+        preparedId(clip) ? null : (
+          <StudioAudioElement
+            clip={clip}
+            key={clip.soundChannel ? 'channel:' + clip.soundChannel : 'score:' + clip.id}
+          />
+        ),
+      )}
+      {Array.from(ready, ([id, asset]) => (
+        <ShortSound key={id} asset={asset} clips={clips.filter((c) => preparedId(c) === id)} />
+      ))}
+    </>
+  );
 }
 
 export function StudioVideoCaption({

@@ -108,6 +108,105 @@ it('retries only active sound channels and restarts a repeated click inside the 
   expect(revoke).toHaveBeenCalledOnce();
 });
 
+it('reuses a paused button sound for its first script channel and isolates overlapping plays', async () => {
+  const { create, play, revoke } = mediaBrowser();
+  const button = { ...audio, durationMs: 150 };
+  const assets = [button];
+  const click = (n: number): StudioMediaPlayback => ({
+    ...clip,
+    asset: { ...button },
+    id: 'sound:' + n,
+    soundChannel: n,
+    timeSeconds: 0.03,
+    playbackRate: 1,
+  });
+  const view = (...clips: StudioMediaPlayback[]) => (
+    <StudioMediaScope>
+      <StudioScoreAudio clips={clips} soundAssets={assets} />
+    </StudioMediaScope>
+  );
+  const { container, rerender, unmount } = render(view());
+  const byChannel = (channel: number) =>
+    container.querySelector<HTMLAudioElement>(`[data-sound-channel="${channel}"]`);
+  const prepared = container.querySelector('audio')!;
+  expect(prepared.getAttribute('src')).toBe('blob:http://localhost/studio-audio');
+  fireEvent.loadedMetadata(prepared);
+  fireEvent.loadedData(prepared);
+  expect(prepared.muted).toBe(true);
+  expect(play).not.toHaveBeenCalled();
+  const second = click(2);
+  rerender(view(second));
+  expect(byChannel(2)).toBe(prepared);
+  expect(prepared.muted).toBe(false);
+  expect(prepared.paused).toBe(false);
+  expect(create).toHaveBeenCalledOnce();
+  expect(revoke).not.toHaveBeenCalled();
+  const first = click(1);
+  rerender(view(first, second));
+  const other = byChannel(1)!;
+  expect(other).not.toBe(prepared);
+  expect(byChannel(2)).toBe(prepared);
+  expect(other.paused).toBe(false);
+  rerender(view(first));
+  expect(byChannel(1)).toBe(other);
+  expect(prepared.paused).toBe(true);
+  expect(play).toHaveBeenCalledTimes(2);
+  rerender(view());
+  expect(other.paused).toBe(true);
+  expect(revoke).not.toHaveBeenCalled();
+  rerender(view(first));
+  expect(byChannel(1)).toBe(prepared);
+  unmount();
+  expect(revoke).toHaveBeenCalledOnce();
+});
+
+it('retries a failed preload when a script actually plays the sound', () => {
+  mediaBrowser();
+  const effect = { ...audio, durationMs: 150 };
+  const assets = [effect];
+  const view = (clips: StudioMediaPlayback[]) => (
+    <StudioMediaScope>
+      <StudioScoreAudio clips={clips} soundAssets={assets} />
+      <StudioMediaStatus />
+    </StudioMediaScope>
+  );
+  const { container, rerender, unmount } = render(view([]));
+  const element = container.querySelector('audio')!;
+  fireEvent.error(element);
+  expect(screen.queryByRole('alert')).toBeNull();
+  rerender(view([{ ...clip, asset: effect, timeSeconds: 0, soundChannel: 2 }]));
+  expect(HTMLMediaElement.prototype.load).toHaveBeenCalledOnce();
+  expect(element.paused).toBe(false);
+  fireEvent.error(element);
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not play Bell.');
+  unmount();
+});
+
+it('limits silent preparation to eight small WAV originals and releases all on Stop', () => {
+  const { create, play, revoke } = mediaBrowser();
+  const short = { ...audio, durationMs: 250 };
+  const assets: StudioMediaAssetV1[] = [
+    audio,
+    { ...short, mime: 'audio/mpeg' },
+    { ...short, byteLength: 256 * 1024 + 1 },
+    ...Array.from({ length: 10 }, (_, i) => ({
+      ...short,
+      id: 'effect-' + i,
+      sha256: String(i + 1).padStart(64, '0'),
+    })),
+  ];
+  const { container, rerender, unmount } = render(
+    <StudioScoreAudio clips={[]} soundAssets={assets} />,
+  );
+  expect(container.querySelectorAll('audio')).toHaveLength(8);
+  expect(play).not.toHaveBeenCalled();
+  expect(create).toHaveBeenCalledTimes(8);
+  rerender(<StudioScoreAudio clips={[]} />);
+  expect(revoke).toHaveBeenCalledTimes(8);
+  expect(container.querySelectorAll('audio')).toHaveLength(0);
+  unmount();
+});
+
 it('waits for a user playback gesture and seeks or silences the shared Score clip', async () => {
   const browser = mediaBrowser();
   browser.gate.allowPlayback = false;

@@ -1379,6 +1379,12 @@ Use a unique, quoted Cast name for the lists and total. Each list holds up to 64
 
 For the two playback queries, pass a sound channel number from 1 to 8 or a video sprite ID, such as `mostRecentCuePoint(event.spriteId)` in a video handler. The result is zero before the first cue or when no cue matches. A seek or loop changes the result to match the current position in the recording. The readings reflect the position when the handler began. Commands in that handler take effect after it returns.
 
+### Give a button a click sound
+
+Import a short WAV into Cast and name it **Click**. Add `play sound 2 member "Click"` just below `on spriteActivated` in the button script above. Channel 1 can keep playing the theme while channel 2 plays the click.
+
+Studio and Player prepare up to eight short WAV files in advance to help the first click start promptly. Use files up to 250 ms and 256 KiB each for this. Longer sounds still work and load on demand.
+
 ### Wait for a cue point and the end of a sound
 
 For a clip already placed on the timeline you can [wait directly in Score](/help/studio-templates/#edit-on-score-stage-and-cast) with **Tempo → Wait for media**. The example below uses an independent sound channel. A video span with a saved media wait remains under Score control. A script trying to change its movie clock records a conflict in Trace.
