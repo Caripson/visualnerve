@@ -107,6 +107,7 @@ export const studioInputReaders = {
   lastEventTicks: { args: [], result: 'number' },
 } as const;
 export const studioStateReaders = {
+  frameTempo: { args: [], result: 'decimal' },
   editShortCutsEnabled: { args: [], result: 'boolean' },
   itemDelimiter: { args: [], result: 'text' },
   mouseItem: { args: [], result: 'number' },
@@ -385,6 +386,11 @@ export type BehaviorActionKind =
   | 'removeBody'
   | 'setExploreControl'
   | 'signalScore'
+  | 'puppetTempo'
+  | 'holdScore'
+  | 'playScore'
+  | 'stepScoreForward'
+  | 'stepScoreBackward'
   | 'gotoScoreMarker'
   | 'gotoScoreFrame'
   | 'loopScoreMarker'
@@ -496,6 +502,7 @@ interface ActionArguments {
   removeBody: 'bodyId';
   setExploreControl: 'controlId';
   signalScore: 'name';
+  puppetTempo: 'fps';
   gotoScoreMarker: 'target';
   gotoScoreFrame: 'destination';
   playScoreMarker: 'target';
@@ -921,6 +928,18 @@ const constraintUnavailable = 'A sprite constraint can only be changed during a 
 const physicsArguments = { x: 'number', y: 'number', bodyId: 'text' } as const;
 const decimalPhysicsVector = ['x', 'y'] as const;
 const physicsUnavailable = 'Physics commands are only available during a Studio event.';
+const stepEvents = [
+  'spriteActivated',
+  ...studioPointerEvents,
+  ...studioKeyEvents,
+  'frameEntered',
+  'timer',
+  'spriteTimer',
+  'timeOut',
+  ...messageEvents,
+] as const;
+const stepUnavailable =
+  'Step the Score from a spriteActivated, pointer, key, frameEntered, timer, timeOut or message handler.';
 const goEvents = ['spriteActivated', ...studioPointerEvents, 'frameExited'] as const;
 const goUnavailable = 'Use go in a spriteActivated, Stage pointer or frameExited handler.';
 const playEvents = ['spriteActivated', ...studioPointerEvents, 'frameEntered'] as const;
@@ -1406,6 +1425,37 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { name: 'text' },
       unavailable: 'Score signals are only available during a Studio event.',
+    },
+    puppetTempo: {
+      syntax: 'puppetTempo fps',
+      events: studioEvents,
+      arguments: { fps: 'number' },
+      decimalArguments: ['fps'],
+      unavailable: 'Tempo control requires a Studio handler.',
+    },
+    holdScore: {
+      syntax: 'hold score',
+      events: studioEvents,
+      arguments: {},
+      unavailable: 'Score playback requires a Studio handler.',
+    },
+    playScore: {
+      syntax: 'play score',
+      events: studioEvents,
+      arguments: {},
+      unavailable: 'Score playback requires a Studio handler.',
+    },
+    stepScoreForward: {
+      syntax: 'step score forward',
+      events: stepEvents,
+      arguments: {},
+      unavailable: stepUnavailable,
+    },
+    stepScoreBackward: {
+      syntax: 'step score backward',
+      events: stepEvents,
+      arguments: {},
+      unavailable: stepUnavailable,
     },
     gotoScoreMarker: {
       syntax: 'go to marker target',

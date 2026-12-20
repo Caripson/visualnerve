@@ -72,6 +72,8 @@ export interface StudioBehaviorTrialInput {
   fields?: unknown;
   editShortCutsEnabled?: unknown;
   itemDelimiter?: unknown;
+  frameTempo?: unknown;
+  authoredFrameTempo?: unknown;
   timers?: unknown;
   /** Private to a captured trial. Fresh trials start timers as "trial". */
   timerBindingId?: string;
@@ -92,6 +94,8 @@ export interface StudioBehaviorTrialSeed {
   fields?: StudioFieldState;
   editShortCutsEnabled?: boolean;
   itemDelimiter?: string;
+  frameTempo?: number;
+  authoredFrameTempo?: number;
   timers?: readonly StudioTimerSnapshot[];
   timerBindingId?: string;
 }
@@ -131,6 +135,10 @@ export function studioBehaviorTraceTrialSeed(
       editShortCutsEnabled: row.editShortCutsEnabled,
     }),
     ...(row.itemDelimiter !== undefined && { itemDelimiter: row.itemDelimiter }),
+    ...(row.frameTempo !== undefined && {
+      frameTempo: row.frameTempo,
+      authoredFrameTempo: row.authoredFrameTempo,
+    }),
     ...(row.timers && { timers: row.timers }),
     timerBindingId: row.instanceId,
   };
@@ -149,6 +157,8 @@ export type StudioBehaviorTrialResult =
       fields?: StudioFieldState;
       editShortCutsEnabled?: boolean;
       itemDelimiter?: string;
+      frameTempo?: number;
+      authoredFrameTempo?: number;
       timers?: readonly StudioTimerSnapshot[];
       propagation?: StudioMessagePropagation;
       initialProperties: BehaviorInstanceState;
@@ -903,6 +913,15 @@ export function evaluateStudioBehaviorTrial(
   let inputState: StudioInputState | undefined;
   let fields: StudioFieldState | undefined;
   let editShortCutsEnabled: boolean | undefined;
+  let frameTempo: number | undefined;
+  let authoredFrameTempo: number | undefined;
+  function trialTempo(field: 'frameTempo' | 'authoredFrameTempo') {
+    const value = input[field];
+    if (value === undefined) return;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 3000)
+      throw new TrialInputError(field, 'Use 1 to 3000 frames per second.');
+    return value;
+  }
   let itemDelimiter: string | undefined;
   let timers: StudioTimerSnapshot[] | undefined;
   const child = studioInstanceCallback(program, event)?.definition;
@@ -917,6 +936,8 @@ export function evaluateStudioBehaviorTrial(
       !!(program.usesInputState || child?.usesPointer || child?.usesKeyActivity),
     );
     timers = readTimers(input.timers);
+    frameTempo = trialTempo('frameTempo');
+    authoredFrameTempo = trialTempo('authoredFrameTempo');
     if (input.itemDelimiter !== undefined) {
       if (!isStudioItemDelimiter(input.itemDelimiter))
         throw new TrialInputError(
@@ -973,6 +994,12 @@ export function evaluateStudioBehaviorTrial(
     fields,
     editShortCutsEnabled,
     itemDelimiter,
+    frameTempo,
+    authoredFrameTempo,
+    onFrameTempoRead: () => {
+      frameTempo ??= 30;
+      authoredFrameTempo ??= 30;
+    },
     onReadItemDelimiter: () => {
       itemDelimiter ??= ',';
     },
@@ -1003,6 +1030,8 @@ export function evaluateStudioBehaviorTrial(
     ...(inputState && { inputState }),
     ...(fields && { fields }),
     ...(itemDelimiter !== undefined && { itemDelimiter }),
+    ...(frameTempo !== undefined && { frameTempo }),
+    ...(authoredFrameTempo !== undefined && { authoredFrameTempo }),
     ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),
     ...(timers && { timers }),
     ...(observedGeometry.size > 0 && { spriteGeometry: [...observedGeometry.values()] }),

@@ -97,7 +97,10 @@ import { StudioFields, type StudioFieldSnapshot } from './field-runtime';
 import { studioSpanCastFrameAt } from './keyframes';
 import type { StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsContact } from './physics-runtime';
+import { isScoreNavigation } from './score-runtime';
 import type {
+  StudioScoreScriptAction,
+  StudioScoreScriptControl,
   StudioScoreArrival,
   StudioScoreNavigation,
   StudioScorePosition,
@@ -400,7 +403,23 @@ function compileStudioBehaviorPlan(
   };
 }
 
-export type StudioBehaviorScoreIntent = { kind: 'signal'; signal: string } | StudioScoreNavigation;
+export type StudioBehaviorScoreIntent =
+  | { kind: 'signal'; signal: string }
+  | StudioScoreScriptAction;
+type ScoreOutput = string | StudioScoreScriptAction;
+const scoreCommands = {
+  holdScore: 'hold',
+  playScore: 'resume',
+  stepScoreForward: 'step-forward',
+  stepScoreBackward: 'step-backward',
+} as const;
+type DeliveryEffect =
+  | StudioSpriteMessageSignal
+  | (StudioScoreScriptAction & {
+      depth?: number;
+      cause?: StudioPhysicsContactCause;
+    });
+type TempoSample = { frameTempo: number; authoredFrameTempo: number };
 
 export interface StudioSpriteOpacity {
   spriteId: string;
@@ -459,6 +478,8 @@ export interface StudioSequenceContinuation extends BehaviorLocation {
 
 export interface StudioBehaviorTrace extends BehaviorLocation {
   resumedFromLine?: number;
+  frameTempo?: number;
+  authoredFrameTempo?: number;
   instanceId: string;
   definitionId: string;
   name: string;
@@ -721,6 +742,7 @@ export class StudioBehaviorRuntime {
       frame: number,
     ) => StudioSpriteLayout | undefined,
     private readonly flushInputEvents?: (tick: number) => number,
+    private readonly readTempo?: () => TempoSample,
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     for (const scene of project.scenes) this.sceneLengths.set(scene.id, scene.frameCount);
@@ -806,6 +828,8 @@ export class StudioBehaviorRuntime {
               if (
                 statement.kind === 'gotoScoreMarker' ||
                 statement.kind === 'gotoScoreFrame' ||
+                statement.kind === 'holdScore' ||
+                statement.kind === 'puppetTempo' ||
                 statement.kind === 'loopScoreMarker'
               ) {
                 this.navigableExits.add(key);
@@ -1622,12 +1646,17 @@ export class StudioBehaviorRuntime {
 
   // At a timed boundary the outgoing script chooses the destination before
   // Score changes the projection. A manual step or click already chose one.
-  exitForAdvance(tick: number, depth: number, contactCause?: StudioPhysicsContactCause) {
+  exitForAdvance(
+    tick: number,
+    depth: number,
+    contactCause?: StudioPhysicsContactCause,
+    explicit = false,
+  ) {
     this.startTick(tick);
     this.exitedOrdinal = this.liveOrdinal;
     const sceneId = this.liveSceneId;
     const frame = this.liveFrame;
-    const signals: string[] = [];
+    const signals: ScoreOutput[] = [];
     const orderedScore: StudioBehaviorScoreIntent[] = [];
     const fault = this.dispatch(
       this.frameExits.get(frameKey(sceneId, frame)),
@@ -1635,21 +1664,25 @@ export class StudioBehaviorRuntime {
       depth,
       signals,
       this.liveSpanIds ?? [],
-      { contactCause, orderedScore },
+      { contactCause, orderedScore: explicit ? undefined : orderedScore },
     );
     let navigation: StudioScoreNavigation | undefined;
-    for (const effect of orderedScore) {
-      if (effect.kind === 'signal') signals.push(effect.signal);
-      else navigation = effect;
+    const controls: StudioScoreScriptControl[] = [];
+    const pending: string[] = [];
+    for (const effect of [...signals, ...orderedScore]) {
+      if (typeof effect === 'string') pending.push(effect);
+      else if (effect.kind === 'signal') pending.push(effect.signal);
+      else if (isScoreNavigation(effect)) navigation = effect;
+      else controls.push(effect);
     }
-    return { navigation, signals, fault };
+    return { navigation, controls, signals: pending, fault };
   }
 
   arrive(
     arrival: StudioScoreArrival,
     depth: number,
     contactCause?: StudioPhysicsContactCause,
-  ): { signals: (string | StudioScoreNavigation)[]; fault?: StudioBehaviorFault } {
+  ): { signals: ScoreOutput[]; fault?: StudioBehaviorFault } {
     const {
       tick,
       arrivalOrdinal,
@@ -1666,7 +1699,7 @@ export class StudioBehaviorRuntime {
       previousPosition && (exits || (sceneChanged && this.scenes.size))
         ? { ...previousPosition, tick, arrivalOrdinal: arrivalOrdinal - 1 }
         : undefined;
-    const signals: string[] = [];
+    const signals: ScoreOutput[] = [];
     this.startTick(tick);
 
     const positionEvent = (
@@ -1677,6 +1710,7 @@ export class StudioBehaviorRuntime {
       if (!bindings && !this.childOwners.size) return;
       return this.dispatch(bindings, { ...visit, kind }, depth, signals, activeSpanIds, {
         contactCause,
+        exitTempo: visit === outgoing ? arrival.previousTempo : undefined,
       });
     };
     const spriteEvent = (
@@ -1784,11 +1818,14 @@ export class StudioBehaviorRuntime {
       if (event.kind === 'frameEntered' && event.frame === position.frame)
         frame = frame?.filter((binding) => binding !== owner);
     }
-    // A caller can navigate again before this frame runs. An unmatched
-    // play done has no destination and must still allow frame entry.
-    const leaving = orderedScore.some(
-      ({ kind }) => kind !== 'signal' && (kind !== 'return' || arrival.hasCaller),
-    );
+    // Only skip frame entry if the resumed caller actually leaves.
+    const leaving = orderedScore.some((effect) => {
+      if (!isScoreNavigation(effect)) return false;
+      if (effect.kind === 'return') return arrival.hasCaller;
+      if (effect.kind === 'step-forward') return arrival.canStepForward;
+      if (effect.kind === 'step-backward') return arrival.canStepBackward;
+      return true;
+    });
     if (frame && !leaving) {
       const fault = this.dispatch(
         frame,
@@ -1839,11 +1876,14 @@ export class StudioBehaviorRuntime {
     contacts: readonly StudioPhysicsContact[],
     score: StudioScoreSnapshot,
     membershipDepths?: ReadonlyMap<string, number>,
-  ): { signals: StudioPhysicsContactSignal[]; fault?: StudioBehaviorFault } {
+  ): {
+    signals: (StudioPhysicsContactSignal | StudioScoreScriptAction)[];
+    fault?: StudioBehaviorFault;
+  } {
     const active = this.liveSpanIds
       ? this.activeSpans
       : new Map(score.activeSpanIds.map((id) => [this.spans.get(id)!.spriteId, id]));
-    const signals: StudioPhysicsContactSignal[] = [];
+    const signals: (StudioPhysicsContactSignal | StudioScoreScriptAction)[] = [];
     for (const contact of contacts) {
       const { tick, bodyAId, bodyBId, colliderAId, colliderBId } = contact;
       const { id: contactId, kind: contactKind } = contact;
@@ -1852,7 +1892,7 @@ export class StudioBehaviorRuntime {
         membershipDepths?.get(bodyBId) ?? 0,
       );
       const cause = { contact, depth };
-      const contactSignals: string[] = [];
+      const contactSignals: ScoreOutput[] = [];
       const normalImpulseMilliNs =
         contactKind === 'impact'
           ? Math.min(
@@ -1894,7 +1934,8 @@ export class StudioBehaviorRuntime {
           if (fault) return { signals: [], fault };
         }
       }
-      for (const signal of contactSignals) signals.push({ signal, cause });
+      for (const signal of contactSignals)
+        signals.push(typeof signal === 'string' ? { signal, cause } : signal);
     }
     return { signals };
   }
@@ -2041,8 +2082,8 @@ export class StudioBehaviorRuntime {
     tick: number,
     score: StudioScoreSnapshot,
     cutRevision?: number,
-  ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
-    const signals: StudioSpriteMessageSignal[] = [];
+  ): { signals: DeliveryEffect[]; fault?: StudioBehaviorFault } {
+    const signals: DeliveryEffect[] = [];
     const focus = this.fields.focus;
     // Admission may precede a script-driven change of focus, text or placement.
     if (
@@ -2104,7 +2145,7 @@ export class StudioBehaviorRuntime {
     score: StudioScoreSnapshot,
     operation?: 'paste' | 'composition' | 'cut',
     pasteRuns?: FieldKey['pasteRuns'],
-  ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
+  ): { signals: DeliveryEffect[]; fault?: StudioBehaviorFault } {
     const { spriteId, phase, key, code, repeat, shift, ctrl, alt, meta } = input;
     if (!this.keyboard || !this.canReceiveKey(spriteId, phase)) return { signals: [] };
     const active = this.keyTargetActive(spriteId);
@@ -2129,7 +2170,7 @@ export class StudioBehaviorRuntime {
     const context = { ...placement, phase, key, code, repeat, shift, ctrl, alt, meta };
     const { sceneId, frame, castId } = placement;
     this.startTick(tick);
-    const signals: string[] = [];
+    const signals: ScoreOutput[] = [];
     const mode = this.fields.modeRevision(spriteId);
     const edit =
       field && phase === 'down' && (operation !== undefined || !isStudioClipboardKey(code))
@@ -2160,7 +2201,11 @@ export class StudioBehaviorRuntime {
       );
     return fault
       ? { signals: [], fault }
-      : { signals: signals.map((signal) => ({ signal, depth: 1 })) };
+      : {
+          signals: signals.map((signal) =>
+            typeof signal === 'string' ? { signal, depth: 1 } : signal,
+          ),
+        };
   }
 
   deliverPointer(
@@ -2169,7 +2214,7 @@ export class StudioBehaviorRuntime {
     score: StudioScoreSnapshot,
     pointerTextRevision?: number,
   ): {
-    signals: (StudioSpriteMessageSignal | StudioScoreNavigation)[];
+    signals: DeliveryEffect[];
     fault?: StudioBehaviorFault;
   } {
     // Edits queued ahead of this sample invalidate the glyph, never the release.
@@ -2249,7 +2294,7 @@ export class StudioBehaviorRuntime {
     { message, source, depth, contactCause }: PendingStudioSpriteMessage,
     tick: number,
     score: StudioScoreSnapshot,
-  ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
+  ): { signals: DeliveryEffect[]; fault?: StudioBehaviorFault } {
     const { recipientSpriteId: spriteId, senderSpriteId, senderBindingId, name } = message;
     const spanId = this.currentSpan(spriteId, score);
     const event: BehaviorStudioEvent = {
@@ -2273,7 +2318,7 @@ export class StudioBehaviorRuntime {
       (spanId === undefined && this.scheduledSprites.has(spriteId));
     this.startTick(tick);
     const before = this.handlersAtTick;
-    const signals: string[] = [];
+    const signals: ScoreOutput[] = [];
     let fault: StudioBehaviorFault | undefined;
     if (!inactive) {
       const { sceneId, frame } = score.position;
@@ -2303,7 +2348,13 @@ export class StudioBehaviorRuntime {
     }
     return fault
       ? { signals: [], fault }
-      : { signals: signals.map((signal) => ({ signal, depth: depth + 1, cause: contactCause })) };
+      : {
+          signals: signals.map((signal) =>
+            typeof signal === 'string'
+              ? { signal, depth: depth + 1, cause: contactCause }
+              : { ...signal, depth: depth + 1, cause: contactCause },
+          ),
+        };
   }
 
   private primaryBindings(slot: StudioPrimarySlot) {
@@ -2341,7 +2392,7 @@ export class StudioBehaviorRuntime {
   private dispatchChain(
     chain: [ActiveBinding[] | undefined, BehaviorStudioEvent][],
     activeSpanIds: readonly string[],
-    signals: string[],
+    signals: ScoreOutput[],
     depth: number,
     {
       message,
@@ -2377,11 +2428,11 @@ export class StudioBehaviorRuntime {
     tick: number,
     score: StudioScoreSnapshot,
   ): {
-    signals: StudioSpriteMessageSignal[];
+    signals: DeliveryEffect[];
     fault?: StudioBehaviorFault;
   } {
     this.startTick(tick);
-    const signals: string[] = [];
+    const signals: ScoreOutput[] = [];
     const context = { ...score.position, tick, arrivalOrdinal: score.arrivalOrdinal };
     for (let due = this.timers.takeDue(tick); due; due = this.timers.takeDue(tick)) {
       const { source, timer } = due;
@@ -2443,7 +2494,11 @@ export class StudioBehaviorRuntime {
         });
       }
     }
-    return { signals: signals.map((signal) => ({ signal, depth: 1 })) };
+    return {
+      signals: signals.map((signal) =>
+        typeof signal === 'string' ? { signal, depth: 1 } : signal,
+      ),
+    };
   }
 
   private startTick(tick: number) {
@@ -2456,14 +2511,16 @@ export class StudioBehaviorRuntime {
     bindings: readonly ActiveBinding[] | undefined,
     received: BehaviorStudioEvent,
     depth: number,
-    signals: string[],
+    signals: ScoreOutput[],
     activeSpanIds: readonly string[],
     {
       orderedScore,
       contactCause,
       delivery,
       continuation,
+      exitTempo,
     }: {
+      exitTempo?: TempoSample;
       orderedScore?: StudioBehaviorScoreIntent[];
       contactCause?: StudioPhysicsContactCause;
       delivery?: EventDelivery;
@@ -2492,6 +2549,7 @@ export class StudioBehaviorRuntime {
           activeSpanIds,
           {
             contactCause,
+            exitTempo,
           },
         );
         if (fault) return fault;
@@ -2513,6 +2571,7 @@ export class StudioBehaviorRuntime {
       let inputState: StudioInputState | undefined;
       let editShortCutsEnabled: boolean | undefined;
       let itemDelimiter: string | undefined;
+      let tempoSample: TempoSample | undefined;
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
       let spriteHits: StudioBehaviorTrace['spriteHits'];
       const child = studioInstanceCallback(entry.program, event)?.definition;
@@ -2551,6 +2610,7 @@ export class StudioBehaviorRuntime {
           ...(keyboard && { keyboard }),
           ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),
           ...(itemDelimiter !== undefined && { itemDelimiter }),
+          ...tempoSample,
           ...(fields && { fields }),
           event,
           outcome,
@@ -2586,7 +2646,13 @@ export class StudioBehaviorRuntime {
         const message = `Studio exceeded ${handlersPerTick} Behavior handlers at tick ${event.tick}.`;
         return fail(handler, message, message);
       }
+      const tempo = entry.program.usesFrameTempo ? (exitTempo ?? this.readTempo?.()) : undefined;
       const evaluation = runBehavior(entry.program, entry.parameters, event, {
+        frameTempo: tempo?.frameTempo,
+        authoredFrameTempo: tempo?.authoredFrameTempo,
+        onFrameTempoRead: () => {
+          tempoSample = tempo;
+        },
         continuation: continuation?.execution,
         bitmap: pixels?.apply,
         vector: vectors?.apply,
@@ -2710,6 +2776,28 @@ export class StudioBehaviorRuntime {
         } else if (effect.kind === 'flushInputEvents') {
           const count = this.flushInputEvents?.(event.tick) ?? 0;
           record('applied', effect, `Flushed ${count} waiting Stage inputs.`);
+        } else if (
+          effect.kind === 'holdScore' ||
+          effect.kind === 'playScore' ||
+          effect.kind === 'stepScoreForward' ||
+          effect.kind === 'stepScoreBackward' ||
+          effect.kind === 'puppetTempo'
+        ) {
+          const control: StudioScoreScriptAction =
+            effect.kind === 'puppetTempo'
+              ? { kind: 'tempo', fps: effect.fps }
+              : { kind: scoreCommands[effect.kind] };
+          if (orderedScore) orderedScore.push(control);
+          else signals.push(control);
+          record(
+            'applied',
+            effect,
+            control.kind === 'tempo'
+              ? control.fps
+                ? 'Script tempo ' + control.fps + ' fps'
+                : 'Use saved Score tempo'
+              : 'Score ' + control.kind,
+          );
         } else if (effect.kind === 'signalScore') {
           if (orderedScore) orderedScore.push({ kind: 'signal', signal: effect.signal });
           else signals.push(effect.signal);

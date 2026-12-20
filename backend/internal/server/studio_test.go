@@ -531,6 +531,7 @@ func TestStudioPointerNavigationMCPGuide(t *testing.T) {
 		"capabilities.studioPointerEvents", "studio-postcards (Coast postcards)", "Turn card",
 		"capabilities.studioPlaySequences", "state.score.sequenceDepth", "play done",
 		"capabilities.studioPlayContinuations", "resumedFromLine", "suspendedAtLine",
+		"capabilities.studioScoreTransport", "state.score.scriptTempoFps", "frameTempo()", "step score forward", "puppetTempo 0", "authoredFrameTempo",
 		"capabilities.studioFrameNavigation", "go the frame", "go loop", "gotoScoreFrame", "loopScoreMarker",
 		"on castPointer", "go to marker target", `event.phase == "up"`, "upOutside",
 	} {

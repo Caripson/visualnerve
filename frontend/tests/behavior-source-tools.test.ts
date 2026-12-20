@@ -359,16 +359,43 @@ on spriteActivated
     expect(lines[7]).toContainEqual({ kind: 'event', text: 'exitFrame' });
   });
 
+  it('completes decimal tempo reads and only shows steps in supported Score handlers', () => {
+    const body = 'parameter increment as number\non frameEntered\n  ';
+    const choices = (command: string) => suggestions(body + command, 4);
+    expect(choices('step score ')).toEqual(['forward', 'backward']);
+    expect(choices('resume ')).toEqual(['score']);
+    expect(choices('hold ')).toEqual(['score']);
+    expect(suggestions('on exitFrame\n  step ', 4)).toEqual([]);
+    expect(choices('puppetTempo ')).toEqual(
+      expect.arrayContaining(['0', '7.5', '30', 'frameTempo()', 'the frameTempo']),
+    );
+    expect(choices('puppetTempo ')).not.toContain('0.5');
+    expect(choices('puppetTempo the ')).toEqual(['frameTempo']);
+    expect(choices('puppetTempo the frameTempo + ')).toContain('increment');
+    expect(choices('local fps as decimal = fra')).toContain('frameTempo()');
+    const lines = highlightBehaviorSource(
+      body + 'puppetTempo the frameTempo\n  resume score\nend',
+      4,
+    );
+    for (const text of ['puppetTempo', 'the', 'frameTempo'])
+      expect(lines[2]).toContainEqual({ kind: 'keyword', text });
+    expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'resume' });
+  });
+
   it('offers play marker within blocks, play done at exits and only required text marker parameters', () => {
     const source = `parameter destination as text
 parameter play as text = "ready"
 on frameEntered
   `;
-    expect(suggestions(source + 'play ', 4)).toEqual(['marker', 'done']);
+    expect(suggestions(source + 'play ', 4)).toEqual(['score', 'marker', 'done']);
     expect(suggestions(source + 'play marker ', 4)).toEqual(['destination']);
-    expect(suggestions(source + 'repeat 1\n    play ', 4)).toEqual(['marker']);
-    expect(suggestions(source + 'play marker destination\n  play ', 4)).toEqual(['marker', 'done']);
-    expect(suggestions('on spriteEntered\n  play ', 4)).toEqual([]);
+    expect(suggestions(source + 'repeat 1\n    play ', 4)).toEqual(['score', 'marker']);
+    expect(suggestions(source + 'play marker destination\n  play ', 4)).toEqual([
+      'score',
+      'marker',
+      'done',
+    ]);
+    expect(suggestions('on spriteEntered\n  play ', 4)).toEqual(['score']);
     expect(suggestions('on spriteActivated\n  pla', 4)).toEqual(
       expect.arrayContaining(['play marker', 'play done']),
     );
@@ -377,11 +404,11 @@ on frameEntered
       cursor + '\n  else\n    repeat 1\n      signal score play\n    end repeat\n  end if\n';
     const options = (tail: string) =>
       behaviorCompletions(sibling + tail, 4, cursor.length).map(({ label }) => label);
-    expect(options('end')).toEqual(['marker', 'done']);
-    expect(options('  signal score play\nend')).toEqual(['marker']);
+    expect(options('end')).toEqual(['score', 'marker', 'done']);
+    expect(options('  signal score play\nend')).toEqual(['score', 'marker']);
     expect(suggestions(source + 'play done\n  ', 4)).toEqual(['end']);
     expect(suggestions(cursor + 'done\n  ', 4)).toEqual(['end if', 'else']);
-    expect(suggestions(cursor + 'done\n  else\n    play ', 4)).toEqual(['marker', 'done']);
+    expect(suggestions(cursor + 'done\n  else\n    play ', 4)).toEqual(['score', 'marker', 'done']);
     expect(suggestions(cursor + 'done\n  else\n    signal score play\n  end if\n  ', 4)).toEqual([
       'end',
     ]);

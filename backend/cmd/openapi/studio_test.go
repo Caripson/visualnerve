@@ -568,6 +568,36 @@ func TestStudioPlayContinuationContract(t *testing.T) {
 	}
 }
 
+func TestStudioScriptTransportContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(schema any) object { return schema.(object)["properties"].(object) }
+	effects := studioTrialEffectsByKind(schemas)
+	for _, action := range []string{"holdScore", "playScore", "stepScoreForward", "stepScoreBackward"} {
+		if !reflect.DeepEqual(effects[action]["required"], []any{"kind", "line", "column"}) {
+			t.Errorf("Unexpected operands for %s", action)
+		}
+	}
+	score := schemas["StudioScoreState"].(object)
+	if properties(schemas["StudioAuthoringCapabilities"])["studioScoreTransport"].(object)["type"] != "boolean" ||
+		slices.Contains(score["required"].([]any), "scriptTempoFps") || properties(score)["scriptTempoFps"].(object)["minimum"] != float64(1) {
+		t.Error("Missing optional script tempo and capability")
+	}
+	trace := properties(schemas["StudioScoreTraceRow"])
+	if !slices.Contains(trace["kind"].(object)["enum"].([]any), any("tempo")) ||
+		!reflect.DeepEqual(effects["puppetTempo"]["required"], []any{"kind", "line", "column", "fps"}) ||
+		!reflect.DeepEqual(trace["fps"], properties(effects["puppetTempo"])["fps"]) {
+		t.Error("A tempo trace and a proposed tempo change must share the same fps contract")
+	}
+	for _, fields := range []object{properties(schemas["StudioBehaviorTrialInput"]), properties(schemas["StudioBehaviorTrialSuccess"]), properties(properties(schemas["StudioBehaviorRunProjection"])["trace"].(object)["items"])} {
+		for _, name := range []string{"frameTempo", "authoredFrameTempo"} {
+			tempo := fields[name].(object)
+			if tempo["minimum"] != float64(1) || tempo["maximum"] != float64(3000) {
+				t.Error("Invalid tempo sample", name, tempo)
+			}
+		}
+	}
+}
+
 func TestStudioScoreTransportContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(schema any) object { return schema.(object)["properties"].(object) }

@@ -54,12 +54,12 @@ on timer
 end`,
 };
 
-function capture(through = 6) {
+function capture(through = 6, opening = movie) {
   const project = emptyStudioProject();
   project.scenes = [{ id: 'opening', name: 'Opening', frameCount: 60 }];
   project.movieBehaviors = [{ id: 'owner', definitionId: movie.id, enabled: true, parameters: {} }];
   const options = { durationSeconds: 1, seed: 1, runId: crypto.randomUUID() };
-  const behaviorSources = [movie, clock];
+  const behaviorSources = [opening, clock];
   const model = createEmptySimulationModel();
   const run = new StudioWorkerRun({ project, model, behaviorSources, options });
   run.play();
@@ -321,4 +321,62 @@ it('rejects unknown, duplicate, oversized and accessor-based timer observations 
       evaluate([{ ...timer, instance: 'left', handler: 'pulse', [String(field)]: value }]),
     ).toMatchObject({ ok: false, path: `timers.0.${field}` });
   }
+});
+
+it('captures the live and saved tempo before a timer callback and can vary either in isolation', () => {
+  const script = {
+    ...movie,
+    source: `on startMovie
+  puppetTempo 12
+  hold score
+  start timer "tick" after 2 ms
+end
+on timer
+  puppetTempo the frameTempo + 6
+  puppetTempo 0
+  puppetTempo frameTempo() + 1
+end`,
+  };
+  const { view, trace, state } = capture(6, script);
+  const event = trace.find((row) => row.event.kind === 'timer')!;
+  expect(event).toMatchObject({ frameTempo: 12, authoredFrameTempo: 30 });
+  expect(state.score.scriptTempoFps).toBe(31);
+  const seed = studioBehaviorTraceTrialSeed(event, script, 1, {});
+  expect(evaluateStudioBehaviorTrial(seed)).toMatchObject({
+    ok: true,
+    frameTempo: 12,
+    authoredFrameTempo: 30,
+    effects: [{ fps: 18 }, { fps: 0 }, { fps: 31 }],
+  });
+  for (const path of ['frameTempo', 'authoredFrameTempo']) {
+    for (const value of [0, 0.5, -1, 3001, NaN, Infinity, '12', null]) {
+      expect(evaluateStudioBehaviorTrial({ ...seed, [path]: value })).toMatchObject({
+        ok: false,
+        path,
+      });
+    }
+  }
+  render(
+    <StudioBehaviorDiagnostics
+      open
+      definitions={[script, clock]}
+      run={view}
+      project={view.project}
+      onOpenTarget={vi.fn()}
+    />,
+  );
+  const row = screen.getAllByText(/Tempo at handler entry · 12 fps/)[0].closest('li')!;
+  fireEvent.click(within(row).getByRole('button', { name: 'Use event in trial' }));
+  const live = screen.getByLabelText('Live tempo at handler entry (fps)');
+  const authored = screen.getByLabelText('Saved Score tempo (fps)');
+  expect(live).toHaveValue(12);
+  expect(authored).toHaveValue(30);
+  fireEvent.change(live, { target: { value: '17.5' } });
+  fireEvent.change(authored, { target: { value: '60' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Run isolated trial' }));
+  const result = screen.getByRole('region', { name: 'Trial result' });
+  expect(result).toHaveTextContent('"fps": 23.5');
+  expect(result).toHaveTextContent('"fps": 61');
+  expect(event).toMatchObject({ frameTempo: 12, authoredFrameTempo: 30 });
+  expect(state.score.scriptTempoFps).toBe(31);
 });

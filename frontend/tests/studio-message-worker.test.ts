@@ -723,3 +723,32 @@ end`,
   expect(messageTrace(run)).toHaveLength(frame * BEHAVIOR_LIMITS.messagesPerTime);
   expect(run.replayProjection().spriteMessages).toEqual([]);
 });
+
+it('preserves the message chain when a sprite steps back and forth through frame scripts', () => {
+  const config = capture(
+    send,
+    `on spriteMessage
+  if event.frame == 0 then
+    step score forward
+  else
+    step score backward
+  end if
+end`,
+  );
+  config.project.frameBehaviors!.push({
+    ...config.project.frameBehaviors![0],
+    id: 'other',
+    frame: 1,
+  });
+  const run = new StudioWorkerRun(config);
+  run.play();
+  run.input({ kind: 'hold' });
+  run.advance(100);
+  expect(run.state()).toMatchObject({
+    status: 'paused',
+    tick: BEHAVIOR_LIMITS.messageDepth / 2,
+    score: { held: true },
+    behaviorFault: { event: { kind: 'frameEntered' }, line: 3 },
+  });
+  expect(run.state().behaviorFault?.message).toContain('chain is too deep');
+});

@@ -14,6 +14,8 @@ import type { Scene, ScoreChannel, ScoreSpan } from './document';
 import {
   indexStudioTempoPoints,
   studioScoreFrameTicks,
+  studioScoreTicksPerSecond,
+  studioTempoPointAt,
   studioTempoRateAt,
   studioTempoRates,
   type StudioTempoPoint,
@@ -98,11 +100,28 @@ export type StudioScoreNavigation =
   | StudioScoreGoto
   | ({ kind: 'frame' | 'marker-loop' } & StudioScorePosition)
   | { kind: 'play'; markerId: string; resumeAt: SequenceReturn }
-  | { kind: 'return' };
+  | { kind: 'return' }
+  | { kind: 'step-forward' }
+  | { kind: 'step-backward' };
+export type StudioScoreScriptControl =
+  | { kind: 'hold' }
+  | { kind: 'resume' }
+  | { kind: 'tempo'; fps: number };
+export type StudioScoreScriptAction = StudioScoreNavigation | StudioScoreScriptControl;
+export function isScoreNavigation(
+  effect: StudioBehaviorScoreIntent,
+): effect is StudioScoreNavigation {
+  return (
+    effect.kind !== 'signal' &&
+    effect.kind !== 'tempo' &&
+    effect.kind !== 'hold' &&
+    effect.kind !== 'resume'
+  );
+}
 export type StudioScoreBehaviorEffect =
   | StudioPhysicsContactSignal
   | StudioSpriteMessageSignal
-  | StudioScoreNavigation;
+  | (StudioScoreScriptAction & { depth?: number; cause?: StudioPhysicsContactCause });
 
 export type StudioScoreIntent =
   | { kind: 'hold' }
@@ -161,6 +180,8 @@ export interface StudioScoreSnapshot extends StudioScoreProjection {
   loopRange?: StudioScoreLoopRange;
   nextBoundaryTick?: number;
   sequenceDepth?: number;
+  /** Present while a VNS 4 script overrides the saved Score tempo. */
+  scriptTempoFps?: number;
   fault?: StudioScoreFault;
 }
 
@@ -178,6 +199,7 @@ type TraceDetail =
   | { kind: 'cue'; cueId: string; action: StudioScoreCue['action'] }
   | { kind: 'signal'; signal: string; outcome: 'matched' | 'ignored'; cueId?: string }
   | { kind: 'control'; control: 'hold' | 'resume' }
+  | { kind: 'tempo'; fps: number }
   | {
       kind: 'spriteActivation';
       spriteId: string;
@@ -203,6 +225,9 @@ export interface StudioScoreStep {
 /** Extra dispatch context stays out of the retained Score trace. */
 export type StudioScoreArrival = Extract<StudioScoreTraceRow, { kind: 'arrival' }> & {
   previousPosition?: StudioScorePosition;
+  previousTempo?: { frameTempo: number; authoredFrameTempo: number };
+  canStepForward?: boolean;
+  canStepBackward?: boolean;
   activeSpanIds: readonly string[];
   authored?: StudioScoreProjection;
   continuation?: StudioSequenceContinuation;
@@ -219,7 +244,7 @@ type ArrivalHandler = (
   arrival: StudioScoreArrival,
   depth: number,
   contactCause?: StudioPhysicsContactCause,
-) => { signals: (string | StudioScoreNavigation)[]; fault?: StudioBehaviorFault };
+) => { signals: (string | StudioScoreScriptAction)[]; fault?: StudioBehaviorFault };
 type ActivationHandler = (
   intent: StudioSpriteActivationIntent,
   snapshot: StudioScoreSnapshot,
@@ -239,7 +264,7 @@ type CueJump = {
 };
 type BehaviorJump = {
   kind: 'behavior-jump';
-  action: StudioScoreNavigation;
+  action: StudioScoreScriptAction;
   depth: number;
   behaviorCause?: ScoreBehaviorCause;
 };
@@ -254,7 +279,6 @@ type BehaviorSignal = {
 type FrameNavigation = Pick<StudioBehaviorRuntime, 'canNavigateOnExit' | 'exitForAdvance'>;
 
 interface Boundary {
-  exitSignals?: string[];
   work: (StudioScoreBoundaryIntent | CueJump | BehaviorSignal | BehaviorJump)[];
   events: StudioScoreTraceRow[];
   cueHops: number;
@@ -284,6 +308,11 @@ export class StudioScoreRuntime {
   private sequence = 0;
   private arrivalOrdinal = 0;
   private held: boolean;
+  private scriptTempoFps?: number;
+  // Rounding error at the end of the pending interval, in logical ticks.
+  private tempoRemainder = 0;
+  // A scripted hold can separate the outgoing frame and its destination by many ticks.
+  private pendingExit?: { signals: string[]; depth: number; behaviorCause?: ScoreBehaviorCause };
   private loopRange?: StudioScoreLoopRange;
   private automaticTick: number | undefined;
   private automaticBehaviorCause: { cause: ScoreBehaviorCause; depth: number } | undefined;
@@ -389,6 +418,32 @@ export class StudioScoreRuntime {
     this.automaticBehaviorCause = undefined;
   }
 
+  replayPendingExit() {
+    return this.pendingExit && structuredClone(this.pendingExit);
+  }
+
+  clearPendingPlayback() {
+    this.pendingExit = undefined;
+    this.clearPendingAutomaticBehaviorCause();
+  }
+
+  private get authoredFrameTempo() {
+    const { sceneId, frame } = this.projection.position;
+    return (
+      (studioScoreTicksPerSecond / studioScoreFrameTicks) *
+      studioTempoRateAt(this.tempoPoints.get(sceneId), frame)
+    );
+  }
+
+  get tempo() {
+    const authoredFrameTempo = this.authoredFrameTempo;
+    return { frameTempo: this.scriptTempoFps ?? authoredFrameTempo, authoredFrameTempo };
+  }
+
+  get replayTempoRemainder() {
+    return this.tempoRemainder;
+  }
+
   private liveProjection() {
     return this.puppets?.project(this.projection) ?? this.projection;
   }
@@ -401,6 +456,7 @@ export class StudioScoreRuntime {
       arrivalOrdinal: this.arrivalOrdinal,
       started: this.started,
       held: this.held,
+      ...(this.scriptTempoFps !== undefined && { scriptTempoFps: this.scriptTempoFps }),
       waits: structuredClone(this.liveWaits),
       ...(this.returns.length && { sequenceDepth: this.returns.length }),
       ...(this.loopRange && { loopRange: { ...this.loopRange } }),
@@ -429,6 +485,9 @@ export class StudioScoreRuntime {
     this.log = new BoundedRing(studioScoreLimits.traceRows);
     this.liveWaits = [];
     this.returns.length = 0;
+    this.pendingExit = undefined;
+    this.scriptTempoFps = undefined;
+    this.tempoRemainder = 0;
     this.tick = 0;
     this.openingTick = 0;
     this.sequence = 0;
@@ -460,7 +519,15 @@ export class StudioScoreRuntime {
       work: [
         ...intents,
         ...behaviorEffects.map((signal): BehaviorSignal | BehaviorJump => {
-          if ('kind' in signal) return { kind: 'behavior-jump', action: signal, depth: 1 };
+          if ('kind' in signal)
+            return {
+              kind: 'behavior-jump',
+              action: signal,
+              depth: signal.depth ?? 1,
+              ...(signal.depth !== undefined && {
+                behaviorCause: { contact: signal.cause, fromMessage: true },
+              }),
+            };
           const fromMessage = 'depth' in signal;
           return {
             kind: 'behavior-signal',
@@ -563,7 +630,24 @@ export class StudioScoreRuntime {
     return { sceneId, frame: firstFrame };
   }
 
-  private schedule(boundary: Boundary) {
+  private setTempo(boundary: Boundary, fps: number) {
+    const override = fps || undefined;
+    if (override === this.scriptTempoFps) return;
+    const previous = this.scriptTempoFps ?? this.authoredFrameTempo;
+    this.scriptTempoFps = override;
+    this.record(boundary, { kind: 'tempo', fps });
+    const next = this.automaticTick;
+    this.tempoRemainder = 0;
+    // Keep progress within this frame. A change at the due tick cannot
+    // postpone an exit, and a change during Hold or a wait cannot start playback.
+    if (next !== undefined && next > this.tick)
+      this.schedule(
+        boundary,
+        Math.min(1, ((next - this.tick) * previous) / studioScoreTicksPerSecond),
+      );
+  }
+
+  private schedule(boundary: Boundary, remaining = 1) {
     const { sceneId, frame } = this.projection.position;
     this.automaticTick = undefined;
     if (
@@ -575,14 +659,38 @@ export class StudioScoreRuntime {
         !this.frameNavigation?.canNavigateOnExit(this.projection.position))
     )
       return;
-    const rate = studioTempoRateAt(this.tempoPoints.get(sceneId), frame);
-    const nextTick = this.tick + studioScoreFrameTicks / rate;
+    const fps = this.scriptTempoFps ?? this.authoredFrameTempo;
+    const exact = (remaining * studioScoreTicksPerSecond) / fps + this.tempoRemainder;
+    const ticks = Math.max(1, Math.round(exact));
+    this.tempoRemainder = Math.max(-0.5, exact - ticks);
+    const nextTick = this.tick + ticks;
     if (Number.isSafeInteger(nextTick)) this.automaticTick = nextTick;
     else
       this.fail(boundary, {
         code: 'tick-overflow',
         message: 'Score reached the logical tick limit.',
       });
+  }
+
+  private runExit(
+    boundary: Boundary,
+    depth: number,
+    behaviorCause: ScoreBehaviorCause | undefined,
+    explicit: boolean,
+  ) {
+    const exit = this.frameNavigation!.exitForAdvance(
+      this.tick,
+      depth,
+      behaviorCause?.contact,
+      explicit,
+    );
+    if (exit.fault) {
+      this.failBehavior(boundary, exit.fault);
+      return;
+    }
+    for (const control of exit.controls) this.scriptAction(boundary, control, depth, behaviorCause);
+    if (exit.signals.length) this.pendingExit = { signals: exit.signals, depth, behaviorCause };
+    return exit.navigation;
   }
 
   private arrive(
@@ -594,7 +702,14 @@ export class StudioScoreRuntime {
     continuation?: StudioSequenceContinuation,
   ) {
     this.clearPendingAutomaticBehaviorCause();
+    // An explicit choice fixes the destination, but any outgoing tempo
+    // change still precedes that destination's saved tempo point.
+    if (this.started && this.frameNavigation?.canNavigateOnExit(this.projection.position)) {
+      this.runExit(boundary, depth, behaviorCause, true);
+      if (this.fault) return;
+    }
     const previous = this.arrivalOrdinal > 0 ? this.liveProjection() : undefined;
+    const previousTempo = previous && this.frameNavigation ? this.tempo : undefined;
     const previousSpans = previous?.activeSpanIds ?? [];
     // Authored cue/marker jumps take precedence over a local playback selection.
     const loop = this.loopRange;
@@ -605,6 +720,17 @@ export class StudioScoreRuntime {
         position.frame >= loop.endFrame)
     )
       this.loopRange = undefined;
+    // A real visit to a tempo point restores the saved lane before entry
+    // handlers run. A script on this frame may take control again.
+    if (
+      this.scriptTempoFps !== undefined &&
+      studioTempoPointAt(this.tempoPoints.get(position.sceneId), position.frame)?.frame ===
+        position.frame
+    ) {
+      this.scriptTempoFps = undefined;
+      this.tempoRemainder = 0;
+    }
+    if (this.automaticTick !== this.tick) this.tempoRemainder = 0;
     this.projection = this.project(position);
     this.arrivalOrdinal++;
     this.liveWaits = [];
@@ -620,7 +746,16 @@ export class StudioScoreRuntime {
     const effects = this.onArrival?.(
       {
         ...arrival,
-        ...(continuation && { continuation, hasCaller: this.returns.length > 0 }),
+        ...(continuation && {
+          continuation,
+          hasCaller: this.returns.length > 0,
+          canStepForward:
+            !!this.loopRange ||
+            position.frame + 1 < this.scenes.get(position.sceneId)! ||
+            this.returns.length > 0,
+          canStepBackward: !!this.loopRange || position.frame > 0,
+        }),
+        previousTempo,
         previousPosition: previous?.position,
         activeSpanIds: active,
         ...(this.puppets && { authored: this.projection }),
@@ -665,12 +800,19 @@ export class StudioScoreRuntime {
       }
     }
     // Deliver outgoing signals to the chosen visit, after its cues have opened waits.
-    const signals = effects?.signals ?? [];
-    if (boundary.exitSignals) {
-      signals.unshift(...boundary.exitSignals);
-      boundary.exitSignals = undefined;
+    if (this.pendingExit) {
+      for (const signal of this.pendingExit.signals) {
+        boundary.work.push({
+          kind: 'behavior-signal',
+          signal,
+          arrivalOrdinal: this.arrivalOrdinal,
+          depth: this.pendingExit.depth + 1,
+          behaviorCause: this.pendingExit.behaviorCause,
+        });
+      }
+      this.pendingExit = undefined;
     }
-    for (const effect of signals) {
+    for (const effect of effects?.signals ?? []) {
       const cause = { depth: depth + 1, behaviorCause };
       boundary.work.push(
         typeof effect === 'string'
@@ -689,7 +831,8 @@ export class StudioScoreRuntime {
   private advance(
     boundary: Boundary,
     via: 'automatic' | 'next' | 'step-forward' | 'step-backward',
-  ) {
+    script?: { depth: number; behaviorCause?: ScoreBehaviorCause },
+  ): void {
     const { sceneId, frame } = this.projection.position;
     const loop = this.loopRange;
     const adjacent = frame + (via === 'step-backward' ? -1 : 1);
@@ -700,19 +843,18 @@ export class StudioScoreRuntime {
           ? loop.endFrame - 1
           : adjacent;
     const cause = via === 'automatic' ? this.automaticBehaviorCause : undefined;
-    const depth = cause?.depth ?? 0;
-    const behaviorCause = cause && { ...cause.cause, automaticArrivalUsed: true as const };
+    const depth = script?.depth ?? cause?.depth ?? 0;
+    const behaviorCause =
+      script?.behaviorCause ?? (cause && { ...cause.cause, automaticArrivalUsed: true as const });
     if (via === 'automatic' && this.frameNavigation?.canNavigateOnExit(this.projection.position)) {
       // Consume this boundary even if the last frame's conditional jump falls through.
-      this.automaticTick = undefined;
       this.clearPendingAutomaticBehaviorCause();
-      const exit = this.frameNavigation.exitForAdvance(this.tick, depth, behaviorCause?.contact);
-      if (exit.fault) return this.failBehavior(boundary, exit.fault);
-      if (exit.signals.length) boundary.exitSignals = exit.signals;
-      if (exit.navigation) return this.scriptJump(boundary, exit.navigation, depth, behaviorCause);
+      const navigation = this.runExit(boundary, depth, behaviorCause, false);
+      if (this.fault || (this.held && !navigation)) return;
+      if (navigation) return this.scriptAction(boundary, navigation, depth, behaviorCause);
     }
     if (target === this.scenes.get(sceneId) && this.returns.length) {
-      this.scriptJump(boundary, { kind: 'return' }, depth, behaviorCause);
+      this.scriptAction(boundary, { kind: 'return' }, depth, behaviorCause);
     } else if (target >= 0 && target < this.scenes.get(sceneId)!) {
       this.arrive(
         boundary,
@@ -721,25 +863,32 @@ export class StudioScoreRuntime {
         depth,
         behaviorCause,
       );
+    } else if (via === 'automatic') {
+      this.automaticTick = undefined;
+      this.tempoRemainder = 0;
     }
   }
 
-  private scriptJump(
+  private scriptAction(
     boundary: Boundary,
-    action: StudioScoreNavigation,
+    action: StudioScoreScriptAction,
     depth = 1,
     behaviorCause?: ScoreBehaviorCause,
-  ) {
+  ): void {
+    if (action.kind === 'hold' || action.kind === 'resume') return this.apply(boundary, action);
+    if (action.kind === 'tempo') return this.setTempo(boundary, action.fps);
     if (action.kind === 'return' && !this.returns.length) return;
     if (boundary.cueHops >= studioScoreLimits.cueHopsPerTick) {
       this.fail(boundary, {
         code: 'cue-hop-limit',
-        message: `Score exceeded ${studioScoreLimits.cueHopsPerTick} marker jumps at tick ${this.tick}.`,
+        message: `Score exceeded ${studioScoreLimits.cueHopsPerTick} script jumps at tick ${this.tick}.`,
         ...('markerId' in action && { markerId: action.markerId }),
       });
       return;
     }
     boundary.cueHops++;
+    if (action.kind === 'step-forward' || action.kind === 'step-backward')
+      return this.advance(boundary, action.kind, { depth, behaviorCause });
     if (action.kind === 'return') {
       const { sceneId, frame, continuation } = this.returns.pop()!;
       this.arrive(
@@ -828,6 +977,7 @@ export class StudioScoreRuntime {
         const held = intent.kind === 'hold';
         if (held !== this.held) {
           this.held = held;
+          this.tempoRemainder = 0;
           this.record(boundary, { kind: 'control', control: intent.kind });
           this.schedule(boundary);
         }
@@ -883,14 +1033,14 @@ export class StudioScoreRuntime {
               arrivalOrdinal: this.arrivalOrdinal,
             });
           } else {
-            this.scriptJump(boundary, effect);
+            this.scriptAction(boundary, effect);
           }
           if (this.fault) break;
         }
         break;
       }
       case 'behavior-jump':
-        this.scriptJump(boundary, intent.action, intent.depth, intent.behaviorCause);
+        this.scriptAction(boundary, intent.action, intent.depth, intent.behaviorCause);
         break;
       case 'cue-jump':
         this.jump(

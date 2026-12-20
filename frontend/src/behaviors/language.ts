@@ -724,6 +724,12 @@ export type StudioVectorOperation =
       index: number;
     };
 
+type ScoreTransport =
+  | { kind: 'holdScore' }
+  | { kind: 'playScore' }
+  | { kind: 'stepScoreForward' }
+  | { kind: 'stepScoreBackward' };
+
 export type BehaviorStudioAction = BehaviorLocation &
   (
     | StudioTimerAction
@@ -760,6 +766,8 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'physics'; command: StudioPhysicsCommand }
     | { kind: 'setExploreControl'; controlId: string; value: boolean | number }
     | { kind: 'signalScore'; signal: string }
+    | { kind: 'puppetTempo'; fps: number }
+    | ScoreTransport
     | {
         kind: 'spriteSend';
         name: string;
@@ -821,6 +829,9 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   onReadEditShortCutsEnabled?: () => void;
   itemDelimiter?: string;
   onReadItemDelimiter?: () => void;
+  frameTempo?: number;
+  authoredFrameTempo?: number;
+  onFrameTempoRead?: () => void;
   onReadField?: (spriteId: string) => void;
   onReadFieldFocus?: () => void;
   allocateNodeId?: () => string;
@@ -1019,6 +1030,8 @@ type Statement = BehaviorLocation &
     | { kind: 'physicsMembership'; command: 'add' | 'remove'; bodyId: Expression }
     | { kind: 'setExploreControl'; control: Expression; value: Expression }
     | { kind: 'signalScore'; name: Expression }
+    | { kind: 'puppetTempo'; fps: Expression }
+    | ScoreTransport
     | { kind: 'gotoScoreMarker'; target: StudioBindingTarget }
     | { kind: 'gotoScoreFrame'; frame: Expression }
     | { kind: 'loopScoreMarker' }
@@ -1131,6 +1144,7 @@ export interface BehaviorProgram {
   readonly usesBitmaps?: true;
   readonly usesVectors?: true;
   readonly usesTimers?: true;
+  readonly usesFrameTempo?: true;
   readonly usesInputState?: true;
   readonly usesPointer?: true;
   readonly usesKeyActivity?: true;
@@ -1531,6 +1545,19 @@ function scoreFrame(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, Number.MAX_SAFE_INTEGER, where, 'Score frame');
 }
 
+function scoreTempo(value: BehaviorValue, where: BehaviorLocation, allowRelease = false) {
+  if (allowRelease && value === 0) return 0;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 3000)
+    fail(
+      'limit',
+      where,
+      allowRelease
+        ? 'Use 1 to 3000 frames per second, or 0 to restore the authored tempo.'
+        : 'The Score tempo must be between 1 and 3000 frames per second.',
+    );
+  return value;
+}
+
 function spriteLayer(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, STUDIO_PLACEMENT_LIMIT, where, 'Sprite layer', 1);
 }
@@ -1664,6 +1691,8 @@ class Parser {
   private usesBitmaps = false;
   private usesVectors = false;
   private usesTimers = false;
+  private usesFrameTempo = false;
+  private parsingTempo = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
   private readonly textPointReaders = new Set<StateReader>();
@@ -1843,6 +1872,9 @@ class Parser {
       ...(this.usesVectors && { usesVectors: true as const }),
       ...((this.usesTimers || imports.some(({ program }) => program.usesTimers)) && {
         usesTimers: true as const,
+      }),
+      ...((this.usesFrameTempo || imports.some(({ program }) => program.usesFrameTempo)) && {
+        usesFrameTempo: true as const,
       }),
       parameters: [...this.parameters.values()],
       contexts,
@@ -2602,6 +2634,19 @@ class Parser {
         line.finish();
         return { ...where, kind: 'setSpriteConstraint' };
       }
+      case 'puppetTempo': {
+        if (!this.studio) break;
+        const args = this.actionArguments('puppetTempo', event, start);
+        this.parsingTempo = true;
+        const fps = this.parseExpression(line, event, args.fps, 'decimal');
+        this.parsingTempo = false;
+        if (fps.kind === 'literal') scoreTempo(fps.value, fps, true);
+        line.finish();
+        return { ...where, kind: 'puppetTempo', fps };
+      }
+      case 'step':
+      case 'hold':
+      case 'resume':
       case 'go':
       case 'play':
         if (this.studio) return this.parseScoreNavigation(line, start, event);
@@ -2671,7 +2716,7 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go, play, apply, add, delete or remove.',
+          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go, play, hold, resume, step, puppetTempo, apply, add, delete or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
@@ -2685,6 +2730,27 @@ class Parser {
   ): Statement {
     const where = location(start);
     const play = start.text === 'play';
+    if (
+      start.text === 'hold' ||
+      start.text === 'resume' ||
+      (play && line.peek().text === 'score')
+    ) {
+      const kind = start.text === 'hold' ? 'holdScore' : 'playScore';
+      this.actionArguments(kind, event, start);
+      line.expect('score');
+      line.finish();
+      return { ...where, kind };
+    }
+    if (start.text === 'step') {
+      line.expect('score');
+      const direction = line.take();
+      if (direction.text !== 'forward' && direction.text !== 'backward')
+        fail('syntax', direction, 'Expected forward or backward after step score.');
+      const kind = direction.text === 'forward' ? 'stepScoreForward' : 'stepScoreBackward';
+      this.actionArguments(kind, event, start);
+      line.finish();
+      return { ...where, kind };
+    }
     if (play && line.accept('done')) {
       this.actionArguments('playDone', event, start);
       line.finish();
@@ -2723,7 +2789,7 @@ class Parser {
         'syntax',
         line.peek(),
         play
-          ? 'Expected marker or done after play.'
+          ? 'Expected score, marker or done after play.'
           : 'Expected marker, frame or the frame after go to.',
       );
     const operand = this.parseExpression(line, event, args.target);
@@ -3673,15 +3739,18 @@ class Parser {
     return conditions;
   }
 
+  private hasVariable(name: string) {
+    return (
+      this.locals.has(name) ||
+      (!this.currentFunction && this.parameters.has(name)) ||
+      ((!this.currentFunction || this.scriptKind === 'parent') &&
+        (this.properties.has(name) || this.globals.has(name)))
+    );
+  }
+
   private prefixNot(line: SourceLine): boolean {
     // Older Studio movies may have a variable or a function named not.
-    if (line.peek().text !== 'not' || this.locals.has('not')) return false;
-    if (!this.currentFunction && this.parameters.has('not')) return false;
-    if (
-      (!this.currentFunction || this.scriptKind === 'parent') &&
-      (this.properties.has('not') || this.globals.has('not'))
-    )
-      return false;
+    if (line.peek().text !== 'not' || this.hasVariable('not')) return false;
     if (line.peek(1).text === '(' && (this.functions.has('not') || findMethod(this.base, 'not')))
       return false;
     return true;
@@ -3790,10 +3859,19 @@ class Parser {
         operations.push({ operator, operand });
         continue;
       }
-      if ((type !== 'number' && type !== 'decimal') || type !== operand.type)
-        fail('type', token, 'Arithmetic requires matching numeric types.');
-      if (operator === '+' && type !== 'number')
-        fail('type', first, 'Addition requires number values.');
+      // Fractional frame rates can be adjusted by whole frame increments.
+      if (
+        this.parsingTempo &&
+        (type === 'number' || type === 'decimal') &&
+        (operand.type === 'number' || operand.type === 'decimal')
+      ) {
+        if (operand.type === 'decimal') type = 'decimal';
+      } else {
+        if ((type !== 'number' && type !== 'decimal') || type !== operand.type)
+          fail('type', token, 'Arithmetic requires matching numeric types.');
+        if (operator === '+' && type !== 'number')
+          fail('type', first, 'Addition requires number values.');
+      }
       if (operator === '/') type = 'decimal';
       operations.push({ operator, operand });
     }
@@ -3831,6 +3909,20 @@ class Parser {
     const token = line.peek();
     if (depth > STUDIO_FUNCTION_LIMITS.expressionDepth)
       fail('limit', token, 'Expressions are nested too deeply.');
+    // A coordinate pair may already use variables named "the" and "frameTempo".
+    if (token.text === 'the' && line.peek(1).text === 'frameTempo' && !this.hasVariable('the')) {
+      line.take();
+      line.take();
+      this.usesFrameTempo = true;
+      return {
+        ...location(token),
+        kind: 'call',
+        builtin: true,
+        name: 'frameTempo',
+        type: 'decimal',
+        args: [],
+      };
+    }
     if (line.accept('(')) {
       const value = this.parseStudioExpression(line, event, depth + 1, expected);
       line.expect(')');
@@ -3897,6 +3989,17 @@ class Parser {
         signature.args.some((type, i) => type !== args[i].type)
       )
         fail('type', token, `Expected ${name}(${signature.args.join(', ')}).`);
+      if (name === 'frameTempo') {
+        this.usesFrameTempo = true;
+        return {
+          ...location(token),
+          kind: 'call',
+          builtin: true,
+          type: signature.result,
+          name,
+          args,
+        };
+      }
       if (name === 'itemDelimiter' || name === 'mouseItem' || name === 'editShortCutsEnabled') {
         if (name === 'editShortCutsEnabled') this.editShortCutsReaders.add(caller);
         else this.itemDelimiterReaders.add(caller);
@@ -4807,6 +4910,8 @@ export function runBehavior(
       error: { ...location(handler), code: 'type', message: delimiterError },
     };
   let readItemDelimiter = false;
+  let frameTempo = options.frameTempo ?? 30;
+  let readFrameTempo = false;
   function currentDelimiter() {
     if (!readItemDelimiter) {
       readItemDelimiter = true;
@@ -5320,6 +5425,13 @@ export function runBehavior(
       return editShortCutsEnabled;
     }
     if (expression.builtin && expression.name === 'itemDelimiter') return currentDelimiter();
+    if (expression.builtin && expression.name === 'frameTempo') {
+      if (!readFrameTempo) {
+        readFrameTempo = true;
+        options.onFrameTempoRead?.();
+      }
+      return scoreTempo(frameTempo, expression);
+    }
     if (expression.builtin && expression.name === 'mouseItem')
       return fieldUnderPointer(expression, 'mouseItem', false)?.item ?? 0;
     if (expression.input) {
@@ -5448,6 +5560,7 @@ export function runBehavior(
         }
         if ((operator === '/' || operator === '%') && n === 0)
           fail('type', operand, 'Cannot divide by zero.');
+        if (operand.type === 'decimal') integer = false;
         switch (operator) {
           case '+':
             total += n;
@@ -6073,6 +6186,18 @@ export function runBehavior(
             kind: 'signalScore',
             signal: signalName(read(statement.name), statement.name, 'A Score signal name'),
           });
+          break;
+        case 'puppetTempo': {
+          const fps = scoreTempo(read(statement.fps), statement.fps, true);
+          frameTempo = fps || (options.authoredFrameTempo ?? 30);
+          actions.push({ ...where, kind: statement.kind, fps });
+          break;
+        }
+        case 'holdScore':
+        case 'playScore':
+        case 'stepScoreForward':
+        case 'stepScoreBackward':
+          actions.push({ ...where, kind: statement.kind });
           break;
         case 'startTimer': {
           const name = signalName(read(statement.name), statement.name, 'A timer name');

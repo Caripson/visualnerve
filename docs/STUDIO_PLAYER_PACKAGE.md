@@ -192,7 +192,11 @@ An author can use `on timeOut` to react when the audience leaves Stage idle. Pre
 
 The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans, Cast members, frames, scenes and movies. Package preparation and loading check the source, scope, required parameters and known physics and Explore arguments of each retained attachment. A referenced body can start absent when its definition is retained. The Player checks event-dependent arguments during playback and reports the binding and source location if they cause a fault.
 
-The package includes the saved Tempo points in its retained scenes. The Tempo track determines when Score automatically advances. The selected run duration remains the shared horizon for the model and presentation.
+The package includes the saved Tempo points in its retained scenes. The Tempo track sets the default timing for automatic advances. The selected run duration remains the shared horizon for the model and presentation.
+
+Allow the reviewed [transport scripts](../hugo/content/help/visual-nerve-script.md#control-the-playhead-from-cast) in Player to try a different playback rate. **Script tempo** shows the live override in fps. The next visited tempo point, `puppetTempo 0` or Reset restores saved timing. Hold lets the audience use buttons to step frames. Pause suspends the entire run.
+
+The media clock follows the live tempo relative to 30 fps. Some browsers mute audio at extreme rates. If the browser rejects or clamps a requested speed, Player pauses continuous playback and seeks the medium to the current Score position. It retries playback on a supported rate change.
 
 The package also includes the referenced WAV audio and MP4/WebM video originals for retained clips and sprites. Their checksummed bytes are local to the package. At load the browser checks the originals and shows a compatibility error if it cannot decode them. Play, Pause and Reset use the same Score transport as Studio. If the browser blocks audio playback, select **Enable media playback**. Video uses its authored span volume, and each named audio track uses its own saved volume and frame range.
 

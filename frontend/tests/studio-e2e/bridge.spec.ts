@@ -582,6 +582,107 @@ end`;
   }
 });
 
+test('REST and MCP inspect Score playback and replay captured tempo reads', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  fixture.definition.source = `on spriteActivated
+  if event.frame == 0 then
+    puppetTempo 12
+    hold score
+    step score forward
+  else
+    puppetTempo the frameTempo + 10
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  project.tempoPoints = [{ id: randomUUID(), sceneId: fixture.sceneId, frame: 0, rate: 1.25 }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const { capabilities, baseVersion } = await mcp<StudioDocument>(path);
+    expect(capabilities.studioScoreTransport).toBe(true);
+    const { id } = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + id;
+    const controls = run + '/controls';
+    const trials = path + '/behavior-trials';
+    const position = { sceneId: fixture.sceneId, frame: 1 };
+    const activate = { kind: 'sprite-activate', spriteId: fixture.spriteId };
+    await rest(controls, 'POST', { kind: 'play' });
+    const first = await mcp<Run>(controls, 'POST', activate);
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.score)
+      .toMatchObject({
+        position,
+        held: true,
+        scriptTempoFps: 12,
+      });
+    const second = await rest<Run>(controls, 'POST', activate);
+    await expect
+      .poll(async () => (await mcp<Run>(run)).state?.score)
+      .toMatchObject({
+        position,
+        held: true,
+        scriptTempoFps: 22,
+      });
+    await mcp(controls, 'POST', { kind: 'pause' });
+    const { state, snapshotId } = await rest<Run>(run);
+    const { trace, behaviors, score } = state!;
+    expect(trace.filter((row) => row.kind === 'tempo')).toMatchObject([
+      { tick: first.acceptedActivationTick, fps: 12 },
+      { tick: second.acceptedActivationTick, fps: 22 },
+    ]);
+    expect(trace.filter((row) => row.kind === 'arrival').at(-1)).toMatchObject({
+      via: 'step-forward',
+      position,
+      tick: first.acceptedActivationTick,
+    });
+    const handled = (tick?: number) =>
+      behaviors!.trace.findIndex(
+        ({ event, outcome }) =>
+          event.kind === 'spriteActivated' && event.tick === tick && outcome === 'handled',
+      );
+    const initial = handled(first.acceptedActivationTick);
+    expect(initial).toBeGreaterThanOrEqual(0);
+    expect(behaviors!.trace[initial]).not.toHaveProperty('frameTempo');
+    const traceIndex = handled(second.acceptedActivationTick);
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    const captured = { frameTempo: 12, authoredFrameTempo: 37.5 };
+    expect(behaviors!.trace[traceIndex]).toMatchObject(captured);
+    const source = { kind: 'captured', runId: id, snapshotId, traceIndex };
+    const trial = await rest(trials, 'POST', { source });
+    expect(trial).toMatchObject({
+      result: { ok: true, ...captured, effects: [{ kind: 'puppetTempo', fps: 22, line: 7 }] },
+    });
+    expect(await mcp(trials, 'POST', { source })).toEqual(trial);
+    const after = await rest<Run>(run);
+    expect(after.snapshotId).toBe(snapshotId);
+    expect(after.state).toEqual(state);
+    const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.state?.trace).toEqual(trace);
+    expect(replay.state?.score).toEqual(score);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP navigate from a captured pointer release without a Score wait or native button', async ({
   page,
   playwright,

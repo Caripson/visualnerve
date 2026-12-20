@@ -119,6 +119,32 @@ it('uses moving Score intervals and only plays each media instance inside its ow
   expect(actual.videos.get('scheduled')).toMatchObject({ playing: false, timeSeconds: 0 });
 });
 
+it.each([1, 6, 12, 24, 3000])('projects audio and video on the live %i fps script clock', (fps) => {
+  const project = fixture();
+  const interval = 3000 / fps;
+  const remaining = Math.ceil(interval / 2);
+  const state = clock(7, 1500 - remaining, 1500);
+  state.score.scriptTempoFps = fps;
+  const position = state.score.position;
+  const live = projectStudioMedia(project, { position, state });
+  for (const clip of [live.audio[0], live.videos.get('scheduled')!]) {
+    expect(clip.playing).toBe(true);
+    expect(clip.playbackRate).toBeCloseTo(fps / 30);
+    expect(clip.timeSeconds).toBeCloseTo((3 - remaining / interval) / 30, 8);
+  }
+  const held = projectStudioMedia(project, {
+    position,
+    state: { ...state, score: { ...state.score, held: true } },
+  });
+  expect(held.audio[0]).toMatchObject({ playing: false, timeSeconds: 2 / 30 });
+  const preview = projectStudioMedia(project, { position, state, preview: true });
+  expect(preview.videos.get('scheduled')).toMatchObject({
+    playing: false,
+    playbackRate: 2,
+    timeSeconds: 2 / 30,
+  });
+});
+
 it('seeks to preview silently and bounds the terminal frame by its own tempo interval', () => {
   const project = fixture();
   project.spans[0].endFrame = 20;
@@ -147,6 +173,13 @@ it('seeks to preview silently and bounds the terminal frame by its own tempo int
   expect(live.audio[0].timeSeconds).toBeCloseTo(14.5 / 30);
   const terminal = projectStudioMedia(project, { position, state: { ...state, tick: 1600 } });
   expect(terminal.audio[0]).toMatchObject({ playing: false, timeSeconds: 15 / 30 });
+  const slower = { ...state, tick: 1625, score: { ...state.score, scriptTempoFps: 12 } };
+  const finalFrame = projectStudioMedia(project, { position, state: slower });
+  expect(finalFrame.audio[0]).toMatchObject({ playing: true, playbackRate: 0.4 });
+  expect(finalFrame.audio[0].timeSeconds).toBeCloseTo(14.5 / 30);
+  expect(
+    projectStudioMedia(project, { position, state: { ...slower, tick: 1750 } }).audio[0],
+  ).toMatchObject({ playing: false, timeSeconds: 15 / 30 });
   const preview = projectStudioMedia(project, { position, state, preview: true });
   expect(preview.audio).toHaveLength(0);
   expect(preview.videos.get('scheduled')).toMatchObject({

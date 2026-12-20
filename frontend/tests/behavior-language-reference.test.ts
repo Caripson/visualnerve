@@ -71,6 +71,8 @@ const exampleVersions = {
   'child-clock': 4,
   'pointer-release': 4,
   'turn-card': 4,
+  'opening-tempo': 4,
+  'transport-buttons': 4,
   'wait-for-click': 4,
   'start-animation': 4,
   'repeat-animation': 4,
@@ -127,7 +129,8 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
         ? 'module'
         : id === 'counter-id' || id === 'tracked-id' || id === 'bell-id'
           ? 'parent'
-          : id === 'movie-id' ||
+          : id === 'opening-tempo' ||
+              id === 'movie-id' ||
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
               id === 'switch-clock' ||
@@ -1141,6 +1144,23 @@ describe('published Visual Nerve Script reference', () => {
     expect(on('up', 'secondary')).toEqual([]);
     expect(on('upOutside')).toEqual([]);
     expect(on('cancel')).toEqual([]);
+  });
+
+  it('proposes all six controls from the stop-motion viewer', () => {
+    const start = defaultStudioBehaviorTrialEvent('movieStarted');
+    expect(execute('opening-tempo', {}, start).actions).toMatchObject([
+      { kind: 'puppetTempo', fps: 12 },
+      { kind: 'holdScore' },
+    ]);
+    const button = defaultStudioBehaviorTrialEvent('spriteActivated');
+    const press = (choice: string) =>
+      execute('transport-buttons', { choice }, button, { frameTempo: 12 }).actions;
+    expect(press('Play')).toMatchObject([{ kind: 'playScore' }]);
+    expect(press('Hold')).toMatchObject([{ kind: 'holdScore' }]);
+    expect(press('Back')).toMatchObject([{ kind: 'holdScore' }, { kind: 'stepScoreBackward' }]);
+    expect(press('Next')).toMatchObject([{ kind: 'holdScore' }, { kind: 'stepScoreForward' }]);
+    expect(press('Faster')).toMatchObject([{ kind: 'puppetTempo', fps: 18 }]);
+    expect(press('Score')).toMatchObject([{ kind: 'puppetTempo', fps: 0 }]);
   });
 
   it('repeats the title, opens the animation and loops from the last frame in the guide', () => {

@@ -103,6 +103,8 @@ function sourceActions(contract: SourceContract) {
   const frame = contract.actions.gotoScoreFrame;
   if (frame)
     for (const syntax of ['go the frame', 'go to the frame']) actions.push({ ...frame, syntax });
+  const play = contract.actions.playScore;
+  if (play) actions.push({ ...play, syntax: 'resume score' });
   return actions;
 }
 
@@ -202,12 +204,12 @@ function highlightTimer(tokens: BehaviorSourceToken[], commandWords: Set<Behavio
   if (tokens[index]?.text === 'persistent') commandWords.add(tokens[index]);
 }
 
-function hasNotVariable(scope: Scope) {
+function hasVariable(scope: Scope, name: string) {
   return (
-    scope.locals.has('not') ||
-    scope.blocks.some(({ locals }) => locals.has('not')) ||
-    (!scope.currentFunction && scope.parameters.has('not')) ||
-    ((!scope.currentFunction || scope.scriptKind === 'parent') && scope.properties.has('not'))
+    scope.locals.has(name) ||
+    scope.blocks.some(({ locals }) => locals.has(name)) ||
+    (!scope.currentFunction && scope.parameters.has(name)) ||
+    ((!scope.currentFunction || scope.scriptKind === 'parent') && scope.properties.has(name))
   );
 }
 
@@ -218,7 +220,7 @@ function logicalWords(tokens: BehaviorSourceToken[], scope: Scope) {
   const first = tokens[0]?.text;
   if (['function', 'parameter', 'property', 'global', 'use', 'instance', 'parent'].includes(first))
     return operators;
-  const shadowed = hasNotVariable(scope);
+  const shadowed = hasVariable(scope, 'not');
   // Outside calls and groups the expression begins after a command's
   // target. A sprite channel or a physics coordinate can be called or.
   let expression = first === 'if' || first === 'return';
@@ -266,7 +268,9 @@ export function highlightBehaviorSource(source: string, version: number) {
   const actions = sourceActions(contract);
   const studio = version === BEHAVIOR_STUDIO_VERSION;
   const logicalScope =
-    studio && /\b(?:not|or)\b/u.test(source) ? readScope([], contract, []) : undefined;
+    studio && /\b(?:not|or|the\s+frameTempo)\b/u.test(source)
+      ? readScope([], contract, [])
+      : undefined;
   let event: BehaviorLanguageEventKind | undefined;
   return source.split(behaviorLineBreak).map((line) => {
     const tokens = [...scanBehaviorLine(line, studio)];
@@ -279,6 +283,12 @@ export function highlightBehaviorSource(source: string, version: number) {
     const commandWords = logicalScope
       ? logicalWords(content, logicalScope)
       : new Set<BehaviorSourceToken>();
+    if (logicalScope && !hasVariable(logicalScope, 'the'))
+      for (const [index, token] of content.entries()) {
+        if (token.text !== 'the' || content[index + 1]?.text !== 'frameTempo') continue;
+        commandWords.add(token);
+        commandWords.add(content[index + 1]);
+      }
     if (logicalScope) readScope([line], contract, [], logicalScope);
     const typeWords = new Set<BehaviorSourceToken>();
     const functionNames = new Set<BehaviorSourceToken>();
@@ -1222,20 +1232,31 @@ function candidateList(
     ...scope.blocks.flatMap(({ locals }) => [...locals]),
   ]);
   const variables = new Map([...(fn ? [] : scope.parameters), ...assignable]);
+  const tempoAlias = studio && !variables.has('the');
+  if (tempoAlias) {
+    if (last === 'the' && first !== 'go') return [choice('frameTempo', 'Current Score tempo')];
+    // Treat the Director spelling as one decimal operand for argument matching.
+    for (let i = 1; i < tokens.length; i++) {
+      if (tokens[i - 1].text === 'the' && tokens[i].text === 'frameTempo')
+        tokens.splice(i - 1, 2, { ...tokens[i - 1], text: 'the frameTempo' });
+    }
+  }
   const eventFields = currentEvent?.fields ?? {};
   const fields = Object.entries(eventFields);
   const operandType = (token: BehaviorSourceToken): SourceType | undefined =>
     variables.get(token.text) ??
     (Object.hasOwn(eventFields, token.text) ? eventFields[token.text] : undefined) ??
-    (token.kind === 'number'
-      ? token.text.includes('.')
-        ? 'decimal'
-        : 'number'
-      : token.kind === 'string'
-        ? 'text'
-        : ['true', 'false'].includes(token.text)
-          ? 'boolean'
-          : undefined);
+    (token.text === 'the frameTempo'
+      ? 'decimal'
+      : token.kind === 'number'
+        ? token.text.includes('.')
+          ? 'decimal'
+          : 'number'
+        : token.kind === 'string'
+          ? 'text'
+          : ['true', 'false'].includes(token.text)
+            ? 'boolean'
+            : undefined);
   const calls = [...scope.functions.keys()].filter(
     (name) => !fn || !scope.functions.get(name)?.parent,
   );
@@ -1252,7 +1273,14 @@ function candidateList(
       [...variables.values()].some(isGeometryType));
   if (studio && (studioScope || prefix || scope.functions.size || hasGeometry))
     calls.push(...studioBuiltinNames.filter((name) => !scope.functions.has(name)));
-  if (studio && (studioScope || prefix || scope.functions.size || isStudioKeyEvent(event)))
+  const offerStateReaders =
+    studio &&
+    (studioScope ||
+      prefix ||
+      scope.functions.size ||
+      isStudioKeyEvent(event) ||
+      first === 'puppetTempo');
+  if (offerStateReaders)
     calls.push(...Object.keys(studioStateReaders).filter((name) => !scope.functions.has(name)));
   if (studio && currentEvent && !scope.functions.has('getPixel')) calls.push('getPixel');
   if (studio && currentEvent && (studioScope || prefix || hasGeometry))
@@ -1273,6 +1301,9 @@ function candidateList(
       .filter(([, value]) => !type || value === type)
       .map(([name, value]) => choice(name, value)),
     ...(type ? literals(type) : contract.parameterTypes.flatMap(literals)),
+    ...(offerStateReaders && tempoAlias && (!type || type === 'decimal')
+      ? [choice('the frameTempo', 'Current Score tempo (decimal)')]
+      : []),
     ...calls.flatMap((name) => {
       const signature = signatures(scope, name).find(({ result }) => !type || result === type);
       if (!signature) return [];
@@ -1384,7 +1415,7 @@ function candidateList(
     : undefined;
   if (predicate && predicate.start === tokens.length) {
     return [
-      ...(!hasNotVariable(scope) ? [choice('not', 'Negate the following condition')] : []),
+      ...(!hasVariable(scope, 'not') ? [choice('not', 'Negate the following condition')] : []),
       choice('(', 'Group the following expression'),
       ...operands(first === 'if' || predicate.logical || prefix ? undefined : 'boolean'),
     ];
@@ -1465,6 +1496,8 @@ function candidateList(
   const beforeOperator = tokens.at(-2);
   if (studio && last && beforeOperator && arithmeticOperators.includes(last)) {
     const leftType = termType(tokens, tokens.length - 2, scope, operandType);
+    if (first === 'puppetTempo' && (leftType === 'decimal' || leftType === 'number'))
+      return [...operands('number'), ...operands('decimal')];
     if (leftType === 'decimal') return last === '+' ? [] : operands('decimal');
     if (leftType && isGeometryType(leftType))
       return (['number', 'point'] as const)
@@ -1552,6 +1585,15 @@ function candidateList(
         }
         if (entry === contract.actions.setExploreControl && part === 'value')
           return { type: 'number', alternatives: ['decimal', 'boolean'] };
+        if (entry === contract.actions.puppetTempo && part === 'fps')
+          return {
+            type: 'number',
+            alternatives: ['decimal'],
+            preferred: [
+              choice('0', 'Restore the authored tempo'),
+              choice('30', '30 frames per second'),
+            ],
+          };
         if (!argumentAt(parts, index, arguments_)) return part;
         if (entry === contract.actions.startTimer && part === 'alias')
           return {
@@ -1637,6 +1679,10 @@ function candidateList(
         };
       });
       const options = completePattern(tokens, pattern, operands, extended);
+      if (entry === contract.actions.puppetTempo && !second)
+        return options.map((item) =>
+          item.label === '0.5' ? choice('7.5', '7.5 frames per second') : item,
+        );
       if (entry === contract.actions.startTimer && parts.includes('instance') && last === 'handler')
         return options.filter(({ label }) => label !== '""');
       if (

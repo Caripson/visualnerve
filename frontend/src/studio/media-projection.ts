@@ -68,12 +68,17 @@ export function projectStudioMedia(
     state.score.position.frame === position.frame
       ? state.score
       : undefined;
-  const playbackRate = position
-    ? studioTempoRateAt(
-        indexStudioTempoPoints(project.tempoPoints).get(position.sceneId),
-        position.frame,
-      )
-    : 1;
+  // Script tempo changes the clock, while offsets in the source clip still
+  // refer to the authored 30 fps timeline. A scrub preview has no live override.
+  const playbackRate =
+    score?.scriptTempoFps !== undefined
+      ? score.scriptTempoFps / framesPerSecond
+      : position
+        ? studioTempoRateAt(
+            indexStudioTempoPoints(project.tempoPoints).get(position.sceneId),
+            position.frame,
+          )
+        : 1;
   const frameTicks = studioScoreFrameTicks / playbackRate;
   const hasMovingScore =
     !!score?.started &&

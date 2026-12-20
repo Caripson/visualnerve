@@ -96,6 +96,14 @@ func studioEditShortCutsSample() object {
 	return object{"type": "boolean", "description": "Movie-wide cut, copy and paste permission at handler entry, included when the script reads it."}
 }
 
+func studioFrameTempo(description string) object {
+	return object{"type": "number", "minimum": 1, "maximum": 3000, "description": description}
+}
+
+func studioPuppetTempo() object {
+	return object{"type": "number", "minimum": 0, "maximum": 3000, "not": object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 1, "exclusiveMaximum": true}, "description": "Use 1 to 3000 frames per second. Zero returns to the saved Score lane."}
+}
+
 func studioItemDelimiter(description string) object {
 	return object{"type": "string", "minLength": 1, "maxLength": 1, "pattern": `^[^\x00-\x08\x0a-\x1f\x7f-\x9f]+$`, "description": description + " Use one Unicode scalar. Tab is the only allowed control character."}
 }
@@ -383,6 +391,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"source":               object{"oneOf": []any{ref("StudioBehaviorTrialSavedSelector"), ref("StudioBehaviorTrialCapturedSelector")}},
 		"fields":               ref("StudioFieldState"),
 		"editShortCutsEnabled": object{"type": "boolean", "description": "Set movie-wide field clipboard permission at handler entry in this trial only. Omit to use the captured value if recorded, otherwise true."},
+		"frameTempo":           studioFrameTempo("Live tempo at handler entry. Defaults to the captured rate or 30 fps."),
+		"authoredFrameTempo":   studioFrameTempo("Saved tempo to restore on puppetTempo 0. Defaults to the captured rate or 30 fps."),
 		"itemDelimiter":        studioItemDelimiter("Override the delimiter at handler entry for this trial. Omit to use the recorded value or a comma."),
 		"event":                ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 		"inputState": ref("StudioInputState"),
@@ -510,6 +520,11 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("physics", []string{"command"}, object{"command": ref("StudioBehaviorTrialPhysics")}),
 		effect("setExploreControl", []string{"controlId", "value"}, object{"controlId": text, "value": object{"oneOf": []any{boolean, number}}}),
 		effect("signalScore", []string{"signal"}, object{"signal": signal}),
+		effect("puppetTempo", []string{"fps"}, object{"fps": studioPuppetTempo()}),
+		effect("holdScore", nil, object{}),
+		effect("playScore", nil, object{}),
+		effect("stepScoreForward", nil, object{}),
+		effect("stepScoreBackward", nil, object{}),
 		withStudioMessageData(effect("spriteSend", []string{"name", "spriteId"}, object{"name": signal, "spriteId": id, "delayTicks": ordinal})),
 		withStudioMessageData(effect("spriteBroadcast", []string{"name", "spriteIds"}, object{"name": signal, "spriteIds": object{"type": "array", "uniqueItems": true, "maxItems": 128, "items": id}, "delayTicks": ordinal})),
 		effect("gotoScoreMarker", []string{"markerId"}, object{"markerId": id}),
@@ -553,6 +568,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"fields":               ref("StudioFieldState"),
 		"editShortCutsEnabled": studioEditShortCutsSample(),
 		"itemDelimiter":        studioItemDelimiterSample(),
+		"frameTempo":           studioFrameTempo("Live frames per second at handler entry."),
+		"authoredFrameTempo":   studioFrameTempo("Saved frames per second at handler entry."),
 		"spriteGeometry":       ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 		"inputState":     ref("StudioInputState"),
 		"propagation":    behaviorChoice("pass", "stopEvent"),

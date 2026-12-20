@@ -684,6 +684,8 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               fields: result.fields,
               editShortCutsEnabled: result.editShortCutsEnabled,
               itemDelimiter: result.itemDelimiter,
+              frameTempo: result.frameTempo,
+              authoredFrameTempo: result.authoredFrameTempo,
               timers: result.timers,
             },
             null,
@@ -734,6 +736,10 @@ function HandlerTrial({
   const [argumentEdits, setArgumentEdits] = useState<ArgumentDraft[]>();
   const [listenerEdits, setListenerEdits] = useState<string>();
   const [fieldEdits, setFieldEdits] = useState<StudioFieldState>();
+  const [tempoEdits, setTempoEdits] = useState<{
+    frameTempo?: string;
+    authoredFrameTempo?: string;
+  }>({});
   const [delimiterEdit, setDelimiterEdit] = useState<string>();
   const [clipboardEdit, setClipboardEdit] = useState<boolean>();
   const [timerEdits, setTimerEdits] = useState<StudioTimerSnapshot[]>();
@@ -838,6 +844,18 @@ function HandlerTrial({
   const keyEvent = initialEvent && 'code' in initialEvent ? initialEvent : undefined;
   const keyboard = fromCapture?.event.kind === kind ? fromCapture?.keyboard : undefined;
   const capturedFields = fromCapture?.event.kind === kind ? fromCapture?.fields : undefined;
+  const capturedTempo = fromCapture?.event.kind === kind ? fromCapture : undefined;
+  const tempoFields =
+    kind && (program?.usesFrameTempo || capturedTempo?.frameTempo !== undefined)
+      ? [
+          trialField('frameTempo', capturedTempo?.frameTempo ?? 30, tempoEdits.frameTempo),
+          trialField(
+            'authoredFrameTempo',
+            capturedTempo?.authoredFrameTempo ?? 30,
+            tempoEdits.authoredFrameTempo,
+          ),
+        ]
+      : [];
   const capturedDelimiter =
     fromCapture?.event.kind === kind ? fromCapture?.itemDelimiter : undefined;
   const itemDelimiter =
@@ -944,6 +962,7 @@ function HandlerTrial({
     setFieldEdits(undefined);
     setClipboardEdit(undefined);
     setDelimiterEdit(undefined);
+    setTempoEdits({});
     setTimerEdits(undefined);
     setResult(undefined);
   };
@@ -986,6 +1005,9 @@ function HandlerTrial({
             fields,
             editShortCutsEnabled,
             itemDelimiter,
+            ...Object.fromEntries(
+              tempoFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
+            ),
             timers,
             timerBindingId: fromCapture?.timerBindingId,
             inputState:
@@ -1098,6 +1120,7 @@ function HandlerTrial({
               setFieldEdits(undefined);
               setClipboardEdit(undefined);
               setDelimiterEdit(undefined);
+              setTempoEdits({});
               setTimerEdits(undefined);
               setEventEdits({});
               setArgumentEdits(undefined);
@@ -1184,6 +1207,20 @@ function HandlerTrial({
           </div>
         </fieldset>
       )}
+      {tempoFields.map(({ name, value, type }) => (
+        <ValueField
+          key={name}
+          label={
+            name === 'frameTempo' ? 'Live tempo at handler entry (fps)' : 'Saved Score tempo (fps)'
+          }
+          type={type}
+          value={value}
+          onChange={(value) => {
+            setTempoEdits((before) => ({ ...before, [name]: value }));
+            setResult(undefined);
+          }}
+        />
+      ))}
       {itemDelimiter !== undefined && (
         <ValueField
           label="Item delimiter at handler entry"
@@ -1841,6 +1878,12 @@ export function StudioBehaviorDiagnostics({
                         <InputTraceDetails inputState={row.inputState} tick={event.tick} />
                       )}
                       {row.fields && <FieldTraceDetails fields={row.fields} />}
+                      {row.frameTempo !== undefined && (
+                        <p>
+                          Tempo at handler entry · {row.frameTempo} fps · Score{' '}
+                          {row.authoredFrameTempo} fps
+                        </p>
+                      )}
                       {row.itemDelimiter !== undefined && (
                         <small>
                           Item delimiter at handler entry · {JSON.stringify(row.itemDelimiter)}

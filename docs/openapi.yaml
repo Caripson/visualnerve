@@ -41648,6 +41648,10 @@
             "description": "Studio v4 handlers can pin the active placement and sampled pose of a saved Score channel. Use puppetSprite 1, true or set puppet of sprite to true for the event sprite. False releases the channel at the live frame.",
             "type": "boolean"
           },
+          "studioScoreTransport": {
+            "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only.",
+            "type": "boolean"
+          },
           "studioScriptInheritance": {
             "description": "Studio v4 parent scripts may extend a saved parent by ID, override typed methods and use ancestor, call and callAncestor.",
             "type": "boolean"
@@ -42614,6 +42618,12 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "authoredFrameTempo": {
+                  "description": "Saved Score rate in frames per second at handler entry.",
+                  "maximum": 3000,
+                  "minimum": 1,
+                  "type": "number"
+                },
                 "column": {
                   "maximum": 9007199254740991,
                   "minimum": 1,
@@ -42637,6 +42647,12 @@
                 },
                 "fields": {
                   "$ref": "#/components/schemas/StudioFieldState"
+                },
+                "frameTempo": {
+                  "description": "Observed frames per second at handler entry.",
+                  "maximum": 3000,
+                  "minimum": 1,
+                  "type": "number"
                 },
                 "inputState": {
                   "$ref": "#/components/schemas/StudioInputState"
@@ -43503,6 +43519,155 @@
               "line",
               "column",
               "signal"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "fps": {
+                "description": "Use 1 to 3000 frames per second. Zero returns to the saved Score lane.",
+                "maximum": 3000,
+                "minimum": 0,
+                "not": {
+                  "exclusiveMaximum": true,
+                  "exclusiveMinimum": true,
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "type": "number"
+              },
+              "kind": {
+                "enum": [
+                  "puppetTempo"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "fps"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "holdScore"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "playScore"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "stepScoreForward"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "stepScoreBackward"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column"
             ],
             "type": "object"
           },
@@ -46071,6 +46236,12 @@
         "additionalProperties": false,
         "description": "Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides. For input readers, inputState supplies a complete snapshot independent of the delivery target. Omit it on a captured source to reuse the recorded values.",
         "properties": {
+          "authoredFrameTempo": {
+            "description": "Saved tempo to restore on puppetTempo 0. Defaults to the captured rate or 30 fps.",
+            "maximum": 3000,
+            "minimum": 1,
+            "type": "number"
+          },
           "editShortCutsEnabled": {
             "description": "Set movie-wide field clipboard permission at handler entry in this trial only. Omit to use the captured value if recorded, otherwise true.",
             "type": "boolean"
@@ -46080,6 +46251,12 @@
           },
           "fields": {
             "$ref": "#/components/schemas/StudioFieldState"
+          },
+          "frameTempo": {
+            "description": "Live tempo at handler entry. Defaults to the captured rate or 30 fps.",
+            "maximum": 3000,
+            "minimum": 1,
+            "type": "number"
           },
           "inputState": {
             "$ref": "#/components/schemas/StudioInputState"
@@ -46337,6 +46514,12 @@
       "StudioBehaviorTrialSuccess": {
         "additionalProperties": false,
         "properties": {
+          "authoredFrameTempo": {
+            "description": "Saved frames per second at handler entry.",
+            "maximum": 3000,
+            "minimum": 1,
+            "type": "number"
+          },
           "editShortCutsEnabled": {
             "description": "Movie-wide cut, copy and paste permission at handler entry, included when the script reads it.",
             "type": "boolean"
@@ -46352,6 +46535,12 @@
           },
           "fields": {
             "$ref": "#/components/schemas/StudioFieldState"
+          },
+          "frameTempo": {
+            "description": "Live frames per second at handler entry.",
+            "maximum": 3000,
+            "minimum": 1,
+            "type": "number"
           },
           "globals": {
             "$ref": "#/components/schemas/StudioBehaviorProperties"
@@ -54481,6 +54670,12 @@
           "position": {
             "$ref": "#/components/schemas/StudioPosition"
           },
+          "scriptTempoFps": {
+            "description": "Live script override in frames per second. Omitted while the saved Score tempo is in control.",
+            "maximum": 3000,
+            "minimum": 1,
+            "type": "number"
+          },
           "sequenceDepth": {
             "description": "Number of pending play returns. Omitted when none are pending. Reset clears them. Replay rebuilds them.",
             "maximum": 32,
@@ -54598,6 +54793,19 @@
           "fault": {
             "$ref": "#/components/schemas/StudioScoreFault"
           },
+          "fps": {
+            "description": "Use 1 to 3000 frames per second. Zero returns to the saved Score lane.",
+            "maximum": 3000,
+            "minimum": 0,
+            "not": {
+              "exclusiveMaximum": true,
+              "exclusiveMinimum": true,
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "type": "number"
+          },
           "input": {
             "$ref": "#/components/schemas/StudioSpriteActivationInput"
           },
@@ -54607,6 +54815,7 @@
               "cue",
               "signal",
               "control",
+              "tempo",
               "spriteActivation",
               "error"
             ],

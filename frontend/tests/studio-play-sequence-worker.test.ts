@@ -293,8 +293,14 @@ end`;
   verify();
 });
 
-it('still enters the destination frame when a resumed play done has no caller left', () => {
+it.each([
+  { command: 'play done', frameCount: 4, destination: 2, entries: 1 },
+  { command: 'step score forward', frameCount: 3, destination: 2, entries: 1 },
+  { command: 'step score forward', frameCount: 4, destination: 3, entries: 0 },
+])('resumes $command on frame 2 of a $frameCount-frame scene', (scenario) => {
+  const { command, frameCount, destination, entries } = scenario;
   const capture = fixture();
+  capture.project.scenes[0].frameCount = frameCount;
   const frames = capture.project.frameBehaviors!;
   frames[0].sceneId = 'index';
   frames.push({
@@ -309,7 +315,7 @@ it('still enters the destination frame when a resumed play done has no caller le
   capture.behaviorSources![1].source = `parameter target as text
 on frameEntered
   play marker target
-  play done
+  ${command}
 end`;
   capture.behaviorSources!.push({
     id: 'arrived',
@@ -327,8 +333,8 @@ end`,
   });
   const returned = activate(back);
   expect(returned).not.toHaveProperty('sequenceDepth');
-  expect(returned.position).toEqual({ sceneId: 'index', frame: 2 });
-  expect(run.state().behaviors?.globals).toEqual({ arrived: 1 });
+  expect(returned.position).toEqual({ sceneId: 'index', frame: destination });
+  expect(run.state().behaviors?.globals).toEqual({ arrived: entries });
   verify();
 });
 

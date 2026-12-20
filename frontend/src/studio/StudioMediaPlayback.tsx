@@ -70,6 +70,7 @@ function attachMedia(
   const source = localSource(asset);
   let clip: StudioMediaPlayback | undefined;
   let seekKey: string | undefined;
+  let rejectedRate: number | undefined;
   let pending = false;
   let blocked = false;
   let failed = false;
@@ -83,11 +84,26 @@ function attachMedia(
     onIssue({ name: clip.name });
   }
 
+  // Native playback limits vary by browser. Keep seeking the paused element
+  // if it rejects or clamps the requested tempo, then retry on a rate change.
+  function applyRate(rate: number) {
+    if (rejectedRate === rate) return false;
+    rejectedRate = undefined;
+    try {
+      if (element.playbackRate !== rate) element.playbackRate = rate;
+      if (element.playbackRate === rate) return true;
+    } catch {
+      // Unsupported speed does not mean the underlying media failed to load.
+    }
+    rejectedRate = rate;
+    return false;
+  }
+
   function sync(force = false) {
     if (closed || !clip || failed) return;
     const duration = Number.isFinite(element.duration) ? element.duration : Infinity;
     const time = Math.min(clip.timeSeconds, duration);
-    const shouldPlay = clip.playing && time < duration;
+    const shouldPlay = applyRate(clip.playbackRate) && clip.playing && time < duration;
     if (!shouldPlay && (pending || blocked || !element.paused)) {
       generation++;
       pending = false;
@@ -97,9 +113,8 @@ function attachMedia(
     }
 
     try {
-      element.playbackRate = clip.playbackRate;
       if (element.readyState >= 1) {
-        const key = `${clip.id}:${clip.seekKey}`;
+        const key = `${clip.id}:${clip.seekKey}:${clip.playbackRate}`;
         const tolerance = shouldPlay ? 0.125 : 0.002;
         if (key !== seekKey || force || Math.abs(element.currentTime - time) > tolerance)
           element.currentTime = time;
@@ -138,7 +153,10 @@ function attachMedia(
     );
   }
 
-  const loaded = () => sync();
+  const loaded = () => {
+    rejectedRate = undefined;
+    sync();
+  };
   element.addEventListener('loadedmetadata', loaded);
   element.addEventListener('error', reportFailure);
   element.src = source.url;

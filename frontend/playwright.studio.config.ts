@@ -123,6 +123,8 @@ const compiledAlphaCases = new RegExp(
     'REST and MCP inspect play and return without mutating the stack in a captured trial',
     'REST and MCP inspect frame jumps and marker loops in live playback and captured trials',
     'exitFrame holds a title and loops a marker until navigation in Studio and the offline Player',
+    'REST and MCP inspect Score playback and replay captured tempo reads',
+    'movie and sprite scripts operate Score transport and tempo in Studio and the offline Player',
     'drags Cast audio to an exact Score frame without creating a Stage sprite',
     'edits an audio clip directly from Score without changing the paused run',
     'mixes Score and video through one master volume without editing the project',

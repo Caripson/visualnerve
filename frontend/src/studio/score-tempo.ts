@@ -25,11 +25,11 @@ export function indexStudioTempoPoints(
 }
 
 /** Points are sorted by frame. The tempo at a point applies as soon as Score reaches it. */
-export function studioTempoRateAt(
+export function studioTempoPointAt(
   scenePoints: readonly StudioTempoPoint[] | undefined,
   frame: number,
-): StudioTempoRate {
-  if (!scenePoints) return 1;
+): StudioTempoPoint | undefined {
+  if (!scenePoints) return;
   let low = 0;
   let high = scenePoints.length;
   while (low < high) {
@@ -37,7 +37,14 @@ export function studioTempoRateAt(
     if (scenePoints[middle].frame <= frame) low = middle + 1;
     else high = middle;
   }
-  return scenePoints[low - 1]?.rate ?? 1;
+  return scenePoints[low - 1];
+}
+
+export function studioTempoRateAt(
+  scenePoints: readonly StudioTempoPoint[] | undefined,
+  frame: number,
+): StudioTempoRate {
+  return studioTempoPointAt(scenePoints, frame)?.rate ?? 1;
 }
 
 /** Add each scene's frame residence, including its last visible frame. */

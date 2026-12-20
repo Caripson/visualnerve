@@ -330,6 +330,11 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `remove body bodyId` | All Studio handlers | Remove an active body at a solver step. |
 | `set control controlId to value` | All Studio handlers | Change an Explore control at a model boundary. Use its saved UUID and an allowed boolean, integer or decimal. |
 | `signal score name` | All Studio handlers | Send a named signal to Score. A matching wait can continue or go to its chosen marker. |
+| `puppetTempo fps` | All Studio handlers | Set a temporary rate in frames per second. Use 0 to follow the saved tempo again. |
+| `hold score` | All Studio handlers | Hold the playhead while scripts and input continue. |
+| `play score` | All Studio handlers | Release Hold. A pending wait still needs its signal. |
+| `step score forward` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `primaryKey`, `spriteKey`, `castKey`, `frameKey`, `movieKey`, `frameEntered`, `timer`, `spriteTimer`, `timeOut`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage` | Move to the following frame. |
+| `step score backward` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `primaryKey`, `spriteKey`, `castKey`, `frameKey`, `movieKey`, `frameEntered`, `timer`, `spriteTimer`, `timeOut`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage` | Move to the preceding frame. |
 | `go to marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
 | `go to frame destination` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited` | Jump within this scene. Use `go the frame` to repeat the current frame. |
 | `go loop` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited` | Return to the nearest marker on or before this frame, or frame 0 if there is none. |
@@ -968,6 +973,55 @@ The movie can intercept input first with `on primaryPointer`. Delivery proceeds 
 Pointer scripts observe live playback, including Score holds. A paused or scrubbed preview does not accept pointer events. Replay uses recorded observations and text indices. The browser samples movement and skips unused phases for simple phase guards like the ones above. The journal includes Stage coordinates and modifier flags, without any text from the hit. If you pause during a press, the script can handle `cancel` when you resume.
 
 After 3,840 recorded inputs, Studio and Player stop recording motion and `within` events. A notice appears on Stage. You can still click and release. At 4,032 inputs, only release and cancellation events remain available to pointer scripts. At 4,064, the last 32 slots are reserved for other controls. Choose **Reset** to start a new recording.
+
+### Control the playhead from Cast
+
+Try a stop-motion viewer. Add a sprite with motion keyframes and give its scene at least a few seconds of animation. In **Cast → New movie script**, save and attach this opening script.
+
+<!-- vn-script: opening-tempo v4 -->
+```text
+on startMovie
+  puppetTempo 12
+  hold score
+end
+```
+
+Add button sprites to Stage. Save the following script once, attach it to each button and set its **choice** parameter to the corresponding word. Leave the buttons visible throughout the animation.
+
+<!-- vn-script: transport-buttons v4 -->
+```text
+parameter choice as text
+
+on spriteActivated
+  if choice == "Play" then
+    play score
+  end if
+  if choice == "Hold" then
+    hold score
+  end if
+  if choice == "Back" then
+    hold score
+    step score backward
+  end if
+  if choice == "Next" then
+    hold score
+    step score forward
+  end if
+  if choice == "Faster" then
+    puppetTempo the frameTempo + 6
+  end if
+  if choice == "Score" then
+    puppetTempo 0
+  end if
+end
+```
+
+Review and allow both sources. Enable the attachments and choose **Preview Stage → Play**. The project starts on hold at 12 frames per second. Try **Next** and **Back**. Choose the **Play** sprite, then **Faster** to reach 18 fps. The **Score** sprite restores the saved rate. Watch the **Script tempo** label in Studio or Player.
+
+- **Hold** keeps the playhead still while timers, physics and input continue. The run duration still applies. **Pause** suspends the entire run. `play score` (also `resume score`) releases Hold. A waiting cue still needs its signal.
+- A step moves one frame in the chosen direction. Use `hold score` first to stay there. An active selection loop wraps at its boundaries.
+- `frameTempo()` and `the frameTempo` read the current rate in frames per second. `puppetTempo` accepts 1 through 3,000 fps including fractions, or 0 to release control. The next saved tempo point you visit also takes over. Reset clears the override. No saved frames or tempo points change.
+- For a reproducible trial, select the handler in **Behavior diagnostics**. Enter the live and saved rates, or use a recorded handler that read the tempo. A trial shows proposed changes without moving the playhead.
 
 ### Wait for a click and loop an animation
 

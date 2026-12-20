@@ -834,6 +834,7 @@ func addStudioSchemas(schemas object) {
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
 		"studioPrimaryScripts":     object{"type": "boolean", "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback."},
 		"studioInputState":         object{"type": "boolean", "description": "Studio v4 can read the last Stage hit, pointer position, held button, press origin and elapsed input ticks from other scripts. Inspect state.behaviors.inputState, observePointer and observeKeyActivity. Captured trials can reuse an inputState snapshot."},
+		"studioScoreTransport":     object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
 		"studioFrameNavigation":    object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
 		"studioPlayContinuations":  object{"type": "boolean", "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and resume it on return, including inside a repeat."},
 		"studioPlaySequences":      object{"type": "boolean", "description": "VNS 4 play marker and play done can call and return from sequences within the captured project."},
@@ -988,6 +989,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	loopRange := strictObject(rangeRequired, rangeFields)
 	loopRange["description"] = "Active playback loop in the captured scene. firstFrame is zero-based and inclusive. endFrame is exclusive."
 	score["loopRange"] = loopRange
+	score["scriptTempoFps"] = studioFrameTempo("Live script override in frames per second. Omitted while the saved Score tempo is in control.")
 	score["sequenceDepth"] = object{"type": "integer", "minimum": 1, "maximum": 32, "description": "Number of pending play returns. Omitted when none are pending. Reset clears them. Replay rebuilds them."}
 	score["tick"], score["arrivalOrdinal"], score["started"], score["held"] = count, count, boolean, boolean
 	score["waits"] = behaviorArray(strictObject([]string{"cueId", "signal", "arrivalOrdinal"}, object{"cueId": id, "signal": signal, "markerId": id, "arrivalOrdinal": ordinal}))
@@ -996,7 +998,8 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioScoreState"].(object)["description"] = "Live Score position. activeSpanIds and activeSpriteIds reflect the effective placements, including channels pinned by puppetSprite."
 	schemas["StudioScoreTraceRow"] = strictObject([]string{"tick", "sequence", "position", "arrivalOrdinal", "kind"}, object{
 		"tick": count, "sequence": ordinal, "position": ref("StudioPosition"), "arrivalOrdinal": count,
-		"kind": behaviorChoice("arrival", "cue", "signal", "control", "spriteActivation", "error"),
+		"kind": behaviorChoice("arrival", "cue", "signal", "control", "tempo", "spriteActivation", "error"),
+		"fps":  studioPuppetTempo(),
 		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal", "step-forward", "step-backward", "range-loop", "play", "return", "frame", "marker-loop"), "markerId": id, "cueId": id,
 		"enteredSpanIds": behaviorArray(id), "exitedSpanIds": behaviorArray(id), "action": ref("StudioCueAction"),
 		"signal": signal, "outcome": behaviorChoice("matched", "ignored", "handled", "inactive"), "control": behaviorChoice("hold", "resume"), "fault": ref("StudioScoreFault"),
@@ -1083,6 +1086,8 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"resumedFromLine":      object{"type": "integer", "minimum": 1, "description": "Source line of the play marker call that suspended this handler. Its event preserves the calling frame and uses the tick and arrival ordinal of the return."},
 			"inputState":           ref("StudioInputState"),
 			"itemDelimiter":        studioItemDelimiterSample(),
+			"frameTempo":           studioFrameTempo("Observed frames per second at handler entry."),
+			"authoredFrameTempo":   studioFrameTempo("Saved Score rate in frames per second at handler entry."),
 			"editShortCutsEnabled": studioEditShortCutsSample(),
 			"message":              ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "fields": ref("StudioFieldState"),
 			"propagation":  behaviorChoice("pass", "stopEvent"),

@@ -206,6 +206,22 @@ end
 
 Bind `destination` to a saved Score marker in that attachment. `go to marker` takes a required text parameter without a source default. Each instance can choose its own destination. The saved binding retains the marker reference on document copies, and a Player export includes the destination scene. Inspect and allow the exact source before playback. The Studio bridge reports `capabilities.spriteActivation` for builds that provide this host operation. [Studio run controls](STUDIO_DEV_MCP.md#activate-a-stage-sprite) · [Player source review](STUDIO_PLAYER_PACKAGE.md)
 
+### Scripted transport and tempo
+
+Use the [stop-motion viewer](../hugo/content/help/visual-nerve-script.md#control-the-playhead-from-cast) to place the opening code in Cast and share one control script across multiple button sprites.
+
+| Syntax | Trial proposal | Effect during a run |
+| --- | --- | --- |
+| `hold score` | `holdScore` | Suspend automatic arrivals. Inputs, timers, simulation and physics can continue. |
+| `play score` or `resume score` | `playScore` | Release Hold. A waiting cue still needs a matching signal. |
+| `step score forward` | `stepScoreForward` | Visit the following frame with the current Hold state. |
+| `step score backward` | `stepScoreBackward` | Visit the preceding frame with the current Hold state. |
+| `puppetTempo fps` | `puppetTempo` with `fps` | Override the live rate with a value from 1 to 3,000, or use 0 to return to the saved rate. |
+
+All Studio handlers accept Hold, Play and tempo. Use steps in activation, pointer, key, timer, inactivity timeout, message and `frameEntered` handlers. Steps respect the playback selection, trigger normal lifecycle handlers and count toward the jump limit. Stepping from a message carries its chain depth. Cleanup at the end of playback has no subsequent transport boundary.
+
+`frameTempo()` and `the frameTempo` return the effective rate in frames per second as a decimal. The interpreter sees earlier tempo statements in the same handler. For example, `puppetTempo the frameTempo + 10` changes 7.5 to 17.5. After `puppetTempo 0` it reads the underlying saved rate. A trial can use the live and saved rates recorded at handler entry. See [the timing rules](STUDIO_DEV_CONTRACT.md#scripted-score-playback).
+
 ### Choose the next frame
 
 Attach [the title and animation scripts](../hugo/content/help/visual-nerve-script.md#wait-for-a-click-and-loop-an-animation) to Score frames 10 and 50 and a button. VNS 4 accepts the case-insensitive alias `on exitFrame` for `on frameExited` with `end` or `end exitFrame`. The two names share one frame handler slot. An active child can still have a separate `function exitFrame()` method.

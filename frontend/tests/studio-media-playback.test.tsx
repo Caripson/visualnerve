@@ -107,6 +107,46 @@ it('waits for a user playback gesture and seeks or silences the shared Score cli
   expect(browser.revoke).toHaveBeenCalledExactlyOnceWith('blob:http://localhost/studio-audio');
 });
 
+it.each(['reject', 'clamp'])(
+  'seeks silently when a browser would %s the script tempo, then resumes at a supported speed',
+  (mode) => {
+    const browser = mediaBrowser();
+    const prototype = HTMLMediaElement.prototype;
+    const setRate = Object.getOwnPropertyDescriptor(prototype, 'playbackRate')!.set!;
+    const rate = vi.spyOn(prototype, 'playbackRate', 'set').mockImplementation(function (
+      this: HTMLMediaElement,
+      value: number,
+    ) {
+      if (value === 100 && mode === 'reject') throw new DOMException('Rate', 'NotSupportedError');
+      setRate.call(this, value === 100 ? 16 : value);
+    });
+    const view = (playbackRate: number, timeSeconds: number) => (
+      <StudioMediaScope>
+        <StudioScoreAudio clips={[{ ...clip, playbackRate, timeSeconds }]} />
+        <StudioMediaStatus />
+      </StudioMediaScope>
+    );
+    const { container, rerender, unmount } = render(view(0.2, 0.25));
+    const element = container.querySelector('audio')!;
+    expect(element.paused).toBe(false);
+    expect(element.playbackRate).toBe(0.2);
+    rerender(view(100, 0.28));
+    expect(element.paused).toBe(true);
+    expect(element.currentTime).toBe(0.28);
+    rerender(view(100, 0.32));
+    expect(element.currentTime).toBe(0.32);
+    expect(rate).toHaveBeenCalledTimes(2);
+    expect(browser.play).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).toBeNull();
+    rerender(view(0.8, 0.35));
+    expect(element.paused).toBe(false);
+    expect(element.currentTime).toBe(0.35);
+    expect(element.playbackRate).toBe(0.8);
+    expect(browser.play).toHaveBeenCalledTimes(2);
+    unmount();
+  },
+);
+
 it('shares local bytes with Cast controls and releases them after the last consumer closes', () => {
   const browser = mediaBrowser();
   function CastPreview() {

@@ -34,6 +34,7 @@ import {
 import type { StudioPhysicsRuntime, StudioPhysicsContact } from '../studio/physics-runtime';
 import {
   StudioScoreRuntime,
+  isScoreNavigation,
   studioScoreTicksPerSecond,
   validStudioLoopRange,
   type StudioScoreBoundaryIntent,
@@ -308,6 +309,8 @@ export class StudioWorkerRun {
       addedBodyContactDepths: [...this.addedBodyContactDepths],
       pendingAutomaticBehaviorCause: this.score.pendingAutomaticBehaviorCause,
       liveFrameExited: this.behaviors?.liveFrameExited,
+      pendingExit: this.score.replayPendingExit(),
+      tempoRemainder: this.score.replayTempoRemainder,
       physicsSequence: this.physicsSequence,
       exploreSequence: this.exploreSequence,
       pauseRequested: this.pauseRequested,
@@ -1091,7 +1094,7 @@ export class StudioWorkerRun {
     this.pending = [];
     this.spriteMessages = [];
     this.deferredQueueSignals = [];
-    this.score.clearPendingAutomaticBehaviorCause();
+    this.score.clearPendingPlayback();
     this.status = 'completed';
   }
 
@@ -1132,7 +1135,7 @@ export class StudioWorkerRun {
     this.physics = undefined;
     this.trails = undefined;
     this.addedBodyContactDepths.clear();
-    this.score.clearPendingAutomaticBehaviorCause();
+    this.score.clearPendingPlayback();
     this.boundary = undefined;
     this.pending = [];
     this.spriteMessages = [];
@@ -1253,11 +1256,7 @@ export class StudioWorkerRun {
       scoreIntents: [],
     };
     const markerId = studioStageButtonMarker(project, spriteId);
-    if (
-      !markerId ||
-      'fault' in effects ||
-      effects.scoreIntents.some(({ kind }) => kind !== 'signal')
-    )
+    if (!markerId || 'fault' in effects || effects.scoreIntents.some(isScoreNavigation))
       return effects;
     const bodyId = project.sprites.find(({ id }) => id === spriteId)?.bodyId;
     if (
@@ -1302,6 +1301,7 @@ export class StudioWorkerRun {
         () => this.physics?.snapshot(),
       ),
       (tick) => this.flushInputEvents(tick),
+      () => this.score.tempo,
     );
   }
 
@@ -1821,7 +1821,7 @@ export class StudioWorkerRun {
       if (
         intent.kind === 'stage-pointer' &&
         intent.phase === 'up' &&
-        effects.signals.some((effect) => 'kind' in effect)
+        effects.signals.some((effect) => 'kind' in effect && isScoreNavigation(effect))
       )
         item.navigatedOnRelease = true;
       behaviorEffects.push(...effects.signals);
@@ -1917,7 +1917,7 @@ export class StudioWorkerRun {
     this.pending = [];
     this.spriteMessages = [];
     this.deferredQueueSignals = [];
-    this.score.clearPendingAutomaticBehaviorCause();
+    this.score.clearPendingPlayback();
     this.physics?.releaseForces();
     this.pauseAfterExplore = undefined;
     this.pauseAfterTransport = undefined;
