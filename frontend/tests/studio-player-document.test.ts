@@ -1,3 +1,4 @@
+import { islandMovie } from './studio-e2e/indexed-png-fixture';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { blankGraph, newEdge, newNode } from '../src/model/types';
@@ -951,6 +952,47 @@ it('keeps only bindings for published sprites and validates their sources', () =
   expect(() => validateStudioPlayerContent(portable)).toThrow(
     'references a missing Work node or physics body',
   );
+});
+
+it('retains the movie palette for a published indexed PNG before any Score points and omits muted data', async () => {
+  const { graph } = await islandMovie();
+  const studio = graph.diagram.settings.studio as ReturnType<typeof emptyStudioProject>;
+  const base = studio.paletteCastId!;
+  const png = studio.cast.find(({ content }) => content.kind === 'asset')!;
+  const publish = () => {
+    const { content } = projectStudioPlayer(
+      graph,
+      { sceneIds: [studio.scenes[0].id], explainStepIds: [], controlIds: [] },
+      defaultRun,
+    );
+    return getStudioProject(
+      validateStudioPlayerContent(JSON.parse(JSON.stringify(content))).graph,
+    )!;
+  };
+  delete studio.palettePoints;
+  const kept = publish();
+  expect(kept.paletteCastId).toBe(base);
+  expect(kept.palettePoints).toBeUndefined();
+  expect(kept.cast.filter(({ content }) => content.kind === 'palette').map(({ id }) => id)).toEqual(
+    [base],
+  );
+  expect(kept.cast).toContainEqual(png);
+  studio.disabledScoreEffects = ['palette'];
+  const muted = publish();
+  expect(muted.paletteCastId).toBeUndefined();
+  expect(muted.cast.some(({ content }) => content.kind === 'palette')).toBe(false);
+  expect(muted.cast.find((m) => m.id === png.id)?.content).not.toHaveProperty('paletteIndices');
+  expect(png.content).toHaveProperty('paletteIndices');
+  expect(muted.assets).toEqual(studio.assets);
+  // A mapped Cast original in a different scene should not pull its palette into the package.
+  delete studio.disabledScoreEffects;
+  const hidden = { id: id(), name: 'Out of scope', frameCount: 1800 };
+  studio.scenes.push(hidden);
+  studio.channels[0].sceneId = hidden.id;
+  const other = publish();
+  expect(other.paletteCastId).toBeUndefined();
+  expect(other.cast.some((m) => m.id === png.id || m.id === base)).toBe(false);
+  expect(other.assets).toEqual([]);
 });
 
 it('publishes the base palette and reachable palette points only while their Score effect is enabled', () => {

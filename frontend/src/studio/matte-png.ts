@@ -265,17 +265,34 @@ export function decodeMattePng(asset: StudioAssetV1) {
   return decodePng(asset, 'mask');
 }
 
-export function decodeRgbaPng(asset: StudioAssetV1) {
-  return decodePng(asset, 'rgba');
+export function decodeRgbaPng(asset: StudioAssetV1, transparentSlots?: readonly boolean[]) {
+  return decodePng(asset, 'rgba', transparentSlots);
 }
 
-// Keep the two outputs independent. A mask uses original 16-bit samples and
+// The PLTE view points into the checked source bytes so the renderer can
+// replace this single chunk without touching compressed scanlines.
+export function validatedIndexedPalette(asset: StudioAssetV1) {
+  return decodePng(asset, 'palette');
+}
+
+// Keep the outputs independent. A mask uses original 16-bit samples and
 // one byte per pixel, while painting needs the RGB even under transparent pixels.
 function decodePng(asset: StudioAssetV1, format: 'mask'): Uint8Array<ArrayBuffer>;
-function decodePng(asset: StudioAssetV1, format: 'rgba'): Uint8ClampedArray<ArrayBuffer>;
-function decodePng(asset: StudioAssetV1, format: 'mask' | 'rgba') {
+function decodePng(asset: StudioAssetV1, format: 'palette'): Uint8Array | undefined;
+function decodePng(
+  asset: StudioAssetV1,
+  format: 'rgba',
+  transparentSlots?: readonly boolean[],
+): Uint8ClampedArray<ArrayBuffer>;
+function decodePng(
+  asset: StudioAssetV1,
+  format: 'mask' | 'rgba' | 'palette',
+  transparentSlots?: readonly boolean[],
+) {
   const { width, height, orientation, color, depth, interlaced, palette, transparent, compressed } =
     parsePng(asset);
+  // A truecolor PNG may have a suggested PLTE, but its pixels are not indices.
+  if (format === 'palette' && color !== 3) return;
   const layout = pixelLayout(asset, orientation);
   const count = channels[color],
     bits = count * depth;
@@ -297,7 +314,11 @@ function decodePng(asset: StudioAssetV1, format: 'mask' | 'rgba') {
   const expected = passes.reduce((sum, pass) => sum + (pass.bytes + 1) * pass.lines, 0);
   const raw = inflate(compressed, expected);
   const output =
-    format === 'mask' ? new Uint8Array(width * height) : new Uint8ClampedArray(width * height * 4);
+    format === 'mask'
+      ? new Uint8Array(width * height)
+      : format === 'rgba'
+        ? new Uint8ClampedArray(width * height * 4)
+        : undefined;
   const max = (1 << depth) - 1;
   const key =
     transparent && color !== 3
@@ -315,6 +336,15 @@ function decodePng(asset: StudioAssetV1, format: 'mask' | 'rgba') {
       at += pass.bytes;
       unfilter(row, previous, Math.ceil(bits / 8), filter);
       previous = row;
+      if (!output) {
+        // Validate every index once on import without allocating a pixel buffer.
+        if (!palette) throw new Error('Missing PNG palette.');
+        if (palette.length !== 3 * (1 << depth))
+          for (let x = 0; x < pass.columns; x++)
+            if (sample(row, x, depth) * 3 >= palette.length)
+              throw new Error('Invalid PNG palette index.');
+        continue;
+      }
       const start = layout.origin + y * layout.row + pass.x * layout.column;
       const stride = pass.dx * layout.column;
       if (output instanceof Uint8ClampedArray) {
@@ -331,7 +361,7 @@ function decodePng(asset: StudioAssetV1, format: 'mask' | 'rgba') {
             output[offset] = palette[r * 3];
             output[offset + 1] = palette[r * 3 + 1];
             output[offset + 2] = palette[r * 3 + 2];
-            output[offset + 3] = transparent?.[r] ?? 255;
+            output[offset + 3] = transparentSlots?.[r] ? 0 : (transparent?.[r] ?? 255);
             continue;
           }
           const gray = color === 0 || color === 4;
@@ -373,5 +403,5 @@ function decodePng(asset: StudioAssetV1, format: 'mask' | 'rgba') {
       }
     }
   }
-  return output;
+  return output ?? palette;
 }

@@ -67,7 +67,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 79 {
+	if len(actions) != 80 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -92,6 +92,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	addedActions := map[string][]any{
 		"chartNode.create":           {"type", "nodeId", "nodeType", "title", "x", "y"},
 		"cast.remove":                {"type", "castId"},
+		"cast.image.palette":         {"type", "castId", "choice"},
 		"sprite.update":              {"type", "spriteId", "changes"},
 		"sprite.group.update":        {"type", "spriteIds", "changes"},
 		"sprite.reorder":             {"type", "spriteId", "order"},
@@ -1948,6 +1949,68 @@ func TestStudioImageBatchContract(t *testing.T) {
 		if !strings.Contains(limit["description"].(string), "project media budget") || responses["422"] == nil {
 			t.Fatal("Studio image size and validation errors must be documented at both endpoints", path)
 		}
+	}
+}
+
+func TestStudioIndexedPNGContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	props := func(schema any) object { return schema.(object)["properties"].(object) }
+	capabilities := props(schemas["StudioAuthoringCapabilities"])
+	if capabilities["studioIndexedPng"].(object)["type"] != "boolean" ||
+		!slices.Contains(capabilities["authoringActions"].(object)["items"].(object)["enum"].([]any), "cast.image.palette") {
+		t.Fatal("Missing capability or action for indexed PNGs")
+	}
+	asset := false
+	for _, raw := range props(schemas["StudioCastMember"])["content"].(object)["oneOf"].([]any) {
+		fields := props(raw)
+		if fields["kind"].(object)["enum"].([]any)[0] != "asset" {
+			if fields["paletteIndices"] != nil {
+				t.Error("Only image members can map palette indices")
+			}
+			continue
+		}
+		asset = true
+		slots := fields["paletteIndices"].(object)
+		entry := slots["items"].(object)
+		if slices.Contains(raw.(object)["required"].([]any), "paletteIndices") || slots["type"] != "array" ||
+			slots["minItems"] != float64(1) || slots["maxItems"] != float64(256) || slots["uniqueItems"] == true ||
+			entry["type"] != "integer" || entry["minimum"] != float64(0) || entry["maximum"] != float64(255) {
+			t.Error("Expected one optional mapping of up to 256 repeatable byte values", slots)
+		}
+	}
+	found := false
+	for _, raw := range schemas["StudioAction"].(object)["oneOf"].([]any) {
+		fields := props(raw)
+		if fields["type"].(object)["enum"].([]any)[0] != "cast.image.palette" {
+			continue
+		}
+		found = true
+		if raw.(object)["additionalProperties"] != false || !reflect.DeepEqual(raw.(object)["required"], []any{"type", "castId", "choice"}) ||
+			fields["castId"].(object)["format"] != "uuid" || fields["choice"].(object)["$ref"] != "#/components/schemas/StudioImagePaletteChoice" {
+			t.Error("Expected a complete palette choice for one image", raw)
+		}
+	}
+	if !asset || !found {
+		t.Fatal("Missing indexed image schema or palette action")
+	}
+	modes := map[string][]any{
+		"original": {"mode"}, "index": {"mode"}, "nearest": {"mode"},
+		"import": {"mode", "paletteId", "name", "useAsMovie"},
+	}
+	for _, raw := range schemas["StudioImagePaletteChoice"].(object)["oneOf"].([]any) {
+		fields := props(raw)
+		mode := fields["mode"].(object)["enum"].([]any)[0].(string)
+		if raw.(object)["additionalProperties"] != false || !reflect.DeepEqual(raw.(object)["required"], modes[mode]) || len(fields) != len(modes[mode]) {
+			t.Fatal("Invalid palette choice variant", raw)
+		}
+		if mode == "import" && (fields["paletteId"].(object)["format"] != "uuid" ||
+			fields["name"].(object)["minLength"] != float64(1) || fields["useAsMovie"].(object)["type"] != "boolean") {
+			t.Error("Palette import needs a new ID, a name and a movie palette decision", fields)
+		}
+		delete(modes, mode)
+	}
+	if len(modes) != 0 {
+		t.Error("Missing palette choices", modes)
 	}
 }
 

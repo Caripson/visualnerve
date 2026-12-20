@@ -66,8 +66,14 @@ export function studioPaletteAt(
   position: { sceneId: string; frame: number } | undefined,
   clock?: { pointId: string; fromTick: number; untilTick: number; tick: number },
 ): StudioPaletteMap | undefined {
-  if (!project?.paletteCastId || !position || !isStudioScoreEffectEnabled(project, 'palette'))
-    return;
+  if (!project?.paletteCastId || !isStudioScoreEffectEnabled(project, 'palette')) return;
+  // A mapped PNG can use the movie slots even without a Score point or
+  // when the current palette maps every base RGB value to itself.
+  const baseOnly = () =>
+    project.cast.some(({ content }) => content.kind === 'asset' && content.paletteIndices)
+      ? new Map<string, string>()
+      : undefined;
+  if (!position) return baseOnly();
   let point: StudioPalettePoint | undefined, previous: StudioPalettePoint | undefined;
   for (const candidate of project.palettePoints ?? []) {
     if (candidate.sceneId !== position.sceneId || candidate.frame > position.frame) continue;
@@ -76,7 +82,7 @@ export function studioPaletteAt(
       point = candidate;
     } else if (!previous || candidate.frame > previous.frame) previous = candidate;
   }
-  if (!point) return;
+  if (!point) return baseOnly();
   const colors = (castId: string) => {
     const content = project.cast.find((member) => member.id === castId)?.content;
     return content?.kind === 'palette' ? content.colors : undefined;
@@ -111,7 +117,7 @@ export function studioPaletteAt(
     const mapped = fadeColor(start, target, fraction, point.fadeVia);
     if (color.toLowerCase() !== mapped.toLowerCase()) map.set(color.toLowerCase(), mapped);
   }
-  return map.size ? map : undefined;
+  return map.size ? map : baseOnly();
 }
 
 export function paletteColor(rgb: string, palette?: StudioPaletteMap): string;

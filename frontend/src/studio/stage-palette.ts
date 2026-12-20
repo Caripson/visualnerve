@@ -1,4 +1,5 @@
-import type { CastContent, StudioProjectV1, StudioStageFrame } from './document';
+import type { CastContent, StudioAssetV1, StudioProjectV1, StudioStageFrame } from './document';
+import { projectIndexedPng } from './indexed-png';
 import { paletteColor, type StudioPaletteMap } from './score-palettes';
 
 export function paletteFrame(frame: StudioStageFrame, palette?: StudioPaletteMap) {
@@ -61,12 +62,29 @@ export function paletteProject(
   palette?: StudioPaletteMap,
 ): StudioProjectV1 {
   if (!palette) return project;
+  const movie = project.cast.find((m) => m.id === project.paletteCastId)?.content;
+  let colors: string[] | undefined;
+  let assets: Map<string, StudioAssetV1> | undefined;
+  const cast = project.cast.map((member) => {
+    const source = member.content;
+    if (source.kind === 'asset' && source.paletteIndices && movie?.kind === 'palette') {
+      assets ??= new Map(project.assets.map((asset) => [asset.id, asset]));
+      const asset = assets.get(source.assetId);
+      if (!asset) return member;
+      colors ??= movie.colors.map((rgb) => paletteColor(rgb, palette));
+      const image = projectIndexedPng(asset, source.paletteIndices, colors);
+      if (image === asset) return member;
+      // Another Cast member (or a panorama) may still need the raw image.
+      assets.set(image.id, image);
+      return { ...member, content: { ...source, assetId: image.id } };
+    }
+    const content = paletteContent(source, palette);
+    return content === source ? member : { ...member, content };
+  });
   return {
     ...project,
     ...(project.stageFrame && { stageFrame: paletteFrame(project.stageFrame, palette) }),
-    cast: project.cast.map((member) => {
-      const content = paletteContent(member.content, palette);
-      return content === member.content ? member : { ...member, content };
-    }),
+    cast,
+    assets: assets && assets.size > project.assets.length ? [...assets.values()] : project.assets,
   };
 }

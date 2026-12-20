@@ -1,3 +1,4 @@
+import { indexedPngColors } from './indexed-png';
 import {
   getBehaviorLibrary,
   isBehaviorParameters,
@@ -290,7 +291,7 @@ export type CastContent =
   | StudioPanorama
   | StudioFilmLoop
   | StudioVector
-  | { kind: 'asset'; assetId: UUID; regPoint?: StudioRegistrationPoint }
+  | { kind: 'asset'; assetId: UUID; regPoint?: StudioRegistrationPoint; paletteIndices?: number[] }
   | {
       kind: 'media';
       assetId: UUID;
@@ -1647,7 +1648,20 @@ export function validateStudioCastContent(
       );
       return;
     case 'asset':
-      fields(content, path, ['kind', 'assetId'], ['regPoint']);
+      fields(content, path, ['kind', 'assetId'], ['regPoint', 'paletteIndices']);
+      if (Object.hasOwn(content, 'paletteIndices')) {
+        const slots = content.paletteIndices;
+        const key = path + '.paletteIndices';
+        requireValue(
+          Array.isArray(slots) && slots.length >= 1 && slots.length <= studioPaletteLimit,
+          key,
+          'Choose one movie slot per indexed PNG color.',
+        );
+        for (const [index, slot] of slots.entries()) {
+          integer(slot, 0, key + '.' + index);
+          requireValue(slot < studioPaletteLimit, key + '.' + index, 'Choose an index below 256.');
+        }
+      }
       identity(content.assetId, `${path}.assetId`);
       if (Object.hasOwn(content, 'regPoint'))
         validateStudioRegistrationPoint(content.regPoint, `${path}.regPoint`, fields);
@@ -3720,12 +3734,24 @@ function readStudioProject(
       requireValue(!originals, path, 'Film Loops cannot contain other Film Loops.');
       validateFilmLoopReferences(member.content.source, path, graph, cast, assets, mediaAssets);
     }
-    if (member.content.kind === 'asset')
-      requireValue(
-        assets.has(member.content.assetId),
-        `${projectPath}.cast.${index}.content.assetId`,
-        'Choose an asset in this project.',
-      );
+    if (member.content.kind === 'asset') {
+      const image = assets.get(member.content.assetId);
+      const path = `${projectPath}.cast.${index}.content`;
+      requireValue(image, path + '.assetId', 'Choose an asset in this project.');
+      if (member.content.paletteIndices) {
+        let count: number | undefined;
+        try {
+          if (image.mime === 'image/png') count = indexedPngColors(image)?.length;
+        } catch {
+          /* Report a malformed indexed PNG at the member, alongside other validation errors. */
+        }
+        requireValue(
+          count === member.content.paletteIndices.length,
+          path + '.paletteIndices',
+          'Use a valid indexed PNG and map each embedded color once.',
+        );
+      }
+    }
     if (member.content.kind === 'panorama') {
       for (const [i, node] of member.content.nodes.entries()) {
         const image = assets.get(node.assetId);

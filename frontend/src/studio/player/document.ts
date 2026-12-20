@@ -412,12 +412,18 @@ function playerFieldValidator(
     );
 }
 
-function paletteOriginals({
-  paletteCastId,
-  palettePoints,
-}: Pick<StudioProjectV1, 'paletteCastId' | 'palettePoints'>) {
-  return paletteCastId && palettePoints?.length
-    ? new Set([paletteCastId, ...palettePoints.map(({ castId }) => castId)])
+function needsMoviePalette(cast: StudioProjectV1['cast'], included: (id: string) => boolean) {
+  return cast.some(
+    ({ id, content }) => content.kind === 'asset' && content.paletteIndices && included(id),
+  );
+}
+
+function paletteOriginals(
+  { paletteCastId, palettePoints }: Pick<StudioProjectV1, 'paletteCastId' | 'palettePoints'>,
+  mapped: boolean,
+) {
+  return paletteCastId && (palettePoints?.length || mapped)
+    ? new Set([paletteCastId, ...(palettePoints ?? []).map(({ castId }) => castId)])
     : new Set<string>();
 }
 
@@ -475,13 +481,6 @@ function checkStudioSources(
   for (const id of usedMembers)
     for (const { program } of memberBindings.get(id) ?? []) addScriptMembers(program);
   // Passive Cast originals supply artwork, colors and samples without activating Cast scripts.
-  for (const id of paletteOriginals(project)) {
-    requireValue(
-      usedMembers.has(id) || !memberBindings.has(id),
-      'Player includes an unused Cast Behavior on a palette.',
-    );
-    usedMembers.add(id);
-  }
   for (const { ink } of project.sprites)
     if (ink?.kind === 'mask') {
       requireValue(
@@ -499,6 +498,16 @@ function checkStudioSources(
         );
         usedMembers.add(dependency);
       }
+  for (const id of paletteOriginals(
+    project,
+    needsMoviePalette(project.cast, (id) => usedMembers.has(id)),
+  )) {
+    requireValue(
+      usedMembers.has(id) || !memberBindings.has(id),
+      'Player includes an unused Cast Behavior on a palette.',
+    );
+    usedMembers.add(id);
+  }
   return { used, usedMembers, needsPhysics, declaredParameters };
 }
 
@@ -889,10 +898,7 @@ export function projectStudioPlayer(
   const palettePoints = original.palettePoints?.filter(({ sceneId }) =>
     includedScenes.has(sceneId),
   );
-  const palettes = palettePoints?.length
-    ? { paletteCastId: original.paletteCastId, palettePoints }
-    : {};
-  const passiveOriginals = paletteOriginals(palettes);
+  const passiveOriginals = new Set<string>();
   for (const { ink } of keptSprites) if (ink?.kind === 'mask') passiveOriginals.add(ink.castId);
   for (const id of includedCast) {
     const content = cast.get(id)?.content;
@@ -900,6 +906,16 @@ export function projectStudioPlayer(
       for (const dependency of studioFilmLoopCastIds(content.source))
         passiveOriginals.add(dependency);
   }
+  // An indexed bitmap can use the base palette even with no Palette points.
+  const mapped = needsMoviePalette(
+    original.cast,
+    (id) => includedCast.has(id) || passiveOriginals.has(id),
+  );
+  const palettes: Pick<StudioProjectV1, 'paletteCastId' | 'palettePoints'> =
+    original.paletteCastId && (palettePoints?.length || mapped)
+      ? { paletteCastId: original.paletteCastId, ...(palettePoints?.length && { palettePoints }) }
+      : {};
+  for (const id of paletteOriginals(palettes, mapped)) passiveOriginals.add(id);
   // The only explicit editing override can be in an unpublished scene.
   // Keep the remaining siblings scriptable without importing that scene.
   const remainingOverrides = new Set(
@@ -915,6 +931,10 @@ export function projectStudioPlayer(
     .filter(({ id }) => includedCast.has(id) || passiveOriginals.has(id))
     .map((member) => {
       const { id, content } = member;
+      if (content.kind === 'asset' && content.paletteIndices && !palettes.paletteCastId) {
+        const { paletteIndices: _mapping, ...originalImage } = content;
+        return { ...member, content: originalImage };
+      }
       if (
         content.kind === 'text' &&
         content.editable === undefined &&

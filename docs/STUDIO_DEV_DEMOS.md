@@ -202,6 +202,17 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Lotsudden
+
+I [Lotsudden](../frontend/tests/studio-e2e/indexed-png-fixture.ts) kommer hela landskapet från en indexerad PNG med 19 färgplatser. I bildfilen har stjärnorna samma färg som himlen och lampan samma färg som väggen.
+
+1. Öppna **Cast → Lotsudden.png → Bitmap palette**. Välj **Restore original colors → Apply**. Stjärnorna försvinner. De ligger kvar på egna färgplatser i filen.
+2. Välj **Use same indices → Apply**. Jämför ruta 0, 84 och 156 i **Score**. Nu kan stjärnorna lysa och lampan tändas oberoende av himlen och väggen. **Preview Stage → Play** visar toningarna. Hoppa med **Dag**, **Kväll** eller **Natt**. Vid ruta 240 börjar filmen om när du klickar i landskapet eller trycker på en tangent med fokus på Stage.
+3. Prova **Remap to nearest colors**. Platser som har samma RGB i originalet följer nu samma färg. Ångra för att återställa kopplingen per plats.
+4. Dra originalbilden till Stage eller välj **Cast → Add image → Import embedded palette**. Studio hittar 17 olika RGB-färger. Lämna **Use as movie palette** avmarkerat för att skapa ett nytt palettoriginal utan att byta filmens färger.
+
+Se [Bitmap palette i hjälpen](../hugo/content/help/studio-templates.md#map-an-indexed-png) och [samma moment via REST och MCP](STUDIO_DEV_MCP.md#map-an-indexed-png).
+
 ## Solvarv
 
 I [Solvarv](../frontend/tests/studio-e2e/solvarv-movie.ts) åker en linbana över fjällen. Den har en positionskurva och tre paletter i Cast. Välj **Preview Stage → Play**. Du kan hoppa direkt till varje del med knapparna på scenen.

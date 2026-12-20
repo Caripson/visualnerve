@@ -100,6 +100,7 @@ import { StudioBridgeCommandError } from './bridge-authority';
 export { assertStudioBridgeAccess, StudioBridgeCommandError } from './bridge-authority';
 import {
   importStudioImage,
+  setStudioImagePalette,
   prepareStudioImage,
   replaceStudioCastImage,
   type PreparedStudioImage,
@@ -188,6 +189,7 @@ const actionFields = {
   'cast.gif.import': ['castId', 'name', 'data'],
   'cast.image.import': ['castId', 'name', 'data'],
   'cast.image.replace': ['castId', 'data'],
+  'cast.image.palette': ['castId', 'choice'],
   'cast.media.import': ['castId', 'name', 'mime', 'data'],
   'cast.media.replace': ['castId', 'mime', 'data'],
   'filmLoop.capture': ['name', 'sceneId', 'spanIds', 'firstFrame', 'endFrame'],
@@ -360,6 +362,7 @@ export interface StudioBridgeProjection {
     studioPictureTransitions?: boolean;
     studioPalettes?: boolean;
     studioPaletteTransitions?: boolean;
+    studioIndexedPng?: boolean;
     studioScoreTransport?: boolean;
     studioFrameNavigation?: boolean;
     studioPlayContinuations?: boolean;
@@ -694,6 +697,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioPictureTransitions: true,
       studioPalettes: true,
       studioPaletteTransitions: true,
+      studioIndexedPng: true,
       studioScoreTransport: true,
       studioFrameNavigation: true,
       studioPlayContinuations: true,
@@ -926,6 +930,35 @@ function applyAction(
           'This Cast member ID already exists.',
         );
       return done(original.apply(graph, text(input.name, path + '.name'), id), id);
+    }
+    case 'cast.image.palette': {
+      const id = stableId(input.castId, path + '.castId');
+      const scope = path + '.choice';
+      const choice = object(input.choice, scope);
+      const mode = choice.mode;
+      if (mode === 'import') {
+        fields(choice, scope, ['mode', 'paletteId', 'name', 'useAsMovie']);
+        const paletteId = stableId(choice.paletteId, scope + '.paletteId');
+        const name = text(choice.name, scope + '.name');
+        const { useAsMovie } = choice;
+        if (typeof useAsMovie !== 'boolean')
+          invalid(
+            scope + '.useAsMovie',
+            'Choose whether to use the imported palette for this movie.',
+          );
+        if (project.cast.some((item) => item.id === paletteId))
+          throw new StudioBridgeCommandError(
+            409,
+            'STUDIO_ID_CONFLICT',
+            scope + '.paletteId',
+            'This Cast palette ID is already in use.',
+          );
+        return done(setStudioImagePalette(graph, id, { mode, paletteId, name, useAsMovie }), id);
+      }
+      fields(choice, scope, ['mode']);
+      if (mode !== 'index' && mode !== 'nearest' && mode !== 'original')
+        invalid(scope + '.mode', 'Choose original, import, index or nearest.');
+      return done(setStudioImagePalette(graph, id, { mode }), id);
     }
     case 'cast.image.import':
     case 'cast.image.replace':

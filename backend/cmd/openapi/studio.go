@@ -311,7 +311,14 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioRegistrationPoint"] = registration
 	schemas["StudioCastMember"] = strictObject([]string{"id", "name", "content"}, object{
 		"id": id, "name": name, "content": object{"oneOf": []any{
-			studioShape("asset", []string{"assetId"}, object{"assetId": id, "regPoint": ref("StudioRegistrationPoint")}),
+			studioShape("asset", []string{"assetId"}, object{
+				"assetId": id, "regPoint": ref("StudioRegistrationPoint"),
+				"paletteIndices": object{
+					"type": "array", "minItems": 1, "maxItems": 256,
+					"items":       object{"type": "integer", "minimum": 0, "maximum": 255},
+					"description": "Indexed PNG only. Supply one zero-based movie palette index per source PLTE entry, in file order. Repeated indices are allowed. Keep the original alpha and bytes. Use original colors for omitted mappings, missing movie slots or an absent or disabled movie palette.",
+				},
+			}),
 			studioMediaContent(schemas, mediaCuePoints),
 			studioShape("shape", []string{"shape"}, object{
 				"shape": behaviorChoice("rectangle", "ellipse"), "style": ref("StudioShapeStyle"),
@@ -816,6 +823,18 @@ func addStudioSchemas(schemas object) {
 		"x":     studioNumber(-1e8, 1e8), "y": studioNumber(-1e8, 1e8),
 	})
 	createChartNode["description"] = "Create a Chart node with editor defaults at chart coordinates x and y. The title is trimmed. An existing nodeId returns 409 STUDIO_ID_CONFLICT. Reuse this UUID as nodeId in a later sprite.placeAtPlayhead action with a chartNode Cast member and separate Stage coordinates."
+	schemas["StudioImagePaletteChoice"] = object{"oneOf": []any{
+		strictObject([]string{"mode"}, object{"mode": behaviorChoice("original")}),
+		strictObject([]string{"mode"}, object{"mode": behaviorChoice("index")}),
+		strictObject([]string{"mode"}, object{"mode": behaviorChoice("nearest")}),
+		strictObject([]string{"mode", "paletteId", "name", "useAsMovie"}, object{
+			"mode": behaviorChoice("import"), "paletteId": id, "name": name, "useAsMovie": object{"type": "boolean"},
+		}),
+	}, "description": "Use original to clear the mapping. With a movie palette, index keeps source slot numbers and nearest chooses the lowest movie index at minimum squared RGB distance for each source color. Import creates a new Cast palette at paletteId with at least two distinct RGB entries in first-occurrence order. With useAsMovie true, select it as the movie palette and map this member to its slots. False preserves both the movie palette and the image mapping."}
+	setImagePalette := behaviorAction("cast.image.palette", []string{"castId", "choice"}, object{
+		"castId": id, "choice": ref("StudioImagePaletteChoice"),
+	})
+	setImagePalette["description"] = "With capabilities.studioIndexedPng, choose how a static indexed PNG in Cast uses the movie palette. This can follow cast.image.import in the same batch. Read content.paletteIndices on the image member. Updating the original in Paint or replacing it with different bytes clears the mapping. Returns the image Cast member UUID."
 	upsertCast := behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")})
 	upsertCast["description"] = "Create or replace shared Cast content by member UUID. With capabilities.studioPalettes, use kind palette and an ordered colors array to create a palette for Score. Palettes cannot be placed as sprites. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. For videos and animated GIFs with capabilities.studioDirectToStage, set content.directToStage to choose the foreground. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
 	updateSprite := behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")})
@@ -825,6 +844,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
 		behaviorAction("cast.image.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioImageData")}),
 		behaviorAction("cast.image.replace", []string{"castId", "data"}, object{"castId": id, "data": ref("StudioImageData")}),
+		setImagePalette,
 		behaviorAction("cast.panorama.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioPanoramaData")}),
 		behaviorAction("cast.gif.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioGifData")}),
 		behaviorAction("cast.media.import", []string{"castId", "name", "mime", "data"}, object{"castId": id, "name": name, "mime": mediaMime, "data": ref("StudioMediaData")}),
@@ -982,6 +1002,7 @@ func addStudioSchemas(schemas object) {
 		"studioMediaWaits":          object{"type": "boolean", "description": "A waitMedia Score cue can wait for an active audio clip or video span to reach a Cast cue point or its trimmed end without a script."},
 		"studioSoundMix":            object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
 		"studioScoreEffects":        object{"type": "boolean", "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all channels."},
+		"studioIndexedPng":          object{"type": "boolean", "description": "Import a static indexed PNG's palette or map its colors with cast.image.palette. Inspect content.paletteIndices on the image Cast member."},
 		"studioPalettes":            object{"type": "boolean", "description": "Save Cast palettes with cast.upsert, select the base with palette.set and edit Score palette changes, fades and cycles with palette.upsert and palette.remove."},
 		"studioPaletteTransitions":  object{"type": "boolean", "description": "Use betweenMs for a timed palette change on one frame. Use fadeVia with fadeFrames or betweenMs to fade through black or white."},
 		"studioPictureTransitions":  object{"type": "boolean", "description": "Use dissolve, wipe or push in transition.upsert with an optional source frame and Stage area. Wipe and push also support a direction of travel."},
@@ -1006,7 +1027,7 @@ func addStudioSchemas(schemas object) {
 	})
 	resultID, assetID := behaviorID(), studioUUID()
 	placedSpanID, placedChannelID := studioUUID(), studioUUID()
-	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update, palette.set and scoreEffects.set return the diagram UUID."
+	resultID["description"] = "Stable ID of the authored entity. Image import, replacement and cast.image.palette return the image Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update, palette.set and scoreEffects.set return the diagram UUID."
 	assetID["description"] = "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset."
 	placedSpanID["description"] = "New Score span UUID returned by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."
 	placedChannelID["description"] = "Actual Score channel UUID used by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."

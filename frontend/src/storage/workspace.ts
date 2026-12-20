@@ -86,7 +86,11 @@ import {
 } from '../studio/document';
 import { studioEnabled } from '../studio/feature';
 import { studioFieldOverrides } from '../studio/field-placements';
-import type { PreparedStudioImage, StudioImagePosition } from '../studio/images';
+import type {
+  PreparedStudioImage,
+  StudioImagePaletteChoice,
+  StudioImagePosition,
+} from '../studio/images';
 import { StudioPaintDrafts, StudioArtworkDrafts } from '../studio/paint-drafts';
 import type { StudioVectorEdit, VectorDraft } from '../studio/vector-authoring';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
@@ -190,6 +194,14 @@ interface QueuedSave {
 }
 
 export type StudioCastReplacement = { castId: string; originalKey: string };
+export type StudioImagePaletteReview = { version: number; choice: StudioImagePaletteChoice };
+
+function reviewedPalette(graph: Graph, review?: StudioImagePaletteReview) {
+  if (review && graph.diagram.version !== review.version)
+    throw new StorageError(409, 'The project changed. Review the bitmap palette again.');
+  return review?.choice;
+}
+
 export type StudioPreparedCastAsset =
   | { kind: 'image'; original: PreparedStudioImage; regPoint?: StudioRegistrationPoint }
   | { kind: 'media'; original: PreparedStudioMedia };
@@ -1564,6 +1576,7 @@ export class Workspace {
     destination: StudioEditDestination & { workspaceIdentity: string | undefined },
     asset: StudioPreparedCastAsset,
     replacement?: StudioCastReplacement,
+    palette?: StudioImagePaletteReview,
   ): Promise<string> {
     const [images, media, { withStudioProject }] = await Promise.all([
       import('../studio/images'),
@@ -1596,10 +1609,35 @@ export class Workspace {
             : graph;
         const imported =
           asset.kind === 'image'
-            ? images.importStudioImage(project, asset.original, { regPoint: asset.regPoint })
+            ? images.importStudioImage(project, asset.original, {
+                regPoint: asset.regPoint,
+                palette: reviewedPalette(graph, palette),
+              })
             : media.importStudioMedia(project, asset.original);
         return { graph: imported.graph, result: imported.castId };
       },
+    );
+  }
+  async saveStudioImagePalette(
+    destination: StudioEditDestination,
+    castId: string,
+    review: StudioImagePaletteReview,
+  ) {
+    const workspaceIdentity = this.incarnation;
+    const { setStudioImagePalette } = await import('../studio/images');
+    return this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: 'Change bitmap palette',
+        recovery: 'Reopen Bitmap palette in Cast.',
+        action: 'changing a bitmap palette',
+        conflict: 'The project changed while saving the bitmap palette. Review the saved Cast.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({
+        graph: setStudioImagePalette(graph, castId, reviewedPalette(graph, review)!),
+        result: undefined,
+      }),
     );
   }
   async createStudioStageContent(
@@ -1638,6 +1676,7 @@ export class Workspace {
     image: PreparedStudioImage,
     position: StudioImagePosition,
     target: StudioStageScoreTarget,
+    palette?: StudioImagePaletteReview,
   ) {
     const [{ importStudioImage }, { ensureStudioScene, placeStudioSpriteAtPlayhead }] =
       await Promise.all([import('../studio/images'), import('../studio/authoring')]);
@@ -1655,7 +1694,10 @@ export class Workspace {
           graph: prepared,
           castId,
           spriteId,
-        } = importStudioImage(ensureStudioScene(graph), image, { position });
+        } = importStudioImage(ensureStudioScene(graph), image, {
+          position,
+          palette: reviewedPalette(graph, palette),
+        });
         if (!spriteId) throw new StorageError(422, 'The image could not be placed on Stage.');
         const { graph: placed, ...placement } = placeStudioSpriteAtPlayhead(
           prepared,

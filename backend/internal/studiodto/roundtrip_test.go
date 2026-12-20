@@ -1277,6 +1277,30 @@ func TestStudioScoreEffectsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStudioIndexedPNGRoundTrip(t *testing.T) {
+	const image = `"142bcdd2-91d2-406a-99db-9862ef4a6cd4"`
+	const palette = `"d625f5a1-742a-488f-90ef-d0636a853a73"`
+	const asset = `"241baab8-d135-4329-b974-5f29a07a97f1"`
+	for _, slots := range []string{"", `,"paletteIndices":[0,1,0,255]`} {
+		member := `{"id":` + image + `,"name":"Map","content":{"kind":"asset","assetId":` + asset + `,"regPoint":{"x":0.5,"y":0.75}` + slots + `}}`
+		roundTrip(t, []byte(member), &StudioCastMember{})
+		roundTrip(t, []byte(`{"type":"cast.upsert","member":`+member+`}`), &StudioAction{})
+	}
+	const command = `{"type":"cast.image.palette","castId":` + image + `,"choice":`
+	for _, choice := range []string{
+		`{"mode":"original"}`, `{"mode":"index"}`, `{"mode":"nearest"}`,
+		`{"mode":"import","paletteId":` + palette + `,"name":"Map colors","useAsMovie":true}`,
+		`{"mode":"import","paletteId":` + palette + `,"name":"Map colors","useAsMovie":false}`,
+	} {
+		roundTrip(t, []byte(command+choice+`}`), &StudioAction{})
+	}
+	for _, bad := range []string{`{"mode":"original","name":"Unused"}`, `{"mode":"other"}`, `{"mode":"import","paletteId":` + palette + `,"name":"Map colors"}`} {
+		if err := json.Unmarshal([]byte(command+bad+`}`), &StudioAction{}); err == nil {
+			t.Errorf("Accepted invalid image palette choice %s", bad)
+		}
+	}
+}
+
 func TestStudioPaletteRoundTrip(t *testing.T) {
 	const cast = `"142bcdd2-91d2-406a-99db-9862ef4a6cd4"`
 	const pointID = `"d625f5a1-742a-488f-90ef-d0636a853a73"`

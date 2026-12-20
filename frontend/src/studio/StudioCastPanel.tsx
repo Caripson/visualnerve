@@ -76,6 +76,7 @@ import {
   type StudioProjectV1,
 } from './document';
 import type { EmbeddedTrack } from './embedded-tracks';
+import { indexedPngColors } from './indexed-png';
 import { StudioBehaviorRemovalImpact } from './StudioBehaviorRemovalImpact';
 import { isEditableStudioCastContent } from './cast-content';
 import { StudioDockPanelVisibility } from './StudioDock';
@@ -288,6 +289,7 @@ interface StudioCastPanelProps {
   onEditFilmLoop?: (id: string) => void;
   onVector?: (id?: string) => void;
   onSavePalette?: (member: CastMember, expected?: CastMember) => Promise<void>;
+  onBitmapPalette?: (member: CastMember, colors: readonly string[]) => void;
   onDropFilmLoop?: (ids: readonly string[]) => void;
   onPaint?: (id?: string) => void;
   onOpenMemberScripts?: (id: string) => void;
@@ -375,6 +377,7 @@ export function StudioCastPanel({
   onEditFilmLoop,
   onVector,
   onSavePalette,
+  onBitmapPalette,
   onDropFilmLoop,
   onPaint,
   onOpenMemberScripts,
@@ -493,6 +496,19 @@ export function StudioCastPanel({
   }, [behaviorRemoval, removingBehavior, onRemoveBehavior]);
   const selected = members.find((member) => member.id === selectedCastId);
   const assets = new Map(project?.assets.map((asset) => [asset.id, asset]));
+  const bitmap =
+    onBitmapPalette && selected?.content.kind === 'asset'
+      ? assets.get(selected.content.assetId)
+      : undefined;
+  const embeddedColors = useMemo(() => {
+    if (bitmap?.mime !== 'image/png') return;
+    try {
+      return indexedPngColors(bitmap);
+    } catch {
+      // Other Cast actions, including Replace, must stay available for unreadable originals.
+      return;
+    }
+  }, [bitmap]);
   const media = new Map(project?.mediaAssets?.map((asset) => [asset.id, asset]));
   const selectedMedia =
     selected?.content.kind === 'media' ? media.get(selected.content.assetId) : undefined;
@@ -1554,6 +1570,18 @@ export function StudioCastPanel({
               onClick={() => onSequence(selected.id)}
             >
               <Film size={16} aria-hidden="true" />
+            </button>
+          )}
+          {onBitmapPalette && selected && embeddedColors && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Bitmap palette"
+              title="Bitmap palette"
+              disabled={fileControlsDisabled}
+              onClick={() => onBitmapPalette(selected, embeddedColors)}
+            >
+              <Palette size={16} aria-hidden="true" />
             </button>
           )}
           {onPaint && selected?.content.kind === 'asset' && (

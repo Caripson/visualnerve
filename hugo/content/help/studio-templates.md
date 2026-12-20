@@ -233,6 +233,18 @@ While a panel is maximized, use **Window** to switch to another panel. If the wo
 
 When floating windows overlap, choose **Window → Arrange surfaces → Bring Charts to front** or **Bring Stage to front** to save which one goes on top. Use **Arrange panels → Bring panel to front** to put a floating panel such as Inspector above those surfaces. To reuse the arrangement, choose **Window → Layout sets → Save current layout**. Applying it restores the window positions and your chosen foreground surface. Clicking or focusing a floating window raises it temporarily as you work. If a floating window covers a docked control, moving keyboard focus to the control brings it into view until focus leaves that panel.
 
+## Map an indexed PNG
+
+An indexed PNG stores a table of colors. You can use those colors in Cast or let the same image change with the movie's [Palette track](#change-colors-on-score).
+
+1. Choose **Cast → Add image** and open one indexed PNG, or drop it onto Stage. In **Bitmap palette**, choose **Keep original colors** to leave the artwork as drawn. You can return to this decision later.
+2. To create a palette in Cast, choose **Import embedded palette** and enter a **Palette name**. The file needs at least two distinct colors. Repeated colors share one palette entry and keep their original transparency. Check **Use as movie palette** to connect this image to the new palette. Leave it off to add the palette without changing the movie.
+3. Choose **Import image**. For an image already in Cast, select the image, choose **Bitmap palette** and confirm with **Apply**.
+4. With a movie palette selected, try **Remap to nearest colors** to find similar colors. Choose **Use same indices** when the two palettes have matching slot order. If a slot is missing, its pixels keep their original color.
+5. Turn off **Palette** in Score to compare the original colors. To remove the mapping from this image, choose **Restore original colors** in **Bitmap palette** and click **Apply**.
+
+The mapping follows this Cast member wherever you place it. Only static indexed PNGs offer these choices. Updating the original in Paint or replacing it with a different image clears the mapping.
+
 ## Paint a shared bitmap
 
 Double-click an image in **Cast** or select it and choose **Edit image in Paint**. To start from scratch, choose **Window → Paint → New bitmap** and enter a name, width and height in pixels. The checkerboard shows transparency. The image stays local to the Paint window until you save it.
@@ -580,7 +592,7 @@ Try switching a scene from day to night. You can recolor several objects togethe
 
 To change colors immediately, choose **Switch**. Each point stays in effect until the next one or the end of the scene. The next scene starts with the original colors. Turn off the **Palette** switch to compare. For a new color scheme, double-click a palette in Cast. Every point using that palette follows your edits.
 
-A palette can change the Stage background, shape fills and outlines, vectors, styled text, sprite tints and script drawings. Animated colors change only at frames where they match the movie palette. A photo or video keeps its original pixels.
+A palette can change the Stage background, shape fills and outlines, vectors, styled text, sprite tints and script drawings. Animated colors change only at frames where they match the movie palette. You can also [map the colors of an indexed PNG](#map-an-indexed-png). Other photos and videos keep their original pixels.
 
 A palette has 2–256 distinct colors. Index 0 is the first color. A fade measured in frames needs room to finish within the scene and before or at the next point. To release the movie palette, remove its points in every scene, then click an empty Palette frame and choose **Clear movie palette**.
 

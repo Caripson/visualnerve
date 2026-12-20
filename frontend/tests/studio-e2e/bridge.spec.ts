@@ -41,6 +41,7 @@ import type {
   StageFrameExportJobStatus,
 } from '../../src/studio/stage-frame-export-jobs';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
+import { indexedBytes } from './indexed-png-fixture';
 import {
   endMediaFrame,
   firstMediaFrame,
@@ -2257,6 +2258,103 @@ async function sampleSavedFrame(
     { data, points },
   );
 }
+
+test('REST and MCP remap indexed PNG slots and reject invalid palette edits atomically', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { sceneId } = fixture;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${fixture.envelope.graph.diagram.id}/studio`;
+    const commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioIndexedPng).toBe(true);
+    expect(initial.capabilities.authoringActions).toContain('cast.image.palette');
+    const castId = randomUUID();
+    const paletteId = randomUUID();
+    // The first two bands share RGB values but occupy separate source slots.
+    const png = indexedBytes(30, 1, new Uint8Array(30).fill(1, 10, 20).fill(2, 20), [
+      '#ff0000',
+      '#ff0000',
+      '#00ff00',
+    ]);
+    const palette = (choice: object) => ({ type: 'cast.image.palette', castId, choice });
+    const member = (document: StudioDocument, id: string) =>
+      document.project!.cast.find((item) => item.id === id)!.content;
+    const samples = (version: number) =>
+      sampleSavedFrame(page, request, path, sceneId, version, [
+        [150, 115],
+        [190, 115],
+        [230, 115],
+      ]);
+    const red = [255, 0, 0, 255];
+    const green = [0, 255, 0, 255];
+    await rest(commands, 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [
+        {
+          type: 'cast.image.import',
+          castId,
+          name: 'Bands',
+          data: Buffer.from(png).toString('base64'),
+        },
+        palette({ mode: 'import', paletteId, name: 'Signal', useAsMovie: true }),
+        {
+          type: 'sprite.placeAtPlayhead',
+          spriteId: randomUUID(),
+          castId,
+          position: { xPx: 130, yPx: 100, widthPx: 120, heightPx: 30 },
+          sceneId,
+          frame: 0,
+          spanId: randomUUID(),
+        },
+      ],
+    });
+    const imported = await mcp<StudioDocument>(path);
+    expect(imported.project!.paletteCastId).toBe(paletteId);
+    expect(member(imported, paletteId)).toEqual({
+      kind: 'palette',
+      colors: ['#ff0000', '#00ff00'],
+    });
+    expect(member(imported, castId)).toMatchObject({ paletteIndices: [0, 0, 1] });
+    const indexed = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: imported.baseVersion,
+      actions: [palette({ mode: 'index' })],
+    });
+    const saved = await rest<StudioDocument>(path);
+    expect(member(saved, castId)).toMatchObject({ paletteIndices: [0, 1, 2] });
+    // Slot 1 now follows green. Slot 2 has no movie color and keeps its original.
+    expect(await samples(indexed.baseVersion)).toEqual([red, green, green]);
+    const invalid = {
+      baseVersion: indexed.baseVersion,
+      actions: [palette({ mode: 'original' }), palette({ mode: 'unknown' })],
+    };
+    const failure = await rest(commands + '/validate', 'POST', invalid, 422);
+    expect(failure).toMatchObject({ issues: [{ path: 'actions.1.choice.mode' }] });
+    expect(await mcp(commands, 'POST', invalid, 422)).toEqual(failure);
+    expect(await rest(path)).toEqual(saved);
+    const restored = await rest<AuthoringResult>(commands, 'POST', {
+      baseVersion: indexed.baseVersion,
+      actions: [palette({ mode: 'original' })],
+    });
+    const original = await mcp<StudioDocument>(path);
+    expect(member(original, castId)).not.toHaveProperty('paletteIndices');
+    expect(original.project!.assets).toEqual(imported.project!.assets);
+    expect(await samples(restored.baseVersion)).toEqual([red, red, green]);
+  } finally {
+    await request.dispose();
+  }
+});
 
 test('REST and MCP apply sprite ink to exported pixels and clear it atomically', async ({
   page,

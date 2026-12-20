@@ -1,3 +1,4 @@
+import { indexedPngColors } from './indexed-png';
 import { rasterDimensions } from '../collaboration/model/avatar';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
@@ -293,6 +294,89 @@ function newImageSprite(
   };
 }
 
+export type StudioImagePaletteChoice =
+  | { mode: 'original' }
+  | { mode: 'index' | 'nearest' }
+  | { mode: 'import'; paletteId: string; name: string; useAsMovie: boolean };
+
+function nearestMovieSlots(colors: readonly string[], base: readonly string[]) {
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const candidates = base.map(rgb);
+  return colors.map((color) => {
+    const [r, g, b] = rgb(color);
+    let slot = 0;
+    let best = Infinity;
+    for (const [i, [red, green, blue]] of candidates.entries()) {
+      const distance = (red - r) ** 2 + (green - g) ** 2 + (blue - b) ** 2;
+      if (distance < best) {
+        best = distance;
+        slot = i;
+      }
+    }
+    return slot;
+  });
+}
+
+/** Keep the PNG (including the alpha table) shared and immutable. A mapping
+ * belongs to a Cast member, so other copies can have different colors. */
+export function setStudioImagePalette(
+  graph: Graph,
+  castId: string,
+  choice: StudioImagePaletteChoice,
+): Graph {
+  const project = requireProject(graph);
+  const member = project.cast.find((item) => item.id === castId);
+  if (!member || member.content.kind !== 'asset')
+    throw new StorageError(422, 'Choose an indexed PNG in Cast.');
+  const { content } = member;
+  const asset = project.assets.find((a) => a.id === content.assetId);
+  let embedded: readonly string[] | undefined;
+  try {
+    if (asset?.mime === 'image/png') embedded = indexedPngColors(asset);
+  } catch {
+    throw new StorageError(422, 'The PNG has an invalid color table or image data.');
+  }
+  if (!embedded) throw new StorageError(422, 'Choose an indexed PNG in Cast.');
+  const { paletteIndices: previous, ...original } = content;
+  let indices: number[] | undefined;
+  let extra: CastMember | undefined;
+  if (choice.mode === 'import') {
+    if (project.cast.some((item) => item.id === choice.paletteId))
+      throw new StorageError(409, 'This Cast palette ID is already in use.');
+    const colors = [...new Set(embedded)];
+    if (colors.length < 2)
+      throw new StorageError(422, 'Import a palette with at least two distinct colors.');
+    extra = {
+      id: choice.paletteId,
+      name: choice.name.trim(),
+      content: { kind: 'palette', colors },
+    };
+    if (!choice.useAsMovie)
+      return withProject(graph, { ...project, cast: [...project.cast, extra] });
+    indices = embedded.map((color) => colors.indexOf(color));
+  } else if (choice.mode !== 'original') {
+    const base = project.cast.find((item) => item.id === project.paletteCastId)?.content;
+    if (base?.kind !== 'palette') throw new StorageError(422, 'Choose a movie palette first.');
+    indices =
+      choice.mode === 'index'
+        ? embedded.map((_, i) => i)
+        : nearestMovieSlots(embedded, base.colors);
+  }
+  if (
+    !extra &&
+    ((!previous && !indices) ||
+      (indices && previous && indices.every((value, i) => value === previous[i])))
+  )
+    return graph;
+  const cast = project.cast.map((item) =>
+    item.id === castId
+      ? { ...member, content: indices ? { ...original, paletteIndices: indices } : original }
+      : item,
+  );
+  if (extra) cast.push(extra);
+  return withProject(graph, { ...project, cast, ...(extra && { paletteCastId: extra.id }) });
+}
+
 /** One authored change creates the original, its Cast member, and an optional first sprite. */
 export function importStudioImage(
   graph: Graph,
@@ -302,7 +386,9 @@ export function importStudioImage(
     name = image.name,
     position,
     regPoint,
+    palette,
   }: {
+    palette?: StudioImagePaletteChoice;
     castId?: string;
     name?: string;
     position?: StudioImagePosition;
@@ -317,13 +403,17 @@ export function importStudioImage(
     content: { kind: 'asset', assetId: asset.id, ...(regPoint && { regPoint: { ...regPoint } }) },
   };
   const sprite = position && newImageSprite(cast, asset, position);
+  const imported = withProject(graph, {
+    ...studio,
+    assets,
+    cast: [...studio.cast, cast],
+    sprites: sprite ? [...studio.sprites, sprite] : studio.sprites,
+  });
   return {
-    graph: withProject(graph, {
-      ...studio,
-      assets,
-      cast: [...studio.cast, cast],
-      sprites: sprite ? [...studio.sprites, sprite] : studio.sprites,
-    }),
+    graph:
+      palette && palette.mode !== 'original'
+        ? setStudioImagePalette(imported, castId, palette)
+        : imported,
     assetId: asset.id,
     castId: cast.id,
     ...(sprite ? { spriteId: sprite.id } : {}),
@@ -383,12 +473,12 @@ export function replaceStudioCastImage(
   const previous = cast.content.assetId;
   const { asset, assets } = attachAsset(studio.assets, image);
   if (previous === asset.id) return { graph, assetId: asset.id };
-  const members = studio.cast.map(
-    (member): CastMember =>
-      member.id === cast.id && member.content.kind === 'asset'
-        ? { ...member, content: { ...member.content, assetId: asset.id } }
-        : member,
-  );
+  const members = studio.cast.map((member): CastMember => {
+    if (member.id !== cast.id || member.content.kind !== 'asset') return member;
+    // Painting and replacing the original invalidate its PLTE indices.
+    const { paletteIndices: _indices, ...original } = member.content;
+    return { ...member, content: { ...original, assetId: asset.id } };
+  });
   return {
     graph: withProject(graph, {
       ...studio,

@@ -1,4 +1,5 @@
 import type { StudioAssetV1, StudioSpriteInk, CastMember } from './document';
+import { indexedPngColors, originalPng } from './indexed-png';
 import { isStudioBackdropInk } from './ink-modes';
 import { decodeMattePng, decodeRgbaPng } from './matte-png';
 
@@ -61,6 +62,7 @@ const cache = new WeakMap<
   { data: string; width: number; height: number; byteLength: number; result: Decoded }
 >();
 function read(asset: StudioAssetV1): Decoded {
+  asset = originalPng(asset);
   if (asset.mime !== 'image/png' || asset.encoding !== 'base64')
     return { error: 'Choose a PNG for Matte.' };
   const known = cache.get(asset);
@@ -161,12 +163,16 @@ function mapInkColors(
   }
 }
 
-// Use the original untinted image for both the visible surface and its
-// pointer contour. In particular a white pixel is valid ink under a black
-// mask, unlike the white-keyed Matte mode.
+// Key and mask coverage always use the source artwork so that the painted
+// surface and its pointer contour agree through a palette fade or cycle.
 export function studioInkPixels(asset: StudioAssetV1, ink: StudioPixelInk, mask?: StudioAssetV1) {
   if (isStudioBackdropInk(ink)) throw new Error('This Ink needs a projected Stage backdrop.');
-  const pixels = decodeRgbaPng(asset);
+  const source = originalPng(asset);
+  const hidden =
+    source !== asset && ink.kind === 'backgroundTransparent'
+      ? indexedPngColors(source)?.map((rgb) => rgb === ink.color.toLowerCase())
+      : undefined;
+  const pixels = decodeRgbaPng(asset, hidden);
   if (ink.kind === 'notCopy') {
     for (let i = 0; i < pixels.length; i += 4) {
       pixels[i] ^= 255;
@@ -175,14 +181,14 @@ export function studioInkPixels(asset: StudioAssetV1, ink: StudioPixelInk, mask?
     }
   } else if (ink.kind === 'darken' || ink.kind === 'lighten') {
     mapInkColors(pixels, ink);
-  } else if (ink.kind === 'backgroundTransparent') {
+  } else if (ink.kind === 'backgroundTransparent' && !hidden) {
     const key = Number.parseInt(ink.color.slice(1), 16);
     for (let i = 0; i < pixels.length; i += 4) {
       if (((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]) === key) pixels[i + 3] = 0;
     }
   } else if (ink.kind === 'mask') {
     if (!mask) throw new Error('Choose a PNG Cast member for Mask ink.');
-    const coverage = decodeRgbaPng(mask);
+    const coverage = decodeRgbaPng(originalPng(mask));
     const { widthPx: w, heightPx: h } = asset;
     const { widthPx: mw, heightPx: mh } = mask;
     // Sample at pixel centers so an independently sized mask follows every
@@ -248,6 +254,7 @@ function inkKey(ink: StudioPixelInk) {
 }
 
 function readInk(asset: StudioAssetV1, ink: StudioPixelInk, mask?: StudioAssetV1): InkResult {
+  if (mask) mask = originalPng(mask);
   const key = inkKey(ink);
   let cache = inkCache.get(asset);
   if (!cache) inkCache.set(asset, (cache = new Map()));
@@ -255,7 +262,11 @@ function readInk(asset: StudioAssetV1, ink: StudioPixelInk, mask?: StudioAssetV1
   if (known && sameImage(asset, known.source) && sameImage(mask, known.mask)) return known.result;
   let result: InkResult;
   try {
-    if (ink.kind !== 'mask' && ink.kind !== 'backgroundTransparent') {
+    const original = originalPng(asset);
+    if (original !== asset) {
+      // Reuse the validated contour, keeping distinct artwork cache keys.
+      result = { ...readInk(original, ink, mask) };
+    } else if (ink.kind !== 'mask' && ink.kind !== 'backgroundTransparent') {
       // Validate the PNG but keep the rectangular hit area.
       decodeMattePng(asset);
       result = {};

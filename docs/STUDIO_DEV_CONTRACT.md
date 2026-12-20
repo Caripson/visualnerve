@@ -460,7 +460,7 @@ Each saved instance refers to a sprite or a scene and frame, and an existing lib
 
 A `palette` Cast member stores 2–256 ordered `#RRGGBB` colors, distinct ignoring case. Palette members belong on the Palette track. They cannot be placed as sprites or receive Cast events. The movie palette (`paletteCastId`) defines the original color at each index, starting at zero. Each scene uses the original colors until its first palette point. The last point reached applies until the next point or scene end. This follows the movie and Score palette workflow in *Getting Started with Director MX 2004*, p. 29.
 
-Match the displayed RGB color against the original palette once. For a match, read the same index in the target. An unmatched color or missing target entry keeps its original RGB. Edits to the base apply across scenes. Changing a target affects every point that uses that member. The Stage background, shape fills and strokes, vector colors, text (including styled runs), sprite fills and tints, and script drawings can participate. An animated color must match a base entry at the sampled frame. A palette changes a matching sprite tint and leaves the underlying image or video pixels intact.
+Match the displayed RGB color against the original palette once. For a match, read the same index in the target. An unmatched color or missing target entry keeps its original RGB. Edits to the base apply across scenes. Changing a target affects every point that uses that member. The Stage background, shape fills and strokes, vector colors, text (including styled runs), sprite fills and tints, and script drawings can participate. An animated color must match a base entry at the sampled frame. A palette can change matching sprite tints. An [indexed PNG](#indexed-png-colors) can also follow the palette by slot. Other images and videos keep their underlying pixels.
 
 - **Switch** applies the target on its first frame.
 - **Fade** interpolates RGB channels from the previous colors to the target over `fadeFrames` intervals. A preceding cycle contributes its colors at the frame just before the fade. The finish is an included scene frame. A new point may begin on that frame.
@@ -473,6 +473,17 @@ A point has at most one of `fadeFrames`, `betweenMs` and `cycle`. Scrubbing to a
 A [timed palette change](STUDIO_DEV_MCP.md#time-a-palette-change-between-frames) can share a frame with [cue waits](#score-input-and-timer-waits). The first cue release cancels only the other cue waits. Automatic playback starts the frame's normal duration once both the transition and the cue waits have finished, subject to Hold. A marker jump can leave the frame earlier. The suggested run duration includes the longer of a palette change and the earliest timed or media cue deadline on a frame. Explicit run durations still apply.
 
 The palette controls follow [Using Director MX 2004, p. 150](https://www.manualslib.com/manual/389802/Macromedia-Director-Mx-2004-Using-Director.html?page=150). To clear the movie palette, first remove all points across all scenes. See [saved actions and an example](STUDIO_DEV_MCP.md#change-colors-on-score).
+
+### Indexed PNG colors
+
+A static PNG with an indexed color table (`PLTE`) can use a movie palette directly. The image Cast member keeps `content.kind: "asset"` and the original `assetId`. Its optional `content.paletteIndices` stores one integer per source table entry, in file order. The array accepts 1–256 entries, each from 0 to 255. Repeated values let two source colors use the same movie slot. The mapping belongs to the Cast member, so other members sharing the same file can have different mappings.
+
+- **Import embedded palette** creates a palette in Cast in the order each distinct RGB value first appears. It requires two or more distinct RGB values. **Use as movie palette** selects the new palette and maps the image's original slots to those colors. Leaving it off preserves the previous palette and mapping.
+- **Use same indices** maps each source slot to the movie slot with the same number. **Remap to nearest colors** chooses the movie slot minimizing the sum of squared differences in the red, green and blue channels. An equal distance goes to the first slot. Both choices require a movie palette. Later changes to movie colors use these saved slots.
+- With no mapping or no movie palette, the original colors appear. The same applies to a missing movie slot or when **Palette** is off. A mapped image uses the movie palette even before the first Score palette point. Points can then switch, fade or cycle those slots. A missing target entry keeps the movie slot's color.
+- The original file and each source entry's alpha stay intact. **Restore original colors** removes the mapping. Saving a different original through Paint or image replacement clears it. An identical-byte replacement leaves the original and mapping intact.
+
+[Try the indexed PNG batch](STUDIO_DEV_MCP.md#map-an-indexed-png). The import and nearest-color choices follow [Using Director MX 2004, p. 45](https://www.easymanua.ls/macromedia/director-mx-2004-using-director/manual?p=45).
 
 ### Explore runtime
 

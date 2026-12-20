@@ -65,6 +65,7 @@ import {
   workspace,
   type StudioCastPlacement,
   type StudioCastReplacement,
+  type StudioImagePaletteReview,
   type StudioPreparedCastAsset,
 } from '../storage/workspace';
 import {
@@ -110,6 +111,7 @@ import {
 } from './document';
 import { studioFieldOverrides } from './field-placements';
 import { prepareStudioImage, type PreparedStudioImage, type StudioImagePosition } from './images';
+import { indexedPngColors } from './indexed-png';
 import type { StudioBitmap } from './bitmap';
 import type { StudioVectorRequest, VectorDraft, VectorSave } from './vector-authoring';
 import { StudioTrackControls } from './StudioTrackControls';
@@ -373,6 +375,7 @@ type StudioStageImageDraft = {
   documentSession: number;
   workspaceIdentity: string | undefined;
   image: PreparedStudioImage;
+  palette?: StudioImagePaletteReview;
   position: StagePosition;
   target: StudioStageScoreTarget;
   error?: string;
@@ -381,9 +384,21 @@ type StudioCastAssetDraft = {
   documentSession: number;
   workspaceIdentity: string | undefined;
   asset: StudioPreparedCastAsset;
+  palette?: StudioImagePaletteReview;
   cueNotice?: string;
   replacement?: StudioCastReplacement;
   error?: string;
+};
+type BitmapPaletteImport =
+  | { kind: 'cast'; draft: StudioCastAssetDraft }
+  | { kind: 'stage'; draft: StudioStageImageDraft };
+type BitmapPaletteDraft = {
+  documentSession: number;
+  version: number;
+  project?: StudioProjectV1;
+  colors: readonly string[];
+  name: string;
+  target: BitmapPaletteImport | { kind: 'existing'; castId: string; mapped: boolean };
 };
 type StudioScoreSequenceDraft = { documentSession: number; error?: string } & (
   | {
@@ -448,6 +463,7 @@ const StudioMotionRecorder = lazy(() => import('./StudioMotionRecorder'));
 const StudioPositionTweenDialog = lazy(() => import('./StudioPositionTweenDialog'));
 const StudioSpaceToTime = lazy(() => import('./StudioSpaceToTime'));
 const StudioImageSequence = lazy(() => import('./StudioImageSequence'));
+const StudioBitmapPalette = lazy(() => import('./StudioBitmapPalette'));
 const StudioCastContentEditor = lazy(() =>
   import('./StudioCastContentEditor').then(({ StudioCastContentEditor }) => ({
     default: StudioCastContentEditor,
@@ -861,6 +877,7 @@ function StudioWorkspaceView({
   const [spriteScheduleDraft, setSpriteScheduleDraft] = useState<StudioSpriteScheduleDraft>();
   const spriteScheduleWrite = useRef<StudioSpriteScheduleDraft>(undefined);
   const [stageImageDraft, setStageImageDraft] = useState<StudioStageImageDraft>();
+  const [bitmapPalette, setBitmapPalette] = useState<BitmapPaletteDraft>();
   const stageImageWrite = useRef<StudioStageImageDraft>(undefined);
   const [sequence, setSequence] = useState<{
     documentSession: number;
@@ -1046,6 +1063,7 @@ function StudioWorkspaceView({
   }>();
   useLayoutEffect(() => {
     if (run) {
+      setBitmapPalette(undefined);
       setSpaceToTime(undefined);
       setMotionDialog(undefined);
       setFilmDialog(undefined);
@@ -1057,6 +1075,7 @@ function StudioWorkspaceView({
   }>();
   useLayoutEffect(() => {
     setCastAssetDraft(undefined);
+    setBitmapPalette(undefined);
     setPaintRequest(undefined);
     setVectorRequest(undefined);
     setVectorDirty(!!workspace.studioVectorDrafts.get(diagramId));
@@ -2383,6 +2402,23 @@ function StudioWorkspaceView({
     }
   }
 
+  function reviewBitmapPalette(image: PreparedStudioImage, target: BitmapPaletteImport) {
+    if (image.mime !== 'image/png') return false;
+    const colors = indexedPngColors({ ...image, id: crypto.randomUUID() });
+    if (!colors) return false;
+    const current = useEditor.getState();
+    if (current.documentSession === documentSession && current.graph?.diagram.id === diagramId)
+      setBitmapPalette({
+        documentSession,
+        version: current.graph.diagram.version,
+        project: getStudioProject(current.graph),
+        colors,
+        name: image.name,
+        target,
+      });
+    return true;
+  }
+
   async function importAsset(file: File, action: { replaceCastId?: string; media?: boolean } = {}) {
     if (pending.current || activeCastAsset) return;
     const cancel = new AbortController();
@@ -2420,13 +2456,20 @@ function StudioWorkspaceView({
       )
         await workspace.refresh();
       signal.throwIfAborted();
-      await saveCastAsset({
+      const draft = {
         documentSession,
         workspaceIdentity: capture.workspaceIdentity,
         cueNotice: notice,
         asset,
         replacement,
-      });
+      };
+      if (
+        !replacement &&
+        asset.kind === 'image' &&
+        reviewBitmapPalette(asset.original, { kind: 'cast', draft })
+      )
+        return;
+      await saveCastAsset(draft);
     } catch (issue) {
       if (!cancel.signal.aborted && !operation?.signal.aborted)
         setError(issue instanceof Error ? issue.message : 'The Cast asset could not be read.');
@@ -2457,6 +2500,7 @@ function StudioWorkspaceView({
         },
         draft.asset,
         draft.replacement,
+        draft.palette,
       );
       if (!isCurrent()) return;
       setCastAssetDraft(undefined);
@@ -2490,13 +2534,15 @@ function StudioWorkspaceView({
       const image = await prepareStudioImage(file, signal);
       await operation.check();
       signal.throwIfAborted();
-      await saveStageImage({
+      const draft = {
         documentSession,
         workspaceIdentity: capture.workspaceIdentity,
         image,
         position,
         target: { ...target, visibility },
-      });
+      };
+      if (reviewBitmapPalette(image, { kind: 'stage', draft })) return;
+      await saveStageImage(draft);
     } catch (issue) {
       if (!cancel.signal.aborted && !operation?.signal.aborted)
         reportStageDropError(
@@ -2527,6 +2573,7 @@ function StudioWorkspaceView({
         draft.image,
         draft.position,
         target,
+        draft.palette,
       );
       if (!isCurrent()) return;
       setStageImageDraft(undefined);
@@ -5195,6 +5242,25 @@ function StudioWorkspaceView({
         setCastId(id);
       }}
       onVector={editable && !run ? editVector : undefined}
+      onBitmapPalette={
+        editable && !run
+          ? (member, colors) => {
+              if (member.content.kind !== 'asset') return;
+              setBitmapPalette({
+                documentSession,
+                version: graph.diagram.version,
+                project,
+                colors,
+                name: member.name,
+                target: {
+                  kind: 'existing',
+                  castId: member.id,
+                  mapped: !!member.content.paletteIndices,
+                },
+              });
+            }
+          : undefined
+      }
       onSavePalette={
         editable && !run
           ? (member, expected) =>
@@ -7074,6 +7140,31 @@ function StudioWorkspaceView({
           confirm={() => confirmRemoval(removalTarget)}
           close={() => setRemovalRequest(undefined)}
         />
+      )}
+      {editable && !run && bitmapPalette?.documentSession === documentSession && (
+        <Suspense fallback={<p role="status">Loading bitmap palette…</p>}>
+          <StudioBitmapPalette
+            project={bitmapPalette.project}
+            colors={bitmapPalette.colors}
+            name={bitmapPalette.name}
+            mapped={
+              bitmapPalette.target.kind === 'existing' ? bitmapPalette.target.mapped : undefined
+            }
+            close={() => setBitmapPalette(undefined)}
+            onApply={(choice) => {
+              const { version, target } = bitmapPalette;
+              const palette = { version, choice };
+              if (target.kind === 'existing')
+                return workspace.saveStudioImagePalette(
+                  { diagramId, documentSession },
+                  target.castId,
+                  palette,
+                );
+              if (target.kind === 'cast') return saveCastAsset({ ...target.draft, palette });
+              return saveStageImage({ ...target.draft, palette });
+            }}
+          />
+        </Suspense>
       )}
       {stageExport && (
         <Suspense fallback={<p role="status">Loading Stage export…</p>}>

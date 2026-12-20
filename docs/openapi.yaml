@@ -39022,6 +39022,31 @@
           },
           {
             "additionalProperties": false,
+            "description": "With capabilities.studioIndexedPng, choose how a static indexed PNG in Cast uses the movie palette. This can follow cast.image.import in the same batch. Read content.paletteIndices on the image member. Updating the original in Paint or replacing it with different bytes clears the mapping. Returns the image Cast member UUID.",
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "choice": {
+                "$ref": "#/components/schemas/StudioImagePaletteChoice"
+              },
+              "type": {
+                "enum": [
+                  "cast.image.palette"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "castId",
+              "choice"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "properties": {
               "castId": {
                 "format": "uuid",
@@ -41605,6 +41630,7 @@
                 "cast.remove",
                 "cast.image.import",
                 "cast.image.replace",
+                "cast.image.palette",
                 "cast.panorama.import",
                 "cast.gif.import",
                 "cast.media.import",
@@ -41849,6 +41875,10 @@
           },
           "studioGlobals": {
             "description": "Studio v4 scripts can share up to 16 typed globals per run. Trials start with fresh values. Reset and clearGlobals restore declared defaults.",
+            "type": "boolean"
+          },
+          "studioIndexedPng": {
+            "description": "Import a static indexed PNG's palette or map its colors with cast.image.palette. Inspect content.paletteIndices on the image Cast member.",
             "type": "boolean"
           },
           "studioInputState": {
@@ -49824,6 +49854,17 @@
                     ],
                     "type": "string"
                   },
+                  "paletteIndices": {
+                    "description": "Indexed PNG only. Supply one zero-based movie palette index per source PLTE entry, in file order. Repeated indices are allowed. Keep the original alpha and bytes. Use original colors for omitted mappings, missing movie slots or an absent or disabled movie palette.",
+                    "items": {
+                      "maximum": 255,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "maxItems": 256,
+                    "minItems": 1,
+                    "type": "array"
+                  },
                   "regPoint": {
                     "$ref": "#/components/schemas/StudioRegistrationPoint"
                   }
@@ -50363,7 +50404,7 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update, palette.set and scoreEffects.set return the diagram UUID.",
+                  "description": "Stable ID of the authored entity. Image import, replacement and cast.image.palette return the image Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update, palette.set and scoreEffects.set return the diagram UUID.",
                   "maxLength": 200,
                   "minLength": 1,
                   "type": "string"
@@ -52120,6 +52161,85 @@
         },
         "pattern": "^([A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
         "type": "string"
+      },
+      "StudioImagePaletteChoice": {
+        "description": "Use original to clear the mapping. With a movie palette, index keeps source slot numbers and nearest chooses the lowest movie index at minimum squared RGB distance for each source color. Import creates a new Cast palette at paletteId with at least two distinct RGB entries in first-occurrence order. With useAsMovie true, select it as the movie palette and map this member to its slots. False preserves both the movie palette and the image mapping.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "enum": [
+                  "original"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "enum": [
+                  "index"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "enum": [
+                  "nearest"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "enum": [
+                  "import"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "paletteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "useAsMovie": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "paletteId",
+              "name",
+              "useAsMovie"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "StudioInactivitySnapshot": {
         "additionalProperties": false,
