@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from './fixtures';
+import { expectSimulationProgress } from './simulation-state';
 import type { Diagram, Graph } from '../../src/model/types';
 import type { SimulationState } from '../../src/simulation/types';
 
@@ -39,9 +40,7 @@ for (const width of [1024, 1440])
     const runs = await read<{ id: string }[]>(request, `/diagrams/${diagram.id}/simulation/runs`);
     expect(runs).toHaveLength(1);
     const statePath = `/diagrams/${diagram.id}/simulation/runs/${runs[0].id}/state`;
-    await expect
-      .poll(async () => (await read<SimulationState>(request, statePath)).timeSeconds)
-      .toBeGreaterThan(0);
+    await expectSimulationProgress(request, `/api/v1${statePath}`, (state) => state.timeSeconds);
 
     const canvas = page.locator('.canvas-shell');
     const fullHeight = (await canvas.boundingBox())!.height;

@@ -95,6 +95,19 @@ async function setNumber(panel: Locator, name: string, value: string) {
   await expect(field).toHaveValue(value);
 }
 
+async function extendTestScene(page: Page) {
+  // Hold Score freezes the frame while physics still runs to the scene's time limit.
+  // Leave time for the test to exercise the live controls on slower browsers.
+  const panel = page.getByRole('region', { name: 'Score panel', exact: true });
+  const settings = panel.getByLabel('Scene settings', { exact: true });
+  await settings.click();
+  await panel.getByLabel('Scene length in frames', { exact: true }).fill('900');
+  const save = action(panel, 'Save scene');
+  await save.click();
+  await expect(save).toBeEnabled();
+  await settings.click();
+}
+
 async function studioSeconds(controls: Locator) {
   const value = await controls.getByText(/^Simulation [\d.]+ s$/).textContent();
   return Number(value?.match(/[\d.]+/)?.[0]);
@@ -760,6 +773,7 @@ test('removes and restores a live body, then releases a held force without chang
   const inspector = physics(page);
   await setNumber(inspector, 'Gravity (m/s²)', '0');
   await openPanel(page, 'Score');
+  await extendTestScene(page);
   const saved = authored(await exportStudio(page));
   const [body] = saved.bodies!;
   const sprite = stage(page).locator(`[data-body-id="${body.id}"]`);
@@ -818,6 +832,7 @@ test('releases a held force while its Worker start acknowledgement is missing', 
   const inspector = physics(page);
   await setNumber(inspector, 'Gravity (m/s²)', '0');
   await openPanel(page, 'Score');
+  await extendTestScene(page);
 
   const gate = await page.evaluateHandle(() => {
     const NativeWorker = window.Worker;
@@ -1031,7 +1046,12 @@ test.describe('Tablet physics authoring', () => {
       await touch('touchMove', { x: start.x + 23, y: start.y + 23 });
       await touch('touchMove', { x: start.x + 46, y: start.y + 46 });
       await touch('touchEnd');
-      await action(stage(page), 'Select and move').tap();
+      const editorHandle = action(stage(page), 'Select sprite Circle');
+      await expect(editorHandle).toBeVisible();
+      const select = action(stage(page), 'Select and move');
+      await select.tap();
+      await expect(select).toHaveAttribute('aria-pressed', 'true');
+      await expect(drawing).toBeHidden();
       await openPanel(page, 'Inspector');
       const inspector = physics(page);
       await action(inspector, 'Enable physics').tap();
@@ -1043,8 +1063,12 @@ test.describe('Tablet physics authoring', () => {
       await expect(mass).toHaveValue('1');
       await setNumber(inspector, 'Mass (kg)', '2');
       await openPanel(page, 'Score');
+      await extendTestScene(page);
       const beforeDrag = authored(await exportStudio(page));
-      const editorHandle = action(stage(page), 'Select sprite Circle');
+      await expect(select).toHaveAttribute('aria-pressed', 'true');
+      const circle = beforeDrag.sprites[0];
+      const sprite = stage(page).locator(`[data-sprite-id="${circle.id}"]`);
+      await editorHandle.tap({ trial: true });
       const editorBox = (await editorHandle.boundingBox())!;
       const dragStart = {
         x: Math.round(editorBox.x + editorBox.width / 2),
@@ -1052,8 +1076,14 @@ test.describe('Tablet physics authoring', () => {
       };
       await touch('touchStart', dragStart);
       await touch('touchMove', { ...dragStart, x: dragStart.x + 14 });
+      await expect(sprite).toHaveAttribute('data-dragging', 'true');
       await touch('touchEnd');
+      await expect(sprite).not.toHaveAttribute('data-dragging', 'true');
+      await expect
+        .poll(() => sprite.evaluate((el) => parseFloat((el as HTMLElement).style.left)))
+        .toBeGreaterThan(circle.transform.xPx);
       const saved = authored(await exportStudio(page));
+      expect(saved.sprites).toHaveLength(1);
       const body = saved.bodies?.find(({ type }) => type === 'dynamic');
       if (body?.type !== 'dynamic') throw new Error('Expected the authored dynamic circle.');
       expect(body.pose.xM).toBeGreaterThan(beforeDrag.bodies![0].pose.xM);

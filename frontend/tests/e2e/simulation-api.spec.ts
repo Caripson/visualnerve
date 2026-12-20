@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from './fixtures';
+import { expectSimulationProgress } from './simulation-state';
 import type { Graph } from '../../src/model/types';
 import type {
   SimulationModel,
@@ -317,14 +318,12 @@ test('AT-19,20: MCP inspects actual queue/resource state, pause freezes it and c
     201,
   );
   const base = `/diagrams/${graph.diagram.id}/simulation/runs/${info.id}`;
-  await expect
-    .poll(async () => {
-      const response = await request.get(`/api/v1${base}/state`);
-      if (response.status() === 409) return 0;
-      expect(response.ok()).toBe(true);
-      return ((await response.json()) as SimulationState).nodes[id].queue.current;
-    })
-    .toBeGreaterThan(20);
+  await expectSimulationProgress(
+    request,
+    `/api/v1${base}/state`,
+    (state) => state.nodes[id].queue.current,
+    20,
+  );
   await mcp(request, `${base}/pause`, 'POST', {});
   await expect
     .poll(async () => (await mcp<SimulationState>(request, `${base}/state`)).status)

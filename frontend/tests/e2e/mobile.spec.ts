@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { expectSimulationProgress } from './simulation-state';
 import {
   actions,
   canvasWorldCenter,
@@ -136,20 +137,11 @@ for (const device of [
       diagramId: model.diagram.id,
       status: 'running',
     });
-    await expect
-      .poll(async () => {
-        const response = await request.get(`${base}/runs/${firstRun.id}/state`);
-        // The run can be listed before the worker publishes its first state.
-        if (response.status() === 409) {
-          expect(await response.json()).toMatchObject({
-            error: 'Simulation is initializing; retry this read.',
-          });
-          return 0;
-        }
-        await expect(response).toBeOK();
-        return (await response.json()).metrics.queue.current;
-      })
-      .toBeGreaterThan(0);
+    await expectSimulationProgress(
+      request,
+      `${base}/runs/${firstRun.id}/state`,
+      (state) => state.metrics.queue.current,
+    );
     await page.getByRole('button', { name: 'Pause simulation', exact: true }).tap();
     await expect
       .poll(async () => (await (await request.get(`${base}/runs/${firstRun.id}`)).json()).status)
