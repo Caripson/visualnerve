@@ -9,6 +9,7 @@ import {
   studioVectorReaders,
   studioGeometryReaders,
   studioPanoramaReaders,
+  studioMediaTrackReaders,
   isStudioPanoramaEvent,
   isStudioSpriteHitReader,
   studioStateReaders,
@@ -375,6 +376,7 @@ export function highlightBehaviorSource(source: string, version: number) {
             command === contract.actions.setFieldOfView ||
             command === contract.actions.setPanoramaNode ||
             command === contract.actions.enableHotspot ||
+            command === contract.actions.setTrackEnabled ||
             command === contract.actions.setGifFrame ||
             command === contract.actions.setMovieRate ||
             command === contract.actions.setMovieTime ||
@@ -727,6 +729,12 @@ const cueArgs: Record<keyof typeof studioMediaReaders, string> = {
   isPastCuePoint: 'sound channel or sprite ID, cue number or name',
 };
 
+const spriteReaders = {
+  ...studioGeometryReaders,
+  ...studioPanoramaReaders,
+  ...studioMediaTrackReaders,
+};
+
 function signatures(scope: Scope, name: string) {
   const declared = scope.functions.get(name);
   if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
@@ -738,12 +746,8 @@ function signatures(scope: Scope, name: string) {
     const signature = studioStateReaders[name as keyof typeof studioStateReaders];
     return [{ args: [...signature.args], result: signature.result }];
   }
-  if (scope.event && Object.hasOwn(studioPanoramaReaders, name)) {
-    const signature = studioPanoramaReaders[name as keyof typeof studioPanoramaReaders];
-    return [{ args: [...signature.args], result: signature.result }];
-  }
-  if (scope.event && Object.hasOwn(studioGeometryReaders, name)) {
-    const signature = studioGeometryReaders[name as keyof typeof studioGeometryReaders];
+  if (scope.event && Object.hasOwn(spriteReaders, name)) {
+    const signature = spriteReaders[name as keyof typeof spriteReaders];
     return [{ args: [...signature.args], result: signature.result }];
   }
   if (scope.event && name === 'getPixel') {
@@ -829,6 +833,7 @@ function argumentTypes(
         builtin &&
         (Object.hasOwn(studioMessageReaders, name) ||
           Object.hasOwn(studioMediaReaders, name) ||
+          Object.hasOwn(studioMediaTrackReaders, name) ||
           Object.hasOwn(studioVectorReaders, name) ||
           name === 'getHotSpotRect' ||
           name === 'timerName'),
@@ -842,8 +847,7 @@ function argumentTypes(
         studioTimerReaders[name as keyof typeof studioTimerReaders].args[0] === 'text',
       spriteTarget:
         builtin &&
-        (Object.hasOwn(studioPanoramaReaders, name) ||
-          Object.hasOwn(studioGeometryReaders, name)) &&
+        Object.hasOwn(spriteReaders, name) &&
         (!previous.length || (previous.length === 1 && isStudioSpriteHitReader(name))),
       keyCode: builtin && !previous.length && name === 'keyPressed',
       bitmapName: builtin && !previous.length && name === 'getPixel',
@@ -1352,11 +1356,7 @@ function candidateList(
     (studioScope || prefix || hasGeometry) &&
     (scope.bindingTargets.length || Object.hasOwn(eventFields, 'event.spriteId'))
   )
-    calls.push(
-      ...[...Object.keys(studioGeometryReaders), ...Object.keys(studioPanoramaReaders)].filter(
-        (name) => !scope.functions.has(name),
-      ),
-    );
+    calls.push(...Object.keys(spriteReaders).filter((name) => !scope.functions.has(name)));
   if (isStudioMessageEvent(event)) calls.push(...Object.keys(studioMessageReaders));
   const operands = (type?: SourceType) => [
     ...fields
@@ -1759,6 +1759,7 @@ function candidateList(
             entry === contract.actions.setFieldOfView ||
             entry === contract.actions.setPanoramaNode ||
             entry === contract.actions.enableHotspot ||
+            entry === contract.actions.setTrackEnabled ||
             entry === contract.actions.setGifFrame ||
             entry === contract.actions.pauseGif ||
             entry === contract.actions.resumeGif ||
@@ -1825,6 +1826,13 @@ function candidateList(
         return [
           choice('60', '60° vertical field of view'),
           ...options.filter(({ label }) => label !== '0' && label !== '0.5'),
+        ];
+      if (entry === contract.actions.setTrackEnabled && options.some(({ label }) => label === '0'))
+        return [
+          choice('1', 'Video picture'),
+          choice('2', 'Original sound'),
+          choice('3', 'First attached track'),
+          ...options.filter(({ label }) => label !== '0'),
         ];
       if (
         (entry === contract.actions.setPanoramaNode && last === 'to') ||

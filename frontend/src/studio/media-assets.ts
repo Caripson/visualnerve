@@ -2,7 +2,12 @@ import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { base64url } from '../security/vault-codec';
 import { withStudioProject } from './authoring';
-import { emptyStudioProject, getStudioProject, type CastMember } from './document';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  studioCastMediaIds,
+  type CastMember,
+} from './document';
 import {
   studioMediaBlob,
   studioMediaMetadataMatches,
@@ -308,14 +313,15 @@ function attachMedia(assets: StudioMediaAssetV1[], media: PreparedStudioMedia) {
   return { asset, assets: [...assets, asset] };
 }
 
-export function removeUnusedStudioMediaAsset(
+export function removeUnusedStudioMediaAssets(
   assets: StudioMediaAssetV1[],
   cast: CastMember[],
-  assetId: string,
+  assetIds: Iterable<string>,
 ): StudioMediaAssetV1[] {
-  return cast.some(({ content }) => content.kind === 'media' && content.assetId === assetId)
-    ? assets
-    : assets.filter(({ id }) => id !== assetId);
+  const released = new Set(assetIds);
+  if (!released.size) return assets;
+  for (const { content } of cast) for (const id of studioCastMediaIds(content)) released.delete(id);
+  return released.size ? assets.filter(({ id }) => !released.has(id)) : assets;
 }
 
 export function studioCueImportNotice(media: PreparedStudioMedia, previous?: CastMember) {
@@ -387,7 +393,7 @@ export function replaceStudioCastMedia(
     graph: withStudioProject(graph, {
       ...project,
       cast,
-      mediaAssets: removeUnusedStudioMediaAsset(assets, cast, previous),
+      mediaAssets: removeUnusedStudioMediaAssets(assets, cast, [previous]),
     }),
     assetId: asset.id,
   };

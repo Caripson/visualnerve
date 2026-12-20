@@ -1296,6 +1296,7 @@ type StudioAuthoringCapabilities struct {
 	StudioTimerObjects              *bool     `json:"studioTimerObjects,omitempty"`
 	StudioTimers                    *bool     `json:"studioTimers,omitempty"`
 	StudioVectorShapes              *bool     `json:"studioVectorShapes,omitempty"`
+	StudioVideoTracks               *bool     `json:"studioVideoTracks,omitempty"`
 	ValidateBatch                   bool      `json:"validateBatch"`
 }
 
@@ -1693,6 +1694,7 @@ func (*StudioBehaviorTrialEffectStepScoreForward) isStudioBehaviorTrialEffectVar
 func (*StudioBehaviorTrialEffectStepScoreBackward) isStudioBehaviorTrialEffectVariant()       {}
 func (*StudioBehaviorTrialEffectSetMovieRate) isStudioBehaviorTrialEffectVariant()            {}
 func (*StudioBehaviorTrialEffectSetMovieTime) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectSetTrackEnabled) isStudioBehaviorTrialEffectVariant()         {}
 func (*StudioBehaviorTrialEffectPlaySound) isStudioBehaviorTrialEffectVariant()               {}
 func (*StudioBehaviorTrialEffectQueueSound) isStudioBehaviorTrialEffectVariant()              {}
 func (*StudioBehaviorTrialEffectPauseSound) isStudioBehaviorTrialEffectVariant()              {}
@@ -1789,6 +1791,7 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column"}, path: []string{"kind"}, values: []string{"stepScoreBackward"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "rate"}, path: []string{"kind"}, values: []string{"setMovieRate"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "time"}, path: []string{"kind"}, values: []string{"setMovieTime"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "track", "enabled"}, path: []string{"kind"}, values: []string{"setTrackEnabled"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "member"}, path: []string{"kind"}, values: []string{"playSound"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "member"}, path: []string{"kind"}, values: []string{"queueSound"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel"}, path: []string{"kind"}, values: []string{"pauseSound"}},
@@ -1912,154 +1915,156 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	case 18:
 		decoded = new(StudioBehaviorTrialEffectSetMovieTime)
 	case 19:
-		decoded = new(StudioBehaviorTrialEffectPlaySound)
+		decoded = new(StudioBehaviorTrialEffectSetTrackEnabled)
 	case 20:
-		decoded = new(StudioBehaviorTrialEffectQueueSound)
+		decoded = new(StudioBehaviorTrialEffectPlaySound)
 	case 21:
-		decoded = new(StudioBehaviorTrialEffectPauseSound)
+		decoded = new(StudioBehaviorTrialEffectQueueSound)
 	case 22:
-		decoded = new(StudioBehaviorTrialEffectResumeSound)
+		decoded = new(StudioBehaviorTrialEffectPauseSound)
 	case 23:
-		decoded = new(StudioBehaviorTrialEffectStopSound)
+		decoded = new(StudioBehaviorTrialEffectResumeSound)
 	case 24:
-		decoded = new(StudioBehaviorTrialEffectSetSoundVolume)
+		decoded = new(StudioBehaviorTrialEffectStopSound)
 	case 25:
-		decoded = new(StudioBehaviorTrialEffectSetSoundLoop)
+		decoded = new(StudioBehaviorTrialEffectSetSoundVolume)
 	case 26:
-		decoded = new(StudioBehaviorTrialEffectSetSoundMute)
+		decoded = new(StudioBehaviorTrialEffectSetSoundLoop)
 	case 27:
-		decoded = new(StudioBehaviorTrialEffectSpriteSend)
+		decoded = new(StudioBehaviorTrialEffectSetSoundMute)
 	case 28:
-		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
+		decoded = new(StudioBehaviorTrialEffectSpriteSend)
 	case 29:
-		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
+		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
 	case 30:
-		decoded = new(StudioBehaviorTrialEffectGotoScoreFrame)
+		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
 	case 31:
-		decoded = new(StudioBehaviorTrialEffectLoopScoreMarker)
+		decoded = new(StudioBehaviorTrialEffectGotoScoreFrame)
 	case 32:
-		decoded = new(StudioBehaviorTrialEffectPlayScoreMarker)
+		decoded = new(StudioBehaviorTrialEffectLoopScoreMarker)
 	case 33:
-		decoded = new(StudioBehaviorTrialEffectPlayDone)
+		decoded = new(StudioBehaviorTrialEffectPlayScoreMarker)
 	case 34:
-		decoded = new(StudioBehaviorTrialEffectStartTimer)
+		decoded = new(StudioBehaviorTrialEffectPlayDone)
 	case 35:
-		decoded = new(StudioBehaviorTrialEffectSetTimerHandler)
+		decoded = new(StudioBehaviorTrialEffectStartTimer)
 	case 36:
-		decoded = new(StudioBehaviorTrialEffectSetTimerPeriod)
+		decoded = new(StudioBehaviorTrialEffectSetTimerHandler)
 	case 37:
-		decoded = new(StudioBehaviorTrialEffectCancelTimer)
+		decoded = new(StudioBehaviorTrialEffectSetTimerPeriod)
 	case 38:
-		decoded = new(StudioBehaviorTrialEffectSetTimeout)
+		decoded = new(StudioBehaviorTrialEffectCancelTimer)
 	case 39:
-		decoded = new(StudioBehaviorTrialEffectCancelTimeout)
+		decoded = new(StudioBehaviorTrialEffectSetTimeout)
 	case 40:
-		decoded = new(StudioBehaviorTrialEffectSetPrimaryScript)
+		decoded = new(StudioBehaviorTrialEffectCancelTimeout)
 	case 41:
-		decoded = new(StudioBehaviorTrialEffectFlushInputEvents)
+		decoded = new(StudioBehaviorTrialEffectSetPrimaryScript)
 	case 42:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteEditable)
+		decoded = new(StudioBehaviorTrialEffectFlushInputEvents)
 	case 43:
-		decoded = new(StudioBehaviorTrialEffectSetMemberEditable)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteEditable)
 	case 44:
-		decoded = new(StudioBehaviorTrialEffectDrawRectangle)
+		decoded = new(StudioBehaviorTrialEffectSetMemberEditable)
 	case 45:
-		decoded = new(StudioBehaviorTrialEffectDrawEllipse)
+		decoded = new(StudioBehaviorTrialEffectDrawRectangle)
 	case 46:
-		decoded = new(StudioBehaviorTrialEffectDrawLine)
+		decoded = new(StudioBehaviorTrialEffectDrawEllipse)
 	case 47:
-		decoded = new(StudioBehaviorTrialEffectEraseDrawing)
+		decoded = new(StudioBehaviorTrialEffectDrawLine)
 	case 48:
-		decoded = new(StudioBehaviorTrialEffectCreateBitmap)
+		decoded = new(StudioBehaviorTrialEffectEraseDrawing)
 	case 49:
-		decoded = new(StudioBehaviorTrialEffectPaintBitmap)
+		decoded = new(StudioBehaviorTrialEffectCreateBitmap)
 	case 50:
-		decoded = new(StudioBehaviorTrialEffectSetPixel)
+		decoded = new(StudioBehaviorTrialEffectPaintBitmap)
 	case 51:
-		decoded = new(StudioBehaviorTrialEffectCopyPixels)
+		decoded = new(StudioBehaviorTrialEffectSetPixel)
 	case 52:
-		decoded = new(StudioBehaviorTrialEffectPlaceBitmap)
+		decoded = new(StudioBehaviorTrialEffectCopyPixels)
 	case 53:
-		decoded = new(StudioBehaviorTrialEffectPlaceSprite)
+		decoded = new(StudioBehaviorTrialEffectPlaceBitmap)
 	case 54:
-		decoded = new(StudioBehaviorTrialEffectRemoveSprite)
+		decoded = new(StudioBehaviorTrialEffectPlaceSprite)
 	case 55:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteAngle)
+		decoded = new(StudioBehaviorTrialEffectRemoveSprite)
 	case 56:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteVisible)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteAngle)
 	case 57:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteLayer)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteVisible)
 	case 58:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteText)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteLayer)
 	case 59:
-		decoded = new(StudioBehaviorTrialEffectPuppetSprite)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteText)
 	case 60:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteMoveable)
+		decoded = new(StudioBehaviorTrialEffectPuppetSprite)
 	case 61:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteRect)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteMoveable)
 	case 62:
-		decoded = new(StudioBehaviorTrialEffectSetEditShortCutsEnabled)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteRect)
 	case 63:
-		decoded = new(StudioBehaviorTrialEffectScrollByLine)
+		decoded = new(StudioBehaviorTrialEffectSetEditShortCutsEnabled)
 	case 64:
-		decoded = new(StudioBehaviorTrialEffectScrollByPage)
+		decoded = new(StudioBehaviorTrialEffectScrollByLine)
 	case 65:
-		decoded = new(StudioBehaviorTrialEffectSetScrollTop)
+		decoded = new(StudioBehaviorTrialEffectScrollByPage)
 	case 66:
-		decoded = new(StudioBehaviorTrialEffectSetItemDelimiter)
+		decoded = new(StudioBehaviorTrialEffectSetScrollTop)
 	case 67:
-		decoded = new(StudioBehaviorTrialEffectCreateVector)
+		decoded = new(StudioBehaviorTrialEffectSetItemDelimiter)
 	case 68:
-		decoded = new(StudioBehaviorTrialEffectCopyVector)
+		decoded = new(StudioBehaviorTrialEffectCreateVector)
 	case 69:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
+		decoded = new(StudioBehaviorTrialEffectCopyVector)
 	case 70:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
 	case 71:
-		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
 	case 72:
-		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
 	case 73:
-		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
+		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
 	case 74:
-		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
+		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
 	case 75:
-		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
+		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
 	case 76:
-		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
+		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
 	case 77:
-		decoded = new(StudioBehaviorTrialEffectPlaceVector)
+		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
 	case 78:
-		decoded = new(StudioBehaviorTrialEffectSetSoundPan)
+		decoded = new(StudioBehaviorTrialEffectPlaceVector)
 	case 79:
-		decoded = new(StudioBehaviorTrialEffectFadeInSound)
+		decoded = new(StudioBehaviorTrialEffectSetSoundPan)
 	case 80:
-		decoded = new(StudioBehaviorTrialEffectFadeOutSound)
+		decoded = new(StudioBehaviorTrialEffectFadeInSound)
 	case 81:
-		decoded = new(StudioBehaviorTrialEffectFadeSoundTo)
+		decoded = new(StudioBehaviorTrialEffectFadeOutSound)
 	case 82:
-		decoded = new(StudioBehaviorTrialEffectSetMovieStartTime)
+		decoded = new(StudioBehaviorTrialEffectFadeSoundTo)
 	case 83:
-		decoded = new(StudioBehaviorTrialEffectSetMovieStopTime)
+		decoded = new(StudioBehaviorTrialEffectSetMovieStartTime)
 	case 84:
-		decoded = new(StudioBehaviorTrialEffectSetPan)
+		decoded = new(StudioBehaviorTrialEffectSetMovieStopTime)
 	case 85:
-		decoded = new(StudioBehaviorTrialEffectSetTilt)
+		decoded = new(StudioBehaviorTrialEffectSetPan)
 	case 86:
-		decoded = new(StudioBehaviorTrialEffectSetFieldOfView)
+		decoded = new(StudioBehaviorTrialEffectSetTilt)
 	case 87:
-		decoded = new(StudioBehaviorTrialEffectSetPanoramaNode)
+		decoded = new(StudioBehaviorTrialEffectSetFieldOfView)
 	case 88:
-		decoded = new(StudioBehaviorTrialEffectEnableHotspot)
+		decoded = new(StudioBehaviorTrialEffectSetPanoramaNode)
 	case 89:
-		decoded = new(StudioBehaviorTrialEffectCancelNavigation)
+		decoded = new(StudioBehaviorTrialEffectEnableHotspot)
 	case 90:
-		decoded = new(StudioBehaviorTrialEffectPauseGif)
+		decoded = new(StudioBehaviorTrialEffectCancelNavigation)
 	case 91:
-		decoded = new(StudioBehaviorTrialEffectResumeGif)
+		decoded = new(StudioBehaviorTrialEffectPauseGif)
 	case 92:
-		decoded = new(StudioBehaviorTrialEffectRewindGif)
+		decoded = new(StudioBehaviorTrialEffectResumeGif)
 	case 93:
+		decoded = new(StudioBehaviorTrialEffectRewindGif)
+	case 94:
 		decoded = new(StudioBehaviorTrialEffectSetGifFrame)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -2110,156 +2115,158 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 17
 	case *StudioBehaviorTrialEffectSetMovieTime:
 		expected = 18
-	case *StudioBehaviorTrialEffectPlaySound:
+	case *StudioBehaviorTrialEffectSetTrackEnabled:
 		expected = 19
-	case *StudioBehaviorTrialEffectQueueSound:
+	case *StudioBehaviorTrialEffectPlaySound:
 		expected = 20
-	case *StudioBehaviorTrialEffectPauseSound:
+	case *StudioBehaviorTrialEffectQueueSound:
 		expected = 21
-	case *StudioBehaviorTrialEffectResumeSound:
+	case *StudioBehaviorTrialEffectPauseSound:
 		expected = 22
-	case *StudioBehaviorTrialEffectStopSound:
+	case *StudioBehaviorTrialEffectResumeSound:
 		expected = 23
-	case *StudioBehaviorTrialEffectSetSoundVolume:
+	case *StudioBehaviorTrialEffectStopSound:
 		expected = 24
-	case *StudioBehaviorTrialEffectSetSoundLoop:
+	case *StudioBehaviorTrialEffectSetSoundVolume:
 		expected = 25
-	case *StudioBehaviorTrialEffectSetSoundMute:
+	case *StudioBehaviorTrialEffectSetSoundLoop:
 		expected = 26
-	case *StudioBehaviorTrialEffectSpriteSend:
+	case *StudioBehaviorTrialEffectSetSoundMute:
 		expected = 27
-	case *StudioBehaviorTrialEffectSpriteBroadcast:
+	case *StudioBehaviorTrialEffectSpriteSend:
 		expected = 28
-	case *StudioBehaviorTrialEffectGotoScoreMarker:
+	case *StudioBehaviorTrialEffectSpriteBroadcast:
 		expected = 29
-	case *StudioBehaviorTrialEffectGotoScoreFrame:
+	case *StudioBehaviorTrialEffectGotoScoreMarker:
 		expected = 30
-	case *StudioBehaviorTrialEffectLoopScoreMarker:
+	case *StudioBehaviorTrialEffectGotoScoreFrame:
 		expected = 31
-	case *StudioBehaviorTrialEffectPlayScoreMarker:
+	case *StudioBehaviorTrialEffectLoopScoreMarker:
 		expected = 32
-	case *StudioBehaviorTrialEffectPlayDone:
+	case *StudioBehaviorTrialEffectPlayScoreMarker:
 		expected = 33
-	case *StudioBehaviorTrialEffectStartTimer:
+	case *StudioBehaviorTrialEffectPlayDone:
 		expected = 34
-	case *StudioBehaviorTrialEffectSetTimerHandler:
+	case *StudioBehaviorTrialEffectStartTimer:
 		expected = 35
-	case *StudioBehaviorTrialEffectSetTimerPeriod:
+	case *StudioBehaviorTrialEffectSetTimerHandler:
 		expected = 36
-	case *StudioBehaviorTrialEffectCancelTimer:
+	case *StudioBehaviorTrialEffectSetTimerPeriod:
 		expected = 37
-	case *StudioBehaviorTrialEffectSetTimeout:
+	case *StudioBehaviorTrialEffectCancelTimer:
 		expected = 38
-	case *StudioBehaviorTrialEffectCancelTimeout:
+	case *StudioBehaviorTrialEffectSetTimeout:
 		expected = 39
-	case *StudioBehaviorTrialEffectSetPrimaryScript:
+	case *StudioBehaviorTrialEffectCancelTimeout:
 		expected = 40
-	case *StudioBehaviorTrialEffectFlushInputEvents:
+	case *StudioBehaviorTrialEffectSetPrimaryScript:
 		expected = 41
-	case *StudioBehaviorTrialEffectSetSpriteEditable:
+	case *StudioBehaviorTrialEffectFlushInputEvents:
 		expected = 42
-	case *StudioBehaviorTrialEffectSetMemberEditable:
+	case *StudioBehaviorTrialEffectSetSpriteEditable:
 		expected = 43
-	case *StudioBehaviorTrialEffectDrawRectangle:
+	case *StudioBehaviorTrialEffectSetMemberEditable:
 		expected = 44
-	case *StudioBehaviorTrialEffectDrawEllipse:
+	case *StudioBehaviorTrialEffectDrawRectangle:
 		expected = 45
-	case *StudioBehaviorTrialEffectDrawLine:
+	case *StudioBehaviorTrialEffectDrawEllipse:
 		expected = 46
-	case *StudioBehaviorTrialEffectEraseDrawing:
+	case *StudioBehaviorTrialEffectDrawLine:
 		expected = 47
-	case *StudioBehaviorTrialEffectCreateBitmap:
+	case *StudioBehaviorTrialEffectEraseDrawing:
 		expected = 48
-	case *StudioBehaviorTrialEffectPaintBitmap:
+	case *StudioBehaviorTrialEffectCreateBitmap:
 		expected = 49
-	case *StudioBehaviorTrialEffectSetPixel:
+	case *StudioBehaviorTrialEffectPaintBitmap:
 		expected = 50
-	case *StudioBehaviorTrialEffectCopyPixels:
+	case *StudioBehaviorTrialEffectSetPixel:
 		expected = 51
-	case *StudioBehaviorTrialEffectPlaceBitmap:
+	case *StudioBehaviorTrialEffectCopyPixels:
 		expected = 52
-	case *StudioBehaviorTrialEffectPlaceSprite:
+	case *StudioBehaviorTrialEffectPlaceBitmap:
 		expected = 53
-	case *StudioBehaviorTrialEffectRemoveSprite:
+	case *StudioBehaviorTrialEffectPlaceSprite:
 		expected = 54
-	case *StudioBehaviorTrialEffectSetSpriteAngle:
+	case *StudioBehaviorTrialEffectRemoveSprite:
 		expected = 55
-	case *StudioBehaviorTrialEffectSetSpriteVisible:
+	case *StudioBehaviorTrialEffectSetSpriteAngle:
 		expected = 56
-	case *StudioBehaviorTrialEffectSetSpriteLayer:
+	case *StudioBehaviorTrialEffectSetSpriteVisible:
 		expected = 57
-	case *StudioBehaviorTrialEffectSetSpriteText:
+	case *StudioBehaviorTrialEffectSetSpriteLayer:
 		expected = 58
-	case *StudioBehaviorTrialEffectPuppetSprite:
+	case *StudioBehaviorTrialEffectSetSpriteText:
 		expected = 59
-	case *StudioBehaviorTrialEffectSetSpriteMoveable:
+	case *StudioBehaviorTrialEffectPuppetSprite:
 		expected = 60
-	case *StudioBehaviorTrialEffectSetSpriteRect:
+	case *StudioBehaviorTrialEffectSetSpriteMoveable:
 		expected = 61
-	case *StudioBehaviorTrialEffectSetEditShortCutsEnabled:
+	case *StudioBehaviorTrialEffectSetSpriteRect:
 		expected = 62
-	case *StudioBehaviorTrialEffectScrollByLine:
+	case *StudioBehaviorTrialEffectSetEditShortCutsEnabled:
 		expected = 63
-	case *StudioBehaviorTrialEffectScrollByPage:
+	case *StudioBehaviorTrialEffectScrollByLine:
 		expected = 64
-	case *StudioBehaviorTrialEffectSetScrollTop:
+	case *StudioBehaviorTrialEffectScrollByPage:
 		expected = 65
-	case *StudioBehaviorTrialEffectSetItemDelimiter:
+	case *StudioBehaviorTrialEffectSetScrollTop:
 		expected = 66
-	case *StudioBehaviorTrialEffectCreateVector:
+	case *StudioBehaviorTrialEffectSetItemDelimiter:
 		expected = 67
-	case *StudioBehaviorTrialEffectCopyVector:
+	case *StudioBehaviorTrialEffectCreateVector:
 		expected = 68
-	case *StudioBehaviorTrialEffectAddVectorPath:
+	case *StudioBehaviorTrialEffectCopyVector:
 		expected = 69
-	case *StudioBehaviorTrialEffectAddVectorPoint:
+	case *StudioBehaviorTrialEffectAddVectorPath:
 		expected = 70
-	case *StudioBehaviorTrialEffectDeleteVectorPoint:
+	case *StudioBehaviorTrialEffectAddVectorPoint:
 		expected = 71
-	case *StudioBehaviorTrialEffectSetVectorPoint:
+	case *StudioBehaviorTrialEffectDeleteVectorPoint:
 		expected = 72
-	case *StudioBehaviorTrialEffectSetVectorHandle:
+	case *StudioBehaviorTrialEffectSetVectorPoint:
 		expected = 73
-	case *StudioBehaviorTrialEffectSetVectorClosed:
+	case *StudioBehaviorTrialEffectSetVectorHandle:
 		expected = 74
-	case *StudioBehaviorTrialEffectSetVectorStroke:
+	case *StudioBehaviorTrialEffectSetVectorClosed:
 		expected = 75
-	case *StudioBehaviorTrialEffectSetVectorFill:
+	case *StudioBehaviorTrialEffectSetVectorStroke:
 		expected = 76
-	case *StudioBehaviorTrialEffectPlaceVector:
+	case *StudioBehaviorTrialEffectSetVectorFill:
 		expected = 77
-	case *StudioBehaviorTrialEffectSetSoundPan:
+	case *StudioBehaviorTrialEffectPlaceVector:
 		expected = 78
-	case *StudioBehaviorTrialEffectFadeInSound:
+	case *StudioBehaviorTrialEffectSetSoundPan:
 		expected = 79
-	case *StudioBehaviorTrialEffectFadeOutSound:
+	case *StudioBehaviorTrialEffectFadeInSound:
 		expected = 80
-	case *StudioBehaviorTrialEffectFadeSoundTo:
+	case *StudioBehaviorTrialEffectFadeOutSound:
 		expected = 81
-	case *StudioBehaviorTrialEffectSetMovieStartTime:
+	case *StudioBehaviorTrialEffectFadeSoundTo:
 		expected = 82
-	case *StudioBehaviorTrialEffectSetMovieStopTime:
+	case *StudioBehaviorTrialEffectSetMovieStartTime:
 		expected = 83
-	case *StudioBehaviorTrialEffectSetPan:
+	case *StudioBehaviorTrialEffectSetMovieStopTime:
 		expected = 84
-	case *StudioBehaviorTrialEffectSetTilt:
+	case *StudioBehaviorTrialEffectSetPan:
 		expected = 85
-	case *StudioBehaviorTrialEffectSetFieldOfView:
+	case *StudioBehaviorTrialEffectSetTilt:
 		expected = 86
-	case *StudioBehaviorTrialEffectSetPanoramaNode:
+	case *StudioBehaviorTrialEffectSetFieldOfView:
 		expected = 87
-	case *StudioBehaviorTrialEffectEnableHotspot:
+	case *StudioBehaviorTrialEffectSetPanoramaNode:
 		expected = 88
-	case *StudioBehaviorTrialEffectCancelNavigation:
+	case *StudioBehaviorTrialEffectEnableHotspot:
 		expected = 89
-	case *StudioBehaviorTrialEffectPauseGif:
+	case *StudioBehaviorTrialEffectCancelNavigation:
 		expected = 90
-	case *StudioBehaviorTrialEffectResumeGif:
+	case *StudioBehaviorTrialEffectPauseGif:
 		expected = 91
-	case *StudioBehaviorTrialEffectRewindGif:
+	case *StudioBehaviorTrialEffectResumeGif:
 		expected = 92
-	case *StudioBehaviorTrialEffectSetGifFrame:
+	case *StudioBehaviorTrialEffectRewindGif:
 		expected = 93
+	case *StudioBehaviorTrialEffectSetGifFrame:
+		expected = 94
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -3265,6 +3272,71 @@ type StudioMediaCuePosition struct {
 // StudioMediaData. Canonical padded RFC 4648 standard base64 of the original WAV, MP3, single-stream Ogg Vorbis or Opus, native FLAC, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. Check capabilities.studioAudioFormats for recognized audio types. The local browser checks the declared MIME against the original bytes and must be able to decode the recording. With capabilities.studioMediaCueReads, only WAV import copies embedded cue points to the Cast member. Replacement keeps existing cue points or reads them from a new WAV when none are saved. The complete batch must fit the separate 32 MiB transport envelope.
 type StudioMediaData string
 
+type StudioMediaTrack struct{ Value StudioMediaTrackVariant }
+
+type StudioMediaTrackVariant interface{ isStudioMediaTrackVariant() }
+
+func (*StudioMediaTrackAudio) isStudioMediaTrackVariant() {}
+func (*StudioMediaTrackText) isStudioMediaTrackVariant()  {}
+
+var rulesForStudioMediaTrack = []variantRule{
+	{token: objectToken, required: []string{"kind", "name", "assetId"}, path: []string{"kind"}, values: []string{"audio"}},
+	{token: objectToken, required: []string{"kind", "name", "cues"}, path: []string{"kind"}, values: []string{"text"}},
+}
+
+func (value *StudioMediaTrack) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioMediaTrack)
+	if err != nil {
+		return fmt.Errorf("StudioMediaTrack: %w", err)
+	}
+	var decoded StudioMediaTrackVariant
+	switch index {
+	case 0:
+		decoded = new(StudioMediaTrackAudio)
+	case 1:
+		decoded = new(StudioMediaTrackText)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioMediaTrack: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioMediaTrack) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioMediaTrackAudio:
+		expected = 0
+	case *StudioMediaTrackText:
+		expected = 1
+	default:
+		return nil, fmt.Errorf("StudioMediaTrack needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioMediaTrack)
+	if err != nil {
+		return nil, fmt.Errorf("StudioMediaTrack: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioMediaTrack variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+// StudioMediaTrackSample. Selection and source time in milliseconds at handler entry. Captured trials reuse these values from the original trace.
+type StudioMediaTrackSample struct {
+	AudioTrack   int64  `json:"audioTrack"`
+	CastID       string `json:"castId"`
+	FrozenTimeMs *int64 `json:"frozenTimeMs,omitempty"`
+	SpriteID     string `json:"spriteId"`
+	TextTrack    int64  `json:"textTrack"`
+	TimeMs       int64  `json:"timeMs"`
+}
+
 // StudioMessageArguments. Ordered arguments. Text values together may use up to 16,384 UTF-16 code units. Use payload for a single argument.
 type StudioMessageArguments []StudioMessagePayload
 
@@ -3957,6 +4029,7 @@ func (*StudioRunControlStageKey) isStudioRunControlVariant()                    
 func (*StudioRunControlStageField) isStudioRunControlVariant()                           {}
 func (*StudioRunControlStageFieldScroll) isStudioRunControlVariant()                     {}
 func (*StudioRunControlStagePanorama) isStudioRunControlVariant()                        {}
+func (*StudioRunControlStageTrack) isStudioRunControlVariant()                           {}
 func (*StudioRunControlSpriteActivate) isStudioRunControlVariant()                       {}
 func (*StudioRunControlChartActivate) isStudioRunControlVariant()                        {}
 func (*StudioRunControlStageActivity) isStudioRunControlVariant()                        {}
@@ -3976,6 +4049,7 @@ var rulesForStudioRunControl = []variantRule{
 	{token: objectToken, required: []string{"kind", "spriteId", "action"}, path: []string{"kind"}, values: []string{"stage-field"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "top", "observedRevision", "scrollRevision"}, path: []string{"kind"}, values: []string{"stage-field-scroll"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "nodeId", "action"}, path: []string{"kind"}, values: []string{"stage-panorama"}},
+	{token: objectToken, required: []string{"kind", "spriteId", "track", "enabled"}, path: []string{"kind"}, values: []string{"stage-track"}},
 	{token: objectToken, required: []string{"kind", "spriteId"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "nodeId"}, path: []string{"kind"}, values: []string{"chart-activate"}},
 	{token: objectToken, required: []string{"kind", "input"}, path: []string{"kind"}, values: []string{"stage-activity"}},
@@ -4014,16 +4088,18 @@ func (value *StudioRunControl) UnmarshalJSON(data []byte) error {
 	case 10:
 		decoded = new(StudioRunControlStagePanorama)
 	case 11:
-		decoded = new(StudioRunControlSpriteActivate)
+		decoded = new(StudioRunControlStageTrack)
 	case 12:
-		decoded = new(StudioRunControlChartActivate)
+		decoded = new(StudioRunControlSpriteActivate)
 	case 13:
-		decoded = new(StudioRunControlStageActivity)
+		decoded = new(StudioRunControlChartActivate)
 	case 14:
-		decoded = new(StudioRunControlPreview)
+		decoded = new(StudioRunControlStageActivity)
 	case 15:
-		decoded = new(StudioRunControlExploreSet)
+		decoded = new(StudioRunControlPreview)
 	case 16:
+		decoded = new(StudioRunControlExploreSet)
+	case 17:
 		decoded = new(StudioRunControlPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -4058,18 +4134,20 @@ func (value StudioRunControl) MarshalJSON() ([]byte, error) {
 		expected = 9
 	case *StudioRunControlStagePanorama:
 		expected = 10
-	case *StudioRunControlSpriteActivate:
+	case *StudioRunControlStageTrack:
 		expected = 11
-	case *StudioRunControlChartActivate:
+	case *StudioRunControlSpriteActivate:
 		expected = 12
-	case *StudioRunControlStageActivity:
+	case *StudioRunControlChartActivate:
 		expected = 13
-	case *StudioRunControlPreview:
+	case *StudioRunControlStageActivity:
 		expected = 14
-	case *StudioRunControlExploreSet:
+	case *StudioRunControlPreview:
 		expected = 15
-	case *StudioRunControlPhysicsCommand:
+	case *StudioRunControlExploreSet:
 		expected = 16
+	case *StudioRunControlPhysicsCommand:
+		expected = 17
 	default:
 		return nil, fmt.Errorf("StudioRunControl needs a variant")
 	}
@@ -4639,6 +4717,13 @@ type StudioTempoPoint struct {
 	SceneID string  `json:"sceneId"`
 }
 
+// StudioTextCue. Source milliseconds from inclusive startMs to exclusive endMs. End after start and no later than the video's durationMs.
+type StudioTextCue struct {
+	EndMs   int64  `json:"endMs"`
+	StartMs int64  `json:"startMs"`
+	Text    string `json:"text"`
+}
+
 // StudioTextRun. Override at least one base attribute or supply a link on a nonempty range of text. Use zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair.
 type StudioTextRun struct {
 	Color      *string `json:"color,omitempty"`
@@ -4872,6 +4957,15 @@ type StudioVectorVertex struct {
 	Y   float64            `json:"y"`
 }
 
+// StudioVideoTracks. Live selection on one sprite. If frozenTimeMs is present, display the picture at that source millisecond while audio and captions follow the video clock.
+type StudioVideoTracks struct {
+	AudioTrack   int64  `json:"audioTrack"`
+	CastID       string `json:"castId"`
+	FrozenTimeMs *int64 `json:"frozenTimeMs,omitempty"`
+	SpriteID     string `json:"spriteId"`
+	TextTrack    int64  `json:"textTrack"`
+}
+
 type WorkspaceLockedError struct {
 	Code  string `json:"code"`
 	Error string `json:"error"`
@@ -4973,7 +5067,7 @@ type StoryboardViewValue3d struct {
 	Mode   string        `json:"mode"`
 }
 
-// StudioActionCastUpsert. Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.
+// StudioActionCastUpsert. Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.
 type StudioActionCastUpsert struct {
 	Member StudioCastMember `json:"member"`
 	Type   string           `json:"type"`
@@ -5520,9 +5614,10 @@ type StudioBehaviorRunProjectionInstancePropertiesItem struct {
 	Values     StudioBehaviorProperties `json:"values"`
 }
 
-// StudioBehaviorRunProjectionMedia. Live media controlled by scripts. Logical status advances with the run clock during Score Hold or waits. Browser autoplay permission and monitor gain are separate. movieTime counts whole sixtieths of a second. Positions are relative to the original source even when a range is selected. Queued sounds are Cast UUIDs in playback order. Revision changes on explicit seeks or restarts and on queue and loop boundaries.
+// StudioBehaviorRunProjectionMedia. Live media controlled by scripts and per-sprite track selections. Logical status advances with the run clock during Score Hold or waits. Browser autoplay permission and monitor gain are separate. movieTime counts whole sixtieths of a second. Positions are relative to the original source even when a range is selected. Queued sounds are Cast UUIDs in playback order. Revision changes on explicit seeks or restarts and on queue and loop boundaries.
 type StudioBehaviorRunProjectionMedia struct {
 	Sounds []StudioBehaviorRunProjectionMediaSoundsItem `json:"sounds"`
+	Tracks *[]StudioVideoTracks                         `json:"tracks,omitempty"`
 	Videos []StudioBehaviorRunProjectionMediaVideosItem `json:"videos"`
 }
 
@@ -5568,6 +5663,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	Line                 int64                        `json:"line"`
 	ListenerSpriteIDs    *StudioMessageListeners      `json:"listenerSpriteIds,omitempty"`
 	MediaCuePositions    *[]StudioMediaCuePosition    `json:"mediaCuePositions,omitempty"`
+	MediaTrackSamples    *[]StudioMediaTrackSample    `json:"mediaTrackSamples,omitempty"`
 	Message              *StudioBehaviorMessageTrace  `json:"message,omitempty"`
 	Name                 string                       `json:"name"`
 	Outcome              string                       `json:"outcome"`
@@ -5869,6 +5965,15 @@ type StudioBehaviorTrialEffectSetMovieTime struct {
 	Line     int64  `json:"line"`
 	SpriteID string `json:"spriteId"`
 	Time     int64  `json:"time"`
+}
+
+type StudioBehaviorTrialEffectSetTrackEnabled struct {
+	Column   int64  `json:"column"`
+	Enabled  bool   `json:"enabled"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+	Track    int64  `json:"track"`
 }
 
 type StudioBehaviorTrialEffectPlaySound struct {
@@ -7195,6 +7300,18 @@ type StudioMediaAssetMetadataVideo struct {
 	WidthPx       int64  `json:"widthPx"`
 }
 
+type StudioMediaTrackAudio struct {
+	AssetID string `json:"assetId"`
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+}
+
+type StudioMediaTrackText struct {
+	Cues []StudioTextCue `json:"cues"`
+	Kind string          `json:"kind"`
+	Name string          `json:"name"`
+}
+
 type StudioMessagePayloadText struct {
 	Type  string `json:"type"`
 	Value string `json:"value"`
@@ -7670,6 +7787,14 @@ type StudioRunControlStagePanorama struct {
 	Pan         *float64 `json:"pan,omitempty"`
 	SpriteID    string   `json:"spriteId"`
 	Tilt        *float64 `json:"tilt,omitempty"`
+}
+
+// StudioRunControlStageTrack. With capabilities.studioVideoTracks, send stage-track for an active video sprite during Play. Track 1 controls the picture, 2 the original sound and 3 through 18 the saved content.tracks in order. Disabling track 1 freezes only the picture. Enabling a sound or caption replaces the current selection of that kind. Disabling the current selection turns it off. State and replay are per sprite and do not rewrite Cast defaults.
+type StudioRunControlStageTrack struct {
+	Enabled  bool   `json:"enabled"`
+	Kind     string `json:"kind"`
+	SpriteID string `json:"spriteId"`
+	Track    int64  `json:"track"`
 }
 
 type StudioRunControlSpriteActivate struct {
@@ -8468,10 +8593,14 @@ type StudioCastMemberContentAsset struct {
 	RegPoint *StudioRegistrationPoint `json:"regPoint,omitempty"`
 }
 
+// StudioCastMemberContentMedia. Audio or video original. Only video members accept tracks, audioTrack and textTrack. The picture is track 1. Track 2 is the original sound, including on a silent video. When omitted, playback uses original sound and captions are off.
 type StudioCastMemberContentMedia struct {
-	AssetID   string                 `json:"assetId"`
-	CuePoints *[]StudioMediaCuePoint `json:"cuePoints,omitempty"`
-	Kind      string                 `json:"kind"`
+	AssetID    string                 `json:"assetId"`
+	AudioTrack *int64                 `json:"audioTrack,omitempty"`
+	CuePoints  *[]StudioMediaCuePoint `json:"cuePoints,omitempty"`
+	Kind       string                 `json:"kind"`
+	TextTrack  *int64                 `json:"textTrack,omitempty"`
+	Tracks     *[]StudioMediaTrack    `json:"tracks,omitempty"`
 }
 
 type StudioCastMemberContentShape struct {
@@ -8937,6 +9066,7 @@ func (*StudioRunStateInputsItemIntentStageKey) isStudioRunStateInputsItemIntentV
 func (*StudioRunStateInputsItemIntentStageField) isStudioRunStateInputsItemIntentVariant()       {}
 func (*StudioRunStateInputsItemIntentStageFieldScroll) isStudioRunStateInputsItemIntentVariant() {}
 func (*StudioRunStateInputsItemIntentStagePanorama) isStudioRunStateInputsItemIntentVariant()    {}
+func (*StudioRunStateInputsItemIntentStageTrack) isStudioRunStateInputsItemIntentVariant()       {}
 func (*StudioRunStateInputsItemIntentSpriteActivate) isStudioRunStateInputsItemIntentVariant()   {}
 func (*StudioRunStateInputsItemIntentExploreSet) isStudioRunStateInputsItemIntentVariant()       {}
 func (*StudioRunStateInputsItemIntentPhysicsCommand) isStudioRunStateInputsItemIntentVariant()   {}
@@ -8954,6 +9084,7 @@ var rulesForStudioRunStateInputsItemIntent = []variantRule{
 	{token: objectToken, required: []string{"kind", "spriteId", "action"}, path: []string{"kind"}, values: []string{"stage-field"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "top", "observedRevision", "scrollRevision"}, path: []string{"kind"}, values: []string{"stage-field-scroll"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "nodeId", "action"}, path: []string{"kind"}, values: []string{"stage-panorama"}},
+	{token: objectToken, required: []string{"kind", "spriteId", "track", "enabled"}, path: []string{"kind"}, values: []string{"stage-track"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "input"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "controlId", "value"}, path: []string{"kind"}, values: []string{"explore-set"}},
 	{token: objectToken, required: []string{"kind", "command"}, path: []string{"kind"}, values: []string{"physics-command"}},
@@ -8991,10 +9122,12 @@ func (value *StudioRunStateInputsItemIntent) UnmarshalJSON(data []byte) error {
 	case 11:
 		decoded = new(StudioRunStateInputsItemIntentStagePanorama)
 	case 12:
-		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
+		decoded = new(StudioRunStateInputsItemIntentStageTrack)
 	case 13:
-		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
 	case 14:
+		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+	case 15:
 		decoded = new(StudioRunStateInputsItemIntentPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -9031,12 +9164,14 @@ func (value StudioRunStateInputsItemIntent) MarshalJSON() ([]byte, error) {
 		expected = 10
 	case *StudioRunStateInputsItemIntentStagePanorama:
 		expected = 11
-	case *StudioRunStateInputsItemIntentSpriteActivate:
+	case *StudioRunStateInputsItemIntentStageTrack:
 		expected = 12
-	case *StudioRunStateInputsItemIntentExploreSet:
+	case *StudioRunStateInputsItemIntentSpriteActivate:
 		expected = 13
-	case *StudioRunStateInputsItemIntentPhysicsCommand:
+	case *StudioRunStateInputsItemIntentExploreSet:
 		expected = 14
+	case *StudioRunStateInputsItemIntentPhysicsCommand:
+		expected = 15
 	default:
 		return nil, fmt.Errorf("StudioRunStateInputsItemIntent needs a variant")
 	}
@@ -9354,6 +9489,14 @@ type StudioRunStateInputsItemIntentStagePanorama struct {
 	Pan         *float64 `json:"pan,omitempty"`
 	SpriteID    string   `json:"spriteId"`
 	Tilt        *float64 `json:"tilt,omitempty"`
+}
+
+// StudioRunStateInputsItemIntentStageTrack. With capabilities.studioVideoTracks, send stage-track for an active video sprite during Play. Track 1 controls the picture, 2 the original sound and 3 through 18 the saved content.tracks in order. Disabling track 1 freezes only the picture. Enabling a sound or caption replaces the current selection of that kind. Disabling the current selection turns it off. State and replay are per sprite and do not rewrite Cast defaults.
+type StudioRunStateInputsItemIntentStageTrack struct {
+	Enabled  bool   `json:"enabled"`
+	Kind     string `json:"kind"`
+	SpriteID string `json:"spriteId"`
+	Track    int64  `json:"track"`
 }
 
 type StudioRunStateInputsItemIntentSpriteActivate struct {

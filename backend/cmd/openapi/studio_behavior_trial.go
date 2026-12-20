@@ -535,6 +535,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("stepScoreBackward", nil, object{}),
 		effect("setMovieRate", []string{"spriteId", "rate"}, object{"spriteId": explicitID, "rate": object{"type": "number", "minimum": 0, "maximum": 16, "not": object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 0.0625, "exclusiveMaximum": true}}}),
 		effect("setMovieTime", []string{"spriteId", "time"}, object{"spriteId": explicitID, "time": object{"type": "integer", "minimum": 0, "maximum": 36288000, "description": "Sixtieths of a second. Playback clamps to the active source range."}}),
+		effect("setTrackEnabled", []string{"spriteId", "track", "enabled"}, object{"spriteId": explicitID, "track": studioTrackNumber(), "enabled": boolean}),
 		soundEffect("playSound"), soundEffect("queueSound"),
 		effect("pauseSound", []string{"channel"}, object{"channel": studioSoundChannel()}),
 		effect("resumeSound", []string{"channel"}, object{"channel": studioSoundChannel()}),

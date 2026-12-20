@@ -12,6 +12,18 @@ export const STUDIO_BITMAP_SIDE_LIMIT = 256;
 export const STUDIO_SCORE_CHANNEL_LIMIT = 1_000_000;
 export const STUDIO_CUE_NAME_LIMIT = 80;
 export const STUDIO_CUE_POINT_LIMIT = 256;
+/** Picture and original sound precede up to sixteen attached tracks. */
+export const STUDIO_MEDIA_TRACK_LIMIT = 18;
+export const STUDIO_TRACK_TEXT_LIMIT = 512;
+export function isStudioTextCueText(text: unknown): text is string {
+  return (
+    typeof text === 'string' &&
+    text.length <= STUDIO_TRACK_TEXT_LIMIT &&
+    text.trim().length > 0 &&
+    !/(?![\t\n])[\p{Cc}\p{Cs}]/u.test(text)
+  );
+}
+
 export function isStudioCuePointName(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -171,7 +183,16 @@ export const studioPanoramaReaders = {
   ptToHotSpotID: { args: ['text', 'point'], result: 'number' },
   getHotSpotRect: { args: ['text', 'number'], result: 'rect' },
 } as const;
-const constrainedNumber = { args: ['text', 'number'], result: 'number' } as const;
+const indexedSpriteNumber = { args: ['text', 'number'], result: 'number' } as const;
+const indexedSpriteText = { args: ['text', 'number'], result: 'text' } as const;
+export const studioMediaTrackReaders = {
+  trackCount: spriteNumber,
+  trackEnabled: { args: ['text', 'number'], result: 'boolean' },
+  trackType: indexedSpriteText,
+  trackText: indexedSpriteText,
+  trackStartTime: indexedSpriteNumber,
+  trackStopTime: indexedSpriteNumber,
+} as const;
 const spriteHit = { args: ['text', 'text'], result: 'boolean' } as const;
 const spriteHitReaders = { intersects: spriteHit, within: spriteHit } as const;
 export function isStudioSpriteHitReader(name: string): name is keyof typeof spriteHitReaders {
@@ -189,8 +210,8 @@ export const studioGeometryReaders = {
   spriteLoc: { args: ['text'], result: 'point' },
   spriteRect: { args: ['text'], result: 'rect' },
   ...spriteHitReaders,
-  constrainH: constrainedNumber,
-  constrainV: constrainedNumber,
+  constrainH: indexedSpriteNumber,
+  constrainV: indexedSpriteNumber,
   moveableSprite: { args: ['text'], result: 'boolean' },
   spriteConstraint: { args: ['text'], result: 'text' },
 } as const;
@@ -480,6 +501,7 @@ export type BehaviorActionKind =
   | 'stepScoreForward'
   | 'stepScoreBackward'
   | 'setMovieRate'
+  | 'setTrackEnabled'
   | 'pauseGif'
   | 'resumeGif'
   | 'rewindGif'
@@ -621,6 +643,7 @@ interface ActionArguments {
   signalScore: 'name';
   puppetTempo: 'fps';
   setMovieRate: 'target' | 'rate';
+  setTrackEnabled: 'target' | 'track' | 'enabled';
   pauseGif: 'target';
   resumeGif: 'target';
   rewindGif: 'target';
@@ -1760,6 +1783,11 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     setGifFrame: mediaAction('set gifFrame of sprite target to frame', {
       ...mediaTarget,
       frame: 'number',
+    }),
+    setTrackEnabled: mediaAction('setTrackEnabled sprite target track enabled', {
+      ...mediaTarget,
+      track: 'number',
+      enabled: 'boolean',
     }),
     setMovieRate: mediaAction(
       'set movieRate of sprite target to rate',

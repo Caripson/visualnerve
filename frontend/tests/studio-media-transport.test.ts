@@ -768,6 +768,124 @@ it('removes pending video crossings with their physics body and rejects playback
   runtime.activate('button', 'api', 31, score.snapshot());
   expect(runtime.nextMediaTick()).toBe(61);
 });
+it('accepts controls for the embedded soundtrack of a plain video and keeps the transport idle', () => {
+  const { run, input, verify } = play(waitFilm());
+  expect(run.state().behaviors).toBeUndefined();
+  input({ kind: 'stage-track', spriteId: screen, track: 2, enabled: false });
+  expect(run.state().behaviors?.media).toMatchObject({
+    tracks: [{ audioTrack: 0, textTrack: 0 }],
+    videos: [],
+  });
+  verify();
+});
+
+function multilingual(capture: StudioRunCapture) {
+  const video = capture.project.cast[0].content;
+  if (video.kind !== 'media') throw new Error('Expected video');
+  video.tracks = [
+    { kind: 'audio', name: 'Piano', assetId: 'music' },
+    {
+      kind: 'text',
+      name: 'Svenska',
+      cues: [
+        { startMs: 0, endMs: 500, text: 'Hamnen' },
+        { startMs: 500, endMs: 2000, text: 'Fyren' },
+      ],
+    },
+    { kind: 'text', name: 'English', cues: [{ startMs: 0, endMs: 2000, text: 'Island' }] },
+  ];
+  video.textTrack = 4;
+  return capture;
+}
+
+it('switches tracks on the live source clock while a video wait owns Score and replays without a script', () => {
+  const capture = multilingual(waitFilm());
+  capture.project.spans[0].sourceOffsetFrames = 0;
+  capture.project.cues = [
+    {
+      id: 'delay',
+      sceneId: 'a',
+      frame: 0,
+      action: { kind: 'waitMedia', target: 'video', targetId: 'span', cuePointMs: 700 },
+    },
+  ];
+  const { advance, run, input, view, verify } = play(capture);
+  const track = (n: number, enabled = true) =>
+    input({ kind: 'stage-track', spriteId: screen, track: n, enabled });
+  advance(720);
+  expect(view().videos.get(screen)).toMatchObject({ caption: 'Hamnen' });
+  track(3);
+  track(5);
+  expect(run.state().score.mediaWait).toMatchObject({ targetId: 'span' });
+  expect(view().videos.get(screen)).toMatchObject({
+    caption: 'Island',
+    detachedAudio: { asset: { id: 'music' } },
+  });
+  track(1, false);
+  const frozen = run.state().behaviors!.media!.tracks![0].frozenTimeMs!;
+  expect(frozen).toBeGreaterThanOrEqual(240);
+  advance(1620);
+  track(4);
+  expect(view().videos.get(screen)).toMatchObject({ caption: 'Fyren', frozenTimeMs: frozen });
+  expect(view().videos.get(screen)?.detachedAudio?.timeSeconds).toBeGreaterThan(0.53);
+  track(3, false);
+  track(1);
+  expect(view().videos.get(screen)?.detachedAudio).toBeUndefined();
+  expect(view().videos.get(screen)?.timeSeconds).toBeGreaterThan(0.53);
+  expect(run.state().behaviors?.media?.videos).toEqual([]);
+  advance(2100);
+  expect(run.state().score.mediaWait).toBeUndefined();
+  expect(() => track(6)).toThrow(/existing track/);
+  verify();
+});
+
+it('samples subtitles and track choices at handler entry and reproduces them in captured diagnostics', () => {
+  const capture = multilingual(
+    film(
+      `hold score
+set movieTime of sprite screen to 30
+setTrackEnabled sprite screen 3 true`,
+      `if trackCount(screen) == 5 and trackType(screen, 3) == "sound" and trackEnabled(screen, 3) and trackText(screen, 4) == "Fyren" then
+  setTrackEnabled sprite screen 5 true
+  set movieTime of sprite screen to 0
+  setTrackEnabled sprite screen 2 true
+end if`,
+    ),
+  );
+  const { run, view, press, verify } = play(capture);
+  expect(view().videos.get(screen)).toMatchObject({ caption: 'Fyren' });
+  press();
+  expect(view().videos.get(screen)).toMatchObject({ caption: 'Island', audioTrack: 2 });
+  const row = run
+    .state()
+    .behaviors!.trace.filter((r) => r.instanceId === 'button')
+    .at(-1)!;
+  expect(row.mediaTrackSamples).toEqual([
+    { spriteId: screen, castId: 'video', timeMs: 500, audioTrack: 3, textTrack: 4 },
+  ]);
+  const seed = studioBehaviorTraceTrialSeed(
+    row,
+    capture.behaviorSources![1],
+    1,
+    { screen },
+    capture.behaviorSources,
+    capture.project,
+  );
+  expect(evaluateStudioBehaviorTrial(seed)).toMatchObject({
+    ok: true,
+    effects: [
+      { kind: 'setTrackEnabled', track: 5 },
+      { kind: 'setMovieTime', time: 0 },
+      { kind: 'setTrackEnabled', track: 2 },
+    ],
+  });
+  expect(evaluateStudioBehaviorTrial({ ...seed, mediaTrackSamples: [] })).toMatchObject({
+    ok: false,
+    stage: 'evaluate',
+  });
+  verify();
+});
+
 function waitFilm() {
   const capture = film('');
   const { project } = capture;

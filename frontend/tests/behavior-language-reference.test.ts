@@ -75,6 +75,7 @@ const exampleVersions = {
   'transport-buttons': 4,
   'panorama-tour': 4,
   'gif-buttons': 4,
+  'track-switch': 4,
   'opening-media': 4,
   'media-buttons': 4,
   'media-ranges': 4,
@@ -1215,6 +1216,32 @@ describe('published Visual Nerve Script reference', () => {
     ]);
     expect(press('Resume')).toMatchObject([{ kind: 'resumeGif', spriteId: light }]);
     expect(press('Rewind')).toMatchObject([{ kind: 'rewindGif', spriteId: light }]);
+  });
+
+  it('switches narration and subtitles from the documented button', () => {
+    const screen = '00000000-0000-4000-8000-000000000034';
+    const click = defaultStudioBehaviorTrialEvent('spriteActivated');
+    const press = (narrated: boolean, kinds = ['video', 'sound', 'sound', 'text']) =>
+      execute('track-switch', { screen }, click, {
+        mediaTracks(reader, spriteId, track) {
+          expect(spriteId).toBe(screen);
+          if (reader === 'trackCount') return kinds.length;
+          if (!track || track > kinds.length) throw new Error('Invalid track.');
+          if (reader === 'trackType') return kinds[track - 1];
+          if (reader === 'trackEnabled' && track === 3) return narrated;
+          throw new Error('Unexpected track read.');
+        },
+      }).actions;
+    expect(press(false)).toMatchObject([
+      { kind: 'setTrackEnabled', spriteId: screen, track: 3, enabled: true },
+      { kind: 'setTrackEnabled', spriteId: screen, track: 4, enabled: true },
+    ]);
+    expect(press(true)).toMatchObject([
+      { kind: 'setTrackEnabled', spriteId: screen, track: 2, enabled: true },
+      { kind: 'setTrackEnabled', spriteId: screen, track: 4, enabled: false },
+    ]);
+    expect(press(false, ['video', 'sound'])).toEqual([]);
+    expect(press(false, ['video', 'sound', 'text', 'sound'])).toEqual([]);
   });
 
   it('starts the video at three seconds and controls playback from all five media buttons', () => {

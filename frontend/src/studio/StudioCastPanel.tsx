@@ -1195,6 +1195,7 @@ export function StudioCastPanel({
           <summary>Preview media</summary>
           {previewAsset === selectedMedia.id && (
             <CastMediaPreview
+              project={project}
               key={`${documentSession}/${selected.id}`}
               asset={selectedMedia}
               content={selected.content}

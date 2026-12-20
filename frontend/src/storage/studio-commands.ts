@@ -1,3 +1,4 @@
+import { isStudioTrackIntent } from '../studio/media-tracks';
 import { isStudioPanoramaIntent } from '../studio/panorama';
 import { isStudioKeyData, isStudioPointerData } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
@@ -269,6 +270,8 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       'tilt',
       'fieldOfView',
       'hotspotId',
+      'track',
+      'enabled',
       'action',
       'start',
       'end',
@@ -354,6 +357,14 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       fields(payload, ['kind', 'nodeId'], 'a Chart activation');
       const nodeId = entityId(input.nodeId, 'nodeId');
       return { kind: 'studio-input', intent: { kind: 'chart-activate', nodeId } };
+    }
+    case 'stage-track': {
+      if (!isStudioTrackIntent(input))
+        throw new StorageError(422, 'Choose a video sprite, track number and enabled flag.');
+      return {
+        kind: 'studio-input',
+        intent: { ...input, spriteId: entityId(input.spriteId, 'spriteId') },
+      };
     }
     case 'stage-panorama': {
       if (!isStudioPanoramaIntent(input))

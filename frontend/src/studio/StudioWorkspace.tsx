@@ -110,6 +110,7 @@ import { studioFieldOverrides } from './field-placements';
 import { prepareStudioImage, type PreparedStudioImage, type StudioImagePosition } from './images';
 import type { StudioBitmap } from './bitmap';
 import type { StudioVectorRequest, VectorDraft, VectorSave } from './vector-authoring';
+import { StudioTrackControls } from './StudioTrackControls';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from './StudioMediaPlayback';
 import {
   StudioCastBehaviorAttachment,
@@ -4749,6 +4750,7 @@ function StudioWorkspaceView({
   function observeStage(
     intent:
       | StudioStageActivityIntent
+      | import('./media-tracks').StudioTrackIntent
       | import('./panorama').StudioPanoramaIntent
       | StudioStagePointerIntent
       | StudioStageKeyIntent
@@ -6565,6 +6567,11 @@ function StudioWorkspaceView({
           Unsaved Paint draft
         </button>
       )}
+      <StudioTrackControls
+        project={project}
+        state={live}
+        send={stageInput && !replaying ? observeStage : undefined}
+      />
       {layoutStatus && (
         <span className="studio-layout-status" role="status">
           {layoutStatus === 'saving' ? 'Saving layout…' : 'Layout saved'}

@@ -1,11 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { emptyStudioProject } from '../src/studio/document';
+import { StudioPlayerMediaReview } from '../src/studio/StudioPlayerMediaReview';
 import type { StudioMediaAssetV1 } from '../src/studio/media-definition';
 import type { StudioMediaPlayback } from '../src/studio/media-projection';
 import {
   StudioMediaScope,
   StudioMediaStatus,
   StudioScoreAudio,
+  StudioStageVideo,
   useStudioMediaUrl,
 } from '../src/studio/StudioMediaPlayback';
 
@@ -435,4 +438,134 @@ it('stops MP3 playback before native decoder padding and restarts the same Cast 
   } finally {
     vi.useRealTimers();
   }
+});
+
+const movieAsset: StudioMediaAssetV1 = {
+  ...audio,
+  id: 'film',
+  kind: 'video',
+  widthPx: 160,
+  heightPx: 90,
+  mime: 'video/webm',
+  sha256: '1'.repeat(64),
+};
+
+it('routes just one sound per video across language selection, picture freeze, pause and exit', () => {
+  const browser = mediaBrowser();
+  const film = { ...clip, id: 'video', name: 'Movie', asset: movieAsset };
+  const dub = { ...clip, id: 'dub', audioTrack: 3 };
+  const alternate = {
+    ...film,
+    audioTrack: 3,
+    caption: 'Two lines\n<speak>',
+    textTrack: 4,
+    volume: 0,
+    detachedAudio: dub,
+  };
+  const present = (frame: StudioMediaPlayback) => (
+    <StudioMediaScope>
+      <StudioStageVideo clip={frame} />
+    </StudioMediaScope>
+  );
+  const { container, rerender, unmount } = render(present(film));
+  const video = container.querySelector('video')!;
+  expect(video.muted).toBe(false);
+  expect(video.paused).toBe(false);
+  expect(container.querySelector('audio')).toBeNull();
+  rerender(present(alternate));
+  const sound = container.querySelector('audio')!;
+  expect(sound).toHaveAttribute('data-video-audio-track', '3');
+  expect(video.muted).toBe(true);
+  expect(video.currentTime).toBe(sound.currentTime);
+  expect(sound.volume).toBe(0.4);
+  expect(sound.paused).toBe(false);
+  // Both decoders are still settling. Do not restart them for a small delay.
+  rerender(
+    present({ ...alternate, timeSeconds: 0.34, detachedAudio: { ...dub, timeSeconds: 0.34 } }),
+  );
+  expect(video.currentTime).toBe(0.25);
+  expect(sound.currentTime).toBe(0.25);
+  rerender(
+    present({
+      ...alternate,
+      timeSeconds: 0.34,
+      seekKey: 'jump',
+      detachedAudio: { ...dub, timeSeconds: 0.34, seekKey: 'jump' },
+    }),
+  );
+  expect(video.currentTime).toBe(0.34);
+  expect(sound.currentTime).toBe(0.34);
+  const subtitle = container.querySelector('[data-video-caption="4"]')!;
+  expect(subtitle.querySelector('speak')).toBeNull();
+  expect([...subtitle.querySelectorAll('text')].map((line) => line.textContent)).toEqual([
+    'Two lines',
+    '<speak>',
+  ]);
+  const frozen = {
+    ...film,
+    volume: 0,
+    audioTrack: 2,
+    frozenTimeMs: 250,
+    timeSeconds: 0.25,
+    playing: false,
+    detachedAudio: { ...film, audioTrack: 2, timeSeconds: 0.82 },
+  };
+  rerender(present(frozen));
+  expect(video.muted).toBe(true);
+  expect(video.paused).toBe(true);
+  expect(video.currentTime).toBe(0.25);
+  expect(sound.paused).toBe(true);
+  expect(container.querySelector('audio')).toBeNull();
+  const original = container.querySelector<HTMLVideoElement>('[data-video-audio-track="2"]')!;
+  expect(original).toHaveAttribute('hidden');
+  expect(original.paused).toBe(false);
+  expect(original.currentTime).toBe(0.82);
+  expect(container.querySelector('[data-video-caption]')).toBeNull();
+  rerender(present({ ...frozen, detachedAudio: { ...frozen.detachedAudio, playing: false } }));
+  expect(original.paused).toBe(true);
+  rerender(present({ ...film, timeSeconds: 0.82 }));
+  expect(video.paused).toBe(false);
+  expect(video.muted).toBe(false);
+  expect(video.currentTime).toBe(0.82);
+  expect(container.querySelector('audio')).toBeNull();
+  rerender(present(alternate));
+  const active = container.querySelector('audio')!;
+  unmount();
+  expect(active.paused).toBe(true);
+  expect(active).not.toHaveAttribute('src');
+  expect(browser.create).toHaveBeenCalledTimes(3);
+  expect(browser.revoke).toHaveBeenCalledTimes(3);
+});
+
+it('reviews every included soundtrack and caption even when disabled by default', async () => {
+  mediaBrowser();
+  const project = emptyStudioProject();
+  project.mediaAssets = [audio, movieAsset];
+  project.cast.push({
+    id: 'm',
+    name: 'Film',
+    content: {
+      kind: 'media',
+      assetId: movieAsset.id,
+      audioTrack: 0,
+      tracks: [
+        { kind: 'audio', assetId: audio.id, name: 'Voice-over' },
+        {
+          kind: 'text',
+          name: 'Swedish',
+          cues: [{ startMs: 0, endMs: 1000, text: 'I hamnen\n<länk>' }],
+        },
+      ],
+    },
+  });
+  const { container, unmount } = render(<StudioPlayerMediaReview project={project} />);
+  fireEvent.click(screen.getByText('Included audio and video originals (2)'));
+  expect(await screen.findByText('Film · track 3 · Voice-over')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Film'));
+  expect(await screen.findByText('Initial sound · Muted')).toBeVisible();
+  expect(screen.getByText('Initial captions · Off')).toBeVisible();
+  fireEvent.click(screen.getByText('Swedish · 1 caption'));
+  expect(await screen.findByText('I hamnen <länk>')).toBeVisible();
+  expect(container.querySelector('länk')).toBeNull();
+  unmount();
 });

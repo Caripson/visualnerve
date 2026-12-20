@@ -534,6 +534,7 @@ func TestStudioPointerNavigationMCPGuide(t *testing.T) {
 		"capabilities.studioPlayContinuations", "resumedFromLine", "suspendedAtLine",
 		"capabilities.studioAudioFormats", "audio/wav", "audio/mpeg for MP3", "audio/ogg for one Vorbis or Opus stream", "audio/flac for native FLAC",
 		"capabilities.studioMediaTransport", "state.behaviors.media.videos", "state.behaviors.media.sounds", "set movieTime of sprite screen to 180",
+		"capabilities.studioVideoTracks", "content.audioTrack", "content.textTrack", "stage-track", "state.behaviors.media.tracks", "setTrackEnabled", "trackText",
 		"capabilities.studioMediaRanges", "set startTime of sprite screen to 60", "set stopTime of sprite screen to 180",
 		`play sound 1 member "Theme" from 1000 ms to 3000 ms`, `queue sound 1 member "Theme" to 500 ms`, "queueRanges",
 		"capabilities.studioMediaCues", "content.cuePoints", "event.cuePointNumber", "event.cuePointName", "event.channel", "event.timeMs", "bind an audio member by castId",
@@ -815,6 +816,18 @@ func TestStudioWritesKeepOriginalBrowserReceiptIdentity(t *testing.T) {
 			t.Fatalf("different Studio request reused a write receipt: %+v %v", conflict, err)
 		}
 	}
+}
+
+func TestStudioForwardsVideoTrackSelections(t *testing.T) {
+	const controls = studioFixtureActivationRun + "/controls"
+	const input = `{"kind":"stage-track","spriteId":"00000000-0000-4000-8000-000000000055",`
+	const ack = `{"id":"00000000-0000-4000-8000-000000000044","status":"running","acceptedActivationTick":2}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{controls, "POST", input + `"track":1,"enabled":false}`, ack, 200},
+		{controls, "POST", input + `"track":4,"enabled":true}`, ack, 200},
+		{controls, "POST", input + `"track":5,"enabled":true}`, `{"error":"Choose an existing track on a video sprite."}`, 422},
+		{controls, "POST", input + `"track":2,"enabled":true}`, `{"error":"Play the live Stage before switching tracks."}`, 409},
+	})
 }
 
 func TestStudioPanoramaForwardsLiveControls(t *testing.T) {

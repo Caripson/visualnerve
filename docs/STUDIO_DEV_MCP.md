@@ -900,6 +900,55 @@ Find channel 1 in `state.behaviors.media.sounds`. Match `castId` to **Theme** an
 
 Pause the run before comparing snapshots. Select a handled activation and request a captured trial. Compare its typed effects with the handler source and confirm that the live position and queue remain unchanged. Replay reproduces the logical media state.
 
+### Switch video tracks
+
+Check `capabilities.studioVideoTracks` on a fresh `GET /studio` with **Read + write** access. [Import a video and a narration](#import-and-place-cast-audio-and-video). Use a video at least six seconds long. Read the Cast member IDs and the original asset IDs separately. The video member owns the selection. Its narration track references the audio **asset** ID.
+
+1. For a new video without cue points or added tracks, substitute the saved IDs, name and current version in this batch. If the member already has `cuePoints` or `tracks`, include those too. Validate at `POST /studio/commands/validate`, then send the same batch to `POST /studio/commands`.
+
+```json
+{
+  "baseVersion": 7,
+  "actions": [
+    {
+      "type": "cast.upsert",
+      "member": {
+        "id": "<video Cast UUID>",
+        "name": "Ferry",
+        "content": {
+          "kind": "media",
+          "assetId": "<video asset UUID>",
+          "tracks": [
+            {"kind": "audio", "name": "Svenska", "assetId": "<audio asset UUID>"},
+            {"kind": "text", "name": "English", "cues": [
+              {"startMs": 0, "endMs": 2500, "text": "Leaving the harbor"},
+              {"startMs": 2500, "endMs": 6000, "text": "Next stop\nThe lighthouse"}
+            ]}
+          ],
+          "audioTrack": 2,
+          "textTrack": 0
+        }
+      }
+    }
+  ]
+}
+```
+
+2. Place the video on a Score channel for at least six seconds. Start and play a run. Use the new video **sprite** UUID for live controls. Send each of the following objects separately through `visual_nerve_request` to `POST /diagrams/{diagramId}/studio/runs/{runId}/controls`.
+
+```json
+{"kind":"stage-track","spriteId":"<video sprite UUID>","track":3,"enabled":true}
+{"kind":"stage-track","spriteId":"<video sprite UUID>","track":4,"enabled":true}
+```
+
+3. Check `acceptedActivationTick` on the responses. Read `state.behaviors.media.tracks` on the run. The matching `spriteId` now has `audioTrack: 3` and `textTrack: 4`. Its source position continues to advance. Other placements keep their own selections. The second caption starts at exactly 2,500 ms. A shorter narration becomes silent at its end. A longer one stops with the video.
+4. Send track 1 with `enabled: false` to freeze the picture. Read `frozenTimeMs`. Sound and captions follow the source clock. Enable track 1 to catch up. Enable 2 to restore the original soundtrack, including silence if the video has no embedded sound. Disable 4 to hide the captions. Pause and verify replay.
+5. Try [a scripted switch](../hugo/content/help/visual-nerve-script.md#switch-narration-and-subtitles). Inspect `state.behaviors.trace[].mediaTrackSamples` at handler entry. A captured trial reads those samples. You cannot override them. Use `trackText(screen, 4)` to read the current caption even when hidden.
+
+**Saved limits.** Added tracks occupy 3 through 18 in array order. Use distinct trimmed names up to 80 UTF-16 units. Each text track holds 1–1,000 non-overlapping plain text cues. Source times are whole milliseconds, with the start included and the end excluded. Use 1–512 UTF-16 units per cue and LF for line breaks. Keep every cue inside the video. A saved selection of 0 means off. To turn a track off during playback, send its actual number with `enabled: false`. Review every original and caption before exporting the member, including tracks that are off.
+
+**Check errors.** An unknown track or a track on a non-video sprite returns 422. Switching requires a running, active placement. A paused or inactive video returns 409. Tracks 1 and 2 work even when the video has no attached tracks or scripts.
+
 ### Inspect media ranges
 
 Read `capabilities.studioMediaRanges`. Use the [two-second video and sound example](../hugo/content/help/visual-nerve-script.md#play-part-of-a-recording). After reviewing and allowing the saved source, start playback and inspect `state.behaviors.media` while Score holds the first frame.

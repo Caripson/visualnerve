@@ -37,6 +37,7 @@ import { captureStudioBehaviorSources, compileStudioBehaviorBindings } from '../
 import {
   getStudioProject,
   studioCastImageIds,
+  studioCastMediaIds,
   studioFilmLoopCastIds,
   studioBehaviorInstances,
   validateStudioGraph,
@@ -894,9 +895,7 @@ export function projectStudioPlayer(
       return member;
     });
   const assetIds = new Set(members.flatMap(({ content }) => studioCastImageIds(content)));
-  const mediaIds = new Set(
-    members.flatMap(({ content }) => (content.kind === 'media' ? [content.assetId] : [])),
-  );
+  const mediaIds = new Set(members.flatMap(({ content }) => studioCastMediaIds(content)));
   const project: StudioProjectV1 = {
     schemaVersion: 1,
     assets: original.assets.filter(({ id }) => assetIds.has(id)),
@@ -1280,9 +1279,7 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
       'Player simulation contains unpublished scenarios or metadata.',
     );
   const usedAssets = new Set(project.cast.flatMap(({ content }) => studioCastImageIds(content)));
-  const usedMedia = new Set(
-    project.cast.flatMap(({ content }) => (content.kind === 'media' ? [content.assetId] : [])),
-  );
+  const usedMedia = new Set(project.cast.flatMap(({ content }) => studioCastMediaIds(content)));
   requireValue(
     project.cast.every(({ id }) => studio.usedMembers.has(id)) &&
       project.assets.every(({ id }) => usedAssets.has(id)) &&

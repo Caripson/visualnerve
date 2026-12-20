@@ -24,7 +24,7 @@ import './cast-collections.css';
 type Mode = 'save' | 'import';
 type EntryKind = 'memberIds' | 'behaviorIds';
 type EntryKey = { kind: EntryKind; id: string };
-type Originals = Pick<StudioCastCollection, 'assets' | 'mediaAssets' | 'markers'>;
+type Originals = Pick<StudioCastCollection, 'members' | 'assets' | 'mediaAssets' | 'markers'>;
 type ImportDraft = {
   collectionId: string;
   selection: StudioCastCollectionSelection;
@@ -161,7 +161,11 @@ function MemberArtwork({ member, originals }: { member: CastMember; originals: O
   if (content.kind === 'media') {
     const asset = originals.mediaAssets.find(({ id }) => id === content.assetId);
     return asset ? (
-      <CastMediaPreview asset={asset} content={content} />
+      <CastMediaPreview
+        asset={asset}
+        content={content}
+        project={{ cast: originals.members, mediaAssets: originals.mediaAssets }}
+      />
     ) : (
       <p>Media original unavailable.</p>
     );
@@ -413,6 +417,7 @@ export function StudioCastCollections({
     mode === 'import' && collection
       ? collection
       : {
+          members: candidates,
           assets: project?.assets ?? [],
           mediaAssets: project?.mediaAssets ?? [],
           markers: project?.markers ?? [],

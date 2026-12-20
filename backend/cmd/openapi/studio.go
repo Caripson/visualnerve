@@ -251,7 +251,7 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioCastMember"] = strictObject([]string{"id", "name", "content"}, object{
 		"id": id, "name": name, "content": object{"oneOf": []any{
 			studioShape("asset", []string{"assetId"}, object{"assetId": id, "regPoint": ref("StudioRegistrationPoint")}),
-			studioShape("media", []string{"assetId"}, object{"assetId": id, "cuePoints": mediaCuePoints}),
+			studioMediaContent(schemas, mediaCuePoints),
 			studioShape("shape", []string{"shape"}, object{
 				"shape": behaviorChoice("rectangle", "ellipse"), "style": ref("StudioShapeStyle"),
 				"intrinsicSize": ref("StudioShapeIntrinsicSize"),
@@ -722,7 +722,7 @@ func addStudioSchemas(schemas object) {
 	})
 	createChartNode["description"] = "Create a Chart node with editor defaults at chart coordinates x and y. The title is trimmed. An existing nodeId returns 409 STUDIO_ID_CONFLICT. Reuse this UUID as nodeId in a later sprite.placeAtPlayhead action with a chartNode Cast member and separate Stage coordinates."
 	upsertCast := behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")})
-	upsertCast["description"] = "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
+	upsertCast["description"] = "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
 	updateSprite := behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")})
 	updateSprite["description"] = "Edit one saved sprite. Set changes.color to a six-digit hex value for a shape fill or image or video tint. Use null to clear the saved sprite color. Omission preserves it. A malformed color returns 422 STUDIO_INVALID_INPUT. Setting a color on unsupported Cast content returns 422 STUDIO_INVALID_ACTION. Existing runs use their capture."
 	actions := []any{
@@ -873,6 +873,7 @@ func addStudioSchemas(schemas object) {
 			"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": len(audioFormats), "items": behaviorChoice(audioFormats...),
 			"description": "Canonical audio MIME types recognized for Cast import and replacement. If absent, use audio/wav only. Use audio/mpeg for MP3, audio/ogg for one Vorbis or Opus stream and audio/flac for native FLAC. Playback also depends on the local browser decoder. Try studio-keyboard (Color keys) to hear MP3, Ogg Vorbis, Ogg Opus and FLAC on Stage.",
 		},
+		"studioVideoTracks":        object{"type": "boolean", "description": "Video Cast members support alternate audio, timed text and per-sprite VNS 4 and stage-track controls."},
 		"studioMediaTransport":     object{"type": "boolean", "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback."},
 		"studioMediaRanges":        object{"type": "boolean", "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds."},
 		"studioMediaCues":          object{"type": "boolean", "description": "Cast media supports cuePoints. Script-controlled sounds and video sprites emit VNS 4 cue and end events. Use signal score in a handler to release a matching Score wait."},
@@ -1061,9 +1062,10 @@ func studioScriptMedia() object {
 	})
 	media := strictObject([]string{"videos", "sounds"}, object{
 		"videos": behaviorArray(video),
+		"tracks": object{"type": "array", "minItems": 1, "items": ref("StudioVideoTracks"), "description": "Per-sprite overrides. For other videos read the saved Cast selections, defaulting to audioTrack 2 and textTrack 0."},
 		"sounds": object{"type": "array", "maxItems": 8, "items": sound},
 	})
-	media["description"] = "Live media controlled by scripts. Logical status advances with the run clock during Score Hold or waits. Browser autoplay permission and monitor gain are separate. movieTime counts whole sixtieths of a second. Positions are relative to the original source even when a range is selected. Queued sounds are Cast UUIDs in playback order. Revision changes on explicit seeks or restarts and on queue and loop boundaries."
+	media["description"] = "Live media controlled by scripts and per-sprite track selections. Logical status advances with the run clock during Score Hold or waits. Browser autoplay permission and monitor gain are separate. movieTime counts whole sixtieths of a second. Positions are relative to the original source even when a range is selected. Queued sounds are Cast UUIDs in playback order. Revision changes on explicit seeks or restarts and on queue and loop boundaries."
 	return media
 }
 
@@ -1159,6 +1161,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	delimiter := studioItemDelimiter("Movie-wide delimiter for mouseItem() and select mouseItem. Reset restores a comma.")
 	delimiter["default"] = ","
 	addStudioPanoramaRuntimeSchemas(schemas)
+	addStudioTrackRuntimeSchemas(schemas)
 	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
 		"moveableSprites": object{"type": "array", "minItems": 1, "uniqueItems": true, "items": id, "description": "Sprite UUIDs currently eligible for direct dragging on Stage. Omitted while empty. Read spritePosition for the resulting offsets."},
 		"media":           studioScriptMedia(),
@@ -1200,6 +1203,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"resumedFromLine":      object{"type": "integer", "minimum": 1, "description": "Source line of the play marker call that suspended this handler. Its event preserves the calling frame and uses the tick and arrival ordinal of the return."},
 			"inputState":           ref("StudioInputState"),
 			"mediaCuePositions":    behaviorArray(ref("StudioMediaCuePosition")),
+			"mediaTrackSamples":    behaviorArray(ref("StudioMediaTrackSample")),
 			"panoramaSamples":      behaviorArray(ref("StudioPanoramaSample")),
 			"itemDelimiter":        studioItemDelimiterSample(),
 			"frameTempo":           studioFrameTempo("Observed frames per second at handler entry."),
@@ -1253,7 +1257,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		scoreSignal,
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
 		studioShape("stage-activity", []string{"input"}, object{"input": behaviorChoice("pointer", "keyboard")}),
-		studioPointerControl(), studioKeyControl(), studioFieldControl(), studioFieldScrollControl(), studioPanoramaControl(),
+		studioPointerControl(), studioKeyControl(), studioFieldControl(), studioFieldScrollControl(), studioPanoramaControl(), studioTrackControl(),
 		studioShape("sprite-activate", []string{"spriteId", "input"}, object{"spriteId": id, "input": activationInput}),
 		studioShape("explore-set", []string{"controlId", "value"}, object{"controlId": id, "value": ref("StudioExploreValue")}),
 		studioShape("physics-command", []string{"command"}, object{"command": ref("StudioPhysicsCommand")}),
@@ -1299,7 +1303,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"lastReplay":          ref("StudioReplayVerification"),
 		"acceptedPhysicsTick": object{"type": "integer", "minimum": 50, "multipleOf": 50, "description": "Fixed solver tick selected for the accepted control. The executed control and contacts use the actual logical run tick, which can be later after a paused Explore edit."},
 		"acceptedActivationTick": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991,
-			"description": "On an accepted Stage input, panorama control or Chart activation response, the scheduled tick selected by the worker."},
+			"description": "On an accepted Stage input, video track control, panorama control or Chart activation response, the scheduled tick selected by the worker."},
 		"acceptedExploreTick": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "multipleOf": 3,
 			"description": "On an accepted explore-set response, the model boundary selected by the worker. May be zero."},
 	})
@@ -1355,7 +1359,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		replay,
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		signalControl,
-		studioPointerControl(), studioKeyControl(), studioFieldControl(), studioFieldScrollControl(), studioPanoramaControl(),
+		studioPointerControl(), studioKeyControl(), studioFieldControl(), studioFieldScrollControl(), studioPanoramaControl(), studioTrackControl(),
 		studioShape("sprite-activate", []string{"spriteId"}, object{"spriteId": id}),
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
 		studioShape("stage-activity", []string{"input"}, object{"input": behaviorChoice("pointer", "keyboard")}),
@@ -1449,7 +1453,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 		studioPlayerPreparePath:         "Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. Use selection.nodeIds and selection.edgeIds to include additional saved Chart objects, including both endpoints of selected connections. A selected Explain step that has a saved Chart view requires Chart content when the source has Chart nodes. Use selection.scenarioIds for additional saved model scenarios available in Free play alongside Base and the named options.scenarioId. A selected Explain step can retain its own Reset scenario for that step. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans, Cast members, frames, scenes and movies. Invalid published bindings, invalid scenario, physics or Explore arguments, or excess attachments return 422. A playable package that configures queue-driven reserve closing also returns 422 if Base or a published model scenario lacks enabled native Behaviors. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
 		runs:                            "Read + write. Pin the saved model, seed, Studio project, reviewed sources and Stage labels. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span, Cast member, frame, scene or movie scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. " + ordinaryStart + " " + previewReplacement + " " + readyReplacement + " Retrying an identical start with the same retained operation ID through HTTP or MCP returns the original response.",
 		run:                             "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. snapshotId identifies the published state for Stage frame export and exact Score preview replacement when supported. Read snapshotId and resetRevision together for a Ready Score replacement. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",
-		run + "/controls":               "Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. " + playPolicy + " " + pausePolicy + " " + previewPolicy + " " + scorePolicy + " " + scoreTransportPolicy + " " + activationPolicy + " " + panoramaPolicy + " " + chartActivationPolicy + " " + explorePolicy + " An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
+		run + "/controls":               "Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. " + playPolicy + " " + pausePolicy + " " + previewPolicy + " " + scorePolicy + " " + scoreTransportPolicy + " " + activationPolicy + " " + panoramaPolicy + " " + studioTrackControlPolicy + " " + chartActivationPolicy + " " + explorePolicy + " An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
 	} {
 		for _, raw := range paths[path].(object) {
 			op := raw.(object)

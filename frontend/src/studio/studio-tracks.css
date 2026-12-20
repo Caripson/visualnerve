@@ -1,0 +1,87 @@
+.studio-live-tracks,
+.studio-track-choice,
+.cast-track-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.studio-live-tracks {
+  flex-wrap: wrap;
+  padding-inline: 0.4rem;
+  font-size: 0.78rem;
+}
+.studio-live-tracks select,
+.studio-track-choice select {
+  min-width: 0;
+  max-width: 9rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--border, #c5ceca);
+  border-radius: 0.35rem;
+  font: inherit;
+  background: var(--surface, #fff);
+  color: var(--ink, #192f29);
+}
+.studio-track-choice svg {
+  flex: none;
+}
+.cast-track-preview {
+  position: relative;
+}
+.cast-track-preview .cast-track-caption {
+  padding-bottom: min(36px, 20%);
+}
+.cast-video-tracks {
+  padding-block: 0.4rem;
+  font-size: 0.78rem;
+}
+.cast-video-tracks summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cast-video-tracks > div,
+.cast-video-tracks .studio-track-choice,
+.cast-video-tracks form {
+  margin-block-start: 0.4rem;
+}
+.cast-video-tracks :is(select, input, textarea, fieldset) {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-size: inherit;
+}
+.cast-video-tracks :is(select, input, textarea) {
+  width: 100%;
+}
+.cast-video-tracks fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.cast-video-tracks fieldset label {
+  display: grid;
+  gap: 0.2rem;
+  margin-block-start: 0.4rem;
+}
+.cast-video-tracks textarea {
+  resize: vertical;
+  font-family: monospace;
+}
+.cast-video-tracks .cast-track-row span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cast-video-tracks small {
+  display: block;
+  opacity: 0.8;
+}
+.cast-video-tracks button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  min-height: 1.75rem;
+}
+.cast-video-tracks [role='alert'] {
+  color: var(--danger, #a52d16);
+}

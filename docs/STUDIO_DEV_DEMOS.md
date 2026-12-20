@@ -200,6 +200,15 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Över sundet
+
+[Filmen](../frontend/tests/studio-e2e/video-track-movie.ts) använder originalen från *Sista färjan*. **Överfarten** håller Score stilla men kör videon i en sexsekundersslinga. Granska och tillåt filmskriptet. Välj **Preview Stage → Play**.
+
+1. Lyssna på **Kvällsvals** och läs den svenska texten. Välj **Frys / släpp bild**. Färjan stannar medan musiken och undertexterna fortsätter. Tryck igen. Bilden hinner ikapp.
+2. Välj **Tyst · English**. Musiken tystnar och den engelska texten visas. Byt själv till **Kvällsvals** och **Svenska** i spårmenyerna. **Från början** spolar tillbaka filmen.
+3. Välj **Pause → Verify replay**. Gör samma prov i exporterad Player. Öppna först **Behavior sources → Överfarten · v4** och välj **Allow Överfarten**.
+4. För att prova dina egna filer väljer du videon i **Cast → Preview media → Audio & captions**. Lägg till ett ljud från Cast och en textfil i WebVTT- eller SRT-format. Välj **Save as defaults** efter att du provat kombinationen. Läs [anvisningarna för spårval](../hugo/content/help/studio-templates.md#choose-audio-and-captions-for-a-video).
+
 ## Fyrvakten
 
 [Filmskriptet Lotsen](../frontend/tests/studio-e2e/lighthouse-movie.ts) använder två vyer med en länk åt varje håll. Om du importerar provfilmen **Fyrvakten** väljer du **Cast → Behaviors → Lotsen → Review saved source → Allow saved source**. Välj **Preview Stage → Play**.

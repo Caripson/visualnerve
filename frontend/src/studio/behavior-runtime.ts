@@ -18,6 +18,12 @@ import {
   type StudioPanoramaState,
 } from './panorama';
 import { isStudioGifCommand } from './behavior-media';
+import {
+  mediaTrackReader,
+  trackNumberValid,
+  type StudioTrackSample,
+  type StudioTrackIntent,
+} from './media-tracks';
 import { studioCueReader, type StudioMediaCueSample } from './media-cue-readers';
 import { isMediaAction, StudioMediaTransport, type StudioMediaSnapshot } from './media-transport';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
@@ -511,6 +517,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   detail?: string;
   listenerSpriteIds?: readonly string[];
   timers?: readonly StudioTimerSnapshot[];
+  mediaTrackSamples?: readonly StudioTrackSample[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
   panoramaSamples?: StudioPanoramaSample[];
   inputState?: StudioInputState;
@@ -1801,6 +1808,30 @@ export class StudioBehaviorRuntime {
     return (this.media ??= new StudioMediaTransport(this.project, this.observeMedia));
   }
 
+  canSelectTrack(intent: StudioTrackIntent, opening?: StudioScoreSnapshot) {
+    const { spriteId, track } = intent;
+    if (this.spriteBodyAbsent(spriteId)) return false;
+    const span = opening ? this.currentSpan(spriteId, opening) : this.activeSpans.get(spriteId);
+    if (!span && this.scheduledSprites.has(spriteId)) return false;
+    const castId = this.activeCast(spriteId, span, opening?.position.frame);
+    if (!castId) return false;
+    const { catalog } = this.mediaTransport();
+    const content = catalog.byId.get(castId)?.content;
+    return (
+      content?.kind === 'media' &&
+      catalog.videoMembers.has(castId) &&
+      trackNumberValid(content, track)
+    );
+  }
+
+  selectTrack(intent: StudioTrackIntent, tick: number) {
+    if (!this.canSelectTrack(intent)) return;
+    const { spriteId, track, enabled } = intent;
+    const source = this.sampleCue(spriteId, tick);
+    if (source)
+      this.mediaTransport().selectTrack(spriteId, source.castId, track, enabled, source.timeMs);
+  }
+
   private sampleCue(target: string | number, tick: number): StudioMediaCueSample | undefined {
     const media = this.mediaTransport();
     const placed = media.cuePosition(target, tick);
@@ -2919,6 +2950,18 @@ export class StudioBehaviorRuntime {
       let listenerSpriteIds: readonly string[] | undefined;
       let timers: readonly StudioTimerSnapshot[] | undefined;
       let mediaCuePositions: StudioMediaCueSample[] | undefined;
+      let mediaTrackSamples: StudioTrackSample[] | undefined;
+      const captureTrack = (spriteId: string) => {
+        mediaTrackSamples ??= [];
+        const prior = mediaTrackSamples.find((p) => p.spriteId === spriteId);
+        if (prior) return prior;
+        if (this.spriteBodyAbsent(spriteId)) return;
+        const source = this.sampleCue(spriteId, event.tick);
+        if (!source) return;
+        const sample = this.mediaTransport().trackSample(spriteId, source.castId, source.timeMs);
+        if (sample) mediaTrackSamples.push(sample);
+        return sample;
+      };
       let panoramaSamples: StudioPanoramaSample[] | undefined;
       const capturePanorama = (spriteId: string) => {
         panoramaSamples ??= [];
@@ -2968,6 +3011,7 @@ export class StudioBehaviorRuntime {
           ...(continuation && { resumedFromLine: continuation.line }),
           ...(listenerSpriteIds && { listenerSpriteIds }),
           ...(timers && { timers }),
+          ...(mediaTrackSamples && { mediaTrackSamples }),
           ...(mediaCuePositions && { mediaCuePositions }),
           ...(panoramaSamples && { panoramaSamples }),
           ...(inputState && { inputState }),
@@ -3027,6 +3071,7 @@ export class StudioBehaviorRuntime {
         globalDeclarations: this.globalDeclarations,
         timers: () => (timers ??= this.timers.registered()),
         panorama: panoramaReader(this.project, capturePanorama),
+        mediaTracks: mediaTrackReader(this.project, captureTrack),
         mediaCues: entry.program.usesMediaCues
           ? studioCueReader(
               () => this.mediaTransport().catalog,
@@ -3224,7 +3269,11 @@ export class StudioBehaviorRuntime {
             } else {
               const { spriteId } = effect;
               const activeSpan = this.activeSpans.get(spriteId);
-              if (activeSpan && this.scoreWaitSpans.has(activeSpan)) {
+              if (
+                effect.kind !== 'setTrackEnabled' &&
+                activeSpan &&
+                this.scoreWaitSpans.has(activeSpan)
+              ) {
                 record('conflict', effect, 'A media wait in Score controls this video span.');
                 continue;
               }
@@ -3237,6 +3286,22 @@ export class StudioBehaviorRuntime {
                 ('spriteId' in event && event.spriteId === spriteId && leftSpan())
               ) {
                 record('conflict', effect, 'The video sprite is outside its Score span.');
+                continue;
+              }
+              if (effect.kind === 'setTrackEnabled') {
+                const source = this.sampleCue(spriteId, event.tick);
+                if (!source) throw new Error('Choose a video sprite on the current Stage.');
+                record(
+                  'applied',
+                  effect,
+                  media.selectTrack(
+                    spriteId,
+                    source.castId,
+                    effect.track,
+                    effect.enabled,
+                    source.timeMs,
+                  ),
+                );
                 continue;
               }
               record(

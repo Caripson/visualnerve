@@ -10,6 +10,7 @@ import type { StudioProjectV1 } from '../document';
 import { projectStudioMedia } from '../media-projection';
 import { StudioExploreControls } from '../StudioExploreControls';
 import { StudioExploreReadout, studioExploreReadout } from '../StudioExploreReadout';
+import { StudioTrackControls } from '../StudioTrackControls';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from '../StudioMediaPlayback';
 import { studioScoreTicksPerSecond } from '../score-runtime';
 import { scoreCueLabels } from '../score-cue-labels';
@@ -407,6 +408,11 @@ function PlayerSession({
           <h1>{graph.diagram.name}</h1>
           <p>Saved revision {identity.revision}</p>
         </div>
+        <StudioTrackControls
+          project={project}
+          state={live}
+          send={canActivate ? (intent) => void act(() => runtime.stageActivity(intent)) : undefined}
+        />
         {canPlayFree && steps.length > 0 && (
           <div className="standalone-player-tools" role="group" aria-label="Player mode">
             <button

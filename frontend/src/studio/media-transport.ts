@@ -1,3 +1,9 @@
+import {
+  changeVideoTrack,
+  trackSelection,
+  type StudioTrackSample,
+  type StudioVideoTracks,
+} from './media-tracks';
 import type { BehaviorAction, StudioMediaAction } from '../behaviors/language';
 import { studioBehaviorMediaCatalog } from './behavior-media';
 import type { StudioMediaCuePoint } from './media-definition';
@@ -10,6 +16,7 @@ export const studioSoundQueueLimit = 32;
 
 export function isMediaAction(action: BehaviorAction): action is StudioMediaAction {
   switch (action.kind) {
+    case 'setTrackEnabled':
     case 'setMovieStartTime':
     case 'setMovieStopTime':
     case 'setMovieRate':
@@ -89,6 +96,7 @@ function passed(castId: string, point: StudioMediaCuePoint, index: number): Medi
 }
 
 export interface StudioMediaSnapshot {
+  tracks?: StudioVideoTracks[];
   videos: {
     spriteId: string;
     startTime?: number;
@@ -132,6 +140,7 @@ function soundStart(clip?: SoundClip) {
 // Only commands write anchors. Sampling at different browser frame rates must
 // never change a queue, the number of loops, or the result of a verified replay.
 export class StudioMediaTransport {
+  private readonly trackChoices = new Map<string, StudioVideoTracks>();
   private readonly movies = new Map<string, Movie>();
   private readonly sounds = new Map<number, Sound>();
   private readonly durations = new Map<string, number>();
@@ -163,6 +172,7 @@ export class StudioMediaTransport {
     // original are immediately reused before the next browser paint.
     for (const sound of this.sounds.values())
       this.revision = Math.max(this.revision, this.soundAt(sound, tick).revision);
+    this.trackChoices.clear();
     this.movies.clear();
     this.sounds.clear();
     this.deadlines.clear();
@@ -170,13 +180,37 @@ export class StudioMediaTransport {
   }
 
   release(spriteId: string) {
+    this.trackChoices.delete(spriteId);
     this.movies.delete(spriteId);
     this.deadlines.delete(spriteId);
     this.atStart.delete(spriteId);
   }
 
+  trackSample(spriteId: string, castId: string, timeMs: number): StudioTrackSample | undefined {
+    const content = this.catalog.byId.get(castId)?.content;
+    if (content?.kind !== 'media' || !this.catalog.videoMembers.has(castId)) return;
+    const state = this.trackChoices.get(spriteId);
+    return {
+      ...(state?.castId === castId ? state : trackSelection(spriteId, castId, content)),
+      timeMs,
+    };
+  }
+
+  // Selection never takes over the video clock. Score waits, loops and a
+  // scripted movieRate keep advancing exactly as before the switch.
+  selectTrack(spriteId: string, castId: string, track: number, enabled: boolean, timeMs: number) {
+    const content = this.catalog.byId.get(castId)?.content;
+    const sample = this.trackSample(spriteId, castId, timeMs);
+    if (!sample || content?.kind !== 'media')
+      throw new Error('Choose a video sprite on the current Stage.');
+    const { timeMs: time, ...previous } = sample;
+    const next = changeVideoTrack(content, previous, track, enabled, time);
+    this.trackChoices.set(spriteId, next);
+    return 'Track ' + track + (enabled ? ' enabled.' : ' disabled.');
+  }
+
   video(
-    action: Extract<StudioMediaAction, { spriteId: string }>,
+    action: Exclude<Extract<StudioMediaAction, { spriteId: string }>, { kind: 'setTrackEnabled' }>,
     tick: number,
     castId: string | undefined,
     initial: () => { frame: number; rate: number },
@@ -525,8 +559,11 @@ export class StudioMediaTransport {
   }
 
   snapshot(tick: number): StudioMediaSnapshot | undefined {
-    if (!this.movies.size && !this.sounds.size) return;
+    if (!this.movies.size && !this.sounds.size && !this.trackChoices.size) return;
     return {
+      ...(this.trackChoices.size && {
+        tracks: Array.from(this.trackChoices.values(), (value) => ({ ...value })),
+      }),
       videos: Array.from(this.movies.values(), (anchor) => {
         const movie = movieAt(anchor, tick);
         const { spriteId, offset, startTime, stopTime, movieRate, revision } = movie;

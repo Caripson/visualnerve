@@ -7,6 +7,7 @@ import {
   getStudioProject,
   isStudioCastFrameContent,
   studioCastImageIds,
+  studioCastMediaIds,
   supportsStudioMatte,
   studioFilmLoopCastIds,
   validateStudioCastContent,
@@ -16,7 +17,7 @@ import {
   type StudioProjectV1,
 } from './document';
 import { removeStudioCastMatte, removeUnusedStudioAssets } from './images';
-import { removeUnusedStudioMediaAsset } from './media-assets';
+import { removeUnusedStudioMediaAssets } from './media-assets';
 import { createMediaWaitResolver } from './score-media-waits';
 import { alignRegisteredBodies } from './sprite-registration';
 
@@ -39,11 +40,13 @@ function releaseStudioCastOriginals(
     project.cast,
     originals.flatMap(studioCastImageIds),
   );
-  let { mediaAssets } = project;
-  for (const original of originals) {
-    if (original.kind === 'media' && mediaAssets?.some(({ id }) => id === original.assetId))
-      mediaAssets = removeUnusedStudioMediaAsset(mediaAssets, project.cast, original.assetId);
-  }
+  const mediaAssets =
+    project.mediaAssets &&
+    removeUnusedStudioMediaAssets(
+      project.mediaAssets,
+      project.cast,
+      originals.flatMap(studioCastMediaIds),
+    );
   if (assets === project.assets && mediaAssets === project.mediaAssets) return project;
   return { ...project, assets, ...(mediaAssets ? { mediaAssets } : {}) };
 }
@@ -141,7 +144,8 @@ function saveCastMember(
   if (
     original?.kind === 'animatedGif' ||
     original?.kind === 'panorama' ||
-    ((original?.kind === 'asset' || original?.kind === 'media') &&
+    original?.kind === 'media' ||
+    (original?.kind === 'asset' &&
       (member.content.kind !== original.kind || member.content.assetId !== original.assetId))
   ) {
     if (!deferredReleases)
@@ -167,11 +171,9 @@ export function upsertStudioCastMember(
     if (assets !== project.assets) project = { ...project, assets };
   } else if (batch && content.kind === 'media') {
     const current = project.mediaAssets ?? [];
-    const mediaAssets = reuseBatchOriginal(
-      current,
-      content.assetId,
-      () => batch.source()?.mediaAssets,
-    );
+    let mediaAssets = current;
+    for (const id of new Set(studioCastMediaIds(content)))
+      mediaAssets = reuseBatchOriginal(mediaAssets, id, () => batch.source()?.mediaAssets);
     if (mediaAssets !== current) project = { ...project, mediaAssets };
   }
   return saveCastMember(graph, project, member, batch?.releasedOriginals);

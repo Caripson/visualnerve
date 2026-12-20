@@ -72,6 +72,7 @@ import {
   studioBehaviorMediaReferences,
   validateStudioBehaviorMedia,
 } from './behavior-media';
+import { defaultTrackSample, mediaTrackReader, type StudioTrackSample } from './media-tracks';
 import type { StudioProjectV1 } from './document';
 import { RuntimeVectors } from './runtime-vectors';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
@@ -102,6 +103,7 @@ export interface StudioBehaviorTrialInput {
   authoredFrameTempo?: unknown;
   timers?: unknown;
   /** Private to a captured trial. Fresh trials start timers as "trial". */
+  mediaTrackSamples?: readonly StudioTrackSample[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
   panoramaSamples?: readonly StudioPanoramaSample[];
   timerBindingId?: string;
@@ -126,6 +128,7 @@ export interface StudioBehaviorTrialSeed {
   frameTempo?: number;
   authoredFrameTempo?: number;
   timers?: readonly StudioTimerSnapshot[];
+  mediaTrackSamples?: readonly StudioTrackSample[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
   panoramaSamples?: readonly StudioPanoramaSample[];
   timerBindingId?: string;
@@ -173,6 +176,7 @@ export function studioBehaviorTraceTrialSeed(
       authoredFrameTempo: row.authoredFrameTempo,
     }),
     ...(row.timers && { timers: row.timers }),
+    ...(row.mediaTrackSamples && { mediaTrackSamples: row.mediaTrackSamples }),
     ...(row.mediaCuePositions && { mediaCuePositions: row.mediaCuePositions }),
     ...(row.panoramaSamples && { panoramaSamples: row.panoramaSamples }),
     timerBindingId: row.instanceId,
@@ -1181,6 +1185,12 @@ export function evaluateStudioBehaviorTrial(
     return sample;
   };
   const result = runBehavior(program, resolved.bindings, event, {
+    mediaTracks: mediaTrackReader(scene, (spriteId) => {
+      if (input.mediaTrackSamples)
+        return input.mediaTrackSamples.find((p) => p.spriteId === spriteId);
+      const time = 'mediaKind' in event && event.spriteId === spriteId ? event.timeMs : 0;
+      return defaultTrackSample(scene, spriteId, time);
+    }),
     panorama: panoramaReader(scene, camera),
     bitmap: program.usesBitmaps ? new RuntimeBitmaps().begin(event.tick).apply : undefined,
     vector: program.usesVectors ? new RuntimeVectors().begin(event.tick).apply : undefined,
@@ -1265,6 +1275,16 @@ export function evaluateStudioBehaviorTrial(
         if ('spriteId' in action) {
           if (!catalog.videoSprites.has(action.spriteId))
             throw new Error('Choose a video sprite for “event.spriteId”.');
+          if (action.kind === 'setTrackEnabled') {
+            transport?.selectTrack(
+              action.spriteId,
+              members.get(action.spriteId)!,
+              action.track,
+              action.enabled,
+              0,
+            );
+            continue;
+          }
           transport?.video(action, 0, members.get(action.spriteId), () => ({ frame: 0, rate: 0 }));
         } else transport?.sound(action, 0);
       } catch (error) {

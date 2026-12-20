@@ -326,6 +326,7 @@ export interface StudioBridgeProjection {
     studioMediaRanges?: boolean;
     studioMediaCues?: boolean;
     studioMediaWaits?: boolean;
+    studioVideoTracks?: boolean;
     studioMediaCueReads?: boolean;
     studioPanoramas?: boolean;
     studioPanoramaScripts?: boolean;
@@ -651,6 +652,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMediaRanges: true,
       studioMediaCues: true,
       studioMediaWaits: true,
+      studioVideoTracks: true,
       studioMediaCueReads: true,
       studioPanoramas: true,
       studioPanoramaScripts: true,

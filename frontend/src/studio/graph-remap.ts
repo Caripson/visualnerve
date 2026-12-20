@@ -20,6 +20,7 @@ import {
   readStudioRemapSource,
   StudioDocumentError,
   studioCastImageReferences,
+  studioCastMediaReferences,
   studioCollections,
   studioIdentityCollections,
   validateStudioProject,
@@ -195,8 +196,8 @@ export function remapStudioGraph(
   for (const member of studio.cast) {
     for (const reference of studioCastImageReferences(member.content))
       reference.assetId = remap('assets', reference.assetId);
-    if (member.content.kind === 'media')
-      member.content.assetId = remap('mediaAssets', member.content.assetId);
+    for (const reference of studioCastMediaReferences(member.content))
+      reference.assetId = remap('mediaAssets', reference.assetId);
     if (member.content.kind === 'filmLoop') remapFilmLoopCast(member.content.source, remapCast);
     if (member.content.kind === 'button' && member.content.action)
       member.content.action.markerId = remap('markers', member.content.action.markerId);

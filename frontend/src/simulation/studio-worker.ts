@@ -17,6 +17,7 @@ import {
   studioFieldInsertKeys,
 } from '../studio/field-input';
 import { editStudioField, fitsStudioPaste } from '../studio/field-runtime';
+import { isStudioTrackIntent, trackNumberValid } from '../studio/media-tracks';
 import { isStudioPanoramaIntent } from '../studio/panorama';
 import { isStudioFieldScrollIntent } from '../studio/field-scroll';
 import { studioStageButtonMarker } from '../studio/behavior-references';
@@ -110,6 +111,7 @@ function flushable(intent: StudioRuntimeIntent) {
     intent.kind === 'stage-key' ||
     intent.kind === 'stage-pointer' ||
     intent.kind === 'stage-activity' ||
+    intent.kind === 'stage-track' ||
     intent.kind === 'stage-panorama' ||
     (intent.kind === 'stage-field' && (intent.action === 'insert' || intent.action === 'cut'))
   );
@@ -165,6 +167,9 @@ export class StudioWorkerRun {
   private readonly markers: ReadonlySet<string>;
   private score: StudioScoreRuntime;
   private trails: StudioTrailRecorder | undefined;
+  // A plain video can receive track controls over the bridge. Preserve
+  // the empty script snapshot until the viewer actually makes a choice.
+  private tracksOnly = false;
   private behaviors: StudioBehaviorRuntime | undefined;
   private physics: StudioPhysicsRuntime | undefined;
   private physicsTick = 0;
@@ -329,7 +334,8 @@ export class StudioWorkerRun {
     if (!this.canPublish) throw new Error('Studio is still finishing its current boundary.');
     const layers = this.preview ? undefined : this.trails?.layers();
     const score = this.score.snapshot(this.tick);
-    const behaviors = this.behaviors?.snapshot(this.tick, score.started ? undefined : score);
+    const snapshot = this.behaviors?.snapshot(this.tick, score.started ? undefined : score);
+    const behaviors = this.tracksOnly && !snapshot?.media ? undefined : snapshot;
     if (behaviors?.pointerPhases) {
       const used = this.inputs.length;
       behaviors.pointerPhases = behaviors.pointerPhases.filter(
@@ -410,6 +416,36 @@ export class StudioWorkerRun {
         this.pauseAfterExplore !== undefined
       )
         throw new StorageError(409, 'Play the live Stage before sending keyboard input.');
+    }
+    if (intent.kind === 'stage-track') {
+      if (!isStudioTrackIntent(intent))
+        throw new StorageError(422, 'Choose a video sprite, track number and enabled flag.');
+      const { spriteId, track } = intent;
+      const sprite = this.capture.project.sprites.find(({ id }) => id === spriteId);
+      const content =
+        sprite && this.capture.project.cast.find(({ id }) => id === sprite.castId)?.content;
+      if (
+        content?.kind !== 'media' ||
+        !trackNumberValid(content, track) ||
+        !this.capture.project.mediaAssets?.some(
+          (asset) => asset.id === content.assetId && asset.kind === 'video',
+        )
+      )
+        throw new StorageError(422, 'Choose an existing track on a video sprite.');
+      if (
+        !this.running ||
+        this.previewing ||
+        this.pauseRequested ||
+        this.pauseAfterExplore !== undefined
+      )
+        throw new StorageError(409, 'Play the live Stage before switching tracks.');
+      if (
+        !this.behaviors?.canSelectTrack(
+          intent,
+          this.score.started ? undefined : this.score.snapshot(),
+        )
+      )
+        throw new StorageError(409, 'This video is outside its active placement.');
     }
     if (intent.kind === 'stage-panorama') {
       if (
@@ -721,6 +757,7 @@ export class StudioWorkerRun {
       if (
         (queued.intent.kind === 'stage-pointer' ||
           queued.intent.kind === 'stage-key' ||
+          queued.intent.kind === 'stage-track' ||
           queued.intent.kind === 'stage-panorama' ||
           queued.intent.kind === 'stage-field-scroll' ||
           queued.intent.kind === 'stage-field') &&
@@ -800,6 +837,7 @@ export class StudioWorkerRun {
       if (
         (intent.kind === 'stage-pointer' ||
           intent.kind === 'stage-key' ||
+          intent.kind === 'stage-track' ||
           intent.kind === 'stage-panorama' ||
           intent.kind === 'stage-field-scroll' ||
           intent.kind === 'stage-field') &&
@@ -1323,8 +1361,10 @@ export class StudioWorkerRun {
       ) &&
       !project.sprites.some(({ editable }) => editable !== undefined) &&
       !project.spans.some(({ moveable }) => moveable)
-    )
-      return;
+    ) {
+      if (!project.mediaAssets?.some((asset) => asset.kind === 'video')) return;
+      this.tracksOnly = true;
+    }
     const active = initialBodyIds === undefined ? undefined : new Set(initialBodyIds);
     return new StudioBehaviorRuntime(
       project,
@@ -1630,7 +1670,11 @@ export class StudioWorkerRun {
         ...(explainMarkerOrdinal === undefined ? {} : { explainMarkerOrdinal }),
       };
       // Input at the inactivity deadline postpones it before this tick's callbacks.
-      if (intent.kind === 'stage-panorama' || intent.kind === 'stage-field-scroll') {
+      if (
+        intent.kind === 'stage-track' ||
+        intent.kind === 'stage-panorama' ||
+        intent.kind === 'stage-field-scroll'
+      ) {
         this.waitingStage.set(item, entry);
         this.inputs.push(entry);
         return [];
@@ -1841,6 +1885,11 @@ export class StudioWorkerRun {
         this.releaseFlushedInput(item);
         continue;
       }
+      if (intent.kind === 'stage-track') {
+        processedStageInputs++;
+        behaviors?.selectTrack(intent, tick);
+        continue;
+      }
       if (intent.kind === 'stage-panorama' && behaviors) {
         processedStageInputs++;
         stageScore ??= this.score.snapshot();
@@ -1951,7 +2000,11 @@ export class StudioWorkerRun {
       .slice(start)
       .filter(({ intent, flushed }) => {
         if (flushed) return true;
-        if (intent.kind === 'stage-panorama' || intent.kind === 'stage-field-scroll')
+        if (
+          intent.kind === 'stage-track' ||
+          intent.kind === 'stage-panorama' ||
+          intent.kind === 'stage-field-scroll'
+        )
           return ++stageInputs <= processedStageInputs;
         if (intent.kind === 'stage-pointer')
           return (

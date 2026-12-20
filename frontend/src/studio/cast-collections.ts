@@ -35,6 +35,8 @@ import {
   getStudioProject,
   studioCastImageIds,
   studioCastImageReferences,
+  studioCastMediaIds,
+  studioCastMediaReferences,
   studioFilmLoopCastIds,
   studioBehaviorInstances,
   type CastMember,
@@ -233,7 +235,7 @@ function readDependencyIds(members: readonly CastMember[]) {
   const markers = new Set<string>();
   for (const { content } of members) {
     for (const id of studioCastImageIds(content)) assets.add(id);
-    if (content.kind === 'media') mediaAssets.add(content.assetId);
+    for (const id of studioCastMediaIds(content)) mediaAssets.add(id);
     if (content.kind === 'button' && content.action) markers.add(content.action.markerId);
   }
   return { assets, mediaAssets, markers };
@@ -455,6 +457,7 @@ function behaviorReferences(
     for (const { name, type } of program.parameters)
       if (type === 'node' || type === 'resource') add(type, name, stringDefault(name));
     for (const { member } of program.mediaCueMembers ?? []) add('cast', member);
+    for (const name of program.mediaTrackParameters ?? []) add('sprite', name);
     for (const name of program.panoramaParameters ?? []) add('sprite', name);
     for (const name of program.spriteGeometryParameters ?? []) add('sprite', name);
     for (const { body } of program.handlers) {
@@ -680,7 +683,8 @@ export function importStudioCastCollection(
     const content = structuredClone(source.content);
     for (const reference of studioCastImageReferences(content))
       reference.assetId = images.get(reference.assetId)!;
-    if (content.kind === 'media') content.assetId = media.get(content.assetId)!;
+    for (const reference of studioCastMediaReferences(content))
+      reference.assetId = media.get(reference.assetId)!;
     if (content.kind === 'button' && content.action)
       content.action.markerId = assignedMarkers.get(source.id)!;
     return { id: nextId(), name, content };

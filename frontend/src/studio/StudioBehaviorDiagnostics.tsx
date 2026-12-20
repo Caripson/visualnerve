@@ -1070,6 +1070,8 @@ function HandlerTrial({
             timerBindingId: fromCapture?.timerBindingId,
             panoramaSamples:
               fromCapture?.event.kind === kind ? fromCapture.panoramaSamples : undefined,
+            mediaTrackSamples:
+              fromCapture?.event.kind === kind ? fromCapture.mediaTrackSamples : undefined,
             mediaCuePositions:
               fromCapture?.event.kind === kind ? fromCapture.mediaCuePositions : undefined,
             inputState:
@@ -2009,6 +2011,15 @@ export function StudioBehaviorDiagnostics({
                           {tilt}° · Field of view {fieldOfView}°
                         </small>
                       ))}
+                      {row.mediaTrackSamples?.map(
+                        ({ spriteId, audioTrack, textTrack, frozenTimeMs, timeMs }) => (
+                          <small key={'media-tracks-' + spriteId}>
+                            Video {spriteId} at handler entry · {timeMs} ms · Audio{' '}
+                            {audioTrack || 'off'} · Text {textTrack || 'off'}
+                            {frozenTimeMs !== undefined && ' · Frozen at ' + frozenTimeMs + ' ms'}
+                          </small>
+                        ),
+                      )}
                       {row.mediaCuePositions?.map(({ channel, spriteId, timeMs }) => (
                         <small key={channel ?? spriteId}>
                           {channel ? `Sound ${channel}` : `Video ${spriteId}`} at handler entry ·{' '}

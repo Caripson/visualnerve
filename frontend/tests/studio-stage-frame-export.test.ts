@@ -780,3 +780,24 @@ it('omits absent bodies from a live frame and restores their artwork with the li
     /^translate\(75 10\) /,
   );
 });
+
+it('includes the active multiline cue in tinted video stills without interpreting markup or exporting inactive cues', () => {
+  const input = frameWithVideo();
+  const clip = input.media!.get('front')!;
+  clip.caption = 'First & last\n<script>hello</script>';
+  clip.textTrack = 4;
+  input.project.sprites[0].color = '#acbdef';
+  const render = () =>
+    new DOMParser().parseFromString(
+      studioStageFrameSVG(input, new Map([['front', decodedFrame]])),
+      'image/svg+xml',
+    );
+  const xml = render();
+  expect(xml.querySelector('parsererror,script,foreignObject')).toBeNull();
+  expect([...xml.querySelectorAll('g[filter] text')].map((node) => node.textContent)).toEqual([
+    'First & last',
+    '<script>hello</script>',
+  ]);
+  delete clip.caption;
+  expect(render().querySelector('text')).toBeNull();
+});

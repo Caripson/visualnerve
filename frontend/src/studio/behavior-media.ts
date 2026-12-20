@@ -13,7 +13,7 @@ import type { StudioMediaAssetV1 } from './media-definition';
 type Statement = BehaviorProgram['handlers'][number]['body'][number];
 type MediaReference =
   | {
-      kind: 'panoramaTarget';
+      kind: 'panoramaTarget' | 'videoTrackTarget';
       target: { kind: 'parameter' | 'field'; name: string; line: number; column: number };
     }
   | NonNullable<BehaviorProgram['mediaCueMembers']>[number]
@@ -115,6 +115,21 @@ export function studioBehaviorMediaReferences(program: BehaviorProgram): MediaRe
   const references: MediaReference[] = [...(program.mediaCueMembers ?? [])];
   // Readers can occur anywhere in an expression. The compiler indexes both
   // command and reader targets, including branches that did not execute.
+  for (const name of program.mediaTrackParameters ?? []) {
+    const param = program.parameters.find((p) => p.name === name);
+    if (param)
+      references.push({
+        kind: 'videoTrackTarget',
+        target: { kind: 'parameter', name, line: param.line, column: param.column },
+      });
+  }
+  if (program.eventMediaTrack) {
+    const handler = program.handlers[0];
+    references.push({
+      kind: 'videoTrackTarget',
+      target: { kind: 'field', name: 'event.spriteId', line: handler.line, column: handler.column },
+    });
+  }
   for (const name of program.panoramaParameters ?? []) {
     const param = program.parameters.find((p) => p.name === name);
     if (param)

@@ -4,6 +4,8 @@ import {
   BEHAVIOR_STUDIO_VERSION,
   STUDIO_CONTINUATION_LOCAL_BYTES,
   STUDIO_CUE_POINT_LIMIT,
+  STUDIO_MEDIA_TRACK_LIMIT,
+  isStudioTextCueText,
   STUDIO_FUNCTION_LIMITS,
   STUDIO_FIELD_LIMIT,
   STUDIO_FIELD_SCROLL_LIMIT,
@@ -19,6 +21,7 @@ import {
   isStudioSpriteHitReader,
   studioStateReaders,
   studioMediaReaders,
+  studioMediaTrackReaders,
   studioPanoramaReaders,
   isStudioPanoramaEvent,
   type StudioPanoramaEventKind,
@@ -827,6 +830,7 @@ export type StudioGifAction = BehaviorLocation & GifCommand<number> & { spriteId
 
 export type StudioMediaAction = BehaviorLocation &
   (
+    | { kind: 'setTrackEnabled'; spriteId: string; track: number; enabled: boolean }
     | { kind: 'setMovieRate'; spriteId: string; rate: number }
     | { kind: 'setMovieTime'; spriteId: string; time: number }
     | { kind: 'setMovieStartTime'; spriteId: string; time: number }
@@ -930,6 +934,12 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
     spriteId: string,
     arg?: number | StudioPoint,
   ) => number | StudioRect;
+  /** Read track state and source time captured at handler entry. */
+  mediaTracks?: (
+    reader: keyof typeof studioMediaTrackReaders,
+    spriteId: string,
+    track?: number,
+  ) => string | number | boolean;
   /** Read the handler's entry snapshot. The interpreter pages complete Cast lists. */
   mediaCues?: (
     reader: keyof typeof studioMediaReaders,
@@ -999,6 +1009,7 @@ type Expression =
       keyboard?: true;
       timer?: keyof typeof studioTimerReaders;
       media?: keyof typeof studioMediaReaders;
+      mediaTrack?: keyof typeof studioMediaTrackReaders;
       panorama?: keyof typeof studioPanoramaReaders;
       input?: keyof typeof studioInputReaders;
       field?: true;
@@ -1120,6 +1131,7 @@ type Statement = BehaviorLocation &
     | (GifCommand<Expression> & { target: MovieTarget })
     | (PanoramaCommand<Expression, Expression> & { target: MovieTarget })
     | { kind: 'cancelNavigation' }
+    | { kind: 'setTrackEnabled'; target: MovieTarget; track: Expression; enabled: Expression }
     | { kind: 'setMovieRate'; target: MovieTarget; rate: Expression }
     | { kind: 'setMovieTime'; target: MovieTarget; time: Expression }
     | { kind: 'setMovieStartTime'; target: MovieTarget; time: Expression }
@@ -1286,6 +1298,8 @@ export interface BehaviorProgram {
   readonly eventSpriteGeometry?: true;
   readonly panoramaParameters?: readonly string[];
   readonly eventPanorama?: true;
+  readonly mediaTrackParameters?: readonly string[];
+  readonly eventMediaTrack?: true;
   readonly eventSpriteChannel?: true;
   readonly usesMoveableSprite?: true;
   readonly usesSpriteConstraint?: true;
@@ -1727,6 +1741,10 @@ function mediaCueIndex(
   return value;
 }
 
+function mediaTrackNumber(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, STUDIO_MEDIA_TRACK_LIMIT, where, 'Video track number', 1);
+}
+
 function movieTime(value: BehaviorValue, where: BehaviorLocation, stop = false) {
   return integerInRange(
     value,
@@ -1951,6 +1969,8 @@ class Parser {
   private eventSpriteGeometry = false;
   private eventPanorama = false;
   private readonly panoramaParameters = new Set<string>();
+  private eventMediaTrack = false;
+  private readonly mediaTrackParameters = new Set<string>();
   private eventSpriteChannel = false;
   private usesMoveableSprite = false;
   private usesSpriteConstraint = false;
@@ -2143,6 +2163,10 @@ class Parser {
       ...(this.eventSpriteGeometry && { eventSpriteGeometry: true as const }),
       ...(this.eventPanorama && { eventPanorama: true as const }),
       ...(this.panoramaParameters.size && { panoramaParameters: [...this.panoramaParameters] }),
+      ...(this.eventMediaTrack && { eventMediaTrack: true as const }),
+      ...(this.mediaTrackParameters.size && {
+        mediaTrackParameters: [...this.mediaTrackParameters],
+      }),
       ...(this.eventSpriteChannel && { eventSpriteChannel: true as const }),
       ...(this.usesMoveableSprite && { usesMoveableSprite: true as const }),
       ...(this.usesSpriteConstraint && { usesSpriteConstraint: true as const }),
@@ -2933,11 +2957,27 @@ class Parser {
         line.finish();
         return { ...where, kind: 'setSpriteConstraint' };
       }
+      case 'setTrackEnabled': {
+        if (!this.studio) break;
+        const args = this.actionArguments('setTrackEnabled', event, start);
+        line.expect('sprite');
+        const target = this.mediaSpriteTarget(
+          this.parseExpression(line, event, args.target),
+          'track',
+        );
+        const track = this.stageArgument(line, event, args.track, mediaTrackNumber);
+        const enabled = this.parseExpression(line, event, args.enabled);
+        line.finish();
+        return { ...where, kind: 'setTrackEnabled', target, track, enabled };
+      }
       case 'enableHotspot': {
         if (!this.studio) break;
         const args = this.actionArguments('enableHotspot', event, start);
         line.expect('sprite');
-        const target = this.panoramaTarget(this.parseExpression(line, event, args.target));
+        const target = this.mediaSpriteTarget(
+          this.parseExpression(line, event, args.target),
+          'panorama',
+        );
         const id = this.stageArgument(line, event, args.hotspotId, hotspotId);
         const enabled = this.parseExpression(line, event, args.enabled);
         line.finish();
@@ -3786,13 +3826,16 @@ class Parser {
     return bodyId;
   }
 
-  private panoramaTarget(operand: Expression): MovieTarget {
+  // Index reads as well as writes so an expression alone gets the right sprite picker.
+  private mediaSpriteTarget(operand: Expression, kind: 'panorama' | 'track'): MovieTarget {
     if (operand.kind === 'field' && operand.name === 'event.spriteId') {
-      this.eventPanorama = true;
+      if (kind === 'panorama') this.eventPanorama = true;
+      else this.eventMediaTrack = true;
       return { ...location(operand), kind: 'field', type: 'text', name: 'event.spriteId' };
     }
     const target = this.studioBindingTarget(operand, 'Stage sprite');
-    this.panoramaParameters.add(target.name);
+    const parameters = kind === 'panorama' ? this.panoramaParameters : this.mediaTrackParameters;
+    parameters.add(target.name);
     return target;
   }
 
@@ -3824,7 +3867,10 @@ class Parser {
         line.take();
         line.take();
         line.expect('sprite');
-        const target = this.panoramaTarget(this.parseExpression(line, event, args.target));
+        const target = this.mediaSpriteTarget(
+          this.parseExpression(line, event, args.target),
+          'panorama',
+        );
         line.expect('to');
         const value =
           kind === 'setPanoramaNode'
@@ -4710,6 +4756,18 @@ class Parser {
         args,
       };
     }
+    if (!definition && Object.hasOwn(studioMediaTrackReaders, token.text)) {
+      if (this.currentFunction)
+        fail('context', token, 'Read video tracks only in a Studio event handler.');
+      const name = token.text as keyof typeof studioMediaTrackReaders;
+      const { args: signature, result } = studioMediaTrackReaders[name];
+      if (args.length !== signature.length || signature.some((type, i) => type !== args[i].type))
+        fail('type', token, `Expected ${name}(${signature.join(', ')}).`);
+      const [target, track] = args;
+      args[0] = this.mediaSpriteTarget(target, 'track');
+      if (track?.kind === 'literal') mediaTrackNumber(track.value, track);
+      return { ...location(token), kind: 'call', mediaTrack: name, type: result, name, args };
+    }
     if (!definition && Object.hasOwn(studioPanoramaReaders, token.text)) {
       if (this.currentFunction)
         fail('context', token, 'Read a panorama only in a Studio event handler.');
@@ -4718,7 +4776,7 @@ class Parser {
       if (args.length !== signature.length || signature.some((type, i) => type !== args[i].type))
         fail('type', token, 'Expected ' + name + '(' + signature.join(', ') + ').');
       const [target, id] = args;
-      args[0] = this.panoramaTarget(target);
+      args[0] = this.mediaSpriteTarget(target, 'panorama');
       if (name === 'getHotSpotRect' && id.kind === 'literal') hotspotId(id.value, id);
       return { ...location(token), kind: 'call', panorama: name, type: result, name, args };
     }
@@ -5918,6 +5976,51 @@ export function runBehavior(
     fail('binding', where, 'The panorama returned an invalid value.');
   }
 
+  function mediaTrackRead(
+    reader: keyof typeof studioMediaTrackReaders,
+    [target, index]: Expression[],
+    where: BehaviorLocation,
+  ) {
+    if (!options.mediaTracks) fail('binding', where, 'Video tracks are unavailable in this host.');
+    const raw = read(target);
+    const spriteId =
+      target.kind === 'field' && typeof raw === 'string'
+        ? raw
+        : studioBindingId(raw, target, 'Choose a saved video sprite UUID.');
+    if (!spriteId) fail('binding', target, 'Choose a Stage video sprite.');
+    const track = index && mediaTrackNumber(read(index), index);
+    let result: ReturnType<NonNullable<BehaviorRunOptions['mediaTracks']>>;
+    try {
+      result =
+        track === undefined
+          ? options.mediaTracks(reader, spriteId)
+          : options.mediaTracks(reader, spriteId, track);
+    } catch (error) {
+      fail(
+        'binding',
+        where,
+        (error instanceof Error && error.message) || 'Video track read failed.',
+      );
+    }
+    switch (reader) {
+      case 'trackCount':
+        return integerInRange(result, STUDIO_MEDIA_TRACK_LIMIT, where, 'Video track count', 2);
+      case 'trackStartTime':
+      case 'trackStopTime':
+        return integerInRange(result, Number.MAX_SAFE_INTEGER, where, 'Source track time');
+      case 'trackEnabled':
+        if (typeof result === 'boolean') return result;
+        break;
+      case 'trackType':
+        if (result === 'video' || result === 'sound' || result === 'text') return result;
+        break;
+      case 'trackText':
+        if (result === '' || isStudioTextCueText(result)) return result;
+        break;
+    }
+    fail('binding', where, `Invalid result from ${reader}.`);
+  }
+
   function mediaCueRead(
     reader: keyof typeof studioMediaReaders,
     [source, index]: Expression[],
@@ -6182,6 +6285,8 @@ export function runBehavior(
     }
     if (expression.timer) return timerCall(expression.timer, expression.args, expression);
     if (expression.panorama) return panoramaRead(expression.panorama, expression.args, expression);
+    if (expression.mediaTrack)
+      return mediaTrackRead(expression.mediaTrack, expression.args, expression);
     if (expression.media) return mediaCueRead(expression.media, expression.args, expression);
     if (expression.field) return fieldCall(expression);
     if (expression.keyboard) {
@@ -6652,6 +6757,7 @@ export function runBehavior(
         case 'resumeGif':
         case 'rewindGif':
         case 'setGifFrame':
+        case 'setTrackEnabled':
         case 'setMovieRate':
         case 'setMovieStartTime':
         case 'setMovieStopTime':
@@ -6662,7 +6768,15 @@ export function runBehavior(
               ? 'spriteId' in event && event.spriteId
               : studioBindingId(read(target), target, 'Choose a saved Stage sprite UUID.');
           if (!spriteId) fail('binding', target, 'Choose a Stage sprite for playback.');
-          if (statement.kind === 'setGifFrame')
+          if (statement.kind === 'setTrackEnabled')
+            actions.push({
+              ...where,
+              kind: statement.kind,
+              spriteId,
+              track: mediaTrackNumber(read(statement.track), statement.track),
+              enabled: read(statement.enabled) as boolean,
+            });
+          else if (statement.kind === 'setGifFrame')
             actions.push({
               ...where,
               kind: statement.kind,

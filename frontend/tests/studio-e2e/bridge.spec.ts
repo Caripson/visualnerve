@@ -768,6 +768,136 @@ end`;
   }
 });
 
+test('REST and MCP switch video sound and caption tracks and verify replay', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, decorativeId: screen, futureId } = fixture;
+  const project = getStudioProject(graph)!;
+  const film = mediaAsset(
+    await readFile(new URL('../fixtures/studio/cast-original.webm', import.meta.url)),
+    { kind: 'video', mime: 'video/webm', widthPx: 160, heightPx: 96, durationMs: 1000 },
+  );
+  const wave = mediaAsset(toneWav().buffer, { kind: 'audio', mime: 'audio/wav', durationMs: 1000 });
+  project.mediaAssets = [film, wave];
+  const { castId } = project.sprites.find(({ id }) => id === screen)!;
+  const member = project.cast.find(({ id }) => id === castId)!;
+  member.content = { kind: 'media', assetId: film.id };
+  project.cast.push({
+    id: randomUUID(),
+    name: 'Narration',
+    content: { kind: 'media', assetId: wave.id },
+  });
+  project.sprites.find(({ id }) => id === futureId)!.castId = castId;
+  // A captured trial must use the live selection, even after the script
+  // has returned to the original audio and turned off the subtitles.
+  fixture.definition.source = `parameter screen as text
+on spriteActivated
+  if trackEnabled(screen, 3) and trackEnabled(screen, 4) and trackText(screen, 4) == "Departure" then
+    setTrackEnabled sprite screen 2 true
+    setTrackEnabled sprite screen 4 false
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: { screen } }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest'),
+      mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio',
+      commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioVideoTracks).toBe(true);
+    const update = (assetId: string, audioTrack = 2) => ({
+      baseVersion: initial.baseVersion,
+      actions: [
+        {
+          type: 'cast.upsert',
+          member: {
+            ...member,
+            content: {
+              ...member.content,
+              audioTrack,
+              textTrack: 0,
+              tracks: [
+                { kind: 'audio', name: 'English', assetId },
+                {
+                  kind: 'text',
+                  name: 'Subtitles',
+                  cues: [{ startMs: 0, endMs: 1000, text: 'Departure' }],
+                },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    await mcp(commands + '/validate', 'POST', update(film.id), 422);
+    await rest(commands, 'POST', update(wave.id, 4), 422);
+    expect(await mcp(path)).toEqual(initial);
+    const valid = update(wave.id);
+    await rest(commands + '/validate', 'POST', valid);
+    const { baseVersion } = await mcp<AuthoringResult>(commands, 'POST', valid);
+    const saved = await rest<StudioDocument>(path);
+    expect(saved.project!.cast).toContainEqual(valid.actions[0].member);
+    await approveScriptedStageSource(page, fixture);
+    const run = await rest<Run>(path + '/runs', 'POST', { baseVersion, durationSeconds: 60 }, 201);
+    const route = path + '/runs/' + run.id,
+      controls = route + '/controls';
+    const selection = async () => (await rest<Run>(route)).state?.behaviors?.media?.tracks;
+    const pick = { kind: 'stage-track', spriteId: screen, track: 3, enabled: true };
+    await mcp(controls, 'POST', { kind: 'play' });
+    await rest(controls, 'POST', { ...pick, track: 0 }, 422);
+    await mcp(controls, 'POST', { ...pick, track: 5 }, 422);
+    await rest(controls, 'POST', { ...pick, spriteId }, 422);
+    await mcp(controls, 'POST', { ...pick, spriteId: futureId }, 409);
+    await rest(controls, 'POST', pick);
+    await expect
+      .poll(selection)
+      .toEqual([{ spriteId: screen, castId, audioTrack: 3, textTrack: 0 }]);
+    await mcp(controls, 'POST', { ...pick, track: 4 });
+    const selected = { spriteId: screen, castId, audioTrack: 3, textTrack: 4 };
+    await expect.poll(selection).toEqual([selected]);
+    await rest(controls, 'POST', { kind: 'sprite-activate', spriteId });
+    await expect.poll(selection).toEqual([{ ...selected, audioTrack: 2, textTrack: 0 }]);
+    const paused = await mcp<Run>(controls, 'POST', { kind: 'pause' });
+    await rest(controls, 'POST', pick, 409);
+    const trace = paused.state!.behaviors!.trace;
+    const traceIndex = trace.findIndex(
+      (row) => row.event.kind === 'spriteActivated' && row.outcome === 'handled',
+    );
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    expect(trace[traceIndex].mediaTrackSamples).toEqual([{ ...selected, timeMs: 0 }]);
+    const source = { kind: 'captured', runId: run.id, snapshotId: paused.snapshotId, traceIndex };
+    const trial = await mcp(path + '/behavior-trials', 'POST', { source });
+    expect(trial).toMatchObject({
+      result: {
+        ok: true,
+        effects: [
+          { kind: 'setTrackEnabled', spriteId: screen, track: 2, enabled: true },
+          { kind: 'setTrackEnabled', spriteId: screen, track: 4, enabled: false },
+        ],
+      },
+    });
+    expect(await rest(path + '/behavior-trials', 'POST', { source })).toEqual(trial);
+    const verified = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(verified.lastReplay).toMatchObject({ tick: paused.state?.tick, inputCount: 3 });
+    expect(verified.state).toEqual(paused.state);
+    await mcp(controls, 'POST', { kind: 'stop' });
+    expect((await rest<StudioDocument>(path)).project).toEqual(saved.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP edit video cue points and inspect live and captured cue and end events', async ({
   page,
   playwright,

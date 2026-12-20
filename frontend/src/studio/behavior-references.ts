@@ -112,6 +112,7 @@ export function studioSpriteTargetRoles(program: BehaviorProgram, kind?: SpriteT
   const roles = new Map<string, SpriteTargetRole>();
   if (!kind || kind === 'geometry')
     for (const name of program.spriteGeometryParameters ?? []) roles.set(name, 'Stage sprite');
+  if (!kind) for (const name of program.mediaTrackParameters ?? []) roles.set(name, 'Stage sprite');
   if (!kind) for (const name of program.panoramaParameters ?? []) roles.set(name, 'Stage sprite');
   if (kind === 'geometry') return roles;
   for (const { body } of program.handlers)

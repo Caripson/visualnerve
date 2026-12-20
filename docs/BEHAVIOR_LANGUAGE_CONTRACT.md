@@ -254,6 +254,24 @@ In VNS 4, every Studio handler can address one saved GIF sprite through a requir
 
 The frame expression is a whole number from 0 to 255. Playback checks the actual frame count. A handler trial reports the requested effects without advancing an animation. Read the current frame and status by sprite ID in `state.score.gifFrames`.
 
+### Video track selection
+
+The [narration and subtitles example](../hugo/content/help/visual-nerve-script.md#switch-narration-and-subtitles) uses a Studio v4 sprite handler. Every Studio handler can issue `setTrackEnabled sprite screen 3 true`. The interpreter emits `setTrackEnabled` with `spriteId`, one-based `track` and boolean `enabled`. The compiler checks literal track numbers and the interpreter checks computed values before releasing actions. The range is 1–18. The host checks membership in the selected video.
+
+The target is a required text parameter without a default, bound to a video sprite, or `event.spriteId` when the sender is the video. The compiler indexes both read and write bindings in `mediaTrackParameters` and flags references to the event sprite with `eventMediaTrack`. Commands affect one placement. They preserve the source clock and saved Cast defaults.
+
+| Track | Selection |
+| --- | --- |
+| 1 | Picture. Disable to hold its current frame. Enable to rejoin the source clock. |
+| 2 | Original soundtrack, including the silent slot on a video without sound. |
+| 3–18 | Attached sounds and text in Cast order. Enabling one replaces the current selection of that kind. Disabling an unselected track has no effect. |
+
+`trackCount(screen)` returns 2–18. `trackType(screen, n)` returns `"video"`, `"sound"` or `"text"`. `trackEnabled(screen, n)` returns a boolean. `trackText(screen, n)` reads a text track at the current source time even when hidden. Cue intervals include the start and exclude the end. Gaps yield empty text. Each cue has at most 512 UTF-16 code units. A non-text target is a binding error.
+
+`trackStartTime(screen, n)` and `trackStopTime(screen, n)` return whole sixtieths of a second, rounded down from source time. Text runs from the first cue start through the final cue's end. Picture and original sound span the video. Attached sound starts at zero and ends with the shorter of the audio and video. Scripted playback cuts leave the reported source bounds unchanged.
+
+The host provides `BehaviorRunOptions.mediaTracks` for reads. All readers see the same handler-entry state. Commands issued during a handler become visible to subsequent handlers. See *Director MX Lingo Dictionary*, pp. 597 and 677–681.
+
 ### Video sprites and sound channels
 
 [VNS 4 example with five Stage buttons](../hugo/content/help/visual-nerve-script.md#play-a-video-and-queue-a-soundtrack). These commands work in Studio handlers, including `on startMovie`, frame scripts and sprite activations. Trials return the effects below without playing media.

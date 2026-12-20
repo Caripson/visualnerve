@@ -124,6 +124,7 @@ export interface StudioFieldScrollIntent {
 }
 export type { StudioPanoramaIntent } from '../studio/panorama';
 export type StudioActivationIntent =
+  | import('../studio/media-tracks').StudioTrackIntent
   | import('../studio/panorama').StudioPanoramaIntent
   | StudioFieldScrollIntent
   | StudioStagePointerIntent

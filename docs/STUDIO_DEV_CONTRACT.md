@@ -713,6 +713,14 @@ The optional `state.score.scriptTempoFps` overrides the captured rate until rele
 
 Look for `tempo` records in `state.trace` when a script changes the override. `fps: 0` releases it. Step arrivals use `step-forward` and `step-backward`. Behavior traces that read the rate preserve the effective `frameTempo` and the underlying `authoredFrameTempo` in fps at handler entry. Both trial inputs accept 1 through 3,000 including fractions. Missing samples default to 30. A trial proposes actions without scheduling them.
 
+### Per-sprite audio, captions and picture
+
+With `studioVideoTracks`, [an authored video](../hugo/content/help/studio-templates.md#choose-audio-and-captions-for-a-video) has two built-in track positions. Position 1 is the picture and 2 is the original soundtrack, including silence if the file lacks audio. The 16 optional `content.tracks` follow in array order. An audio entry points to an existing audio asset. A text entry stores plain cues with millisecond boundaries `[startMs, endMs)`. The member's `audioTrack` defaults to 2, `textTrack` to 0. Zero means off. Saving or copying the member keeps every referenced original and cue.
+
+During playback the controls and [`stage-track`](STUDIO_DEV_MCP.md#switch-video-tracks) send the same journalled choice. A [VNS 4 handler](../hugo/content/help/visual-nerve-script.md#switch-narration-and-subtitles) can select a track or inspect its contents. `state.behaviors.media.tracks` lists overrides by sprite and Cast ID. Enabling one soundtrack or caption replaces the previous selection of that kind. Disabling an unselected track has no effect. Disabling track 1 captures the picture at `frozenTimeMs`. Source time still drives sound, text, media waits and cue notifications. Re-enabling the picture catches up to the source. The selection follows the placement lifetime and does not take over the clock. Replay retains the inputs. Recorded handler trials read captured `mediaTrackSamples` at entry.
+
+Director MX Lingo Dictionary covers track changes on p. 597 and queries on pp. 677–681. Studio uses authored alternatives, one selected sound and one selected text per sprite. An original container's internal tracks are not enumerated. The time readers describe source bounds, in sixtieths of a second. Frame stepping within a source stream and keyframe/sample lookup are separate operations.
+
 ### Scripted media playback
 
 When `capabilities.studioMediaTransport` is true, reviewed VNS 4 handlers can [control a video sprite or use a sound channel](BEHAVIOR_LANGUAGE_CONTRACT.md#video-sprites-and-sound-channels). These commands change the current run. They leave the saved media, Score spans and audio clips intact.

@@ -1,4 +1,10 @@
+import {
+  STUDIO_CUE_NAME_LIMIT,
+  STUDIO_MEDIA_TRACK_LIMIT,
+  STUDIO_TRACK_TEXT_LIMIT,
+} from '../behaviors/language-contract';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
+export { isStudioTextCueText } from '../behaviors/language-contract';
 
 export const studioAudioMimes = ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'] as const;
 export type StudioAudioMime = (typeof studioAudioMimes)[number];
@@ -18,6 +24,24 @@ export interface StudioMediaCuePoint {
   name: string;
   timeMs: number;
 }
+
+export const studioMediaTrackLimits = {
+  tracks: STUDIO_MEDIA_TRACK_LIMIT - 2,
+  nameLength: STUDIO_CUE_NAME_LIMIT,
+  cues: 1000,
+  textLength: STUDIO_TRACK_TEXT_LIMIT,
+} as const;
+
+/** Source time in milliseconds. Cues include their start and exclude their end. */
+export interface StudioTextCue {
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+export type StudioMediaTrack =
+  | { kind: 'audio'; name: string; assetId: string }
+  | { kind: 'text'; name: string; cues: StudioTextCue[] };
 
 export type StudioMediaMetadata = { durationMs: number } & (
   | { kind: 'audio'; mime: StudioAudioMime }

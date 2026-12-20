@@ -2,6 +2,12 @@ import type { StudioRunState } from '../simulation/protocol';
 import type { StudioAudioClip, StudioProjectV1 } from './document';
 import { studioFilmIndex, studioFilmSample } from './film-loop-time';
 import type { StudioMediaAssetV1 } from './media-definition';
+import {
+  currentStudioTextCue,
+  trackSelection,
+  type StudioVideoTracks,
+  type VideoContent,
+} from './media-tracks';
 import { puppetSamples } from './score-puppets';
 import type { StudioScorePosition } from './score-runtime';
 import {
@@ -32,6 +38,12 @@ export interface StudioMediaPlayback {
   fade?: { to: number; remainingSeconds: number };
   /** Changes at discrete repositioning boundaries so even a short jump seeks exactly. */
   seekKey: string;
+  audioTrack?: number;
+  textTrack?: number;
+  caption?: string;
+  frozenTimeMs?: number;
+  /** Mounted with the video so a retired placement never leaves a soundtrack running. */
+  detachedAudio?: StudioMediaPlayback;
 }
 
 interface StudioMediaProjection {
@@ -122,7 +134,9 @@ export function projectStudioMedia(
     project.cast.flatMap((member) => {
       if (member.content.kind !== 'media') return [];
       const asset = media.get(member.content.assetId);
-      return asset ? [[member.id, { asset, name: member.name }] as const] : [];
+      return asset
+        ? [[member.id, { asset, name: member.name, content: member.content }] as const]
+        : [];
     }),
   );
   const channels = new Set(
@@ -196,9 +210,9 @@ export function projectStudioMedia(
     } else if (extra) {
       clip.timeSeconds = Math.min(end, clip.timeSeconds + extra / studioScoreTicksPerSecond);
       clip.playing &&= clip.timeSeconds < end;
-      if (target === 'video' && clip.timeSeconds >= end)
-        clip.timeSeconds = Math.max(0, end - 0.001);
+      if (target === 'video' && clip.timeSeconds >= end) return true;
     }
+    return false;
   }
   const audio: StudioMediaPlayback[] = [];
   function addAudio(
@@ -234,7 +248,8 @@ export function projectStudioMedia(
     const entry = sound.castId && castMedia.get(sound.castId);
     if (!entry || entry.asset.kind !== 'audio') continue;
     audio.push({
-      ...entry,
+      asset: entry.asset,
+      name: entry.name,
       id: 'sound:' + sound.channel,
       soundChannel: sound.channel,
       pan: sound.pan,
@@ -255,6 +270,7 @@ export function projectStudioMedia(
     });
   }
   const movies = script && new Map(script.videos.map((movie) => [movie.spriteId, movie]));
+  const overrides = new Map(script?.tracks?.map((selection) => [selection.spriteId, selection]));
   const videos = new Map<string, StudioMediaPlayback>();
   for (const sprite of project.sprites) {
     const span = activeSpans.get(sprite.id);
@@ -287,12 +303,12 @@ export function projectStudioMedia(
       pinned,
     );
     const movie = movies?.get(sprite.id);
+    let holdLastFrame = false;
     if (movie) {
       clip.timeSeconds = movie.timeSeconds;
       if (movie.stopTime !== undefined) {
         clip.endTimeSeconds = movie.stopTime / 60;
-        // Hold the final included frame, also for still exports at a hard cut.
-        if (movie.status === 'ended') clip.timeSeconds = clip.endTimeSeconds - 0.001;
+        holdLastFrame = movie.status === 'ended';
       }
       clip.playing = running && movie.status === 'playing';
       clip.playbackRate = movie.movieRate || 1;
@@ -301,9 +317,75 @@ export function projectStudioMedia(
       const end =
         ((span.sourceOffsetFrames ?? 0) + (span.endFrame - span.firstFrame)) / framesPerSecond;
       if (end < entry.asset.durationMs / 1000) clip.endTimeSeconds = end;
-      followWait(clip, 'video');
+      holdLastFrame = followWait(clip, 'video');
     }
+    const selection = overrides.get(sprite.id);
+    applyVideoTracks(
+      clip,
+      entry.content,
+      media,
+      selection?.castId === sprite.castId
+        ? selection
+        : trackSelection(sprite.id, sprite.castId, entry.content),
+    );
+    // At a hard cut only the picture holds the last included frame.
+    // Sound and text use the actual clock at the exclusive end above.
+    if (holdLastFrame && clip.frozenTimeMs === undefined)
+      clip.timeSeconds = Math.max(0, clip.timeSeconds - 0.001);
     videos.set(sprite.id, clip);
   }
   return { audio, videos };
+}
+
+function applyVideoTracks(
+  clip: StudioMediaPlayback,
+  member: VideoContent,
+  media: ReadonlyMap<string, StudioMediaAssetV1>,
+  { audioTrack, textTrack, frozenTimeMs }: StudioVideoTracks,
+) {
+  clip.audioTrack = audioTrack;
+  clip.textTrack = textTrack;
+  const subtitles = member.tracks?.[textTrack - 3];
+  if (subtitles?.kind === 'text') {
+    // Recover exact millisecond boundaries after converting from seconds
+    // (for example 1.001 * 1000 can round down to 1000.9999999999999).
+    const timeMs = clip.timeSeconds * 1000;
+    const cue = currentStudioTextCue(subtitles.cues, timeMs + timeMs * Number.EPSILON);
+    if (cue) clip.caption = cue.text;
+  }
+
+  // Follow the exact source clock, including trims, waits, seeks and rate
+  // changes. A frozen picture needs a separate decoder for embedded sound.
+  if (audioTrack !== 2 || frozenTimeMs !== undefined) {
+    const track = member.tracks?.[audioTrack - 3];
+    const asset =
+      audioTrack === 2 ? clip.asset : track?.kind === 'audio' && media.get(track.assetId);
+    if (asset && clip.volume > 0) {
+      const end = Math.min(
+        asset.durationMs / 1000,
+        clip.asset.durationMs / 1000,
+        clip.endTimeSeconds ?? Infinity,
+      );
+      clip.detachedAudio = {
+        id: clip.id + ':audio:' + audioTrack,
+        name: track?.name ?? clip.name,
+        asset,
+        audioTrack,
+        playing: clip.playing && clip.timeSeconds < end,
+        timeSeconds: Math.min(clip.timeSeconds, end),
+        endTimeSeconds: end,
+        volume: clip.volume,
+        playbackRate: clip.playbackRate,
+        seekKey: clip.seekKey,
+      };
+    }
+    clip.volume = 0;
+  }
+  if (frozenTimeMs !== undefined) {
+    clip.frozenTimeMs = frozenTimeMs;
+    clip.timeSeconds = frozenTimeMs / 1000;
+    clip.playing = false;
+    delete clip.endTimeSeconds;
+    clip.seekKey += ':frozen:' + frozenTimeMs;
+  }
 }

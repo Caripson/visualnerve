@@ -46,6 +46,7 @@ import {
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import { studioMediaBlob, studioMediaLimits, type StudioMediaAssetV1 } from './media-definition';
 import type { StudioMediaPlayback } from './media-projection';
+import { videoCaptionLayout } from './video-caption';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import type { StudioBoundSpriteProperties } from './property-bindings';
 import {
@@ -572,9 +573,25 @@ function* stageFrameLayers(
       art.add(`<use href="#${vector.id}"/>`);
     } else if (raster) {
       const filter = color ? `url(#${tintReference(color, !!ink)})` : undefined;
+      const caption = content.kind === 'media' && source.media?.get(sprite.id)?.caption;
+      // Tint the picture and its caption together, just as on Stage.
+      if (caption && filter) art.add(`<g ${attrs({ filter })}>`);
       art.add(
-        `<use ${attrs({ href: `#${raster}`, transform: `scale(${w} ${h})`, filter, 'image-rendering': (matte || png) && 'pixelated' })}/>`,
+        `<use ${attrs({ href: `#${raster}`, transform: `scale(${w} ${h})`, filter: caption ? undefined : filter, 'image-rendering': (matte || png) && 'pixelated' })}/>`,
       );
+      if (caption) {
+        const { viewBox, panel, size, lines } = videoCaptionLayout(caption);
+        art.add(
+          `<svg ${attrs({ width: w, height: h, viewBox, preserveAspectRatio: 'xMidYMax meet', 'font-family': SVG_FONT, 'font-size': size, 'font-weight': 600, 'text-anchor': 'middle', fill: 'white' })}>`,
+        );
+        art.add(`<rect ${attrs({ ...panel, fill: 'black', 'fill-opacity': 0.82 })}/>`);
+        for (const { value, y } of lines)
+          art.add(
+            `<text x="480" y="${y}" dominant-baseline="central" xml:space="preserve">${xml(value)}</text>`,
+          );
+        art.add('</svg>');
+        if (filter) art.add('</g>');
+      }
     } else if (content.kind === 'filmLoop') {
       const { x, y, scaleX, scaleY, layers } = projectStudioFilmLoop(
         content,

@@ -38,10 +38,13 @@ import {
 import { jsonBytes } from '../security/vault-codec';
 import { VaultCryptoError } from '../security/vault-errors';
 import {
+  isStudioTextCueText,
   studioMediaLimits,
+  studioMediaTrackLimits,
   studioAudioMimes,
   type StudioMediaAssetV1,
   type StudioMediaCuePoint,
+  type StudioMediaTrack,
 } from './media-definition';
 import { isStudioBackdropInkKind, type StudioBackdropInkKind } from './ink-modes';
 import { studioMatteError, studioInkError } from './sprite-matte';
@@ -271,7 +274,17 @@ export type CastContent =
   | StudioFilmLoop
   | StudioVector
   | { kind: 'asset'; assetId: UUID; regPoint?: StudioRegistrationPoint }
-  | { kind: 'media'; assetId: UUID; cuePoints?: StudioMediaCuePoint[] }
+  | {
+      kind: 'media';
+      assetId: UUID;
+      cuePoints?: StudioMediaCuePoint[];
+      /** Video tracks 1 and 2 are the picture and original sound. Added tracks start at 3. */
+      tracks?: StudioMediaTrack[];
+      /** Defaults to 2. Use 0 for silence. */
+      audioTrack?: number;
+      /** Defaults to 0 (off). */
+      textTrack?: number;
+    }
   | {
       kind: 'shape';
       shape: 'rectangle' | 'ellipse';
@@ -325,6 +338,17 @@ export function studioCastImageReferences(content: CastContent): readonly { asse
 
 export function studioCastImageIds(content: CastContent): string[] {
   return studioCastImageReferences(content).map(({ assetId }) => assetId);
+}
+
+/** Alternate soundtracks share originals with Cast members. Retain them even
+ * when muted, and only rewrite asset IDs when operating on cloned content. */
+export function studioCastMediaReferences(content: CastContent): readonly { assetId: UUID }[] {
+  if (content.kind !== 'media') return [];
+  return [content, ...(content.tracks?.filter((track) => track.kind === 'audio') ?? [])];
+}
+
+export function studioCastMediaIds(content: CastContent): string[] {
+  return studioCastMediaReferences(content).map(({ assetId }) => assetId);
 }
 
 /** Compare the selected mask original when saving an Inspector draft across tabs. */
@@ -1354,6 +1378,65 @@ function mediaCuePoints(value: unknown, path: string, fields: FieldCheck) {
   }
 }
 
+function validateTextCues(value: unknown, path: string, fields: FieldCheck) {
+  requireValue(Array.isArray(value) && value.length, path, 'Include at least one text cue.');
+  if (value.length > studioMediaTrackLimits.cues)
+    limit(path, 'A text track can have up to 1000 cues.');
+  let end = 0;
+  for (const [index, raw] of value.entries()) {
+    const at = path + '.' + index;
+    const { startMs, endMs, text } = fields(raw, at, ['startMs', 'endMs', 'text']);
+    integer(startMs, 0, at + '.startMs');
+    integer(endMs, 1, at + '.endMs');
+    requireValue(startMs >= end, at + '.startMs', 'Order text cues by time without overlaps.');
+    requireValue(endMs > startMs, at + '.endMs', 'End a text cue after its start.');
+    requireValue(
+      isStudioTextCueText(text),
+      at + '.text',
+      'Use 1–512 characters of plain text. Use LF for line breaks.',
+    );
+    end = endMs;
+  }
+}
+
+function mediaTracks(content: Record<string, unknown>, path: string, fields: FieldCheck) {
+  const tracks = Object.hasOwn(content, 'tracks') ? content.tracks : [];
+  requireValue(Array.isArray(tracks), path + '.tracks', 'Expected a list of video tracks.');
+  if (tracks.length > studioMediaTrackLimits.tracks)
+    limit(path + '.tracks', 'A video can have up to 16 additional tracks.');
+  const names = new Set<string>();
+  for (const [index, track] of tracks.entries()) {
+    const at = path + '.tracks.' + index;
+    requireValue(
+      record(track) && (track.kind === 'audio' || track.kind === 'text'),
+      at + '.kind',
+      'Choose an audio or text track.',
+    );
+    const audio = track.kind === 'audio';
+    const { name, assetId, cues } = fields(track, at, ['kind', 'name', audio ? 'assetId' : 'cues']);
+    requireValue(
+      isStudioCuePointName(name) && name.length > 0 && !names.has(name),
+      at + '.name',
+      'Give each track a distinct name of 1–80 characters without surrounding spaces or control characters.',
+    );
+    names.add(name);
+    if (audio) identity(assetId, at + '.assetId');
+    else validateTextCues(cues, at + '.cues', fields);
+  }
+  for (const kind of ['audio', 'text'] as const) {
+    const key = kind + 'Track';
+    if (!Object.hasOwn(content, key)) continue;
+    const selected = content[key];
+    integer(selected, 0, path + '.' + key);
+    if (selected === 0 || (selected === 2 && kind === 'audio')) continue;
+    requireValue(
+      selected >= 3 && tracks[selected - 3]?.kind === kind,
+      path + '.' + key,
+      `Choose an available ${kind} track or turn it off.`,
+    );
+  }
+}
+
 function panoramaContent(content: Record<string, unknown>, path: string, fields: FieldCheck) {
   const { nodes, startNodeId } = fields(content, path, [
     'kind',
@@ -1500,10 +1583,16 @@ export function validateStudioCastContent(
         validateStudioRegistrationPoint(content.regPoint, `${path}.regPoint`, fields);
       return;
     case 'media':
-      fields(content, path, ['kind', 'assetId'], ['cuePoints']);
+      fields(
+        content,
+        path,
+        ['kind', 'assetId'],
+        ['cuePoints', 'tracks', 'audioTrack', 'textTrack'],
+      );
       identity(content.assetId, `${path}.assetId`);
       if (Object.hasOwn(content, 'cuePoints'))
         mediaCuePoints(content.cuePoints, path + '.cuePoints', fields);
+      mediaTracks(content, path, fields);
       return;
     case 'shape':
       fields(content, path, ['kind', 'shape'], ['intrinsicSize', 'style']);
@@ -3375,6 +3464,30 @@ function readStudioProject(
           `${projectPath}.cast.${index}.content.cuePoints.${points.length - 1}.timeMs`,
           `The cue at ${last.timeMs} ms must be before the end of the ${original.durationMs} ms recording. Move or remove the cue or choose a longer recording.`,
         );
+      const { tracks, audioTrack, textTrack } = member.content;
+      const path = `${projectPath}.cast.${index}.content`;
+      requireValue(
+        original.kind === 'video' ||
+          (tracks === undefined && audioTrack === undefined && textTrack === undefined),
+        path,
+        'Only video members support audio and text tracks.',
+      );
+      for (const [i, track] of (tracks ?? []).entries()) {
+        const at = path + '.tracks.' + i;
+        if (track.kind === 'audio') {
+          requireValue(
+            mediaAssets?.get(track.assetId)?.kind === 'audio',
+            at + '.assetId',
+            'Choose an audio original in this project for the soundtrack.',
+          );
+        } else {
+          requireValue(
+            track.cues.at(-1)!.endMs <= original.durationMs,
+            at + '.cues.' + (track.cues.length - 1) + '.endMs',
+            `End the last cue in “${track.name}” by the end of the video (${original.durationMs} ms).`,
+          );
+        }
+      }
       mediaByMember.set(member.id, original);
     }
     if (member.content.kind === 'button' && member.content.action)

@@ -171,6 +171,31 @@ func TestStudioMediaRangeRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(snapshot), &StudioBehaviorRunProjectionMedia{})
 }
 
+func TestVideoTracksRoundTrip(t *testing.T) {
+	const member = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	const video = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const sprite = `"spriteId":"5046e1bf-19d1-457f-8224-23a5e2896cb0"`
+	const tracks = `,"audioTrack":3,"textTrack":4,"tracks":[
+	  {"kind":"audio","name":"Svenska","assetId":"254178ca-7c27-4403-a151-3a7be7459b0a"},
+	  {"kind":"text","name":"Text","cues":[{"startMs":0,"endMs":1800,"text":"Nästa hållplats\nSkärgården"}]}]`
+	for _, fields := range []string{"", `,"audioTrack":0,"textTrack":0,"tracks":[]`, tracks} {
+		payload := `{"baseVersion":7,"actions":[{"type":"cast.upsert","member":{"id":` + member + `,"name":"Ferry","content":{"kind":"media","assetId":` + video + fields + `}}}]}`
+		roundTrip(t, []byte(payload), &StudioCommandBatch{})
+	}
+	for _, toggle := range []string{`"track":1,"enabled":false`, `"track":18,"enabled":true`} {
+		control := []byte(`{"kind":"stage-track",` + sprite + `,` + toggle + `}`)
+		roundTrip(t, control, &StudioRunControl{})
+		roundTrip(t, control, &StudioRunStateInputsItemIntent{})
+		roundTrip(t, []byte(`{"kind":"setTrackEnabled","line":2,"column":3,`+sprite+`,`+toggle+`}`), &StudioBehaviorTrialEffect{})
+	}
+	const choice = sprite + `,"castId":` + member + `,"audioTrack":0,"textTrack":4,"frozenTimeMs":0`
+	roundTrip(t, []byte(`{"videos":[],"sounds":[],"tracks":[{`+choice+`}]}`), &StudioBehaviorRunProjectionMedia{})
+	const trace = `{"instanceId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","definitionId":"listener","name":"Read tracks",
+		"event":{"kind":"frameExited","sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0,"tick":3600,"arrivalOrdinal":1},
+		"outcome":"handled","line":2,"column":3,"mediaTrackSamples":[{` + choice + `,"timeMs":1200}]}`
+	roundTrip(t, []byte(trace), &StudioBehaviorRunProjectionTraceItem{})
+}
+
 func TestStudioMediaCuesRoundTrip(t *testing.T) {
 	const member = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
 	const asset = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`

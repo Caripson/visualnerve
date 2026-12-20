@@ -338,6 +338,47 @@ it('preserves member cues on replacement and rejects a shorter recording before 
   });
 });
 
+it('preserves soundtrack originals and checks timed text before replacing a video', async () => {
+  const voice = importStudioMedia(blankGraph('Cast media'), await prepareStudioMedia(file(wave())));
+  const video = importStudioMedia(voice.graph, await prepareStudioMedia(file(mp4Header())));
+  const movie = {
+    kind: 'media' as const,
+    assetId: video.assetId,
+    tracks: [
+      { kind: 'audio' as const, name: 'Voice', assetId: voice.assetId },
+      { kind: 'text' as const, name: 'Lyrics', cues: [{ startMs: 0, endMs: 100, text: 'Hej' }] },
+    ],
+    audioTrack: 3,
+    textTrack: 4,
+  };
+  const saved = updateStudioCastContent(video.graph, video.castId, movie);
+  const next = replaceStudioCastMedia(
+    saved,
+    voice.castId,
+    await prepareStudioMedia(file(wave(64))),
+  );
+  const current = getStudioProject(next.graph)!;
+  expect(current.mediaAssets?.map(({ id }) => id)).toEqual([
+    voice.assetId,
+    video.assetId,
+    next.assetId,
+  ]);
+  expect(current.cast[1].content).toEqual(movie);
+
+  const replacement = mp4Header();
+  new Uint8Array(replacement)[15] = 1;
+  decodedSeconds = 0.05;
+  const short = await prepareStudioMedia(file(replacement));
+  expect(() => replaceStudioCastMedia(next.graph, video.castId, short)).toThrow(/Lyrics.*50 ms/);
+  decodedSeconds = 0.25;
+  const longer = await prepareStudioMedia(file(replacement));
+  const edited = replaceStudioCastMedia(next.graph, video.castId, longer);
+  expect(getStudioProject(edited.graph)?.cast[1].content).toEqual({
+    ...movie,
+    assetId: edited.assetId,
+  });
+});
+
 it('deduplicates Cast originals and removes the old bytes only after the final replacement', async () => {
   const [recording, replacement] = await Promise.all([
     prepareStudioMedia(file(wave(), 'Original.wav')),

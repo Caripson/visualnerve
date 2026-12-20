@@ -366,6 +366,7 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `resume gif sprite target` | All Studio handlers | Continue a paused GIF from the next image. |
 | `rewind gif sprite target` | All Studio handlers | Return to the first image. A paused sprite stays paused. |
 | `set gifFrame of sprite target to frame` | All Studio handlers | Select a zero-based image in the GIF without changing whether playback is paused. |
+| `setTrackEnabled sprite target track enabled` | All Studio handlers | Enable or disable a numbered video, sound or text track on one sprite. |
 | `set movieRate of sprite target to rate` | All Studio handlers | Set video speed from 0.0625 to 16. Use 1 for normal speed or 0 to pause. |
 | `set movieTime of sprite target to time` | All Studio handlers | Seek in whole sixtieths of a second. Use 0 to rewind to the in point. |
 | `set startTime of sprite target to time` | All Studio handlers | Set the video in point in whole sixtieths of a second and seek there. |
@@ -1140,6 +1141,51 @@ end
 **Which frame?** Inspector numbers images starting at 1. In a script the first image is 0. Use a whole number from 0 to 255 that exists in this member. A required text parameter without a default names a saved sprite. In a handler on the GIF itself, you can use `event.spriteId`.
 
 **Which clock?** GIF delays and fixed-rate playback continue during Score Hold and Wait. One image per Score frame follows the playhead. The global **Pause** suspends every sprite. A finite animation holds its last image when it ends.
+
+### Switch narration and subtitles
+
+Give the viewer one button to switch between the original soundtrack and a narrated version with subtitles. The picture keeps playing through both changes.
+
+1. In **Cast → Add media**, import a video at least six seconds long and a separate narration file. Select the video and open **Preview media → Audio & captions**.
+2. Choose **Audio**, select the narration under **Cast audio** and choose **Save track**.
+3. Choose **Captions** and name the track. Under **Timed captions**, enter `00:00.000 --> 00:06.000` on one line and `The ferry is leaving.` on the next. Choose **Save track**. Start with **Original** audio and captions **Off**.
+4. Place the video and a button on Stage. Make both spans long enough to watch the clip.
+5. Save this sprite script and attach it to the button. Choose the **video sprite** for the required **screen** parameter.
+
+<!-- vn-script: track-switch v4 -->
+```text
+parameter screen as text
+
+on spriteActivated
+  if trackCount(screen) >= 4 then
+    if trackType(screen, 3) == "sound" and trackType(screen, 4) == "text" then
+      if trackEnabled(screen, 3) then
+        setTrackEnabled sprite screen 2 true
+        setTrackEnabled sprite screen 4 false
+      else
+        setTrackEnabled sprite screen 3 true
+        setTrackEnabled sprite screen 4 true
+      end if
+    end if
+  end if
+end
+```
+
+6. Review the saved source and allow it. Choose **Preview Stage → Play**. Click the button during the first six seconds. You should hear the narration and see the subtitle. Click again to return to the original sound and hide the text.
+
+**Find the right track.** Track 1 is the picture. Track 2 is the video's original sound, even in a silent file. Added audio and text tracks start at 3 in the order shown in Cast. Use a whole number from 1 through `trackCount(screen)`. Different placements can make different selections.
+
+| Expression | Result |
+| --- | --- |
+| `trackCount(screen)` | Number of tracks, including picture and original sound. |
+| `trackType(screen, 3)` | `"video"`, `"sound"` or `"text"`. |
+| `trackEnabled(screen, 3)` | Whether this track is selected, even during a pause. |
+| `trackText(screen, 4)` | Current subtitle text, even when hidden. Returns `""` between cues. Use only on a text track. |
+| `trackStartTime(screen, 4)`, `trackStopTime(screen, 4)` | Original track bounds in sixtieths of a second, rounded down. Trimming playback leaves these values unchanged. |
+
+**Change one track.** Enabling a sound or text track replaces the selection of that kind. Disabling the selected sound mutes the video. Disabling the selected text hides its subtitles. Use `setTrackEnabled sprite screen 1 false` to freeze the picture while sound and subtitles continue. Set it to `true` to show the current frame again.
+
+**Read after a change.** A handler reads the state it started with. The next handler sees its changes. To address a video from its own sprite handler, use `event.spriteId` in place of `screen`.
 
 ### Play a video and queue a soundtrack
 

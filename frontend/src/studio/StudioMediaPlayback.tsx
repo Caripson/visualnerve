@@ -9,9 +9,11 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { SVG_FONT } from '../export/svg-native';
 import { studioMediaBlob, type StudioMediaAssetV1 } from './media-definition';
 import type { StudioMediaPlayback } from './media-projection';
 import { StudioSoundMixer, type MediaIssue } from './sound-mixer';
+import { videoCaptionLayout } from './video-caption';
 import './media-playback.css';
 
 type ReportIssue = (source: symbol, issue?: MediaIssue) => void;
@@ -76,6 +78,7 @@ function attachMedia(
   const source = localSource(asset);
   let clip: StudioMediaPlayback | undefined;
   let seekKey: string | undefined;
+  let lastSeekTime = 0;
   let rejectedRate: number | undefined;
   let pending = false;
   let blocked = false;
@@ -153,9 +156,27 @@ function attachMedia(
     let position = time;
     try {
       if (element.readyState >= 1) {
-        const tolerance = shouldPlay ? (clip.endTimeSeconds !== undefined ? 0.04 : 0.125) : 0.002;
-        if (key !== seekKey || force || Math.abs(element.currentTime - time) > tolerance) {
+        const paired =
+          clip.detachedAudio || clip.textTrack || (clip.audioTrack !== undefined && element.hidden);
+        const tolerance = !shouldPlay
+          ? 0.002
+          : paired
+            ? 0.07
+            : clip.endTimeSeconds !== undefined
+              ? 0.04
+              : 0.125;
+        // After a track switch the two decoders can take several frames to
+        // settle. Correcting a small drift every tick can restart buffering
+        // continuously. Pauses, cuts, jumps and large drifts still seek now.
+        const drift = Math.abs(element.currentTime - time);
+        const settling =
+          paired &&
+          shouldPlay &&
+          drift <= 0.25 &&
+          (element.seeking || pending || Math.abs(time - lastSeekTime) < 0.4 * clip.playbackRate);
+        if (key !== seekKey || force || (!settling && drift > tolerance)) {
           element.currentTime = Math.min(time, lastSeek);
+          lastSeekTime = time;
         } else if (!element.seeking) {
           // A decoder may still report the previous interval while seeking
           // backwards. Use its position only after the new seek has landed.
@@ -395,7 +416,25 @@ export function StudioMediaStatus({
 
 function StudioAudioElement({ clip }: { clip: StudioMediaPlayback }) {
   const ref = useLocalPlayback<HTMLAudioElement>(clip);
-  return <audio ref={ref} data-sound-channel={clip.soundChannel} hidden preload="auto" />;
+  return (
+    <audio
+      ref={ref}
+      data-sound-channel={clip.soundChannel}
+      data-video-audio-track={clip.audioTrack}
+      hidden
+      preload="auto"
+    />
+  );
+}
+
+// Keep decoding the original source while its visible picture is frozen.
+// In Firefox a video-only WebM fails to load in <audio>, even though a
+// silent original is valid. The native video decoder handles both cases.
+function StudioEmbeddedSound({ clip }: { clip: StudioMediaPlayback }) {
+  const ref = useLocalPlayback<HTMLVideoElement>(clip);
+  return (
+    <video ref={ref} data-video-audio-track={clip.audioTrack} hidden playsInline preload="auto" />
+  );
 }
 
 export function StudioScoreAudio({ clips }: { clips: readonly StudioMediaPlayback[] }) {
@@ -407,15 +446,63 @@ export function StudioScoreAudio({ clips }: { clips: readonly StudioMediaPlaybac
   ));
 }
 
+export function StudioVideoCaption({
+  text,
+  track,
+  className,
+}: {
+  text: string;
+  track: number;
+  className?: string;
+}) {
+  const { viewBox, panel, size, lines } = useMemo(() => videoCaptionLayout(text), [text]);
+  return (
+    <svg
+      role="img"
+      aria-label={text}
+      className={'studio-video-caption' + (className ? ' ' + className : '')}
+      data-video-caption={track}
+      viewBox={viewBox}
+      preserveAspectRatio="xMidYMax meet"
+      fontFamily={SVG_FONT}
+      fontWeight={600}
+      fontSize={size}
+      textAnchor="middle"
+      fill="white"
+    >
+      <rect {...panel} fill="black" fillOpacity={0.82} />
+      {lines.map(({ value, y }) => (
+        <text key={y} x={480} y={y} dominantBaseline="central" xmlSpace="preserve">
+          {value}
+        </text>
+      ))}
+    </svg>
+  );
+}
+
 export function StudioStageVideo({ clip }: { clip: StudioMediaPlayback }) {
   const ref = useLocalPlayback<HTMLVideoElement>(clip);
   return (
-    <video
-      ref={ref}
-      aria-label={clip.name}
-      playsInline
-      preload="auto"
-      style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
-    />
+    <div className="studio-video-playback">
+      <video
+        ref={ref}
+        aria-label={clip.name}
+        data-audio-track={clip.audioTrack ?? 2}
+        data-text-track={clip.textTrack ?? 0}
+        data-frozen-time-ms={clip.frozenTimeMs}
+        playsInline
+        preload="auto"
+        style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
+      />
+      {clip.detachedAudio &&
+        (clip.detachedAudio.asset.kind === 'video' ? (
+          <StudioEmbeddedSound clip={clip.detachedAudio} />
+        ) : (
+          <StudioAudioElement clip={clip.detachedAudio} />
+        ))}
+      {clip.caption && clip.textTrack !== undefined && (
+        <StudioVideoCaption text={clip.caption} track={clip.textTrack} />
+      )}
+    </div>
   );
 }

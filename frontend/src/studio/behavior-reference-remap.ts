@@ -201,7 +201,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         expression.args[0].type === 'text'
       )
         targets.set(expression.args[0], 'sprites');
-      if (expression.panorama) targets.set(expression.args[0], 'sprites');
+      if (expression.panorama || expression.mediaTrack) targets.set(expression.args[0], 'sprites');
       if (expression.spriteGeometry) {
         targets.set(expression.args[0], 'sprites');
         if (isStudioSpriteHitReader(expression.name)) targets.set(expression.args[1], 'sprites');
@@ -287,7 +287,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         // Arguments can reveal the affected event domain, never the ID returned by a call.
         result.computed ??= current;
         // Field contents, geometry and camera readings do not carry the sprite's identity.
-        if (!current.field && !current.spriteGeometry && !current.panorama)
+        if (!current.field && !current.spriteGeometry && !current.panorama && !current.mediaTrack)
           pending.push(...current.args);
       } else if (current.kind === 'arithmetic') {
         pending.push(current.first, ...current.operations.map(({ operand }) => operand));
@@ -351,6 +351,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
       case 'setFieldOfView':
       case 'enableHotspot':
       case 'setGifFrame':
+      case 'setTrackEnabled':
       case 'setMovieRate':
       case 'setMovieStartTime':
       case 'setMovieStopTime':
