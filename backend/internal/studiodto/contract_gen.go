@@ -1291,6 +1291,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessagePropagation        *bool     `json:"studioMessagePropagation,omitempty"`
 	StudioMessages                  *bool     `json:"studioMessages,omitempty"`
 	StudioMoveableSprites           *bool     `json:"studioMoveableSprites,omitempty"`
+	StudioPaletteTransitions        *bool     `json:"studioPaletteTransitions,omitempty"`
 	StudioPalettes                  *bool     `json:"studioPalettes,omitempty"`
 	StudioPanoramaScripts           *bool     `json:"studioPanoramaScripts,omitempty"`
 	StudioPanoramas                 *bool     `json:"studioPanoramas,omitempty"`
@@ -3490,11 +3491,13 @@ type StudioMovieBinding struct {
 	Parameters   map[string]StudioMovieBindingParametersValue `json:"parameters"`
 }
 
-// StudioPalettePoint. Select a Cast palette at a scene frame until the next point or scene end. Omit both options to switch immediately. A fade from the previous colors must finish at frame + fadeFrames inside the scene and no later than the next point. A fade following a cycle starts with its colors at the preceding frame.
+// StudioPalettePoint. Select a Cast palette at a scene frame until the next point or scene end. Supply at most one of fadeFrames, betweenMs and cycle. Omit all three to switch immediately. A frame fade must finish at frame + fadeFrames inside the scene and no later than the next point. A fade following a cycle starts with its colors at the preceding frame. With capabilities.studioPaletteTransitions either fade can pass through black or white at the midpoint using fadeVia. A frame fade with fadeVia requires at least two frames and reaches the intermediate color on the later middle frame for odd durations. Omit fadeVia for a direct fade.
 type StudioPalettePoint struct {
+	BetweenMs  *int64                   `json:"betweenMs,omitempty"`
 	CastID     string                   `json:"castId"`
 	Cycle      *StudioPalettePointCycle `json:"cycle,omitempty"`
 	FadeFrames *int64                   `json:"fadeFrames,omitempty"`
+	FadeVia    *string                  `json:"fadeVia,omitempty"`
 	Frame      int64                    `json:"frame"`
 	ID         string                   `json:"id"`
 	SceneID    string                   `json:"sceneId"`
@@ -4465,6 +4468,14 @@ type StudioScoreMediaWait struct {
 	UntilTick      int64   `json:"untilTick"`
 }
 
+// StudioScorePaletteWait. Timed palette change on the current visit. Read fromTick and untilTick at 3,000 run ticks per second. It runs independently of cue waits. Automatic frame timing starts once both the transition and any cue waits have finished. Pause freezes the transition. Hold lets it finish.
+type StudioScorePaletteWait struct {
+	ArrivalOrdinal int64  `json:"arrivalOrdinal"`
+	FromTick       int64  `json:"fromTick"`
+	PointID        string `json:"pointId"`
+	UntilTick      int64  `json:"untilTick"`
+}
+
 // StudioScoreProjection. Scrubbing previews the authored placements at the requested position, independently of live Score channel pins.
 type StudioScoreProjection struct {
 	ActiveSpanIDs   []string       `json:"activeSpanIds"`
@@ -4485,6 +4496,7 @@ type StudioScoreState struct {
 	MediaOffsets     *[]StudioScoreMediaOffset        `json:"mediaOffsets,omitempty"`
 	MediaWait        *StudioScoreMediaWait            `json:"mediaWait,omitempty"`
 	NextBoundaryTick *int64                           `json:"nextBoundaryTick,omitempty"`
+	PaletteWait      *StudioScorePaletteWait          `json:"paletteWait,omitempty"`
 	Position         StudioPosition                   `json:"position"`
 	ScriptTempoFps   *float64                         `json:"scriptTempoFps,omitempty"`
 	SequenceDepth    *int64                           `json:"sequenceDepth,omitempty"`
@@ -4520,6 +4532,7 @@ type StudioScoreTraceRow struct {
 	Kind            string                              `json:"kind"`
 	MarkerID        *string                             `json:"markerId,omitempty"`
 	Outcome         *string                             `json:"outcome,omitempty"`
+	PointID         *string                             `json:"pointId,omitempty"`
 	Position        StudioPosition                      `json:"position"`
 	Sequence        int64                               `json:"sequence"`
 	Signal          *string                             `json:"signal,omitempty"`
@@ -5484,7 +5497,7 @@ type StudioActionPaletteSet struct {
 	Type   string  `json:"type"`
 }
 
-// StudioActionPaletteUpsert. Create or replace a complete palette point by ID. Set a base palette first. Choose an immediate change, a fade or a cycle. A duplicate position returns 422 STUDIO_PALETTE_FRAME_IN_USE. An invalid palette reference, cycle range or fade duration returns 422 STUDIO_INVALID. Returns the point UUID.
+// StudioActionPaletteUpsert. Create or replace a complete palette point by ID. Set a base palette first. Choose an immediate switch, a frame fade, a timed fade or a cycle. A duplicate position returns 422 STUDIO_PALETTE_FRAME_IN_USE. An invalid palette reference, cycle range or fade duration returns 422 STUDIO_INVALID. Returns the point UUID.
 type StudioActionPaletteUpsert struct {
 	Point StudioPalettePoint `json:"point"`
 	Type  string             `json:"type"`
@@ -5652,7 +5665,7 @@ type StudioActionStageLayerOrderSet struct {
 	Type  string `json:"type"`
 }
 
-// StudioActionScoreEffectsSet. Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. palette preserves original RGB colors. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID.
+// StudioActionScoreEffectsSet. Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. palette preserves original RGB colors and bypasses timed palette changes. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID.
 type StudioActionScoreEffectsSet struct {
 	Disabled []string `json:"disabled"`
 	Type     string   `json:"type"`
@@ -7277,14 +7290,14 @@ type StudioCueActionWaitMedia struct {
 	TargetID   string  `json:"targetId"`
 }
 
-// StudioCueActionWaitInput. With capabilities.studioInputWaits, wait for a Stage click or key press. Omit device to accept either. A frame accepts one waitInput and one waitTime alongside signal and media waits. The first release closes all waits for this visit. Continue playback or jump to markerId.
+// StudioCueActionWaitInput. With capabilities.studioInputWaits, wait for a Stage click or key press. Omit device to accept either. A frame accepts one waitInput and one waitTime alongside signal and media waits. The first release closes all cue waits for this visit. Continue playback or jump to markerId.
 type StudioCueActionWaitInput struct {
 	Device   *string `json:"device,omitempty"`
 	Kind     string  `json:"kind"`
 	MarkerID *string `json:"markerId,omitempty"`
 }
 
-// StudioCueActionWaitTime. With capabilities.studioInputWaits, wait for durationMs milliseconds on the run clock, then resume frame timing or jump to markerId. Hold lets the timer advance. Pause freezes it. The first release closes every wait on that visit.
+// StudioCueActionWaitTime. With capabilities.studioInputWaits, wait for durationMs milliseconds on the run clock, then resume frame timing or jump to markerId. Hold lets the timer advance. Pause freezes it. The first release closes every cue wait on that visit.
 type StudioCueActionWaitTime struct {
 	DurationMs int64   `json:"durationMs"`
 	Kind       string  `json:"kind"`

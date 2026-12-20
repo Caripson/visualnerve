@@ -47,9 +47,20 @@ func studioPalettePoint() object {
 	point := strictObject([]string{"id", "sceneId", "frame", "castId"}, object{
 		"id": studioUUID(), "sceneId": studioUUID(), "frame": behaviorInteger(0), "castId": studioUUID(),
 		"fadeFrames": behaviorInteger(1), "cycle": cycle,
+		"betweenMs": object{"type": "integer", "minimum": 1, "maximum": 3600000, "description": "Hold this frame while interpolating the palette for this many milliseconds on the run clock. Normal frame timing follows. Requires capabilities.studioPaletteTransitions."},
+		"fadeVia":   behaviorChoice("black", "white"),
 	})
-	point["not"] = object{"required": []string{"fadeFrames", "cycle"}}
-	point["description"] = "Select a Cast palette at a scene frame until the next point or scene end. Omit both options to switch immediately. A fade from the previous colors must finish at frame + fadeFrames inside the scene and no later than the next point. A fade following a cycle starts with its colors at the preceding frame."
+	point["not"] = object{"anyOf": []any{
+		object{"required": []string{"fadeFrames", "cycle"}},
+		object{"required": []string{"betweenMs", "cycle"}},
+		object{"required": []string{"fadeFrames", "betweenMs"}},
+	}}
+	point["anyOf"] = []any{
+		object{"not": object{"required": []string{"fadeVia"}}},
+		object{"required": []string{"fadeFrames"}, "properties": object{"fadeFrames": behaviorInteger(2)}},
+		object{"required": []string{"betweenMs"}},
+	}
+	point["description"] = "Select a Cast palette at a scene frame until the next point or scene end. Supply at most one of fadeFrames, betweenMs and cycle. Omit all three to switch immediately. A frame fade must finish at frame + fadeFrames inside the scene and no later than the next point. A fade following a cycle starts with its colors at the preceding frame. With capabilities.studioPaletteTransitions either fade can pass through black or white at the midpoint using fadeVia. A frame fade with fadeVia requires at least two frames and reaches the intermediate color on the later middle frame for odd durations. Omit fadeVia for a direct fade."
 	return point
 }
 
@@ -729,7 +740,7 @@ func addStudioSchemas(schemas object) {
 	})
 	scheduleAtPlayhead["description"] = "Place an existing sprite in Score with the same channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. To add a placement for a timed sprite, set allowAdditionalSpan to true. Existing spans, sprite identity, Cast and transform are preserved. An unknown sprite, a timed sprite without opt-in, or a request inside another span of that sprite in the same scene returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit range edit."
 	setEffects := behaviorAction("scoreEffects.set", []string{"disabled"}, object{"disabled": effects})
-	setEffects["description"] = "Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. palette preserves original RGB colors. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID."
+	setEffects["description"] = "Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. palette preserves original RGB colors and bypasses timed palette changes. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID."
 	setLayerOrder := behaviorAction("stageLayerOrder.set", []string{"order"}, object{"order": layerOrder})
 	setLayerOrder["description"] = "Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture."
 	moveChannel := behaviorAction("channel.move", []string{"channelId", "index"}, object{
@@ -787,7 +798,7 @@ func addStudioSchemas(schemas object) {
 	setPalette := behaviorAction("palette.set", nil, object{"castId": id})
 	setPalette["description"] = "Select the project's base Cast palette. Original RGB colors matching a base entry use the same index in the active palette. Unmatched colors and missing indices keep the original RGB. Omit castId to clear the base after removing all palette points. Clearing a required base returns 422 STUDIO_INVALID. Returns the diagram UUID."
 	setPalettePoint := behaviorAction("palette.upsert", []string{"point"}, object{"point": ref("StudioPalettePoint")})
-	setPalettePoint["description"] = "Create or replace a complete palette point by ID. Set a base palette first. Choose an immediate change, a fade or a cycle. A duplicate position returns 422 STUDIO_PALETTE_FRAME_IN_USE. An invalid palette reference, cycle range or fade duration returns 422 STUDIO_INVALID. Returns the point UUID."
+	setPalettePoint["description"] = "Create or replace a complete palette point by ID. Set a base palette first. Choose an immediate switch, a frame fade, a timed fade or a cycle. A duplicate position returns 422 STUDIO_PALETTE_FRAME_IN_USE. An invalid palette reference, cycle range or fade duration returns 422 STUDIO_INVALID. Returns the point UUID."
 	setTransitionPoint := behaviorAction("transition.upsert", []string{"point"}, object{"point": ref("StudioTransitionPoint")})
 	setTransitionPoint["description"] = "Create or replace a complete Stage transition on the Score timeline by ID. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fades keep their final opacity until another transition or scene. Dissolve blends two pictures, wipe reveals the new picture and push slides both pictures. The model and clocks are unchanged. Existing captures retain their transition track."
 	setPropertyBinding := behaviorAction("propertyBinding.upsert", []string{"binding"}, object{"binding": ref("StudioPropertyBinding")})
@@ -972,6 +983,7 @@ func addStudioSchemas(schemas object) {
 		"studioSoundMix":            object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
 		"studioScoreEffects":        object{"type": "boolean", "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all channels."},
 		"studioPalettes":            object{"type": "boolean", "description": "Save Cast palettes with cast.upsert, select the base with palette.set and edit Score palette changes, fades and cycles with palette.upsert and palette.remove."},
+		"studioPaletteTransitions":  object{"type": "boolean", "description": "Use betweenMs for a timed palette change on one frame. Use fadeVia with fadeFrames or betweenMs to fade through black or white."},
 		"studioPictureTransitions":  object{"type": "boolean", "description": "Use dissolve, wipe or push in transition.upsert with an optional source frame and Stage area. Wipe and push also support a direction of travel."},
 		"studioTempoFps":            object{"type": "boolean", "description": "Score tempo points accept a custom fps from 1 to 3000, including fractions. Presets continue to use rate."},
 		"studioScoreTransport":      object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
@@ -1204,7 +1216,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioScoreState"].(object)["description"] = "Live Score position. activeSpanIds and activeSpriteIds reflect the effective placements, including channels pinned by puppetSprite."
 	schemas["StudioScoreTraceRow"] = strictObject([]string{"tick", "sequence", "position", "arrivalOrdinal", "kind"}, object{
 		"tick": count, "sequence": ordinal, "position": ref("StudioPosition"), "arrivalOrdinal": count,
-		"kind": behaviorChoice("arrival", "cue", "signal", "control", "tempo", "spriteActivation", "error", "mediaReady", "waitInput", "timeReady"),
+		"kind": behaviorChoice("arrival", "cue", "signal", "control", "tempo", "spriteActivation", "error", "mediaReady", "waitInput", "timeReady", "paletteReady"),
 		"fps":  studioPuppetTempo(),
 		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal", "step-forward", "step-backward", "range-loop", "play", "return", "frame", "marker-loop", "media", "input", "time"), "markerId": id, "cueId": id,
 		"enteredSpanIds": behaviorArray(id), "exitedSpanIds": behaviorArray(id), "action": ref("StudioCueAction"),

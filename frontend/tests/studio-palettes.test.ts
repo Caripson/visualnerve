@@ -64,6 +64,17 @@ it('rejects invalid Cast palettes and prevents dangling or conflicting Score cha
     { frame: 1800 },
     { frame: 2.5 },
 
+    { betweenMs: null },
+    { betweenMs: 0 },
+    { betweenMs: 0.1 },
+    { betweenMs: '1' },
+    { betweenMs: 3600001 },
+    { betweenMs: 5, cycle: points[3].cycle },
+    { betweenMs: 500, fadeFrames: 4 },
+    { fadeVia: 'black' },
+    { fadeFrames: 1, fadeVia: 'white' },
+    { fadeFrames: 4, fadeVia: 'red' },
+    { betweenMs: 1, fadeVia: null },
     { fadeFrames: 0 },
     { fadeFrames: 1800 },
     { fadeFrames: 3, cycle: points[3].cycle },
@@ -257,4 +268,62 @@ it('repeats the palette, wipe and audio sample at the same Score position after 
   const samples = [0, 1, 2, 3, 4, 5].map((i) => sample(i * studioScoreFrameTicks));
   expect(samples[1]).toEqual({ position: at(108), color: '#232657', progress: 0.5, time: 0.4 });
   expect(samples.slice(3)).toEqual(samples.slice(0, 3));
+});
+
+it('samples all original slots through black or white including the middle of an odd fade', () => {
+  const { project, points, at, graph } = fixture();
+  const color = (frame: number, rgb = '#73d3ed') =>
+    paletteColor(rgb, studioPaletteAt(project, at(frame)));
+  project.palettePoints = [{ ...points[1], fadeFrames: 5, fadeVia: 'black' }];
+  validateStudioGraph(graph);
+  expect([24, 26, 27, 28, 29].map((f) => color(f))).toEqual([
+    '#73d3ed',
+    '#26464f',
+    '#000000',
+    '#7c4b3c',
+    '#f79578',
+  ]);
+  expect(color(27, '#0d172b')).toBe('#0d172b');
+  expect(color(27, '#fffbcc')).toBe('#000000');
+  expect(stageFrameExportAt(graph, { kind: 'saved', position: at(27) }).frame.background).toBe(
+    '#000000',
+  );
+  project.palettePoints = [{ ...points[1], fadeFrames: 4, fadeVia: 'white' }];
+  expect([24, 25, 26, 27, 28].map((f) => color(f))).toEqual([
+    '#73d3ed',
+    '#b9e9f6',
+    '#ffffff',
+    '#fbcabc',
+    '#f79578',
+  ]);
+  expect(color(26, '#fffbcc')).toBe('#ffffff');
+  expect(color(26, '#0d172b')).toBe('#0d172b');
+});
+
+it('samples a timed change from the last cycle slot only on the active visit, and settles on scrub', () => {
+  const { project, points, at, graph } = fixture();
+  const point = { ...points[0], ...at(149), betweenMs: 2000, fadeVia: 'black' as const };
+  project.palettePoints = [point, points[3]];
+  validateStudioGraph(graph);
+  const sample = (tick: number, frame = 149, pointId = point.id) =>
+    paletteColor(
+      '#ffe58c',
+      studioPaletteAt(project, at(frame), { pointId, fromTick: 100, untilTick: 6100, tick }),
+    );
+  expect([100, 1600, 3100, 4600, 6100].map((t) => sample(t))).toEqual([
+    '#f74698',
+    '#7c234c',
+    '#000000',
+    '#807346',
+    '#ffe58c',
+  ]);
+  expect(sample(3100, 150)).toBe('#ffe58c');
+  expect(sample(3100, 149, 'stale')).toBe('#ffe58c');
+  expect(paletteColor('#ffe58c', studioPaletteAt(project, at(149)))).toBe('#ffe58c');
+  project.palettePoints = [{ ...point, fadeVia: 'white' }, points[3]];
+  expect(sample(3100)).toBe('#ffffff');
+  project.palettePoints = [{ ...points[0], ...at(149), betweenMs: 2000 }, points[3]];
+  expect(sample(3100)).toBe('#fb9692');
+  project.disabledScoreEffects = ['palette'];
+  expect(sample(3100)).toBe('#ffe58c');
 });

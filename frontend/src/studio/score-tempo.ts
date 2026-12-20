@@ -80,6 +80,7 @@ export function startsStudioFrameInterval(row: StudioScoreTraceRow) {
     row.kind === 'arrival' ||
     row.kind === 'mediaReady' ||
     row.kind === 'timeReady' ||
+    row.kind === 'paletteReady' ||
     (row.kind === 'control' && row.control === 'resume') ||
     ((row.kind === 'signal' || row.kind === 'waitInput') && row.outcome === 'matched')
   );

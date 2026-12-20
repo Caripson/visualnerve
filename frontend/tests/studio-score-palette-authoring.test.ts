@@ -230,3 +230,38 @@ it('saves the movie palette and first point in one undo step, reloads and reject
     await db.delete();
   }
 });
+
+it('keeps the midpoint on paste and shortens the fade to a direct change when no intermediate frame survives', () => {
+  const { graph, opening, end, point, change } = movie();
+  const saved = applyStudioScoreEntryEdit(graph, {
+    ...change,
+    edit: { point: { ...point, fadeVia: 'white' } },
+  });
+  const selection = {
+    sceneId: opening.id,
+    firstFrame: 4,
+    endFrame: 10,
+    effects: ['palette'],
+  } satisfies StudioFrameSelection;
+  const clip = copyStudioFrames(saved, selection);
+  const paste = (frame: number) =>
+    getStudioProject(
+      editStudioFrames(
+        saved,
+        { kind: 'paste', sceneId: end.id, frame, shift: false, truncate: true },
+        clip,
+      ).graph,
+    )!.palettePoints![1];
+  expect(paste(9)).toMatchObject({ fadeFrames: 2, fadeVia: 'white' });
+  expect(paste(10)).toMatchObject({ fadeFrames: 1 });
+  expect(paste(10)).not.toHaveProperty('fadeVia');
+  expect(clip.palettePoints[0]).toMatchObject({ fadeFrames: 5, fadeVia: 'white' });
+  const tail = editStudioFrames(saved, {
+    kind: 'cut',
+    selection: { sceneId: opening.id, firstFrame: 5, endFrame: 30 },
+    shift: true,
+  });
+  expect(getStudioProject(tail.graph)!.palettePoints).toEqual([
+    { id: point.id, sceneId: opening.id, frame: 4, castId: point.castId },
+  ]);
+});

@@ -359,6 +359,7 @@ export interface StudioBridgeProjection {
     studioScoreEffects?: boolean;
     studioPictureTransitions?: boolean;
     studioPalettes?: boolean;
+    studioPaletteTransitions?: boolean;
     studioScoreTransport?: boolean;
     studioFrameNavigation?: boolean;
     studioPlayContinuations?: boolean;
@@ -692,6 +693,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioScoreEffects: true,
       studioPictureTransitions: true,
       studioPalettes: true,
+      studioPaletteTransitions: true,
       studioScoreTransport: true,
       studioFrameNavigation: true,
       studioPlayContinuations: true,

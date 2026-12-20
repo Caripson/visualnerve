@@ -1282,7 +1282,10 @@ func TestStudioPaletteRoundTrip(t *testing.T) {
 	const pointID = `"d625f5a1-742a-488f-90ef-d0636a853a73"`
 	const member = `{"id":` + cast + `,"name":"Lights","content":{"kind":"palette","colors":["#006688","#ffAA00"]}}`
 	const start = `{"id":` + pointID + `,"sceneId":"241baab8-d135-4329-b974-5f29a07a97f1","frame":0,"castId":` + cast
-	for _, option := range []string{"", `,"fadeFrames":4`, `,"cycle":{"first":0,"last":1,"intervalFrames":3,"reverse":false}`} {
+	for _, option := range []string{
+		"", `,"fadeFrames":4`, `,"fadeFrames":8,"fadeVia":"white"`, `,"betweenMs":1`,
+		`,"betweenMs":3600000,"fadeVia":"black"`, `,"cycle":{"first":0,"last":1,"intervalFrames":3,"reverse":false}`,
+	} {
 		point := start + option + "}"
 		var saved StudioProjectRecord
 		roundTrip(t, []byte(`{"schemaVersion":1,"assets":[],"cast":[`+member+`],"sprites":[],"scenes":[],"channels":[],"spans":[],"paletteCastId":`+cast+`,"palettePoints":[`+point+`]}`), &saved)
@@ -1303,6 +1306,15 @@ func TestStudioPaletteRoundTrip(t *testing.T) {
 			t.Fatalf("Palette commands and saved data differ for %s", point)
 		}
 	}
+}
+
+func TestStudioScorePaletteWaitRoundTrip(t *testing.T) {
+	const pos = `"position":{"sceneId":"241baab8-d135-4329-b974-5f29a07a97f1","frame":12},"arrivalOrdinal":13`
+	const point = `"pointId":"d625f5a1-742a-488f-90ef-d0636a853a73"`
+	const wait = `"paletteWait":{` + point + `,"arrivalOrdinal":13,"fromTick":1200,"untilTick":5700}`
+	const timer = `"timeWait":{"cueId":"45c1802b-0a0d-4c80-a50f-13d115b801e0","arrivalOrdinal":13,"fromTick":1200,"untilTick":4200}`
+	roundTrip(t, []byte(`{`+pos+`,"activeSpanIds":[],"activeSpriteIds":[],"started":true,"held":false,"waits":[],"tick":1200,`+wait+`,`+timer+`}`), &StudioScoreState{})
+	roundTrip(t, []byte(`{`+pos+`,"sequence":17,"tick":5700,"kind":"paletteReady",`+point+`}`), &StudioScoreTraceRow{})
 }
 
 func TestStudioPictureTransitionRoundTrip(t *testing.T) {

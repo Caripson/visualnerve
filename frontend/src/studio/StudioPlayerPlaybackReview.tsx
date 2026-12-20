@@ -5,6 +5,7 @@ import { studioPlayerStartPosition, type StudioPlayerRunOptions } from './player
 import { studioTransitionLabels } from './score-transitions';
 import type { StudioScoreEffect } from './score-effects';
 import { scoreCueLabels, scoreInputLabel } from './score-cue-labels';
+import { scorePaletteLabel } from './score-palette-labels';
 
 function scorePointsByScene<T extends { sceneId: string; frame: number }>(
   points: readonly T[] = [],
@@ -174,14 +175,10 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
             )}
             {scenePalettes && (
               <ul aria-label={`${name} palettes`}>
-                {scenePalettes.map(({ id, frame, castId, fadeFrames, cycle }) => (
-                  <li key={id}>
-                    Frame {frame} · {paletteNames.get(castId)}
-                    {fadeFrames
-                      ? ` · Fade over ${fadeFrames} ${fadeFrames === 1 ? 'frame' : 'frames'}`
-                      : cycle
-                        ? ` · Cycle ${cycle.first}–${cycle.last} every ${cycle.intervalFrames} ${cycle.intervalFrames === 1 ? 'frame' : 'frames'}${cycle.reverse ? ' in reverse' : ''}`
-                        : ' · Switch'}
+                {scenePalettes.map((point) => (
+                  <li key={point.id}>
+                    Frame {point.frame} · {paletteNames.get(point.castId)} ·{' '}
+                    {scorePaletteLabel(point, 'review')}
                   </li>
                 ))}
               </ul>

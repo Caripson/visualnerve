@@ -40143,7 +40143,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Create or replace a complete palette point by ID. Set a base palette first. Choose an immediate change, a fade or a cycle. A duplicate position returns 422 STUDIO_PALETTE_FRAME_IN_USE. An invalid palette reference, cycle range or fade duration returns 422 STUDIO_INVALID. Returns the point UUID.",
+            "description": "Create or replace a complete palette point by ID. Set a base palette first. Choose an immediate switch, a frame fade, a timed fade or a cycle. A duplicate position returns 422 STUDIO_PALETTE_FRAME_IN_USE. An invalid palette reference, cycle range or fade duration returns 422 STUDIO_INVALID. Returns the point UUID.",
             "properties": {
               "point": {
                 "$ref": "#/components/schemas/StudioPalettePoint"
@@ -40904,7 +40904,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. palette preserves original RGB colors. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID.",
+            "description": "Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. palette preserves original RGB colors and bypasses timed palette changes. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID.",
             "properties": {
               "disabled": {
                 "description": "All Score effects to switch off across the project. Send [] to enable every effect.",
@@ -41913,6 +41913,10 @@
           },
           "studioMoveableSprites": {
             "description": "Score spans can allow direct dragging during playback. In Studio v4 read moveableSprite(event.spriteId) and spriteConstraint(event.spriteId). Use set moveableSprite of sprite to enabled or set moveableSprite of channel 2 to true.",
+            "type": "boolean"
+          },
+          "studioPaletteTransitions": {
+            "description": "Use betweenMs for a timed palette change on one frame. Use fadeVia with fadeFrames or betweenMs to fade through black or white.",
             "type": "boolean"
           },
           "studioPalettes": {
@@ -50583,7 +50587,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "With capabilities.studioInputWaits, wait for a Stage click or key press. Omit device to accept either. A frame accepts one waitInput and one waitTime alongside signal and media waits. The first release closes all waits for this visit. Continue playback or jump to markerId.",
+            "description": "With capabilities.studioInputWaits, wait for a Stage click or key press. Omit device to accept either. A frame accepts one waitInput and one waitTime alongside signal and media waits. The first release closes all cue waits for this visit. Continue playback or jump to markerId.",
             "properties": {
               "device": {
                 "enum": [
@@ -50610,7 +50614,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "With capabilities.studioInputWaits, wait for durationMs milliseconds on the run clock, then resume frame timing or jump to markerId. Hold lets the timer advance. Pause freezes it. The first release closes every wait on that visit.",
+            "description": "With capabilities.studioInputWaits, wait for durationMs milliseconds on the run clock, then resume frame timing or jump to markerId. Hold lets the timer advance. Pause freezes it. The first release closes every cue wait on that visit.",
             "properties": {
               "durationMs": {
                 "maximum": 3600000,
@@ -53002,14 +53006,62 @@
       },
       "StudioPalettePoint": {
         "additionalProperties": false,
-        "description": "Select a Cast palette at a scene frame until the next point or scene end. Omit both options to switch immediately. A fade from the previous colors must finish at frame + fadeFrames inside the scene and no later than the next point. A fade following a cycle starts with its colors at the preceding frame.",
+        "anyOf": [
+          {
+            "not": {
+              "required": [
+                "fadeVia"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "fadeFrames": {
+                "maximum": 9007199254740991,
+                "minimum": 2,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "fadeFrames"
+            ]
+          },
+          {
+            "required": [
+              "betweenMs"
+            ]
+          }
+        ],
+        "description": "Select a Cast palette at a scene frame until the next point or scene end. Supply at most one of fadeFrames, betweenMs and cycle. Omit all three to switch immediately. A frame fade must finish at frame + fadeFrames inside the scene and no later than the next point. A fade following a cycle starts with its colors at the preceding frame. With capabilities.studioPaletteTransitions either fade can pass through black or white at the midpoint using fadeVia. A frame fade with fadeVia requires at least two frames and reaches the intermediate color on the later middle frame for odd durations. Omit fadeVia for a direct fade.",
         "not": {
-          "required": [
-            "fadeFrames",
-            "cycle"
+          "anyOf": [
+            {
+              "required": [
+                "fadeFrames",
+                "cycle"
+              ]
+            },
+            {
+              "required": [
+                "betweenMs",
+                "cycle"
+              ]
+            },
+            {
+              "required": [
+                "fadeFrames",
+                "betweenMs"
+              ]
+            }
           ]
         },
         "properties": {
+          "betweenMs": {
+            "description": "Hold this frame while interpolating the palette for this many milliseconds on the run clock. Normal frame timing follows. Requires capabilities.studioPaletteTransitions.",
+            "maximum": 3600000,
+            "minimum": 1,
+            "type": "integer"
+          },
           "castId": {
             "format": "uuid",
             "type": "string"
@@ -53049,6 +53101,13 @@
             "maximum": 9007199254740991,
             "minimum": 1,
             "type": "integer"
+          },
+          "fadeVia": {
+            "enum": [
+              "black",
+              "white"
+            ],
+            "type": "string"
           },
           "frame": {
             "maximum": 9007199254740991,
@@ -58523,6 +58582,38 @@
         ],
         "type": "object"
       },
+      "StudioScorePaletteWait": {
+        "additionalProperties": false,
+        "description": "Timed palette change on the current visit. Read fromTick and untilTick at 3,000 run ticks per second. It runs independently of cue waits. Automatic frame timing starts once both the transition and any cue waits have finished. Pause freezes the transition. Hold lets it finish.",
+        "properties": {
+          "arrivalOrdinal": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "fromTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pointId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "untilTick": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pointId",
+          "arrivalOrdinal",
+          "fromTick",
+          "untilTick"
+        ],
+        "type": "object"
+      },
       "StudioScoreProjection": {
         "additionalProperties": false,
         "description": "Scrubbing previews the authored placements at the requested position, independently of live Score channel pins.",
@@ -58657,6 +58748,9 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "paletteWait": {
+            "$ref": "#/components/schemas/StudioScorePaletteWait"
           },
           "position": {
             "$ref": "#/components/schemas/StudioPosition"
@@ -58816,6 +58910,11 @@
                   "required": [
                     "outcome"
                   ]
+                },
+                {
+                  "required": [
+                    "pointId"
+                  ]
                 }
               ]
             },
@@ -58866,6 +58965,11 @@
                 {
                   "required": [
                     "via"
+                  ]
+                },
+                {
+                  "required": [
+                    "pointId"
                   ]
                 }
               ]
@@ -58955,6 +59059,11 @@
                   "required": [
                     "outcome"
                   ]
+                },
+                {
+                  "required": [
+                    "pointId"
+                  ]
                 }
               ]
             },
@@ -59000,7 +59109,79 @@
                 },
                 {
                   "required": [
+                    "via"
+                  ]
+                },
+                {
+                  "required": [
                     "device"
+                  ]
+                },
+                {
+                  "required": [
+                    "outcome"
+                  ]
+                },
+                {
+                  "required": [
+                    "cueId"
+                  ]
+                },
+                {
+                  "required": [
+                    "markerId"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "kind": {
+                "enum": [
+                  "paletteReady"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "pointId"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "target"
+                  ]
+                },
+                {
+                  "required": [
+                    "targetId"
+                  ]
+                },
+                {
+                  "required": [
+                    "castId"
+                  ]
+                },
+                {
+                  "required": [
+                    "timeMs"
+                  ]
+                },
+                {
+                  "required": [
+                    "cuePointMs"
+                  ]
+                },
+                {
+                  "required": [
+                    "device"
+                  ]
+                },
+                {
+                  "required": [
+                    "pointId"
                   ]
                 }
               ]
@@ -59011,7 +59192,8 @@
                   "enum": [
                     "mediaReady",
                     "timeReady",
-                    "waitInput"
+                    "waitInput",
+                    "paletteReady"
                   ],
                   "type": "string"
                 }
@@ -59118,7 +59300,8 @@
               "error",
               "mediaReady",
               "waitInput",
-              "timeReady"
+              "timeReady",
+              "paletteReady"
             ],
             "type": "string"
           },
@@ -59133,6 +59316,10 @@
               "handled",
               "inactive"
             ],
+            "type": "string"
+          },
+          "pointId": {
+            "format": "uuid",
             "type": "string"
           },
           "position": {

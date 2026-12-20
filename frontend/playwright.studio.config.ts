@@ -350,6 +350,7 @@ const compiledAlphaCases = new RegExp(
     'Score transitions fade grouped Stage artwork and exports without altering native execution',
     'Cast palettes save and duplicate colors with Score point edits, undo and reload',
     'Palette switches, fades and cycles match Stage, exports and offline Player with movie drawings',
+    'palette fades cross white in motion and pause on black between frames in Studio, exports and offline Player',
     'compares two-picture transitions on Stage, in SVG and PNG, and in a detached Player',
     'plays saved transition opacity from an offline Player ZIP over the frame background',
     'discards a draft from a selected cue frame after restoring the same project',

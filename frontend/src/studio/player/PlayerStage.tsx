@@ -116,13 +116,18 @@ export function PlayerStage({
       ),
     [project, pose, placements, bitmaps, vectors, directToStage, spriteDirectToStage],
   );
+  const paletteWait = state?.preview ? undefined : state?.score.paletteWait;
+  const paletteTick = paletteWait ? state?.tick : undefined;
   const palette = useMemo(
     () =>
       studioPaletteAt(
         project,
         sceneId !== undefined && frame !== undefined ? { sceneId, frame } : undefined,
+        paletteWait && paletteTick !== undefined
+          ? { ...paletteWait, tick: paletteTick }
+          : undefined,
       ),
-    [project, sceneId, frame],
+    [project, sceneId, frame, paletteWait, paletteTick],
   );
   const picture = useMemo(() => paletteProject(visible, palette), [visible, palette]);
   const spriteActivationIds = useMemo(

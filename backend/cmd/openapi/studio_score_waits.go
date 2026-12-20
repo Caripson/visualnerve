@@ -6,7 +6,7 @@ func studioWaitDevice() object {
 
 func studioInputWaitAction() object {
 	action := studioShape("waitInput", nil, object{"device": studioWaitDevice(), "markerId": studioUUID()})
-	action["description"] = "With capabilities.studioInputWaits, wait for a Stage click or key press. Omit device to accept either. A frame accepts one waitInput and one waitTime alongside signal and media waits. The first release closes all waits for this visit. Continue playback or jump to markerId."
+	action["description"] = "With capabilities.studioInputWaits, wait for a Stage click or key press. Omit device to accept either. A frame accepts one waitInput and one waitTime alongside signal and media waits. The first release closes all cue waits for this visit. Continue playback or jump to markerId."
 	return action
 }
 
@@ -15,7 +15,7 @@ func studioTimeWaitAction() object {
 		"durationMs": object{"type": "integer", "minimum": 1, "maximum": 3600000},
 		"markerId":   studioUUID(),
 	})
-	action["description"] = "With capabilities.studioInputWaits, wait for durationMs milliseconds on the run clock, then resume frame timing or jump to markerId. Hold lets the timer advance. Pause freezes it. The first release closes every wait on that visit."
+	action["description"] = "With capabilities.studioInputWaits, wait for durationMs milliseconds on the run clock, then resume frame timing or jump to markerId. Hold lets the timer advance. Pause freezes it. The first release closes every cue wait on that visit."
 	return action
 }
 
@@ -30,6 +30,12 @@ func addStudioScoreWaitSchemas(schemas, score object) {
 	schemas["StudioScoreTimeWait"] = strictObject([]string{"cueId", "arrivalOrdinal", "fromTick", "untilTick"}, fields)
 	schemas["StudioScoreTimeWait"].(object)["description"] = "Pending timer, with its start and deadline in run ticks at 3,000 ticks per second."
 	score["timeWait"] = ref("StudioScoreTimeWait")
+	palette := strictObject([]string{"pointId", "arrivalOrdinal", "fromTick", "untilTick"}, object{
+		"pointId": studioUUID(), "arrivalOrdinal": behaviorInteger(1), "fromTick": behaviorInteger(0), "untilTick": behaviorInteger(1),
+	})
+	palette["description"] = "Timed palette change on the current visit. Read fromTick and untilTick at 3,000 run ticks per second. It runs independently of cue waits. Automatic frame timing starts once both the transition and any cue waits have finished. Pause freezes the transition. Hold lets it finish."
+	schemas["StudioScorePaletteWait"] = palette
+	score["paletteWait"] = ref("StudioScorePaletteWait")
 }
 
 // The revision guards admission across Reset. Replay already starts in the
@@ -55,6 +61,7 @@ func addStudioScoreWaitTraceFields(trace object) {
 	fields["timeMs"] = behaviorInteger(0)
 	fields["timeMs"].(object)["description"] = "Source position at mediaReady, rounded to the nearest millisecond."
 	fields["device"] = studioWaitDevice()
+	fields["pointId"] = studioUUID()
 
 	// Only mediaReady carries source details. A marker jump is a separate arrival.
 	media := []string{"target", "targetId", "castId", "timeMs", "cuePointMs"}
@@ -69,12 +76,12 @@ func addStudioScoreWaitTraceFields(trace object) {
 		object{
 			"properties": object{"kind": behaviorChoice("mediaReady")},
 			"required":   []string{"cueId", "target", "targetId", "castId", "timeMs"},
-			"not":        withAny("via", "device", "outcome"),
+			"not":        withAny("via", "device", "outcome", "pointId"),
 		},
 		object{
 			"properties": object{"kind": behaviorChoice("waitInput")},
 			"required":   []string{"device", "outcome"},
-			"not":        withAny(append(media, "via")...),
+			"not":        withAny(append(media, "via", "pointId")...),
 			"oneOf": []any{
 				object{"properties": object{"outcome": behaviorChoice("matched")}, "required": []string{"cueId"}},
 				object{"properties": object{"outcome": behaviorChoice("ignored")}, "not": object{"required": []string{"cueId"}}},
@@ -83,11 +90,16 @@ func addStudioScoreWaitTraceFields(trace object) {
 		object{
 			"properties": object{"kind": behaviorChoice("timeReady")},
 			"required":   []string{"cueId"},
-			"not":        withAny(append(media, "via", "device", "outcome")...),
+			"not":        withAny(append(media, "via", "device", "outcome", "pointId")...),
 		},
 		object{
-			"properties": object{"kind": object{"not": behaviorChoice("mediaReady", "timeReady", "waitInput")}},
-			"not":        withAny(append(media, "device")...),
+			"properties": object{"kind": behaviorChoice("paletteReady")},
+			"required":   []string{"pointId"},
+			"not":        withAny(append(media, "via", "device", "outcome", "cueId", "markerId")...),
+		},
+		object{
+			"properties": object{"kind": object{"not": behaviorChoice("mediaReady", "timeReady", "waitInput", "paletteReady")}},
+			"not":        withAny(append(media, "device", "pointId")...),
 		},
 	}
 	trace["anyOf"] = []any{

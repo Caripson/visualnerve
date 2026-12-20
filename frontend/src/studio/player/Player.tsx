@@ -172,6 +172,7 @@ function PlayerSession({
     score?.started &&
     !score.mediaWait &&
     !score.timeWait &&
+    !score.paletteWait &&
     !score.inputWait &&
     score.nextBoundaryTick !== undefined;
   const behaviorFault = live?.behaviorFault;
@@ -735,6 +736,22 @@ function PlayerSession({
               <span>
                 Score waiting for{' '}
                 {(score.timeWait.untilTick - score.timeWait.fromTick) / studioScoreTicksPerSecond} s
+              </span>
+            </>
+          )}
+          {score?.paletteWait && (
+            <>
+              {(score.held ||
+                waitSignals.length > 0 ||
+                score.mediaWait ||
+                score.inputWait ||
+                score.timeWait) &&
+                ' · '}
+              <span>
+                Changing palette ·{' '}
+                {(score.paletteWait.untilTick - score.paletteWait.fromTick) /
+                  studioScoreTicksPerSecond}{' '}
+                s
               </span>
             </>
           )}

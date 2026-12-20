@@ -549,6 +549,7 @@ func TestStudioPointerNavigationMCPGuide(t *testing.T) {
 		"studio-postcards, studio-night-mix, studio-keyboard, studio-sunrise", "studio-night-mix (Night mix)", "Tape start and Mix", "Bass line and Bells", "Bass, Bells, Both, Swap, Fade out and Fade in",
 		"capabilities.studioScoreEffects", "scoreEffects.set", "project.disabledScoreEffects", "disabled:[]", "frameCode",
 		"capabilities.studioPalettes", `"kind":"palette"`, "palette.set", "palette.upsert", "palette.remove", "project.paletteCastId", "project.palettePoints", "intervalFrames", "STUDIO_PALETTE_FRAME_IN_USE",
+		"capabilities.studioPaletteTransitions", `"betweenMs":1500`, `"fadeVia":"black"`, "state.score.paletteWait", "paletteReady",
 		"capabilities.studioPictureTransitions", "transition.upsert", "dissolve, wipe or push", "from:{sceneId,frame}", "area:{x,y,width,height}", "STUDIO_TRANSITION_OVERLAP",
 		"capabilities.studioTempoFps", "tempo.upsert", "exactly one of rate or fps", "23.976", "project.tempoPoints", "tempo.remove",
 		"capabilities.studioScoreTransport", "state.score.scriptTempoFps", "frameTempo()", "step score forward", "puppetTempo 0", "authoredFrameTempo",

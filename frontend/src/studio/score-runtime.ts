@@ -15,6 +15,7 @@ import type {
   StudioSpriteMessageSignal,
 } from './behavior-runtime';
 import type { Scene, ScoreChannel, ScoreSpan } from './document';
+import type { StudioPalettePoint } from './score-palettes';
 import {
   indexStudioTempoPoints,
   isStudioTempoFps,
@@ -111,6 +112,13 @@ export interface StudioScoreTimeWait extends StudioScoreWaitVisit {
   untilTick: number;
 }
 
+export interface StudioScorePaletteWait {
+  pointId: string;
+  arrivalOrdinal: number;
+  fromTick: number;
+  untilTick: number;
+}
+
 export interface StudioScoreMediaWaitAction {
   kind: 'waitMedia';
   target: 'audio' | 'video';
@@ -144,6 +152,7 @@ export interface StudioScoreProgram extends StudioMediaWaitProject {
   markers?: readonly StudioMarker[];
   cues?: readonly StudioScoreCue[];
   tempoPoints?: readonly StudioTempoPoint[];
+  palettePoints?: readonly StudioPalettePoint[];
 }
 
 export function resolveStudioScoreStartPosition(
@@ -246,6 +255,7 @@ export interface StudioScoreSnapshot extends StudioScoreProjection {
   waits: StudioScoreWait[];
   inputWait?: StudioScoreInputWait;
   timeWait?: StudioScoreTimeWait;
+  paletteWait?: StudioScorePaletteWait;
   mediaWait?: StudioScoreMediaWait;
   mediaOffsets?: StudioScoreMediaOffset[];
   gifFrames?: StudioGifFrame[];
@@ -276,6 +286,7 @@ type TraceDetail =
       cueId?: string;
     }
   | { kind: 'timeReady'; cueId: string }
+  | { kind: 'paletteReady'; pointId: string }
   | {
       kind: 'mediaReady';
       cueId: string;
@@ -379,6 +390,7 @@ export class StudioScoreRuntime {
   private readonly cues = new Map<string, Map<number, StudioScoreCue[]>>();
   private readonly spans = new Map<string, ScoreSpan[]>();
   private readonly tempoPoints: ReadonlyMap<string, readonly StudioTempoPoint[]>;
+  private readonly paletteDelays = new Map<string, { pointId: string; ticks: number }>();
   private readonly initial: StudioScoreProjection;
   private readonly initialMarker?: string;
   private readonly initialHold: boolean;
@@ -392,6 +404,7 @@ export class StudioScoreRuntime {
   private liveWaits: StudioScoreWait[] = [];
   private inputWait?: StudioScoreInputWait;
   private timeWait?: StudioScoreTimeWait;
+  private paletteWait?: StudioScorePaletteWait;
   private mediaWait?: StudioScoreMediaWait;
   readonly gifs?: ReturnType<typeof createScoreGifs>;
   private readonly mediaOffsets = new Map<string, StudioScoreMediaOffset>();
@@ -451,6 +464,29 @@ export class StudioScoreRuntime {
             `Duplicate Score tempo at frame ${point.frame} in scene "${point.sceneId}".`,
           );
       }
+    }
+    for (const point of program.palettePoints ?? []) {
+      if (!Object.hasOwn(point, 'betweenMs')) continue;
+      this.checkedPosition(point);
+      const { betweenMs } = point;
+      if (
+        betweenMs === undefined ||
+        !Number.isSafeInteger(betweenMs) ||
+        betweenMs < 1 ||
+        betweenMs > studioScoreLimits.waitDurationMs ||
+        point.fadeFrames !== undefined ||
+        point.cycle !== undefined
+      )
+        throw new RangeError(
+          `Choose a palette change between frames of 1 to ${studioScoreLimits.waitDurationMs} whole milliseconds without a frame fade or cycle.`,
+        );
+      const key = `${point.sceneId}:${point.frame}`;
+      if (this.paletteDelays.has(key))
+        throw new Error('A Score frame can have one palette change.');
+      this.paletteDelays.set(key, {
+        pointId: point.id,
+        ticks: betweenMs * (studioScoreTicksPerSecond / 1000),
+      });
     }
     for (const marker of program.markers ?? []) {
       if (this.markers.has(marker.id)) throw new Error(`Duplicate Score marker "${marker.id}".`);
@@ -535,15 +571,20 @@ export class StudioScoreRuntime {
   nextBoundaryTick(): number | undefined {
     if (this.fault) return undefined;
     if (!this.started) return this.openingTick;
-    if (this.timeWait && this.mediaWait)
-      return Math.min(this.timeWait.untilTick, this.mediaWait.untilTick);
-    return this.timeWait?.untilTick ?? this.mediaWait?.untilTick ?? this.automaticTick;
+    const deadline = Math.min(
+      this.timeWait?.untilTick ?? Infinity,
+      this.mediaWait?.untilTick ?? Infinity,
+      this.paletteWait?.untilTick ?? Infinity,
+    );
+    return deadline === Infinity ? this.automaticTick : deadline;
   }
 
   // Wait deadlines keep the Score stationary. Scripts taking over a video
   // sample that frame at zero rate until playback resumes.
   nextFrameTick(): number | undefined {
-    return this.mediaWait || this.timeWait ? undefined : this.nextBoundaryTick();
+    return this.mediaWait || this.timeWait || this.paletteWait
+      ? undefined
+      : this.nextBoundaryTick();
   }
 
   get started(): boolean {
@@ -557,7 +598,7 @@ export class StudioScoreRuntime {
     }
     const elapsed = throughTick - fromTick;
     if (this.inputWait) this.inputWait.fromTick += elapsed;
-    for (const wait of [this.timeWait, this.mediaWait]) {
+    for (const wait of [this.timeWait, this.mediaWait, this.paletteWait]) {
       if (!wait) continue;
       wait.fromTick += elapsed;
       wait.untilTick += elapsed;
@@ -612,6 +653,7 @@ export class StudioScoreRuntime {
       waits: structuredClone(this.liveWaits),
       ...(this.inputWait && { inputWait: { ...this.inputWait } }),
       ...(this.timeWait && { timeWait: { ...this.timeWait } }),
+      ...(this.paletteWait && { paletteWait: { ...this.paletteWait } }),
       ...(this.mediaWait && { mediaWait: { ...this.mediaWait } }),
       ...(this.gifs &&
         this.started && {
@@ -646,7 +688,8 @@ export class StudioScoreRuntime {
     this.projection = this.initial;
     this.loopRange = undefined;
     this.log = new BoundedRing(studioScoreLimits.traceRows);
-    this.clearWaits();
+    this.clearCueWaits();
+    this.paletteWait = undefined;
     this.mediaOffsets.clear();
     this.returns.length = 0;
     this.pendingExit = undefined;
@@ -727,6 +770,10 @@ export class StudioScoreRuntime {
       else if (this.timeWait?.untilTick === tick) {
         this.record(boundary, { kind: 'timeReady', cueId: this.timeWait.cueId });
         this.finishWait(boundary, 'time', this.timeWait);
+      } else if (this.paletteWait?.untilTick === tick) {
+        this.record(boundary, { kind: 'paletteReady', pointId: this.paletteWait.pointId });
+        this.paletteWait = undefined;
+        this.schedule(boundary);
       } else if (this.automaticTick === tick) this.advance(boundary, 'automatic');
       else break;
     }
@@ -827,6 +874,7 @@ export class StudioScoreRuntime {
       this.held ||
       this.inputWait ||
       this.timeWait ||
+      this.paletteWait ||
       this.mediaWait ||
       this.liveWaits.length ||
       (!this.loopRange &&
@@ -907,7 +955,8 @@ export class StudioScoreRuntime {
       this.tempoRemainder = 0;
     }
     if (this.automaticTick !== this.tick) this.tempoRemainder = 0;
-    this.clearWaits();
+    this.clearCueWaits();
+    this.paletteWait = undefined;
     // Keep source progress only during continuous forward playback. A jump,
     // a range wrap or a manual step samples the authored placement afresh.
     if (cause.via !== 'automatic') this.mediaOffsets.clear();
@@ -927,6 +976,25 @@ export class StudioScoreRuntime {
       exitedSpanIds: previousSpans.filter((id) => !activeSet.has(id)),
       enteredSpanIds: active.filter((id) => !previousSet.has(id)),
     });
+    // A between-frames change starts once on every visit. It runs alongside
+    // cues, and only leaving this frame can interrupt it.
+    const delay = this.paletteDelays.get(`${position.sceneId}:${position.frame}`);
+    if (delay) {
+      const untilTick = this.tick + delay.ticks;
+      if (!Number.isSafeInteger(untilTick)) {
+        this.fail(boundary, {
+          code: 'tick-overflow',
+          message: 'The palette change exceeds the Score clock.',
+        });
+        return;
+      }
+      this.paletteWait = {
+        pointId: delay.pointId,
+        arrivalOrdinal: this.arrivalOrdinal,
+        fromTick: this.tick,
+        untilTick,
+      };
+    }
     const effects = this.onArrival?.(
       {
         ...arrival,
@@ -1111,15 +1179,15 @@ export class StudioScoreRuntime {
     this.finishWait(boundary, 'media', wait);
   }
 
-  private clearWaits() {
+  private clearCueWaits() {
     this.liveWaits = [];
     this.inputWait = undefined;
     this.timeWait = undefined;
     this.mediaWait = undefined;
   }
 
-  // A visit has one set of alternative waits. The first release retires every
-  // other choice, including deadlines that share this tick.
+  // The first cue release retires the alternative cue waits. A palette
+  // change can still keep this frame stationary when no jump was requested.
   private finishWait(
     boundary: Boundary,
     via: 'input' | 'time' | 'media' | 'signal',
@@ -1128,7 +1196,7 @@ export class StudioScoreRuntime {
     behaviorCause?: ScoreBehaviorCause,
   ) {
     if (this.mediaWait) this.keepMediaProgress(this.mediaWait);
-    this.clearWaits();
+    this.clearCueWaits();
     if (markerId !== undefined) {
       this.jump(boundary, { via, markerId, cueId }, depth, behaviorCause);
       return;

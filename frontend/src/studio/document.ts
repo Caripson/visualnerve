@@ -2907,15 +2907,45 @@ export function validateStudioPalettePoint(
   path: string,
   fields: FieldCheck,
 ): asserts value is StudioPalettePoint {
-  const point = fields(value, path, ['id', 'sceneId', 'frame', 'castId'], ['fadeFrames', 'cycle']);
+  const point = fields(
+    value,
+    path,
+    ['id', 'sceneId', 'frame', 'castId'],
+    ['fadeFrames', 'betweenMs', 'fadeVia', 'cycle'],
+  );
   identity(point.id, `${path}.id`);
   identity(point.sceneId, `${path}.sceneId`);
   identity(point.castId, `${path}.castId`);
   integer(point.frame, 0, `${path}.frame`);
   if (Object.hasOwn(point, 'fadeFrames')) integer(point.fadeFrames, 1, `${path}.fadeFrames`);
+  if (Object.hasOwn(point, 'betweenMs')) {
+    integer(point.betweenMs, 1, `${path}.betweenMs`);
+    requireValue(
+      point.betweenMs <= studioScoreWaitDurationLimitMs,
+      `${path}.betweenMs`,
+      `Choose a duration of at most ${studioScoreWaitDurationLimitMs} ms.`,
+    );
+    requireValue(
+      !point.fadeFrames,
+      `${path}.betweenMs`,
+      'Choose a duration in frames or milliseconds.',
+    );
+  }
+  if (Object.hasOwn(point, 'fadeVia')) {
+    requireValue(
+      !!point.betweenMs || (typeof point.fadeFrames === 'number' && point.fadeFrames >= 2),
+      `${path}.fadeVia`,
+      'Choose a duration of at least two frames or use Between frames.',
+    );
+    requireValue(
+      point.fadeVia === 'black' || point.fadeVia === 'white',
+      `${path}.fadeVia`,
+      'Fade through black or white.',
+    );
+  }
   if (Object.hasOwn(point, 'cycle')) {
     const scope = `${path}.cycle`;
-    requireValue(!point.fadeFrames, scope, 'Choose a fade or a cycle.');
+    requireValue(!point.fadeFrames && !point.betweenMs, scope, 'Choose a fade or a cycle.');
     const { first, last, intervalFrames, ...options } = fields(
       point.cycle,
       scope,

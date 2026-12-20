@@ -202,6 +202,16 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Solvarv
+
+I [Solvarv](../frontend/tests/studio-e2e/solvarv-movie.ts) åker en linbana över fjällen. Den har en positionskurva och tre paletter i Cast. Välj **Preview Stage → Play**. Du kan hoppa direkt till varje del med knapparna på scenen.
+
+* **Dag** börjar på ruta 24. Medan vagnen rullar tonar landskapet först till vitt på ruta 48 och sedan till dagpaletten på ruta 72. Öppna punkten i **Score → Palette** och välj **Fade through → Direct** för att se en direkt blandning av gryning och dag.
+* **Natt** börjar på ruta 96. Vagnen står stilla i fyra sekunder. Efter två sekunder är landskapet svart. Prova **Pause** innan dess och exportera Stage till PNG och SVG. Färgerna från den pausade vyn följer med. Fortsätt med **Play**.
+* **Gryning** på ruta 156 tonar direkt mellan natt och gryning under tre sekunder. Klicka på **Start** mitt i bytet för att avbryta det. Låter du filmen gå till ruta 192 kan du börja om genom att klicka på scenen eller trycka på en tangent.
+
+För att göra en egen tidsstyrd toning, öppna en bildruta i **Palette** och välj **Palette effect → Between frames**. Ange sekunder i **Duration (seconds)** och välj **Direct**, **Black** eller **White** i **Fade through**. När du drar spelhuvudet visas målfärgerna direkt. Välj **Return to live Score** och **Play** för att se toningen. Läs mer i [guiden](../hugo/content/help/studio-templates.md#fade-through-black-or-white) eller prova [REST och MCP](STUDIO_DEV_MCP.md#time-a-palette-change-between-frames).
+
 ## Hamnpuls
 
 [Hamnpuls](../frontend/tests/studio-e2e/palette-movie.ts) är en version av Neonhamnen där ett filmskript och fyra bildrutor delar en text på Stage. Öppna **Cast → Behaviors**. Granska **Hamnsignaler** och **Taktmätare** var för sig i **Code → Review saved source** och välj **Allow saved source** för båda om du vill köra dem. I den fristående spelaren finns båda under **Behavior sources**.

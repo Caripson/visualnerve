@@ -9,6 +9,7 @@ import {
 import { button } from './player-preview-fixtures';
 import { offlinePackage } from './offline-playback';
 import { harborMovie, harborTempoMovie } from './palette-movie';
+import { solvarvMovie } from './solvarv-movie';
 import { sample } from './frame-pixels';
 
 test.use({ viewport: { width: 1680, height: 1200 }, actionTimeout: 10000 });
@@ -237,4 +238,138 @@ test('custom fps survives Score editing and drives a Cast sprite from frame scri
     }
     await play(player.getByRole('region', { name: 'Stage', exact: true }), player);
   });
+});
+
+test('palette fades cross white in motion and pause on black between frames in Studio, exports and offline Player', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(155000);
+  const movie = solvarvMovie();
+  const project = authored(movie);
+  const original = project.palettePoints![2];
+  const { betweenMs, fadeVia, ...switchPoint } = original;
+  project.palettePoints![2] = switchPoint;
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'solvarv.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(movie)),
+  });
+  const title = page.getByRole('heading', { name: 'Solvarv', level: 1, exact: true });
+  await expect(title).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const dock = page.locator('.studio-dock-stage');
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  const point = button(score, 'Palette Natt at frame 96, between frames, 4 s through black');
+  const initial = button(score, 'Palette Natt at frame 96, switch');
+  const dialog = page.getByRole('dialog', { name: 'Edit palette point', exact: true });
+  const combo = (name: string) => dialog.getByRole('combobox', { name, exact: true });
+  const input = dialog.getByLabel('Duration (seconds)', { exact: true });
+  const save = button(dialog, 'Save palette point');
+  await initial.press('Enter');
+  await combo('Palette effect').selectOption('between');
+  await input.fill('0.0001');
+  await expect(save).toBeDisabled();
+  await input.fill('4,0');
+  await combo('Fade through').selectOption('black');
+  await save.click();
+  await expect(point).toBeVisible();
+  await button(page, 'Undo').click();
+  await expect(initial).toBeVisible();
+  await button(page, 'Redo').click();
+  await expect(point).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(title).toBeVisible();
+  await point.press('Enter');
+  await expect(combo('Fade through')).toHaveValue(fadeVia!);
+  await expect(input).toHaveValue(String(betweenMs! / 1000));
+  await page.keyboard.press('Escape');
+  expect(authored(await exportStudio(page)).palettePoints![2]).toEqual(original);
+  await button(page, 'Window').click();
+  await button(page, 'Close Charts').click();
+  if ((await button(dock, 'Preview Stage').getAttribute('aria-pressed')) === 'false')
+    await button(dock, 'Preview Stage').click();
+  const read = async (view: Locator, format?: 'svg' | 'png') => {
+    const bytes = format
+      ? await exportFrame(view.page(), format)
+      : await view.locator('[data-stage-frame]').screenshot({ scale: 'css' });
+    return sample(
+      view.page(),
+      bytes,
+      [
+        [70, 65],
+        [366, 108],
+        [9, 355],
+      ],
+      720,
+      438,
+      format === 'svg' ? 'svg+xml' : 'png',
+    );
+  };
+  for (const [frame, sky] of [
+    [48, [255, 255, 255]],
+    [96, [22, 35, 65]],
+  ] as const) {
+    await controls.getByLabel('Preview frame', { exact: true }).fill(String(frame));
+    await button(controls, 'Preview').click();
+    await expect(
+      controls.getByText('Previewing Linbanan, frame ' + frame, { exact: true }),
+    ).toBeVisible();
+    expect((await read(dock))[0]).toEqual(sky);
+    expect((await read(dock, 'svg'))[0]).toEqual(sky);
+    expect((await read(dock, 'png'))[0]).toEqual(sky);
+  }
+  await button(controls, 'Return to live Score').click();
+  async function play(view: Locator, transport: Locator, local: boolean) {
+    const changing = transport.getByText('Changing palette · 4 s', { exact: true });
+    const stopped = transport.getByText('Live frame 96', { exact: true });
+    const seconds = async () =>
+      Number((await transport.getByText(/^Simulation [0-9.]+ s$/).innerText()).split(' ')[1]);
+    await button(transport, 'Play').click();
+    await expect(changing).toBeVisible();
+    await expect(stopped).toBeVisible();
+    await expect.poll(seconds).toBeGreaterThan(4.6);
+    await button(transport, 'Pause').click();
+    // The worker can publish one more tick before acknowledging Pause.
+    await expect(transport.getByText('Paused', { exact: true })).toBeVisible();
+    const elapsed = await seconds();
+    expect(elapsed).toBeLessThan(6);
+    const pixels = await read(view);
+    const darkened = (n: number) => Math.round(n * (1 - (elapsed - 4) / 2));
+    for (const [index, rgb] of [
+      [0, [109, 198, 237]],
+      [1, [174, 234, 250]],
+    ] as const) {
+      for (const [channel, component] of rgb.entries())
+        expect(Math.abs(pixels[index][channel] - darkened(component))).toBeLessThanOrEqual(1);
+    }
+    expect(pixels[2]).toEqual([16, 25, 40]);
+    if (local) {
+      expect(await read(view, 'png')).toEqual(pixels);
+      expect(await read(view, 'svg')).toEqual(pixels);
+    }
+    await button(transport, 'Verify replay').click();
+    await expect(transport.getByText(/^Replay verified at /)).toBeVisible();
+    expect(await read(view)).toEqual(pixels);
+    await button(transport, 'Play').click();
+    await expect.poll(seconds).toBeGreaterThan(6.6);
+    await expect(stopped).toBeVisible();
+    await expect(changing).toBeHidden();
+    await expect(stopped).toBeHidden();
+    await button(view, 'Natt').click();
+    await expect(changing).toBeVisible();
+    await button(view, 'Start').click();
+    await expect(changing).toBeHidden();
+    await button(transport, 'Pause').click();
+    await button(transport, 'Verify replay').click();
+    await expect(transport.getByText(/^Replay verified at /)).toBeVisible();
+  }
+  await play(dock, controls, true);
+  await button(controls, 'Stop run').click();
+  await offlinePackage(page, browser, (player) =>
+    play(player.getByRole('region', { name: 'Stage', exact: true }), player, false),
+  );
 });

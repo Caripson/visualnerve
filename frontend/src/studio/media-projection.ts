@@ -105,6 +105,7 @@ export function projectStudioMedia(
     !score.held &&
     !score.inputWait &&
     !score.timeWait &&
+    !score.paletteWait &&
     !score.mediaWait &&
     score.waits.length === 0 &&
     !score.fault &&

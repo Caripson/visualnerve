@@ -8,13 +8,13 @@ import { studioScoreTicksPerSecond, suggestedStudioScoreDurationSeconds } from '
 export function suggestedStudioPlaybackSeconds(project: StudioProjectV1) {
   project = activeScoreEffects(project);
   const ordinary = suggestedStudioScoreDurationSeconds(project.scenes, project.tempoPoints);
-  if (!project.cues?.length) return ordinary;
+  if (!project.cues?.length && !project.palettePoints?.length) return ordinary;
   let resolve: ReturnType<typeof createMediaWaitResolver> | undefined;
   const perMs = studioScoreTicksPerSecond / 1000;
   // A timed wait and a media wait on the same visit race. Reserve just the
   // earlier deadline. An explicit signal or Stage input may release it sooner.
   const deadlines = new Map<string, number>();
-  for (const cue of project.cues) {
+  for (const cue of project.cues ?? []) {
     const { action } = cue;
     let ticks: number;
     if (action.kind === 'waitTime') ticks = action.durationMs * perMs;
@@ -29,6 +29,13 @@ export function suggestedStudioPlaybackSeconds(project: StudioProjectV1) {
     } else continue;
     const key = `${cue.sceneId}:${cue.frame}`;
     deadlines.set(key, Math.min(ticks, deadlines.get(key) ?? Infinity));
+  }
+  // A palette transition overlaps cue waits. Automatic playback needs both
+  // to finish, so budget the longer delay once per visit.
+  for (const point of project.palettePoints ?? []) {
+    if (point.betweenMs === undefined) continue;
+    const key = `${point.sceneId}:${point.frame}`;
+    deadlines.set(key, Math.max(point.betweenMs * perMs, deadlines.get(key) ?? 0));
   }
   let extra = 0;
   for (const ticks of deadlines.values()) extra += ticks;

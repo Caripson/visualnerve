@@ -41,7 +41,14 @@ func TestStudioScoreInputAndTimedWaitContract(t *testing.T) {
 	timeWait := schemas["StudioScoreTimeWait"].(object)
 	check(inputWait, "cueId", "arrivalOrdinal", "fromTick")
 	check(timeWait, "cueId", "arrivalOrdinal", "fromTick", "untilTick")
-	for field, name := range map[string]string{"inputWait": "StudioScoreInputWait", "timeWait": "StudioScoreTimeWait"} {
+	paletteWait := schemas["StudioScorePaletteWait"].(object)
+	check(paletteWait, "pointId", "arrivalOrdinal", "fromTick", "untilTick")
+	if properties(paletteWait)["pointId"].(object)["format"] != "uuid" ||
+		properties(paletteWait)["fromTick"].(object)["minimum"] != float64(0) ||
+		properties(paletteWait)["untilTick"].(object)["minimum"] != float64(1) {
+		t.Fatal("A palette wait identifies the point and its clock interval", paletteWait)
+	}
+	for field, name := range map[string]string{"inputWait": "StudioScoreInputWait", "timeWait": "StudioScoreTimeWait", "paletteWait": "StudioScorePaletteWait"} {
 		if slices.Contains(state["required"].([]any), any(field)) || properties(state)[field].(object)["$ref"] != "#/components/schemas/"+name {
 			t.Errorf("%s must be an optional Score projection", field)
 		}
@@ -59,7 +66,7 @@ func TestStudioScoreInputAndTimedWaitContract(t *testing.T) {
 	if properties(command)["resetRevision"].(object)["minimum"] != float64(0) || properties(intent)["resetRevision"] != nil {
 		t.Error("Only dispatch takes a nonnegative resetRevision")
 	}
-	for _, item := range []object{inputWait, timeWait, command, intent} {
+	for _, item := range []object{inputWait, timeWait, paletteWait, command, intent} {
 		if properties(item)["arrivalOrdinal"].(object)["minimum"] != float64(1) {
 			t.Error("Wait visits must have a positive ordinal")
 		}
@@ -70,10 +77,14 @@ func TestStudioScoreInputAndTimedWaitContract(t *testing.T) {
 			t.Error("All input wait payloads must agree on devices")
 		}
 	}
-	for _, kind := range []string{"waitInput", "timeReady"} {
+	for _, kind := range []string{"waitInput", "timeReady", "paletteReady"} {
 		if !slices.Contains(properties(trace)["kind"].(object)["enum"].([]any), any(kind)) {
 			t.Errorf("Missing trace kind %s", kind)
 		}
+	}
+	if !reflect.DeepEqual(properties(trace)["pointId"], properties(paletteWait)["pointId"]) ||
+		!reflect.DeepEqual(variant(trace, "paletteReady")["required"], []any{"pointId"}) {
+		t.Error("Palette completion must identify the palette point")
 	}
 	for _, via := range []string{"input", "time"} {
 		if !slices.Contains(properties(trace)["via"].(object)["enum"].([]any), any(via)) {

@@ -604,6 +604,30 @@ button.studio-score-channel-name[aria-pressed='true'] {
   margin-inline-end: auto;
 }
 
+@media (max-width: 900px) {
+  /* Let the effect name use more of the frame row. Keep both swatch strips aligned. */
+  .studio-score-point-form:has(.studio-score-palette-strip) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: end;
+  }
+  .studio-score-point-form:has(.studio-score-palette-strip) > label {
+    grid-column: span 3;
+  }
+  .studio-score-point-form:has(.studio-score-palette-strip) > label:first-child {
+    grid-column: span 2;
+  }
+  .studio-score-point-form:has(.studio-score-palette-strip) > label:nth-child(2) {
+    grid-column: span 4;
+  }
+  .studio-score-point-form:has(.studio-score-palette-strip) select {
+    height: 44px;
+  }
+  .studio-score-point-form:has(.studio-score-palette-strip) .studio-score-point-actions button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 @media (max-height: 680px) {
   .studio-score-point-dialog .studio-score-point-form {
     row-gap: 0.375rem;

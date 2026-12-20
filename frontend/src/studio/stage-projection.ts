@@ -225,7 +225,15 @@ export function projectStudioStageEffects(
       ? projectStudioMedia(recording.project, { position: recording.position, preview: true })
           .videos
       : media.videos,
-    palette: recording ? undefined : studioPaletteAt(project, position),
+    palette: recording
+      ? undefined
+      : studioPaletteAt(
+          project,
+          position,
+          !preview && !live?.preview && live?.score.paletteWait
+            ? { ...live.score.paletteWait, tick: live.tick }
+            : undefined,
+        ),
     transitionOpacity: recording ? 1 : scoreTransitionOpacity(project, position),
     transition: recording
       ? undefined

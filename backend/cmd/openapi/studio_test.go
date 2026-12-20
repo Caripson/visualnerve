@@ -1014,9 +1014,30 @@ func TestStudioPaletteContract(t *testing.T) {
 	point := schemas["StudioPalettePoint"].(object)
 	fields := point["properties"].(object)
 	if point["additionalProperties"] != false || !reflect.DeepEqual(point["required"], []any{"id", "sceneId", "frame", "castId"}) ||
-		!reflect.DeepEqual(point["not"].(object)["required"], []any{"fadeFrames", "cycle"}) ||
 		fields["frame"].(object)["minimum"] != float64(0) || fields["fadeFrames"].(object)["minimum"] != float64(1) {
-		t.Fatal("A palette change can have a fade or a cycle", point)
+		t.Fatal("Keep the palette frame and direct frame fade bounds", point)
+	}
+	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioPaletteTransitions"].(object)["type"] != "boolean" {
+		t.Fatal("Missing timed palette transition capability")
+	}
+	ms := fields["betweenMs"].(object)
+	if ms["type"] != "integer" || ms["minimum"] != float64(1) || ms["maximum"] != float64(3600000) ||
+		!reflect.DeepEqual(fields["fadeVia"].(object)["enum"], []any{"black", "white"}) {
+		t.Fatal("A palette change must use whole milliseconds and a supported midpoint", fields)
+	}
+	if !reflect.DeepEqual(point["not"].(object)["anyOf"], []any{
+		object{"required": []any{"fadeFrames", "cycle"}},
+		object{"required": []any{"betweenMs", "cycle"}},
+		object{"required": []any{"fadeFrames", "betweenMs"}},
+	}) {
+		t.Fatal("A palette point can have at most one effect", point)
+	}
+	via := point["anyOf"].([]any)
+	if len(via) != 3 || !reflect.DeepEqual(via[0].(object)["not"].(object)["required"], []any{"fadeVia"}) ||
+		!reflect.DeepEqual(via[1].(object)["required"], []any{"fadeFrames"}) ||
+		via[1].(object)["properties"].(object)["fadeFrames"].(object)["minimum"] != float64(2) ||
+		!reflect.DeepEqual(via[2].(object)["required"], []any{"betweenMs"}) {
+		t.Fatal("A midpoint requires either a frame fade of at least two frames or a timed fade", via)
 	}
 	cycle := fields["cycle"].(object)
 	opts := cycle["properties"].(object)

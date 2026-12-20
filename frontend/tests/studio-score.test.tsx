@@ -1121,6 +1121,135 @@ it('opens Palette from the timeline and commits a valid fade or cycle with its m
   expect(screen.getByText('Movie palette · Day')).toBeVisible();
 });
 
+function paletteScoreProps() {
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
+  props.project.cast.push(
+    { id: 'day', name: 'Day', content: { kind: 'palette', colors: ['#ffaa11', '#ccddee'] } },
+    { id: 'night', name: 'Night', content: { kind: 'palette', colors: ['#151923', '#556677'] } },
+  );
+  props.project.paletteCastId = 'day';
+  return props;
+}
+
+it('holds a final frame for a timed palette change and accepts milliseconds with either separator', async () => {
+  const props = paletteScoreProps();
+  const { rerender } = render(<StudioScore {...props} previewFrame={59} />);
+  const add = screen.getByRole('button', { name: 'Add palette point at playhead' });
+  fireEvent.click(add);
+  const change = (name: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  change('Palette effect', 'between');
+  const save = screen.getByRole('button', { name: 'Save palette point' });
+  const duration = screen.getByRole('textbox', { name: 'Duration (seconds)' });
+  expect(duration).toHaveAttribute('inputmode', 'decimal');
+  expect(duration).toHaveValue('1');
+  expect(screen.getByLabelText('Fade through')).toHaveValue('direct');
+  expect(screen.getByText(/Scrubbing shows the final colors/)).toBeVisible();
+  for (const invalid of ['', '0', '-1', '0.0001', '1e2', '1,5.1', '3600,001']) {
+    fireEvent.change(duration, { target: { value: invalid } });
+    expect(save).toBeDisabled();
+    expect(duration).toHaveAccessibleDescription(/0.001–3600 seconds/);
+  }
+  for (const valid of ['0.001', '3600', '1.001', '1,001']) {
+    fireEvent.change(duration, { target: { value: valid } });
+    expect(save).toBeEnabled();
+  }
+  change('Fade through', 'white');
+  fireEvent.click(save);
+  await waitFor(() => expect(add).toHaveFocus());
+  const point = props.onEditScoreEntry.mock.calls[0][0].edit.point;
+  expect(point).toStrictEqual({
+    id: expect.any(String),
+    sceneId,
+    frame: 59,
+    castId: 'night',
+    betweenMs: 1001,
+    fadeVia: 'white',
+  });
+  const project = { ...props.project, palettePoints: [point] };
+  rerender(<StudioScore {...props} project={project} />);
+  const mark = screen.getByRole('button', {
+    name: 'Palette Night at frame 59, between frames, 1.001 s through white',
+  });
+  fireEvent.click(mark);
+  expect(screen.getByLabelText('Duration (seconds)')).toHaveValue('1.001');
+  expect(screen.getByLabelText('Fade through')).toHaveValue('white');
+  expect(screen.getByRole('button', { name: 'Save palette point' })).toBeDisabled();
+  change('Fade through', 'direct');
+  fireEvent.click(screen.getByRole('button', { name: 'Save palette point' }));
+  await waitFor(() => expect(mark).toHaveFocus());
+  expect(props.onEditScoreEntry.mock.calls[1][0].edit.point).toStrictEqual({
+    id: point.id,
+    sceneId,
+    frame: 59,
+    castId: 'night',
+    betweenMs: 1001,
+  });
+  rerender(<StudioPlayerScoreReview project={project} />);
+  fireEvent.click(screen.getByText('Included Score scenes and timing'));
+  expect(await screen.findByRole('list', { name: 'Opening palettes' })).toHaveTextContent(
+    'Frame 59 · Night · Between frames, 1.001 s through white',
+  );
+});
+
+it('preserves the middle color when switching fade timing and clears both fields on a switch', async () => {
+  const props = paletteScoreProps();
+  const original = { id: 'sky', sceneId, frame: 14, castId: 'night', betweenMs: 750 };
+  const next = { id: 'restore', sceneId, frame: 17, castId: 'day' };
+  props.project.palettePoints = [original, next];
+  const { rerender } = render(<StudioScore {...props} />);
+  const mark = screen.getByRole('button', {
+    name: 'Palette Night at frame 14, between frames, 0.75 s',
+  });
+  fireEvent.click(mark);
+  const change = (name: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  const save = () => screen.getByRole('button', { name: 'Save palette point' });
+  change('Fade through', 'black');
+  change('Palette effect', 'fade');
+  expect(screen.queryByLabelText('Duration (seconds)')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Fade through')).toHaveValue('black');
+  expect(screen.getByLabelText('Fade duration (frames)')).toHaveAttribute('min', '2');
+  expect(save()).toBeDisabled();
+  expect(screen.getByText('Use at least two frames to fade through black.')).toBeVisible();
+  change('Fade duration (frames)', '4');
+  expect(save()).toBeDisabled();
+  change('Fade duration (frames)', '3');
+  fireEvent.click(save());
+  await waitFor(() => expect(mark).toHaveFocus());
+  const point = props.onEditScoreEntry.mock.calls[0][0].edit.point;
+  expect(point).toStrictEqual({
+    id: 'sky',
+    sceneId,
+    frame: 14,
+    castId: 'night',
+    fadeFrames: 3,
+    fadeVia: 'black',
+  });
+  const project = { ...props.project, palettePoints: [point, next] };
+  rerender(<StudioScore {...props} project={project} />);
+  const fade = screen.getByRole('button', {
+    name: 'Palette Night at frame 14, fade through black',
+  });
+  fireEvent.click(fade);
+  expect(save()).toBeDisabled();
+  change('Palette effect', 'switch');
+  expect(screen.queryByLabelText('Fade through')).not.toBeInTheDocument();
+  fireEvent.click(save());
+  await waitFor(() => expect(fade).toHaveFocus());
+  expect(props.onEditScoreEntry.mock.calls[1][0].edit.point).toStrictEqual({
+    id: 'sky',
+    sceneId,
+    frame: 14,
+    castId: 'night',
+  });
+  rerender(<StudioPlayerScoreReview project={project} />);
+  fireEvent.click(screen.getByText('Included Score scenes and timing'));
+  expect(await screen.findByRole('list', { name: 'Opening palettes' })).toHaveTextContent(
+    'Frame 14 · Night · Fade through black over 3 frames',
+  );
+});
+
 it('switches effect playback independently of collapsing lanes and previewing sprite channels', async () => {
   const props = {
     ...scoreProps(),

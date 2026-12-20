@@ -737,6 +737,14 @@ export function StudioScoreControls({
           Waiting for {scoreInputLabel(snapshot.inputWait.device)} on Stage
         </p>
       )}
+      {!resetting && !preview && snapshot?.paletteWait && (
+        <p className="studio-score-preview-status" role="status">
+          Changing palette ·{' '}
+          {(snapshot.paletteWait.untilTick - snapshot.paletteWait.fromTick) /
+            studioScoreTicksPerSecond}{' '}
+          s
+        </p>
+      )}
       {!resetting && !preview && snapshot?.timeWait && (
         <p className="studio-score-preview-status" role="status">
           Waiting for{' '}

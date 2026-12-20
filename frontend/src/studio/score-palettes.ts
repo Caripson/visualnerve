@@ -12,6 +12,8 @@ export interface StudioPalettePoint {
   frame: number;
   castId: string;
   fadeFrames?: number;
+  betweenMs?: number;
+  fadeVia?: 'black' | 'white';
   cycle?: { first: number; last: number; intervalFrames: number; reverse?: boolean };
 }
 
@@ -28,6 +30,18 @@ function mix(a: string, b: string, fraction: number) {
       .padStart(2, '0');
   }
   return color;
+}
+
+function fadeColor(
+  start: string,
+  target: string,
+  fraction: number,
+  via?: StudioPalettePoint['fadeVia'],
+) {
+  if (fraction >= 1) return target;
+  if (!via) return mix(start, target, fraction);
+  const middle = via === 'white' ? '#ffffff' : '#000000';
+  return fraction < 0.5 ? mix(start, middle, fraction * 2) : mix(middle, target, fraction * 2 - 1);
 }
 
 function sampledColor(
@@ -50,6 +64,7 @@ function sampledColor(
 export function studioPaletteAt(
   project: StudioProjectV1 | undefined,
   position: { sceneId: string; frame: number } | undefined,
+  clock?: { pointId: string; fromTick: number; untilTick: number; tick: number },
 ): StudioPaletteMap | undefined {
   if (!project?.paletteCastId || !position || !isStudioScoreEffectEnabled(project, 'palette'))
     return;
@@ -69,16 +84,31 @@ export function studioPaletteAt(
   const base = colors(project.paletteCastId);
   const current = colors(point.castId);
   if (!base || !current) return;
-  const fraction = point.fadeFrames
-    ? Math.min(1, (position.frame - point.frame) / point.fadeFrames)
-    : 1;
+  // A scrub or an outgoing picture has no running interval. It sees the
+  // settled color, even when the live playhead is paused on the same frame.
+  let fraction = 1;
+  if (point.fadeFrames) {
+    const elapsed = position.frame - point.frame;
+    const middle = Math.ceil(point.fadeFrames / 2);
+    // Keep an actual black or white frame even for odd durations.
+    fraction =
+      point.fadeVia && point.fadeFrames > 1
+        ? elapsed <= middle
+          ? elapsed / (middle * 2)
+          : 0.5 + (elapsed - middle) / (2 * (point.fadeFrames - middle))
+        : elapsed / point.fadeFrames;
+  } else if (point.betweenMs && clock?.pointId === point.id && position.frame === point.frame)
+    fraction = Math.max(
+      0,
+      Math.min(1, (clock.tick - clock.fromTick) / (clock.untilTick - clock.fromTick)),
+    );
   const prior = previous && fraction < 1 ? colors(previous.castId) : undefined;
   const map = new Map<string, string>();
   for (const [index, color] of base.entries()) {
     const target = sampledColor(current, index, point, position.frame) ?? color;
     const start =
       prior && previous ? (sampledColor(prior, index, previous, point.frame - 1) ?? color) : color;
-    const mapped = fraction < 1 ? mix(start, target, fraction) : target;
+    const mapped = fadeColor(start, target, fraction, point.fadeVia);
     if (color.toLowerCase() !== mapped.toLowerCase()) map.set(color.toLowerCase(), mapped);
   }
   return map.size ? map : undefined;

@@ -20,6 +20,7 @@ import { withStudioProject } from './authoring';
 import {
   getStudioProject,
   type StudioProjectV1,
+  type StudioPalettePoint,
   type ScoreSpan,
   type StudioTrack,
   type StudioAudioClip,
@@ -27,6 +28,13 @@ import {
   type StudioScoreCue,
   type StudioMarker,
 } from './document';
+
+// Cutting a fade down to one frame leaves room only for its two endpoints.
+function fitPaletteFade(point: StudioPalettePoint, fadeFrames: number): StudioPalettePoint {
+  const clipped = { ...point, fadeFrames };
+  if (fadeFrames < 2) delete clipped.fadeVia;
+  return clipped;
+}
 
 export const studioFrameEffects = [
   'markers',
@@ -218,7 +226,7 @@ function collectFrames(
   const markers = points('markers', source.markers);
   const palettePoints = points('palette', source.palettePoints).map((point) =>
     point.fadeFrames
-      ? { ...point, fadeFrames: Math.min(point.fadeFrames, effectEnd - firstFrame - point.frame) }
+      ? fitPaletteFade(point, Math.min(point.fadeFrames, effectEnd - firstFrame - point.frame))
       : point,
   );
   const dependencies = scoreClipboardDependencies(
@@ -458,7 +466,7 @@ function spliceEffects(project: StudioProjectV1, edit: Splice, splitSpans: Map<s
   }
   if (effects.has('palette') && project.palettePoints) {
     const points = project.palettePoints.map((p) =>
-      p.fadeFrames ? { ...p, fadeFrames: durationAfterSplice(p, p.fadeFrames) } : p,
+      p.fadeFrames ? fitPaletteFade(p, durationAfterSplice(p, p.fadeFrames)) : p,
     );
     project.palettePoints = splicePoints(points, edit);
   }
@@ -775,7 +783,7 @@ function fitScene(project: StudioProjectV1, edit: Splice) {
     project.palettePoints = project.palettePoints.map((p) => {
       if (p.sceneId !== sceneId || !p.fadeFrames || p.frame + p.fadeFrames < frames) return p;
       const fadeFrames = frames - p.frame - 1;
-      if (fadeFrames > 0) return { ...p, fadeFrames };
+      if (fadeFrames > 0) return fitPaletteFade(p, fadeFrames);
       if (put && !edit.extend && p.frame >= from && p.frame < from + put)
         throw new StorageError(
           422,
@@ -784,6 +792,7 @@ function fitScene(project: StudioProjectV1, edit: Splice) {
       // The starting frame survived, so retain its palette as a switch.
       const point = { ...p };
       delete point.fadeFrames;
+      delete point.fadeVia;
       return point;
     });
   if (project.transitionPoints && edit.effects.has('transition'))

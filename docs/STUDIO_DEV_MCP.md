@@ -1004,9 +1004,9 @@ A title card can stay on screen until the viewer responds or five seconds pass. 
 3. Before the deadline, send `{"kind":"wait-input","device":"key","arrivalOrdinal":1,"resetRevision":0}` to `POST /diagrams/{diagramId}/studio/runs/{runId}/controls`. Replace the numbers with `state.score.inputWait.arrivalOrdinal` and the top-level `resetRevision` from the same response. Use `pointer` for a click. This command resolves a wait without sending a script keystroke or pointer event.
 4. Inspect `state.trace` for a `waitInput` row with the device, `outcome: "matched"` and the input cue's UUID. Send `{"kind":"reset"}`, wait for the new `resetRevision`, then send `{"kind":"play"}` and let the scene run without responding. This time a `timeReady` row identifies the timer cue.
 
-Omitting `device` in the saved `waitInput` cue accepts either input. Set it to `pointer` or `key` to restrict the cue. A timer requires an integer `durationMs` from 1 through 3,600,000. Add `markerId` to either action for an immediate jump on release. The trace then shows an arrival via `input` or `time`, with `cueId` and `markerId`. Without a destination, normal frame timing resumes after release unless Hold is active.
+Omitting `device` in the saved `waitInput` cue accepts either input. Set it to `pointer` or `key` to restrict the cue. A timer requires an integer `durationMs` from 1 through 3,600,000. Add `markerId` to either action for an immediate jump on release. The trace then shows an arrival via `input` or `time`, with `cueId` and `markerId`. Without a destination, normal frame timing resumes after release and any pending [palette change](#time-a-palette-change-between-frames) unless Hold is active.
 
-A frame can have one input wait, one timer, one [media wait](#wait-for-score-media) and [signal waits](#send-a-score-signal). The first release cancels the other waits on that visit. On the same tick, queued inputs run first, then media completion, then the timer. Hold lets the timer advance. Pause freezes it. The bridge can queue a response during Pause for processing after Play.
+A frame can have one input wait, one timer, one [media wait](#wait-for-score-media) and [signal waits](#send-a-score-signal). The first release cancels the other cue waits on that visit. On the same tick, queued inputs run first, then media completion, then the timer. Hold lets the timer advance. Pause freezes it. The bridge can queue a response during Pause for processing after Play.
 
 A missing guard, invalid device, invalid duration or duplicate wait of the same kind at that frame returns 422. A pending Reset or changed revision returns 409 before queuing. A valid input for a stale visit or a different device records `outcome: "ignored"` and leaves the current wait intact. The journal in `state.inputs` keeps the device and ordinal for replay. The reset revision is checked at dispatch only.
 
@@ -1048,7 +1048,7 @@ For `target: "audio"`, choose the UUID of an entry in `project.audioClips`. For 
 | `nextCue: true` | At the first Cast point at or after the current source position, falling back to the trimmed end when none remains. |
 | Neither field | At the trimmed end, limited by the duration of the original. |
 
-Choose only one of `cuePointMs` and `nextCue` on a saved action. Omit `nextCue` when unused. Add a `markerId` for a jump when the media reaches its target. A separate [signal wait](#send-a-score-signal) on the same frame lets a viewer continue earlier. Whichever releases first clears the other waits for that visit.
+Choose only one of `cuePointMs` and `nextCue` on a saved action. Omit `nextCue` when unused. Add a `markerId` for a jump when the media reaches its target. A separate [signal wait](#send-a-score-signal) on the same frame lets a viewer continue earlier. Whichever releases first clears the other cue waits for that visit.
 
 Start a fresh run and inspect `state.score.mediaWait`. Identify this visit by `cueId` and `arrivalOrdinal`. The snapshot includes `target`, `targetId`, `castId` and any destination `markerId`. A resolved `nextCue: true` can appear alongside the chosen `cuePointMs`.
 
@@ -1775,9 +1775,31 @@ Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioPalettes`.
 Validate the batch at `POST /diagrams/{diagramId}/studio/commands/validate`, then apply it at `POST /diagrams/{diagramId}/studio/commands`. Check `project.paletteCastId` and `project.palettePoints`. The shapes start in Day colors, reach Night at frame 12 and first swap Night colors at frame 24. [Match colors by index](STUDIO_DEV_CONTRACT.md#cast-palettes).
 
 - `palette.set` selects the base for all scenes and returns the diagram UUID. Omit `castId` to clear it after removing every palette point.
-- `palette.upsert` replaces a complete point by ID. Omit both optional fields for an immediate change. A positive integer `fadeFrames` must finish inside the scene and at or before the next point. A `cycle` rotates the inclusive, zero-based range `first` through `last` in the target palette. Require `first < last` and a positive integer `intervalFrames`. Use `reverse: true` for backward rotation.
+- `palette.upsert` replaces a complete point by ID. Supply at most one of `fadeFrames`, `betweenMs` and `cycle`. Omit all three and `fadeVia` for an immediate change. A positive integer `fadeFrames` must finish inside the scene and at or before the next point. A `cycle` rotates the inclusive, zero-based range `first` through `last` in the target palette. Require `first < last` and a positive integer `intervalFrames`. Use `reverse: true` for backward rotation.
 - `palette.remove` takes `pointId`. Both point commands return the point UUID. To compare the original colors without removing points, add `palette` to the [disabled effects](#switch-score-effects).
 - A duplicate scene and frame returns 422 `STUDIO_PALETTE_FRAME_IN_USE`. An invalid palette reference, invalid index range, overlapping or overlong fade, or clearing a required base returns 422 `STUDIO_INVALID`.
+
+### Time a palette change between frames
+
+Check `capabilities.studioPaletteTransitions` and enable the **Palette** effect. After the [Day and Night example](#change-colors-on-score), update the first point by ID. Replace `baseVersion` with the latest version and use your saved IDs. This gives a 1.5-second change through black on frame 0.
+
+```json
+{
+  "baseVersion": 8,
+  "actions": [
+    {"type":"palette.upsert","point":{
+      "id":"45fcda2d-c21e-4efb-abe9-4460e005ce8f","sceneId":"142bcdd2-91d2-406a-99db-9862ef4a6cd4",
+      "frame":0,"castId":"81f30b82-9fb5-4148-9036-37577f361341","betweenMs":1500,"fadeVia":"black"
+    }}
+  ]
+}
+```
+
+1. Validate and apply the batch. Start a fresh run at frame 0 with enough time for the change. Read `state.score.paletteWait` for the palette `pointId`, `arrivalOrdinal`, `fromTick` and `untilTick`. In this example the deadline is 4,500 ticks after entry.
+2. The two shapes reach black after 2,250 ticks and Night after 4,500 ticks. Check `state.trace` for `paletteReady` with the same `pointId`. At 30 fps, with no other waits or holds, frame 1 starts 100 ticks later.
+3. Try `"fadeVia":"white"`, or omit `fadeVia` to interpolate directly. To spread the change over the Score, replace `"betweenMs":1500` with `"fadeFrames":5`. With a black or white midpoint, the intermediate color appears at frame 3.
+
+`betweenMs` accepts 1–3,600,000 whole milliseconds. A `fadeVia` value requires either `betweenMs` or at least two `fadeFrames`. A timed fade and the frame's cue waits run independently. Pause freezes both. Hold lets a timed fade finish. Leaving the frame cancels the transition and returning starts it again. [Palette timing and sampling](STUDIO_DEV_CONTRACT.md#cast-palettes)
 
 ### Combine two pictures on Score
 

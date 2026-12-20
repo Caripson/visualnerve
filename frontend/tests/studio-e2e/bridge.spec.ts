@@ -16754,6 +16754,15 @@ test('REST and MCP switch Score effects without deleting authored cues or script
       expect(await rest(commands, 'POST', bad, 422)).toEqual(failed);
     }
     expect(initial.capabilities.studioPalettes).toBe(true);
+    expect(initial.capabilities.studioPaletteTransitions).toBe(true);
+    const opening = {
+      id: randomUUID(),
+      sceneId,
+      frame: 0,
+      castId: night,
+      betweenMs: 1500,
+      fadeVia: 'white',
+    };
     const point = {
       id: randomUUID(),
       sceneId,
@@ -16765,9 +16774,26 @@ test('REST and MCP switch Score effects without deleting authored cues or script
       baseVersion: initial.baseVersion,
       actions: [
         { type: 'palette.set', castId: day },
+        { type: 'palette.upsert', point: opening },
         { type: 'palette.upsert', point },
       ],
     };
+    for (const invalid of [
+      { betweenMs: 0 },
+      { betweenMs: 1.2 },
+      { betweenMs: 3600001 },
+      { fadeFrames: 2 },
+      { fadeVia: 'red' },
+      { cycle: point.cycle },
+    ]) {
+      const bad = {
+        baseVersion: initial.baseVersion,
+        actions: [colors.actions[0], { type: 'palette.upsert', point: { ...opening, ...invalid } }],
+      };
+      expect(await mcp(commands, 'POST', bad, 422)).toEqual(
+        await rest(commands + '/validate', 'POST', bad, 422),
+      );
+    }
     const clash = {
       ...colors,
       actions: [
@@ -16783,22 +16809,66 @@ test('REST and MCP switch Score effects without deleting authored cues or script
     const colored = await rest<AuthoringResult>(commands, 'POST', colors);
     expect(colored.results).toEqual([
       { type: 'palette.set', id: graph.diagram.id },
+      { type: 'palette.upsert', id: opening.id },
       { type: 'palette.upsert', id: point.id },
     ]);
     expect((await mcp<StudioDocument>(studio)).project).toEqual({
       ...initial.project,
       paletteCastId: day,
-      palettePoints: [point],
+      palettePoints: [opening, point],
     });
+    const silent = await mcp<AuthoringResult>(
+      commands,
+      'POST',
+      batch(colored.baseVersion, ['frameCode']),
+    );
+    const running = await rest<Run>(
+      studio + '/runs',
+      'POST',
+      { baseVersion: silent.baseVersion, durationSeconds: 30 },
+      201,
+    );
+    const run = studio + '/runs/' + running.id,
+      controls = run + '/controls';
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.score.paletteWait)
+      .toMatchObject({
+        pointId: opening.id,
+        arrivalOrdinal: 1,
+        fromTick: 0,
+        untilTick: 4500,
+      });
+    await expect
+      .poll(async () => (await mcp<Run>(run)).state?.trace)
+      .toContainEqual(
+        expect.objectContaining({ kind: 'paletteReady', pointId: opening.id, tick: 4500 }),
+      );
+    const settled = (await rest<Run>(run)).state!.score;
+    expect(settled.paletteWait).toBeUndefined();
+    expect(settled.waits[0]?.signal).toBe('opening');
+    await mcp(controls, 'POST', { kind: 'pause' });
+    await rest(controls, 'POST', { kind: 'replay' });
+    await expect.poll(async () => (await mcp<Run>(run)).lastReplay?.inputCount).toBe(0);
+    await rest(controls, 'POST', { kind: 'stop' });
+    const restoredEffects = await rest<AuthoringResult>(
+      commands,
+      'POST',
+      batch(silent.baseVersion, []),
+    );
     await rest(
       commands,
       'POST',
-      { baseVersion: colored.baseVersion, actions: [{ type: 'palette.set' }] },
+      { baseVersion: restoredEffects.baseVersion, actions: [{ type: 'palette.set' }] },
       422,
     );
     const clear = await mcp<AuthoringResult>(commands, 'POST', {
-      baseVersion: colored.baseVersion,
-      actions: [{ type: 'palette.remove', pointId: point.id }, { type: 'palette.set' }],
+      baseVersion: restoredEffects.baseVersion,
+      actions: [
+        { type: 'palette.remove', pointId: opening.id },
+        { type: 'palette.remove', pointId: point.id },
+        { type: 'palette.set' },
+      ],
     });
     expect((await rest<StudioDocument>(studio)).project).toEqual(initial.project);
     const all = ['cues', 'frameCode', 'tempo', 'palette', 'transition', 'audio'];

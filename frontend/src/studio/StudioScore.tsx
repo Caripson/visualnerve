@@ -107,11 +107,13 @@ import { revealScorePlacement, revealScoreRange } from './score-scroll';
 import type { ScoreWindowDrag } from './score-window-drag';
 import type { ScoreWindowId } from './score-windows';
 import type { StudioPalettePoint } from './score-palettes';
+import { scorePaletteLabel } from './score-palette-labels';
 import {
   isStudioTempoFps,
   isStudioTempoRate,
   studioScoreFrameTicks,
   studioScoreTicksPerSecond,
+  studioScoreWaitDurationLimitMs,
   studioTempoFps,
   studioTempoMaxFps,
   studioTempoMinFps,
@@ -428,10 +430,10 @@ function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKin
       })),
     palette: (project.palettePoints ?? [])
       .filter((point) => point.sceneId === sceneId)
-      .map(({ id, frame, castId, fadeFrames, cycle }) => ({
-        id,
-        frame,
-        label: `Palette ${paletteNames.get(castId)} at frame ${frame}, ${fadeFrames ? 'fade' : cycle ? 'cycle' : 'switch'}`,
+      .map((point) => ({
+        id: point.id,
+        frame: point.frame,
+        label: `Palette ${paletteNames.get(point.castId)} at frame ${point.frame}, ${scorePaletteLabel(point, 'timeline')}`,
       })),
     transition: (project.transitionPoints ?? [])
       .filter((point) => point.sceneId === sceneId)
@@ -1593,6 +1595,13 @@ interface ScorePointEditorProps<Point> {
   onClose: (removed?: boolean, savedPointId?: string) => void;
 }
 
+function paletteDurationMs(value: string) {
+  const seconds = value.trim().replace(',', '.');
+  if (!/^(?:\d+|\d*\.\d{1,3})$/.test(seconds)) return;
+  const ms = Math.round(Number(seconds) * 1000);
+  if (ms >= 1 && ms <= studioScoreWaitDurationLimitMs) return ms;
+}
+
 function ScorePaletteEditor({
   selection,
   points = [],
@@ -1616,10 +1625,17 @@ function ScorePaletteEditor({
   const [castId, setCastId] = useState(
     original?.castId ?? palettes.find(({ id }) => id !== baseCastId)?.id ?? baseCastId,
   );
-  const [effect, setEffect] = useState(
-    original?.fadeFrames ? 'fade' : original?.cycle ? 'cycle' : 'switch',
-  );
+  const [effect, setEffect] = useState(() => {
+    if (original?.betweenMs) return 'between';
+    if (original?.fadeFrames) return 'fade';
+    return original?.cycle ? 'cycle' : 'switch';
+  });
   const [duration, setDuration] = useState(String(original?.fadeFrames ?? 1));
+  const [seconds, setSeconds] = useState(String((original?.betweenMs ?? 1000) / 1000));
+  const [fadeVia, setFadeVia] = useState(original?.fadeVia);
+  const fading = effect === 'fade' || effect === 'between';
+  const betweenMs = paletteDurationMs(seconds);
+  const errorId = useId();
   const lastIndex = colors(castId).length - 1;
   const [first, setFirst] = useState(String(original?.cycle?.first ?? 0));
   const [last, setLast] = useState(String(original?.cycle?.last ?? lastIndex));
@@ -1638,6 +1654,7 @@ function ScorePaletteEditor({
     }
   }
   const maxDuration = end - (parsed ?? 0);
+  const minDuration = fadeVia ? 2 : 1;
   const fadeFrames = Number(duration);
   const cycle = {
     first: Number(first),
@@ -1645,15 +1662,19 @@ function ScorePaletteEditor({
     intervalFrames: Number(interval),
     ...((reverse || original?.cycle?.reverse === false) && { reverse }),
   };
+  if (!error && effect === 'between' && betweenMs === undefined)
+    error = `Enter 0.001–${studioScoreWaitDurationLimitMs / 1000} seconds with up to three decimal places.`;
   if (
     !error &&
     effect === 'fade' &&
-    (!Number.isSafeInteger(fadeFrames) || fadeFrames < 1 || fadeFrames > maxDuration)
+    (!Number.isSafeInteger(fadeFrames) || fadeFrames < minDuration || fadeFrames > maxDuration)
   )
     error =
-      maxDuration > 0
-        ? `Choose 1–${maxDuration} frames to finish the fade by frame ${end}.`
-        : 'Choose an earlier start frame for the fade.';
+      maxDuration < minDuration
+        ? 'Choose an earlier start frame for the fade.'
+        : fadeVia && fadeFrames < minDuration
+          ? `Use at least two frames to fade through ${fadeVia}.`
+          : `Choose ${minDuration}–${maxDuration} frames to finish the fade by frame ${end}.`;
   if (
     !error &&
     effect === 'cycle' &&
@@ -1676,6 +1697,8 @@ function ScorePaletteEditor({
           sceneId,
           castId,
           ...(effect === 'fade' && { fadeFrames }),
+          ...(effect === 'between' && { betweenMs }),
+          ...(fading && fadeVia && { fadeVia }),
           ...(effect === 'cycle' && { cycle }),
         };
   const palettePicker = (name: string, value: string, choose: (next: string) => void) => (
@@ -1739,6 +1762,7 @@ function ScorePaletteEditor({
             <select value={effect} onChange={(event) => setEffect(event.currentTarget.value)}>
               <option value="switch">Switch</option>
               <option value="fade">Fade</option>
+              <option value="between">Between frames</option>
               <option value="cycle">Cycle</option>
             </select>
           </label>
@@ -1749,16 +1773,46 @@ function ScorePaletteEditor({
             setLast(String(colors(id).length - 1));
           })}
           {effect === 'fade' && (
-            <label className="studio-score-point-wide">
+            <label>
               Fade duration (frames)
               <input
                 type="number"
-                min={1}
+                min={minDuration}
                 max={maxDuration}
                 value={duration}
                 required
                 onChange={(event) => setDuration(event.currentTarget.value)}
               />
+            </label>
+          )}
+          {effect === 'between' && (
+            <label>
+              Duration (seconds)
+              <input
+                inputMode="decimal"
+                autoComplete="off"
+                value={seconds}
+                required
+                aria-invalid={betweenMs === undefined || undefined}
+                aria-describedby={betweenMs === undefined ? errorId : undefined}
+                onChange={(event) => setSeconds(event.currentTarget.value)}
+              />
+            </label>
+          )}
+          {fading && (
+            <label>
+              Fade through
+              <select
+                value={fadeVia ?? 'direct'}
+                onChange={(event) => {
+                  const { value } = event.currentTarget;
+                  setFadeVia(value === 'black' || value === 'white' ? value : undefined);
+                }}
+              >
+                <option value="direct">Direct</option>
+                <option value="black">Black</option>
+                <option value="white">White</option>
+              </select>
             </label>
           )}
           {effect === 'cycle' && (
@@ -1806,11 +1860,12 @@ function ScorePaletteEditor({
             </>
           )}
           <span className="studio-score-source-hint">
-            The movie palette matches original colors in every scene. The selected palette replaces
-            matching colors by index, starting at 0.
+            {effect === 'between'
+              ? 'Score stays on this frame while the palette changes. Scrubbing shows the final colors.'
+              : 'The movie palette matches original colors in every scene. The selected palette replaces matching colors by index, starting at 0.'}
           </span>
           {error && (
-            <span className="studio-score-error" role="status">
+            <span id={errorId} className="studio-score-error" role="status">
               {error}
             </span>
           )}
