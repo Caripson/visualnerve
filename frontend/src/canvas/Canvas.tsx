@@ -950,6 +950,7 @@ export function Canvas({
       const s = useEditor.getState();
       if (!s.graph || getSpatialView(s.graph).mode === '3d') return;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'r') {
+        if (target?.closest('.studio-stage, .studio-dock-stage')) return;
         if (!editingToolsAvailable || document.querySelector('[role="dialog"][aria-modal="true"]'))
           return;
         e.preventDefault();

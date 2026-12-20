@@ -1,5 +1,6 @@
 import { useStore } from '@xyflow/react';
 import { RotateCcw, X } from 'lucide-react';
+import { canvasRulerSize } from '../canvas/CanvasRulers';
 import {
   useId,
   useLayoutEffect,
@@ -10,6 +11,8 @@ import {
 } from 'react';
 import type { StudioStageTool } from './StudioStageTools';
 import type { StudioStageBounds } from './StudioStageViewport';
+import { StageBoundsReadout } from './StageBoundsReadout';
+import { snapStageAxis, stageAxisSnapCandidate, type StagePrecision } from './stage-precision';
 import './shape-drawing.css';
 
 interface ShapeBounds {
@@ -20,6 +23,7 @@ interface ShapeBounds {
 }
 
 interface StudioShapeDrawingProps {
+  precision?: StagePrecision;
   shape: StudioStageTool;
   keyboardBounds?: StudioStageBounds;
   submission?: {
@@ -41,7 +45,9 @@ interface Point {
 interface ShapeDrag {
   pointerId: number;
   start: Point;
+  end: Point;
   moved: boolean;
+  toggleGrid?: boolean;
 }
 
 const minExtent = 8;
@@ -126,6 +132,7 @@ function changeWithArrows(
 }
 
 export function StudioShapeDrawing({
+  precision,
   shape,
   keyboardBounds,
   submission,
@@ -134,7 +141,11 @@ export function StudioShapeDrawing({
   onCancel,
 }: StudioShapeDrawingProps) {
   const help = useId();
-  const [offsetX, offsetY, zoom] = useStore((state) => state.transform);
+  const [panX, panY, zoom] = useStore((state) => state.transform);
+  // Pointer and keyboard bounds both start inside the two ruler strips.
+  const inset = precision?.rulers ? canvasRulerSize : 0;
+  const offsetX = panX - inset;
+  const offsetY = panY - inset;
   const surface = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const drag = useRef<ShapeDrag>(undefined);
@@ -187,33 +198,97 @@ export function StudioShapeDrawing({
     heightPx: (bottom - top) / zoom,
   });
 
-  const commit = (bounds: ShapeBounds, input: 'keyboard' | 'pointer') => {
+  function position(bounds: StudioStageBounds, settings?: StagePrecision) {
+    const { xPx, yPx, widthPx, heightPx } = bounds;
+    // Rounding a snapped extent to a whole pixel can move its opposite edge
+    // off a fractional guide. Retain the readout precision on aligned drags.
+    const aligned =
+      settings &&
+      (Math.abs(stageAxisSnapCandidate(settings, 'x', [xPx, xPx + widthPx], zoom) ?? Infinity) <
+        1e-7 ||
+        Math.abs(stageAxisSnapCandidate(settings, 'y', [yPx, yPx + heightPx], zoom) ?? Infinity) <
+          1e-7);
+    const round = aligned ? (value: number) => Number(value.toFixed(2)) : Math.round;
+    const w = Math.max(1, round(widthPx));
+    return {
+      xPx: round(xPx),
+      yPx: round(yPx),
+      widthPx: w,
+      heightPx: shape === 'circle' ? w : Math.max(1, round(heightPx)),
+    };
+  }
+  const commit = (
+    bounds: ShapeBounds,
+    input: 'keyboard' | 'pointer',
+    settings?: StagePrecision,
+  ) => {
     if (bounds.right - bounds.left < minExtent || bounds.bottom - bounds.top < minExtent) return;
-    onDraw(worldBounds(bounds), input);
+    onDraw(position(worldBounds(bounds), settings), input);
   };
+
+  // Keep the actual press for the click threshold. Snap both ends from the
+  // same raw gesture so Alt can release a guide without shifting the mouse.
+  function dragPrecision(bypass: boolean) {
+    if (!precision || bypass) return;
+    return drag.current?.toggleGrid ? { ...precision, snapGrid: !precision.snapGrid } : precision;
+  }
+  function snap(point: Point, box: DOMRect, bypass: boolean) {
+    const settings = dragPrecision(bypass);
+    if (!settings) return point;
+    const dx = snapStageAxis(settings, 'x', [(point.x - offsetX) / zoom], zoom);
+    const dy = snapStageAxis(settings, 'y', [(point.y - offsetY) / zoom], zoom);
+    return {
+      x: clamp(point.x + dx * zoom, 0, box.width),
+      y: clamp(point.y + dy * zoom, 0, box.height),
+    };
+  }
+  function pointerBounds(start: Point, end: Point, box: DOMRect, bypass: boolean) {
+    return drawBounds(shape, snap(start, box, bypass), snap(end, box, bypass), box);
+  }
+
+  function modifier(event: KeyboardEvent<HTMLDivElement>) {
+    const active = drag.current;
+    if (!active || !precision) return;
+    const down = event.type === 'keydown';
+    if (event.key !== 'Alt') {
+      if (!precision.grid || (event.code !== 'KeyG' && event.key.toLowerCase() !== 'g')) return;
+      if (down && (event.metaKey || event.ctrlKey || event.nativeEvent.isComposing)) return;
+      event.stopPropagation();
+      event.preventDefault();
+      active.toggleGrid = down;
+    }
+    const box = event.currentTarget.getBoundingClientRect();
+    const bypass = event.key === 'Alt' ? down : event.altKey;
+    setPointerOutline(pointerBounds(active.start, active.end, box, bypass));
+  }
 
   const move = (event: PointerEvent<HTMLDivElement>) => {
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
     const box = event.currentTarget.getBoundingClientRect();
     const end = localPoint(event, box);
+    active.end = end;
     active.moved ||= Math.hypot(end.x - active.start.x, end.y - active.start.y) >= clickTolerance;
-    setPointerOutline(drawBounds(shape, active.start, end, box));
+    setPointerOutline(pointerBounds(active.start, end, box, event.altKey));
   };
 
   const finish = (event: PointerEvent<HTMLDivElement>, apply: boolean) => {
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    drag.current = undefined;
     setPointerOutline(undefined);
-    if (!apply) return;
+    if (!apply) {
+      drag.current = undefined;
+      return;
+    }
     const box = event.currentTarget.getBoundingClientRect();
     const end = localPoint(event, box);
     const result =
       !active.moved && Math.hypot(end.x - active.start.x, end.y - active.start.y) < clickTolerance
-        ? initialBounds(shape, box, active.start)
-        : drawBounds(shape, active.start, end, box);
-    commit(result, 'pointer');
+        ? initialBounds(shape, box, snap(active.start, box, event.altKey))
+        : pointerBounds(active.start, end, box, event.altKey);
+    const settings = dragPrecision(event.altKey);
+    drag.current = undefined;
+    commit(result, 'pointer', settings);
   };
 
   const key = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -231,7 +306,7 @@ export function StudioShapeDrawing({
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
-      if (keyboardBounds) onDraw(keyboardBounds, 'keyboard');
+      if (keyboardBounds) onDraw(position(keyboardBounds), 'keyboard');
       else commit(current, 'keyboard');
       return;
     }
@@ -246,6 +321,7 @@ export function StudioShapeDrawing({
   return (
     <div
       className="studio-shape-drawing"
+      style={{ top: inset, left: inset }}
       data-draw-tool={shape}
       ref={overlay}
       onKeyDown={(event) => {
@@ -263,6 +339,8 @@ export function StudioShapeDrawing({
         aria-label={`${isContentPlacement ? 'Place' : 'Draw'} ${shape} on Stage`}
         aria-describedby={help}
         aria-busy={submission?.saving || undefined}
+        onKeyDownCapture={modifier}
+        onKeyUpCapture={modifier}
         onKeyDown={key}
         onPointerDown={(event) => {
           if (submission || event.button !== 0 || event.isPrimary === false || drag.current) return;
@@ -270,7 +348,7 @@ export function StudioShapeDrawing({
           event.stopPropagation();
           const box = event.currentTarget.getBoundingClientRect();
           const start = localPoint(event, box);
-          drag.current = { pointerId: event.pointerId, start, moved: false };
+          drag.current = { pointerId: event.pointerId, start, end: start, moved: false };
           event.currentTarget.focus({ preventScroll: true });
           try {
             event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -278,7 +356,7 @@ export function StudioShapeDrawing({
             drag.current = undefined;
             return;
           }
-          setPointerOutline(drawBounds(shape, start, start, box));
+          setPointerOutline(pointerBounds(start, start, box, event.altKey));
         }}
         onPointerMove={move}
         onPointerUp={(event) => finish(event, true)}
@@ -299,6 +377,17 @@ export function StudioShapeDrawing({
           />
         )}
       </div>
+      {precision && outline && !submission && (
+        <StageBoundsReadout
+          rulers={false}
+          bounds={{
+            left: (outline.left - offsetX) / zoom,
+            top: (outline.top - offsetY) / zoom,
+            right: (outline.right - offsetX) / zoom,
+            bottom: (outline.bottom - offsetY) / zoom,
+          }}
+        />
+      )}
       <div className="studio-shape-drawing-controls" data-submitting={!!submission || undefined}>
         <p id={help}>
           {submission

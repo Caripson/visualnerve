@@ -131,6 +131,20 @@ Try **Signal yard** at frame 114. Select **East signal**. Click **Flip horizonta
 - Corners follow the sprite through all its spans. Each placement of the Cast artwork keeps its own settings. The click target and Matte follow the picture. The pivot stays in the original box and the physics collider keeps its shape. To edit corners, select one visible sprite at a time without a rotation or scale binding.
 - A downloaded SVG embeds layers that need perspective as PNG images at Stage resolution. Other vectors keep their paths.
 
+### Stage guides and grid
+
+Stop playback and choose **Build**. Drag down from the top Stage ruler for a horizontal guide, or right from the left ruler for a vertical one. Drag a free section of the line to reposition it. Drag it back to its ruler to remove it. To measure from another point, drag the corner where the rulers meet. Double-click the corner to restore zero.
+
+- **Line up sprites.** In the Stage title bar, open the ruler icon, **Stage guides and grid**. Turn on **Snap to guides**. Move a sprite near a line to align its edge or registration point. Drag a resize handle to fit the artwork to a guide. When drawing a rectangle, start near one guide intersection and finish near another.
+- **Space objects evenly.** Choose **Show grid**, set the cell width and height in Stage pixels, then choose **Snap to grid**. Pick lines or dots. A nearby guide takes priority. Hide a guide set or grid to stop snapping to it. **Lock guides** keeps the lines fixed while you work.
+- **Make a temporary exception.** Hold **Alt** or **Option** to drag freely. While drawing, moving or resizing a sprite with the grid visible, hold **G** to reverse grid snapping until you release the key. **Escape** cancels a drag. A finished sprite move or resize takes one Undo.
+- **Check the numbers.** The drag readout shows the visible bounds in Stage pixels. X and Y use the original Stage coordinates, even if you moved the ruler zero. You can move a sprite outside the presentation frame and use **Fit Stage** to find it again.
+- **Use the keyboard.** With Stage focused, **Ctrl+R** or **Cmd+R** toggles its rulers independently of Charts. Focus a ruler and press **Enter** to add a centered guide. Focus a guide and use the arrow keys to move it one pixel, **Shift** with an arrow for ten, or **Delete** to remove it.
+
+Studio remembers the guides and grid for this diagram in your local workspace. They stay aligned as you zoom and reopen it. Preview, Player, shared project files and exported artwork leave these aids out.
+
+**Resize the presentation frame.** Open **Stage settings → Presentation frame**. By default you can change width and height independently. Choose **Lock frame aspect ratio** to keep the current proportions as you edit either dimension. Studio rounds the other dimension to a whole pixel. For example, changing a linked 1280 × 720 frame to 960 pixels wide gives a 960 × 540 frame. Saving changes the frame only. Sprites, keyframes, guides and physics stay at their original coordinates.
+
 ### Leave a trail as a sprite moves
 
 Select the sprite and turn on **Inspector → Sprite appearance → Trails**. Choose **Preview Stage → Play** to see it leave its previous poses behind. For a pen you can drag, select the span in Score and turn on **Moveable** too. Try both in [Light trails](#light-trails).

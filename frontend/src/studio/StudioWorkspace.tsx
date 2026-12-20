@@ -44,6 +44,7 @@ import {
   type RefObject,
 } from 'react';
 import { Canvas } from '../canvas/Canvas';
+import { canvasRulerSize } from '../canvas/CanvasRulers';
 import { collaborationPermissions } from '../collaboration/access';
 import { Field } from '../components/Field';
 import { Modal } from '../components/Modal';
@@ -164,6 +165,10 @@ import {
   type StageActivationInput,
   type StudioStagePositionRecording,
 } from './StudioStageSprites';
+import { StudioStageGrid } from './StudioStageGrid';
+import { StudioStageRulers } from './StudioStageRulers';
+import { StudioStagePrecisionMenu } from './StudioStagePrecisionMenu';
+import { useStagePrecision, useStageRulerShortcut } from './use-stage-precision';
 import { StudioStageFramePanel } from './StudioStageFramePanel';
 import { StudioStageTools, type StudioStageTool } from './StudioStageTools';
 import {
@@ -3330,21 +3335,13 @@ function StudioWorkspaceView({
 
   function drawStageMember(
     shape: StudioStageTool,
-    bounds: StudioStageBounds,
+    position: StudioStageBounds,
     input: 'keyboard' | 'pointer',
   ) {
     if (stageMemberWrite.current || activeStageShapeDraft) return;
     const target =
       (input === 'keyboard' ? activeStageOutline?.target : undefined) ?? stageScoreTarget();
     setStageKeyboardOutline(undefined);
-    const widthPx = Math.max(1, Math.round(bounds.widthPx));
-    const heightPx = shape === 'circle' ? widthPx : Math.max(1, Math.round(bounds.heightPx));
-    const position = {
-      xPx: Math.round(bounds.xPx),
-      yPx: Math.round(bounds.yPx),
-      widthPx,
-      heightPx,
-    };
     if (shape === 'text' || shape === 'button') {
       const content: StageMemberContent =
         shape === 'text' ? { kind: 'text', text: '' } : { kind: 'button', text: 'Continue' };
@@ -4725,6 +4722,9 @@ function StudioWorkspaceView({
       )}
     </div>
   );
+  const precisionSettings = useStagePrecision(diagramId, documentSession, layout.stageOpen);
+  const stagePrecision = canAuthorStage && !recording ? precisionSettings.precision : undefined;
+  useStageRulerShortcut(stageCanvas, stagePrecision, precisionSettings.change);
   const showStageTools = canEditStage && !recording && layout.stageToolsVisible !== false;
   const stageInput =
     editable && !resetting && !previewPosition && !recording && !run?.error ? live : undefined;
@@ -4811,6 +4811,7 @@ function StudioWorkspaceView({
         <ReactFlowProvider>
           <StudioStageViewport
             coordinates={coordinates}
+            rulerInset={stagePrecision?.rulers ? canvasRulerSize : 0}
             pointers={stagePointers}
             sprites={livePlacements ? stageProject?.sprites : project?.sprites}
             cast={livePlacements ? stageProject?.cast : project?.cast}
@@ -4839,8 +4840,18 @@ function StudioWorkspaceView({
               }
             }
           >
+            {stagePrecision?.grid && <StudioStageGrid precision={stagePrecision} />}
+            {stagePrecision && (
+              <StudioStageRulers
+                key={documentSession}
+                precision={stagePrecision}
+                drawing={!!stageTool || distorting}
+                change={precisionSettings.change}
+              />
+            )}
             {stageProject && (
               <StudioStageSprites
+                precision={stagePrecision}
                 graph={graph}
                 chartTitles={capturedChart?.nodeTitles}
                 project={stageProject}
@@ -4944,6 +4955,7 @@ function StudioWorkspaceView({
           </StudioStageViewport>
           {stageTool && !recording && (
             <StudioShapeDrawing
+              precision={stagePrecision}
               shape={stageTool}
               keyboardBounds={activeStageOutline?.bounds}
               submission={
@@ -7480,6 +7492,9 @@ function StudioWorkspaceView({
         audienceSurface={audienceSurface}
         stageActions={
           <>
+            {canAuthorStage && !recording && layout.stageOpen && (
+              <StudioStagePrecisionMenu key={documentSession} {...precisionSettings} />
+            )}
             {stageKeyframeRequest &&
               project &&
               selected &&

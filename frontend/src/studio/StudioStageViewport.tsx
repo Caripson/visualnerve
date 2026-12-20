@@ -36,7 +36,7 @@ export type StudioStageCoordinates = (point: { x: number; y: number }) => {
   y: number;
 };
 
-type StageSize = { width: number; height: number };
+type StageSize = { width: number; height: number; inset?: number };
 export type StudioStageBounds = Pick<
   SpriteInstance['transform'],
   'xPx' | 'yPx' | 'widthPx' | 'heightPx'
@@ -117,16 +117,17 @@ function fittedStageViewport(
   cast?: readonly CastMember[],
 ): Viewport {
   const bounds = editingBounds(sprites, frame, collider, cast);
-  return bounds
-    ? getViewportForBounds(
-        bounds,
-        size.width,
-        size.height,
-        collider ? colliderStageMinZoom : frame ? framedStageMinZoom : stageMinZoom,
-        1,
-        0.12,
-      )
-    : { x: 0, y: 0, zoom: 1 };
+  const inset = size.inset ?? 0;
+  if (!bounds) return { x: inset, y: inset, zoom: 1 };
+  const fit = getViewportForBounds(
+    bounds,
+    Math.max(1, size.width - inset),
+    Math.max(1, size.height - inset),
+    collider ? colliderStageMinZoom : frame ? framedStageMinZoom : stageMinZoom,
+    1,
+    0.12,
+  );
+  return { ...fit, x: fit.x + inset, y: fit.y + inset };
 }
 
 function containedStageViewport(frame: StageSize, size: StageSize): Viewport {
@@ -140,29 +141,31 @@ function containedStageViewport(frame: StageSize, size: StageSize): Viewport {
 
 function containStageBounds(
   current: Viewport,
-  { width, height }: StageSize,
+  { width, height, inset = 0 }: StageSize,
   { xPx, yPx, widthPx, heightPx }: StudioStageBounds,
 ): Viewport {
   const left = current.x + xPx * current.zoom;
   const top = current.y + yPx * current.zoom;
   if (
-    left >= 0 &&
-    top >= 0 &&
+    left >= inset &&
+    top >= inset &&
     left + widthPx * current.zoom <= width &&
     top + heightPx * current.zoom <= height
   )
     return current;
 
-  const zoom = Math.min(current.zoom, width / widthPx, height / heightPx);
-  const paddingX = Math.max(0, Math.min(8, (width - widthPx * zoom) / 2));
-  const paddingY = Math.max(0, Math.min(8, (height - heightPx * zoom) / 2));
+  const usableWidth = Math.max(1, width - inset);
+  const usableHeight = Math.max(1, height - inset);
+  const zoom = Math.min(current.zoom, usableWidth / widthPx, usableHeight / heightPx);
+  const paddingX = Math.max(0, Math.min(8, (usableWidth - widthPx * zoom) / 2));
+  const paddingY = Math.max(0, Math.min(8, (usableHeight - heightPx * zoom) / 2));
   return {
     x: Math.min(
-      Math.max(current.x, paddingX - xPx * zoom),
+      Math.max(current.x, inset + paddingX - xPx * zoom),
       width - paddingX - (xPx + widthPx) * zoom,
     ),
     y: Math.min(
-      Math.max(current.y, paddingY - yPx * zoom),
+      Math.max(current.y, inset + paddingY - yPx * zoom),
       height - paddingY - (yPx + heightPx) * zoom,
     ),
     zoom,
@@ -185,6 +188,7 @@ function StageFrameSurface({ background }: Pick<StudioStageFrame, 'background'>)
 
 export function StudioStageViewport({
   coordinates,
+  rulerInset = 0,
   pointers,
   sprites = emptySprites,
   cast,
@@ -199,6 +203,7 @@ export function StudioStageViewport({
   children,
 }: {
   coordinates: Ref<StudioStageCoordinates>;
+  rulerInset?: number;
   pointers?: StagePointerRoute;
   sprites?: readonly SpriteInstance[];
   cast?: readonly CastMember[];
@@ -242,7 +247,7 @@ export function StudioStageViewport({
   useLayoutEffect(() => {
     if (!width || !height || !flow.viewportInitialized) return;
     const state = camera.current;
-    const nextSize = { width, height };
+    const nextSize = { width, height, inset: rulerInset };
     const targets = fitTargets.current;
     const frameSize =
       frameWidth && frameHeight ? { width: frameWidth, height: frameHeight } : undefined;
@@ -282,7 +287,7 @@ export function StudioStageViewport({
     const previousSize = state.size;
     const resized = previousSize?.width !== width || previousSize.height !== height;
     const frameChanged = state.frame?.width !== frameWidth || state.frame?.height !== frameHeight;
-    const refit = state.automatic && frameChanged;
+    const refit = state.automatic && (frameChanged || previousSize?.inset !== rulerInset);
     state.frame = frameSize;
     if (!resized && !restored && !refit) return;
 
@@ -300,7 +305,18 @@ export function StudioStageViewport({
 
     state.size = nextSize;
     void flow.setViewport(viewport);
-  }, [audience, draftBounds, drawing, fixedCamera, flow, frameHeight, frameWidth, height, width]);
+  }, [
+    audience,
+    draftBounds,
+    drawing,
+    fixedCamera,
+    flow,
+    frameHeight,
+    frameWidth,
+    height,
+    width,
+    rulerInset,
+  ]);
 
   useLayoutEffect(() => {
     if (!focusSprite || focusSprite === focused.current) return;
@@ -325,7 +341,7 @@ export function StudioStageViewport({
       const current = flow.getViewport();
       const next = containStageBounds(
         current,
-        { width, height },
+        { width, height, inset: rulerInset },
         {
           xPx: (left - origin.left) / zoom,
           yPx: (top - origin.top) / zoom,
@@ -342,11 +358,11 @@ export function StudioStageViewport({
         ?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [authoring, fixedCamera, flow, focusSprite, height, width]);
+  }, [authoring, fixedCamera, flow, focusSprite, height, width, rulerInset]);
 
   const fit = () => {
     if (!width || !height || !flow.viewportInitialized) return;
-    const size = { width, height };
+    const size = { width, height, inset: rulerInset };
     const frameSize = frame && { width: frame.widthPx, height: frame.heightPx };
     camera.current.automatic = true;
     camera.current.size = size;

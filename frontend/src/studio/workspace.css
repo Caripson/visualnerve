@@ -344,6 +344,18 @@
   font-size: 0.85rem;
 }
 
+.studio-stage-frame-size {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 6px;
+}
+
+.studio-stage-frame-panel .field {
+  min-width: 0;
+  margin: 0;
+}
+
 .studio-stage-frame-actions,
 .studio-stage-playback {
   display: flex;

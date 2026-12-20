@@ -10,6 +10,7 @@ import type {
 } from '../src/studio/physics-definition';
 import { StudioPhysicsInspector } from '../src/studio/StudioPhysicsInspector';
 import { StudioShapeDrawing } from '../src/studio/StudioShapeDrawing';
+import { stagePrecisionDefaults } from '../src/studio/stage-precision';
 import type { StudioStageBounds } from '../src/studio/StudioStageViewport';
 
 function drawingBounds(element: HTMLElement) {
@@ -52,6 +53,43 @@ it('draws a circle through a square pointer preview and commits Stage bounds onc
     'pointer',
   );
   expect(container.querySelector('.studio-shape-outline')).toBeNull();
+});
+
+it('preserves both fractional guides on a reverse draw and previews a stationary Alt override', () => {
+  const onDraw = vi.fn();
+  render(
+    <StudioShapeDrawing
+      precision={{
+        ...stagePrecisionDefaults,
+        rulers: false,
+        guides: [
+          { id: 'start', axis: 'vertical', position: 100.4 },
+          { id: 'end', axis: 'vertical', position: 20.7 },
+        ],
+      }}
+      shape="rectangle"
+      onKeyboardBounds={vi.fn()}
+      onDraw={onDraw}
+      onCancel={vi.fn()}
+    />,
+    { wrapper: ReactFlowProvider },
+  );
+  const surface = screen.getByRole('group', { name: 'Draw rectangle on Stage' });
+  drawingBounds(surface);
+  const end = { pointerId: 6, isPrimary: true, clientX: 123, clientY: 72 };
+  fireEvent.pointerDown(surface, { ...end, button: 0, clientX: 198, clientY: 150 });
+  fireEvent.pointerMove(surface, end);
+  const bounds = screen.getByLabelText('Sprite bounds');
+  expect(bounds).toHaveTextContent('X 20.7 Y 22 W 79.7 H 78 px');
+  fireEvent.keyDown(surface, { key: 'Alt', altKey: true });
+  expect(bounds).toHaveTextContent('X 23 Y 22 W 75 H 78 px');
+  fireEvent.keyUp(surface, { key: 'Alt' });
+  expect(bounds).toHaveTextContent('X 20.7 Y 22 W 79.7 H 78 px');
+  fireEvent.pointerUp(surface, end);
+  expect(onDraw).toHaveBeenCalledExactlyOnceWith(
+    { xPx: 20.7, yPx: 22, widthPx: 79.7, heightPx: 78 },
+    'pointer',
+  );
 });
 
 it('bounds a rectangle to Stage, discards short or canceled drags and places a click', () => {

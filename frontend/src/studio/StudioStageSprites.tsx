@@ -6,6 +6,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -72,11 +73,15 @@ import {
   spriteRegistration,
 } from './sprite-registration';
 import type { StageSpriteGeometryChange } from './stage-sprite-geometry';
+import type { StagePrecision } from './stage-precision';
+import { StageBoundsReadout } from './StageBoundsReadout';
+import { spriteQuadBounds } from './sprite-quad';
 import {
-  resizeStageSpriteTransform,
-  stageSpriteResizeAmount,
-  type StageSpriteResizeHandle,
-} from './stage-sprite-resize';
+  stageSpriteAnchors,
+  snapStageSpriteMove,
+  stageSpriteDragResize,
+} from './stage-sprite-precision';
+import { stageSpriteResizeAmount, type StageSpriteResizeHandle } from './stage-sprite-resize';
 import {
   stageButtonFontWeight,
   stageSpriteHighlightStrokePx,
@@ -120,6 +125,8 @@ export interface StudioStagePositionRecording {
   frame: number;
 }
 
+type DragPoint = Pick<PointerEvent<HTMLButtonElement>, 'clientX' | 'clientY' | 'altKey'>;
+
 interface Drag {
   diagramId: string;
   spriteId: string;
@@ -130,6 +137,9 @@ interface Drag {
   startFlow: { x: number; y: number };
   origin: StagePosition;
   moving: boolean;
+  anchors?: ReturnType<typeof stageSpriteAnchors>;
+  toggleGrid?: boolean;
+  lastPoint?: DragPoint;
   bodyId?: string;
   positionKey?: string;
   spanId?: string;
@@ -542,6 +552,7 @@ export function StudioStageSprites({
   distort = false,
   allowResize = false,
   resizeKeepsSquare = false,
+  precision,
   editorPosition,
   positionRecording,
   recordPosition,
@@ -591,6 +602,7 @@ export function StudioStageSprites({
   distort?: boolean;
   allowResize?: boolean;
   resizeKeepsSquare?: boolean;
+  precision?: StagePrecision;
   editorPosition?: StudioScorePosition;
   positionRecording?: StudioStagePositionRecording;
   recordPosition?: (target: StudioKeyframeTarget, input: StudioKeyframeInput) => void;
@@ -790,6 +802,41 @@ export function StudioStageSprites({
     };
   }, [stop]);
 
+  // Recompute from the last raw screen coordinates when a modifier changes
+  // what a stationary pointer would commit.
+  const modifier = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    const active = drag.current;
+    if (!active || active.bodyId || !precision) return;
+    const down = event.type === 'keydown';
+    const point = active.lastPoint;
+    if (event.key === 'Alt') {
+      if (!point || point.altKey === down) return;
+      previewPoint(active, { ...point, altKey: down });
+    } else if (precision.grid && (event.code === 'KeyG' || event.key.toLowerCase() === 'g')) {
+      if (down && (event.ctrlKey || event.metaKey || event.isComposing)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!!active.toggleGrid === down) return;
+      active.toggleGrid = down;
+      if (point && !point.altKey) previewPoint(active, point);
+    }
+  });
+
+  useEffect(() => {
+    if (!interactive || !precision) return;
+    window.addEventListener('keydown', modifier, true);
+    window.addEventListener('keyup', modifier, true);
+    return () => {
+      window.removeEventListener('keydown', modifier, true);
+      window.removeEventListener('keyup', modifier, true);
+    };
+  }, [interactive, precision]);
+
+  function dragPrecision(active: Drag, event: DragPoint) {
+    if (!precision || active.bodyId || event.altKey) return;
+    return active.toggleGrid ? { ...precision, snapGrid: !precision.snapGrid } : precision;
+  }
+
   function toFlow(x: number, y: number) {
     return flow.screenToFlowPosition({ x, y }, { snapToGrid: false });
   }
@@ -797,9 +844,9 @@ export function StudioStageSprites({
   function start(
     event: PointerEvent<HTMLButtonElement>,
     sprite: SpriteInstance,
-    bodyId?: string,
-    sizing?: StageSpriteResizeHandle,
+    options: { bodyId?: string; sizing?: StageSpriteResizeHandle; anchors?: Drag['anchors'] },
   ) {
+    const { bodyId, sizing, anchors } = options;
     if (
       event.button !== 0 ||
       (event.ctrlKey && openScript) ||
@@ -840,6 +887,7 @@ export function StudioStageSprites({
       startFlow: toFlow(startScreen.x, startScreen.y),
       origin: { xPx, yPx },
       moving: false,
+      anchors,
       bodyId,
       positionKey: bodyId ? physicsScope : movementKey,
       spanId: pose?.spanId,
@@ -850,7 +898,7 @@ export function StudioStageSprites({
     };
   }
 
-  function dragDelta(active: Drag, event: PointerEvent<HTMLButtonElement>) {
+  function dragDelta(active: Drag, event: DragPoint) {
     if (!active.moving) {
       const { x, y } = active.startScreen;
       if (Math.hypot(event.clientX - x, event.clientY - y) < dragThresholdPx) return;
@@ -860,27 +908,32 @@ export function StudioStageSprites({
     return { x: pointer.x - active.startFlow.x, y: pointer.y - active.startFlow.y };
   }
 
-  function dragPosition(active: Drag, event: PointerEvent<HTMLButtonElement>) {
+  function dragPosition(active: Drag, event: DragPoint) {
     const delta = dragDelta(active, event);
     if (!delta) return;
-    const xPx = active.origin.xPx + delta.x;
-    const yPx = active.origin.yPx + delta.y;
+    const settings = dragPrecision(active, event);
+    const offset =
+      settings && active.anchors
+        ? snapStageSpriteMove(active.anchors, delta, settings, flow.getZoom())
+        : delta;
+    const xPx = active.origin.xPx + offset.x;
+    const yPx = active.origin.yPx + offset.y;
     return Number.isFinite(xPx) && Number.isFinite(yPx) ? { xPx, yPx } : undefined;
   }
 
-  function dragSize(active: Drag, event: PointerEvent<HTMLButtonElement>) {
+  function dragSize(active: Drag, event: DragPoint) {
     const delta = dragDelta(active, event);
     const sizing = active.sizing;
     if (!delta || !sizing) return;
     const amount = stageSpriteResizeAmount(sizing.edge, delta, sizing);
-    const size = resizeStageSpriteTransform(
+    const settings = dragPrecision(active, event);
+    return stageSpriteDragResize(
       sizing.transform,
-      sizing.edge,
-      amount,
       sizing,
-      sizing.keepSquare,
+      amount,
+      settings,
+      settings && flow.getZoom(),
     );
-    if (size) return { amount, size };
   }
 
   function activePointer(event: PointerEvent<HTMLButtonElement>) {
@@ -898,13 +951,19 @@ export function StudioStageSprites({
       stop();
       return;
     }
+    const { clientX, clientY, altKey } = event;
+    previewPoint(active, { clientX, clientY, altKey });
+  }
+
+  function previewPoint(active: Drag, point: DragPoint) {
+    active.lastPoint = point;
     if (active.sizing) {
-      const resized = dragSize(active, event);
+      const resized = dragSize(active, point);
       if (resized)
         setPreview({ spriteId: active.spriteId, position: resized.size, size: resized.size });
       return;
     }
-    const position = dragPosition(active, event);
+    const position = dragPosition(active, point);
     if (position && !active.bodyId) setPreview({ spriteId: active.spriteId, position });
   }
 
@@ -1163,6 +1222,7 @@ export function StudioStageSprites({
   }
   const highlightedNames: string[] = [];
   const actionFocus: { label?: string; outline?: ReactNode } = {};
+  let readout: ReactNode;
   const artwork = (
     <ViewportPortal>
       <div
@@ -1236,6 +1296,13 @@ export function StudioStageSprites({
                   registration,
                 )
               : transform;
+          if (dragging && precision)
+            readout = (
+              <StageBoundsReadout
+                bounds={spriteQuadBounds(bounds, scale)}
+                rulers={precision.rulers}
+              />
+            );
           const { xPx, yPx, widthPx, heightPx, rotationRad } = bounds;
           const ink = asset && studioInkArtwork(sprite, asset, cast, assets);
           const matteClip = ink?.outline
@@ -1513,7 +1580,11 @@ export function StudioStageSprites({
                     }
                     aria-pressed={!recordingKey ? isSelected : undefined}
                     aria-keyshortcuts={selectionShortcuts || undefined}
-                    onPointerDown={(event) => start(event, sprite)}
+                    onPointerDown={(event) =>
+                      start(event, sprite, {
+                        anchors: precision && stageSpriteAnchors(transform, scale, registration),
+                      })
+                    }
                     onPointerMove={update}
                     onPointerUp={(event) => finish(event, true)}
                     onPointerCancel={(event) => finish(event, false)}
@@ -1570,7 +1641,7 @@ export function StudioStageSprites({
                       aria-label={`Resize ${dimension} of ${sprite.name}`}
                       aria-keyshortcuts={shortcuts}
                       title={`Resize ${dimension}`}
-                      onPointerDown={(event) => start(event, sprite, undefined, handle)}
+                      onPointerDown={(event) => start(event, sprite, { sizing: handle })}
                       onPointerMove={update}
                       onPointerUp={(event) => finish(event, true)}
                       onPointerCancel={(event) => finish(event, false)}
@@ -1591,7 +1662,7 @@ export function StudioStageSprites({
                     className="studio-stage-impulse nodrag nopan"
                     aria-label={`Drag to apply impulse to ${sprite.name}`}
                     title="Drag and release for one impulse. Use Inspector to enter an exact impulse."
-                    onPointerDown={(event) => start(event, sprite, body.id)}
+                    onPointerDown={(event) => start(event, sprite, { bodyId: body.id })}
                     onPointerMove={update}
                     onPointerUp={(event) => finish(event, true)}
                     onPointerCancel={(event) => finish(event, false)}
@@ -1690,6 +1761,7 @@ export function StudioStageSprites({
   return (
     <>
       {artwork}
+      {readout}
       {composed.error && (
         <p className="studio-stage-ink-error" role="alert">
           Ink preview unavailable. {composed.error}

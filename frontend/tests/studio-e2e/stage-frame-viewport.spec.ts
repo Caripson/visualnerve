@@ -9,6 +9,10 @@ const crossingSprite = 'dad10000-0000-4000-8000-000000000003';
 async function openFramedStage(page: Page) {
   const envelope = JSON.parse(readFileSync(source, 'utf8'));
   envelope.graph.diagram.settings.studio.stageFrame = stageFrame;
+  // Preview opens at frame 0. Put the crossing artwork on the opening span
+  // so Build and Preview can exercise the same DOM node and its clipping.
+  const [opening, later] = envelope.graph.diagram.settings.studio.spans;
+  [opening.spriteId, later.spriteId] = [later.spriteId, opening.spriteId];
   await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'framed-stage.json',

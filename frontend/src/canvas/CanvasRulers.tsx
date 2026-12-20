@@ -1,5 +1,13 @@
 import { useReactFlow, useStore, useViewport } from '@xyflow/react';
-import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  Fragment,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 import { useI18n } from '../i18n';
 import {
   canvasGuideLimit,
@@ -49,14 +57,6 @@ function ticks(length: number, zero: number, zoom: number) {
 }
 
 export function CanvasRulers({ diagram, drawing }: { diagram: Diagram; drawing: boolean }) {
-  const { t, number } = useI18n();
-  const flow = useReactFlow();
-  const viewport = useViewport();
-  const width = useStore((state) => state.width);
-  const height = useStore((state) => state.height);
-  const layer = useRef<HTMLDivElement>(null);
-  const drag = useRef<Drag | null>(null);
-  const [preview, setPreview] = useState<{ drag: Drag; point: Point } | null>(null);
   const guides = useMemo(
     () => guidesFrom(diagram.settings.canvasGuides),
     [diagram.settings.canvasGuides],
@@ -64,13 +64,6 @@ export function CanvasRulers({ diagram, drawing }: { diagram: Diagram; drawing: 
   const savedOrigin = isRulerOrigin(diagram.settings.rulerOrigin)
     ? diagram.settings.rulerOrigin
     : origin;
-  const zero = preview?.drag.axis === 'origin' ? preview.point : savedOrigin;
-
-  const screen = (axis: GuideAxis, value: number) =>
-    value * viewport.zoom + coordinate(axis, viewport);
-  const viewPoint = ({ clientX, clientY }: { clientX: number; clientY: number }) =>
-    flow.screenToFlowPosition({ x: clientX, y: clientY }, { snapToGrid: false });
-
   const save = (label: string, change: (settings: Diagram['settings']) => Diagram['settings']) => {
     const state = useEditor.getState();
     if (state.graph?.diagram.id !== diagram.id) return;
@@ -81,43 +74,104 @@ export function CanvasRulers({ diagram, drawing }: { diagram: Diagram; drawing: 
         : { ...graph, diagram: { ...graph.diagram, settings } };
     });
   };
-  const setOrigin = (point: Point) => {
-    if (!isRulerOrigin(point)) return;
-    save('Set ruler origin', (settings) => {
-      const next = { x: round(point.x), y: round(point.y) };
-      if (next.x === 0 && next.y === 0) {
-        if (settings.rulerOrigin === undefined) return settings;
-        const { rulerOrigin: _, ...rest } = settings;
-        return rest;
+  return (
+    <CanvasRulerLayer
+      guides={guides}
+      origin={savedOrigin}
+      drawing={drawing}
+      changeOrigin={(point) =>
+        save('Set ruler origin', (settings) => {
+          if (point.x === 0 && point.y === 0) {
+            if (settings.rulerOrigin === undefined) return settings;
+            const { rulerOrigin: _, ...rest } = settings;
+            return rest;
+          }
+          return { ...settings, rulerOrigin: point };
+        })
       }
-      return { ...settings, rulerOrigin: next };
-    });
+      changeGuides={(label, edit) =>
+        save(label, (settings) => {
+          const current = guidesFrom(settings.canvasGuides);
+          const next = edit(current);
+          return next === current ? settings : { ...settings, canvasGuides: [...next] };
+        })
+      }
+    />
+  );
+}
+
+type RulerLayerProps = {
+  drawing: boolean;
+  rulers?: boolean;
+  guidesVisible?: boolean;
+  locked?: boolean;
+  guideColor?: string;
+  guides: readonly CanvasGuide[];
+  origin: RulerOrigin;
+  className?: string;
+  guideTargets?: (buttons: ReactNode) => ReactNode;
+  describe?: (name: string, guide: boolean) => string;
+  changeOrigin: (point: RulerOrigin) => void;
+  changeGuides: (
+    label: string,
+    edit: (current: readonly CanvasGuide[]) => readonly CanvasGuide[],
+  ) => void;
+};
+
+/** Read the nearest React Flow viewport. Each surface owns its own guide storage. */
+export function CanvasRulerLayer({
+  drawing,
+  rulers = true,
+  guidesVisible = true,
+  locked = false,
+  guideColor,
+  guides,
+  origin: savedOrigin,
+  className,
+  guideTargets,
+  describe = (name) => name,
+  changeOrigin,
+  changeGuides,
+}: RulerLayerProps) {
+  const inset = rulers ? canvasRulerSize : 0;
+  const visibleAxes = rulers ? axes : [];
+  const visibleGuides = guidesVisible ? guides : [];
+  const canAdd = !locked && guides.length < canvasGuideLimit;
+  const { t, number } = useI18n();
+  const flow = useReactFlow();
+  const viewport = useViewport();
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  const layer = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const [preview, setPreview] = useState<{ drag: Drag; point: Point } | null>(null);
+  const zero = preview?.drag.axis === 'origin' ? preview.point : savedOrigin;
+
+  const screen = (axis: GuideAxis, value: number) =>
+    value * viewport.zoom + coordinate(axis, viewport);
+  const viewPoint = ({ clientX, clientY }: { clientX: number; clientY: number }) =>
+    flow.screenToFlowPosition({ x: clientX, y: clientY }, { snapToGrid: false });
+
+  const setOrigin = (point: Point) => {
+    if (isRulerOrigin(point)) changeOrigin({ x: round(point.x), y: round(point.y) });
   };
   const addGuide = (axis: GuideAxis, position: number) => {
-    if (!Number.isFinite(position)) return;
-    save('Add guide', (settings) => {
-      const current = guidesFrom(settings.canvasGuides);
-      if (current.length >= canvasGuideLimit) return settings;
-      return {
-        ...settings,
-        canvasGuides: [...current, { id: crypto.randomUUID(), axis, position: round(position) }],
-      };
-    });
+    if (!Number.isFinite(position) || !canAdd) return;
+    changeGuides('Add guide', (current) =>
+      current.length >= canvasGuideLimit
+        ? current
+        : [...current, { id: crypto.randomUUID(), axis, position: round(position) }],
+    );
   };
   const changeGuide = (guide: CanvasGuide, position?: number) => {
-    if (position !== undefined && !Number.isFinite(position)) return;
-    save(position === undefined ? 'Remove guide' : 'Move guide', (settings) => {
-      const current = guidesFrom(settings.canvasGuides);
-      return {
-        ...settings,
-        canvasGuides:
-          position === undefined
-            ? current.filter(({ id }) => id !== guide.id)
-            : current.map((item) =>
-                item.id === guide.id ? { ...item, position: round(position) } : item,
-              ),
-      };
-    });
+    if (locked || drawing || (position !== undefined && !Number.isFinite(position))) return;
+    changeGuides(position === undefined ? 'Remove guide' : 'Move guide', (current) =>
+      position === undefined
+        ? current.filter(({ id }) => id !== guide.id)
+        : current.map((item) =>
+            item.id === guide.id ? { ...item, position: round(position) } : item,
+          ),
+    );
   };
 
   const start = (
@@ -126,7 +180,7 @@ export function CanvasRulers({ diagram, drawing }: { diagram: Diagram; drawing: 
     guide?: CanvasGuide,
   ) => {
     if (event.button !== 0 || !event.isPrimary || drag.current) return;
-    if (!guide && axis !== 'origin' && guides.length >= canvasGuideLimit) return;
+    if (axis !== 'origin' && (guide ? locked || drawing : !canAdd)) return;
     const button = event.currentTarget;
     button.focus({ preventScroll: true });
     button.setPointerCapture(event.pointerId);
@@ -163,12 +217,12 @@ export function CanvasRulers({ diagram, drawing }: { diagram: Diagram; drawing: 
     const x = event.clientX - bounds.left;
     const y = event.clientY - bounds.top;
     if (x < 0 || x >= bounds.width || y < 0 || y >= bounds.height) return;
-    if (x >= canvasRulerSize && y >= canvasRulerSize) {
+    if (x >= inset && y >= inset) {
       const point = dragPoint(event, active);
       if (active.axis === 'origin') setOrigin(point);
       else if (active.guide) changeGuide(active.guide, coordinate(active.axis, point));
       else addGuide(active.axis, coordinate(active.axis, point));
-    } else if (active.guide && coordinate(active.guide.axis, { x, y }) < canvasRulerSize) {
+    } else if (active.guide && coordinate(active.guide.axis, { x, y }) < inset) {
       changeGuide(active.guide);
     }
   };
@@ -176,8 +230,8 @@ export function CanvasRulers({ diagram, drawing }: { diagram: Diagram; drawing: 
     const bounds = layer.current?.getBoundingClientRect();
     if (!bounds) return;
     const point = viewPoint({
-      clientX: bounds.left + (bounds.width + canvasRulerSize) / 2,
-      clientY: bounds.top + (bounds.height + canvasRulerSize) / 2,
+      clientX: bounds.left + (bounds.width + inset) / 2,
+      clientY: bounds.top + (bounds.height + inset) / 2,
     });
     addGuide(axis, coordinate(axis, point));
   };
@@ -200,11 +254,48 @@ export function CanvasRulers({ diagram, drawing }: { diagram: Diagram; drawing: 
 
   const lineStyle = (axis: GuideAxis, value: number) =>
     axis === 'horizontal'
-      ? { top: screen(axis, value) - canvasRulerSize }
-      : { left: screen(axis, value) - canvasRulerSize };
+      ? { top: screen(axis, value) - inset }
+      : { left: screen(axis, value) - inset };
+  const buttons = visibleGuides.map((guide) => {
+    const at = screen(guide.axis, guide.position);
+    const shown = at >= inset && at < (guide.axis === 'horizontal' ? height : width);
+    if (!shown && drag.current?.guide?.id !== guide.id) return null;
+    const label = describe(
+      t(
+        guide.axis === 'horizontal'
+          ? 'editor.canvas.ruler.horizontalGuide'
+          : 'editor.canvas.ruler.verticalGuide',
+        {
+          position: number(guide.position - coordinate(guide.axis, savedOrigin)),
+        },
+      ),
+      true,
+    );
+    return (
+      <button
+        type="button"
+        key={guide.id}
+        className={
+          preview?.drag.guide?.id === guide.id ? 'canvas-guide is-dragged' : 'canvas-guide'
+        }
+        data-axis={guide.axis}
+        data-position={guide.position}
+        disabled={drawing || locked}
+        style={lineStyle(guide.axis, guide.position)}
+        aria-label={label}
+        title={label}
+        onPointerDown={(event) => start(event, guide.axis, guide)}
+        onKeyDown={(event) => guideKey(event, guide)}
+      />
+    );
+  });
   return (
     <div
-      className="canvas-ruler-layer"
+      className={className ? `canvas-ruler-layer ${className}` : 'canvas-ruler-layer'}
+      style={{
+        ['--canvas-ruler-size' as string]: `${inset}px`,
+        ['--guide-color' as string]: guideColor,
+      }}
       ref={layer}
       onPointerMove={(event) => {
         const active = drag.current;
@@ -226,20 +317,22 @@ export function CanvasRulers({ diagram, drawing }: { diagram: Diagram; drawing: 
         }
       }}
     >
-      <button
-        type="button"
-        className="canvas-ruler-corner"
-        aria-label={t('editor.canvas.ruler.origin')}
-        title={t('editor.canvas.ruler.originHint')}
-        onPointerDown={(event) => start(event, 'origin')}
-        onDoubleClick={() => setOrigin(origin)}
-        onClick={(event) => {
-          if (event.detail === 0) setOrigin(origin);
-        }}
-      >
-        <span aria-hidden="true">+</span>
-      </button>
-      {axes.map((axis) => {
+      {rulers && (
+        <button
+          type="button"
+          className="canvas-ruler-corner"
+          aria-label={describe(t('editor.canvas.ruler.origin'), false)}
+          title={t('editor.canvas.ruler.originHint')}
+          onPointerDown={(event) => start(event, 'origin')}
+          onDoubleClick={() => setOrigin(origin)}
+          onClick={(event) => {
+            if (event.detail === 0) setOrigin(origin);
+          }}
+        >
+          <span aria-hidden="true">+</span>
+        </button>
+      )}
+      {visibleAxes.map((axis) => {
         const horizontal = axis === 'horizontal';
         const marks = ticks(
           horizontal ? width : height,
@@ -252,10 +345,11 @@ export function CanvasRulers({ diagram, drawing }: { diagram: Diagram; drawing: 
               type="button"
               className="canvas-ruler"
               data-axis={axis}
-              aria-label={t(
-                horizontal ? 'editor.canvas.ruler.horizontal' : 'editor.canvas.ruler.vertical',
+              aria-label={describe(
+                t(horizontal ? 'editor.canvas.ruler.horizontal' : 'editor.canvas.ruler.vertical'),
+                false,
               )}
-              aria-disabled={guides.length >= canvasGuideLimit}
+              aria-disabled={!canAdd}
               title={t('editor.canvas.ruler.guideHint')}
               onPointerDown={(event) => start(event, axis)}
               onClick={(event) => {
@@ -277,37 +371,48 @@ export function CanvasRulers({ diagram, drawing }: { diagram: Diagram; drawing: 
         );
       })}
       <div className="canvas-guide-area">
-        {guides.map((guide) => {
-          const at = screen(guide.axis, guide.position);
-          const shown =
-            at >= canvasRulerSize && at < (guide.axis === 'horizontal' ? height : width);
-          if (!shown && drag.current?.guide?.id !== guide.id) return null;
-          const label = t(
-            guide.axis === 'horizontal'
-              ? 'editor.canvas.ruler.horizontalGuide'
-              : 'editor.canvas.ruler.verticalGuide',
-            {
-              position: number(guide.position - coordinate(guide.axis, savedOrigin)),
-            },
-          );
-          return (
-            <button
-              type="button"
-              key={guide.id}
-              className={
-                preview?.drag.guide?.id === guide.id ? 'canvas-guide is-dragged' : 'canvas-guide'
-              }
-              data-axis={guide.axis}
-              data-position={guide.position}
-              disabled={drawing}
-              style={lineStyle(guide.axis, guide.position)}
-              aria-label={label}
-              title={label}
-              onPointerDown={(event) => start(event, guide.axis, guide)}
-              onKeyDown={(event) => guideKey(event, guide)}
-            />
-          );
-        })}
+        {guideTargets ? (
+          <>
+            {guideTargets(buttons)}
+            {visibleGuides.map((guide) => {
+              const at = screen(guide.axis, guide.position);
+              if (
+                preview?.drag.guide?.id === guide.id ||
+                at < inset ||
+                at >= (guide.axis === 'horizontal' ? height : width)
+              )
+                return null;
+              return (
+                <span
+                  aria-hidden="true"
+                  key={guide.id}
+                  className="canvas-guide-stroke"
+                  data-axis={guide.axis}
+                  style={lineStyle(guide.axis, guide.position)}
+                />
+              );
+            })}
+          </>
+        ) : (
+          buttons
+        )}
+        {preview && guideTargets && (
+          <span className="canvas-guide-reading" aria-hidden="true">
+            {preview.drag.axis !== 'horizontal' &&
+              'X ' +
+                number(
+                  round(preview.point.x - (preview.drag.axis === 'origin' ? 0 : savedOrigin.x)),
+                ) +
+                ' '}
+            {preview.drag.axis !== 'vertical' &&
+              'Y ' +
+                number(
+                  round(preview.point.y - (preview.drag.axis === 'origin' ? 0 : savedOrigin.y)),
+                ) +
+                ' '}
+            px
+          </span>
+        )}
         {preview &&
           axes
             .filter((axis) => preview.drag.axis === axis || preview.drag.axis === 'origin')

@@ -283,8 +283,11 @@ test.describe('Stage touch input', () => {
           const sprite = viewport
             .querySelector(`[data-sprite-id="${spriteId}"]`)!
             .getBoundingClientRect();
-          const horizontal = frame.left - bounds.left - (bounds.right - sprite.right);
-          const vertical = frame.top - bounds.top - (bounds.bottom - frame.bottom);
+          const corner = viewport
+            .querySelector('.studio-stage-rulers .canvas-ruler-corner')!
+            .getBoundingClientRect();
+          const horizontal = frame.left - corner.right - (bounds.right - sprite.right);
+          const vertical = frame.top - corner.bottom - (bounds.bottom - frame.bottom);
           return Math.max(Math.abs(horizontal), Math.abs(vertical));
         }, stageId(12)),
       )
@@ -418,7 +421,15 @@ test.describe('Stage touch input', () => {
         exact: true,
       });
       const originalTransform = await transform();
+      const cameraBounds = (await viewport.boundingBox())!;
+      const ruler = (await viewport
+        .locator('.studio-stage-rulers .canvas-ruler-corner')
+        .boundingBox())!;
       const area = (await placement.boundingBox())!;
+      expect(area.x).toBeCloseTo(ruler.x + ruler.width, 0);
+      expect(area.y).toBeCloseTo(ruler.y + ruler.height, 0);
+      expect(area.width).toBeCloseTo(cameraBounds.width - ruler.width, 0);
+      expect(area.height).toBeCloseTo(cameraBounds.height - ruler.height, 0);
       const from = { x: area.x + area.width * 0.1, y: area.y + area.height * 0.14 };
       const to = { x: area.x + area.width * 0.9, y: area.y + area.height * 0.86 };
       await page.mouse.move(from.x, from.y);
@@ -431,7 +442,7 @@ test.describe('Stage touch input', () => {
       await expect(entry).toBeFocused();
       await expect(palette).toBeHidden();
       await expect(viewport.getByRole('group', { name: 'Stage draft actions' })).toHaveCount(0);
-      expect(await viewport.boundingBox()).toEqual(area);
+      expect(await viewport.boundingBox()).toEqual(cameraBounds);
       expect(await transform()).toBe(originalTransform);
       const field = (await entry.boundingBox())!;
       const toolbar = (await actions.boundingBox())!;

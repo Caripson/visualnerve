@@ -1,0 +1,35 @@
+.studio-stage-guide-targets.canvas-ruler-layer {
+  z-index: -2;
+  transform-origin: 0 0;
+}
+.studio-stage-guide-targets .canvas-guide::before {
+  content: none;
+}
+.studio-stage-rulers .canvas-guide-stroke {
+  position: absolute;
+  pointer-events: none;
+  background: var(--guide-color);
+  opacity: 0.72;
+}
+.studio-stage-rulers .canvas-guide-stroke[data-axis='horizontal'] {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.studio-stage-rulers .canvas-guide-stroke[data-axis='vertical'] {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.studio-stage-rulers .canvas-guide-reading {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  padding: 4px 8px;
+  background: var(--text);
+  color: var(--surface);
+  border-radius: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

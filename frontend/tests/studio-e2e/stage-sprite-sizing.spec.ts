@@ -26,16 +26,27 @@ async function dragHandle(
   delta: { xPx: number; yPx: number },
   finish = true,
 ) {
-  const box = (await handle.boundingBox())!;
-  const zoom = await handle.evaluate((element) => {
+  // Selecting a sprite can resize Stage as its Inspector opens. Wait for the
+  // handle to settle before measuring the fitted camera and the pointer start.
+  await handle.hover({ trial: true });
+  const { x, y, zoom } = await handle.evaluate((element) => {
     const viewport = element.closest('.react-flow__viewport')!;
-    return new DOMMatrix(getComputedStyle(viewport).transform).a;
+    const box = element.getBoundingClientRect();
+    return {
+      x: Math.round(box.x + box.width / 2),
+      y: Math.round(box.y + box.height / 2),
+      zoom: new DOMMatrix(getComputedStyle(viewport).transform).a,
+    };
   });
-  const { x, y } = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  // Firefox truncates fractional pointer coordinates. Use whole screen pixels
+  // and test the corresponding Stage distance, even when Fit zooms far out.
+  const dx = Math.round(delta.xPx * zoom);
+  const dy = Math.round(delta.yPx * zoom);
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x + delta.xPx * zoom, y + delta.yPx * zoom, { steps: 5 });
+  await page.mouse.move(x + dx, y + dy, { steps: 5 });
   if (finish) await page.mouse.up();
+  return { xPx: dx / zoom, yPx: dy / zoom };
 }
 
 function stageWidth(artwork: Locator) {
@@ -56,8 +67,8 @@ test('keeps saved bounds after a failed Stage resize and retries the original dr
   const retry = page.getByRole('button', { name: 'Retry Stage geometry', exact: true });
   await select.click();
   await injectStudioWriteFault(page, 'abort', 'diagrams');
-  await dragHandle(page, handle, { xPx: 24, yPx: 0 }, false);
-  await expect.poll(() => stageWidth(artwork)).toBeCloseTo(sprite.transform.widthPx + 24, 0);
+  const drag = await dragHandle(page, handle, { xPx: 24, yPx: 0 }, false);
+  await expect.poll(() => stageWidth(artwork)).toBeCloseTo(sprite.transform.widthPx + drag.xPx, 1);
   const proposedWidth = await stageWidth(artwork);
   await page.mouse.up();
 
@@ -167,13 +178,13 @@ test('sizes one shared Cast sprite from Stage, with keyboard, cancel, undo and r
   await expect(width).toBeVisible();
   await expect(height).toBeVisible();
 
-  await dragHandle(page, width, { xPx: 32, yPx: 0 });
-  // Browser pointer coordinates can be quantized to whole screen pixels.
-  await expect.poll(() => stageWidth(artwork)).toBeCloseTo(232, 0);
+  const drag = await dragHandle(page, width, { xPx: 32, yPx: 0 });
+  const expectedWidth = sprite.transform.widthPx + drag.xPx;
+  await expect.poll(() => stageWidth(artwork)).toBeCloseTo(expectedWidth, 1);
   const savedWidth = await stageWidth(artwork);
   const wider = authored(await exportStudio(page));
   const { widthPx, ...otherGeometry } = wider.sprites[0].transform;
-  expect(widthPx).toBeCloseTo(232, 0);
+  expect(widthPx).toBeCloseTo(expectedWidth, 3);
   expect(otherGeometry).toEqual({
     xPx: sprite.transform.xPx,
     yPx: sprite.transform.yPx,
@@ -187,8 +198,8 @@ test('sizes one shared Cast sprite from Stage, with keyboard, cancel, undo and r
 
   await height.press('Shift+ArrowDown');
   await expect(artwork).toHaveCSS('height', '90px');
-  await dragHandle(page, width, { xPx: 24, yPx: 0 }, false);
-  await expect.poll(() => stageWidth(artwork)).toBeCloseTo(savedWidth + 24, 0);
+  const draft = await dragHandle(page, width, { xPx: 24, yPx: 0 }, false);
+  await expect.poll(() => stageWidth(artwork)).toBeCloseTo(savedWidth + draft.xPx, 1);
   await page.keyboard.press('Escape');
   await page.mouse.up();
   await expect.poll(() => stageWidth(artwork)).toBe(savedWidth);
@@ -240,10 +251,10 @@ test('sizes the displayed rotated and scaled sprite without changing its Score k
   const stage = page.locator('.studio-stage');
   await stage.getByRole('button', { name: `Select sprite ${sprite.name}`, exact: true }).click();
   const width = stage.getByRole('button', { name: `Resize width of ${sprite.name}`, exact: true });
-  await dragHandle(page, width, { xPx: 0, yPx: 30 });
+  const drag = await dragHandle(page, width, { xPx: 0, yPx: 30 });
   const result = authored(await exportStudio(page));
   const widthChange = result.sprites[0].transform.widthPx - sprite.transform.widthPx;
-  expect(widthChange).toBeCloseTo(20, 0);
+  expect(widthChange).toBeCloseTo(drag.yPx / 1.5, 3);
   expect(result.sprites[0].transform.heightPx).toBe(sprite.transform.heightPx);
   expect(result.sprites[0].transform.xPx).toBeCloseTo(sprite.transform.xPx - widthChange / 2);
   expect(result.sprites[0].transform.yPx).toBeCloseTo(sprite.transform.yPx + widthChange * 0.75);
