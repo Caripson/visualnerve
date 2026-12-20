@@ -73,7 +73,12 @@ import {
   validateStudioBehaviorMedia,
 } from './behavior-media';
 import { defaultTrackSample, mediaTrackReader, type StudioTrackSample } from './media-tracks';
-import { authoredDirectToStage, type StudioDirectToStage } from './behavior-direct-to-stage';
+import {
+  authoredDirectToStage,
+  vectorStageReader,
+  type StudioVectorStageSample,
+  type StudioDirectToStage,
+} from './behavior-direct-to-stage';
 import type { StudioProjectV1 } from './document';
 import { RuntimeVectors } from './runtime-vectors';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
@@ -105,6 +110,7 @@ export interface StudioBehaviorTrialInput {
   timers?: unknown;
   /** Private to a captured trial. Fresh trials start timers as "trial". */
   directToStageSamples?: readonly StudioDirectToStage[];
+  spriteDirectToStageSamples?: readonly StudioVectorStageSample[];
   mediaTrackSamples?: readonly StudioTrackSample[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
   panoramaSamples?: readonly StudioPanoramaSample[];
@@ -131,6 +137,7 @@ export interface StudioBehaviorTrialSeed {
   authoredFrameTempo?: number;
   timers?: readonly StudioTimerSnapshot[];
   directToStageSamples?: readonly StudioDirectToStage[];
+  spriteDirectToStageSamples?: readonly StudioVectorStageSample[];
   mediaTrackSamples?: readonly StudioTrackSample[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
   panoramaSamples?: readonly StudioPanoramaSample[];
@@ -180,6 +187,9 @@ export function studioBehaviorTraceTrialSeed(
     }),
     ...(row.timers && { timers: row.timers }),
     ...(row.directToStageSamples && { directToStageSamples: row.directToStageSamples }),
+    ...(row.spriteDirectToStageSamples && {
+      spriteDirectToStageSamples: row.spriteDirectToStageSamples,
+    }),
     ...(row.mediaTrackSamples && { mediaTrackSamples: row.mediaTrackSamples }),
     ...(row.mediaCuePositions && { mediaCuePositions: row.mediaCuePositions }),
     ...(row.panoramaSamples && { panoramaSamples: row.panoramaSamples }),
@@ -1189,6 +1199,17 @@ export function evaluateStudioBehaviorTrial(
     return sample;
   };
   const result = runBehavior(program, resolved.bindings, event, {
+    spriteDirectToStage: program.usesSpriteDirectToStage
+      ? vectorStageReader(scene, (target) => {
+          if (input.spriteDirectToStageSamples)
+            return input.spriteDirectToStageSamples.find((s) =>
+              typeof target === 'number' ? s.channel === target : s.spriteId === target,
+            );
+          if (typeof target !== 'string') return;
+          const enabled = catalog?.vectorSprites.get(target);
+          if (enabled !== undefined) return { spriteId: target, enabled };
+        })
+      : undefined,
     directToStage: (name) => {
       const target = authoredDirectToStage(catalog, name);
       if (!input.directToStageSamples) return target.enabled;

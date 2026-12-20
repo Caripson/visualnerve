@@ -90,7 +90,7 @@ The editor and Player share the [Score arrival and exit order](../hugo/content/h
 
 Studio v4 accepts `on startMovie` as an alias for `on movieStarted` in a movie script. The Director spelling ignores case, including `On startmovie` and the closing `End` or `End startMovie`. The two names share one handler slot, event and dispatch. Declaring both in a script is an error. The same case rules apply to [`exitFrame`](#choose-the-next-frame) in a frame script. Other event names, commands and user variables retain their usual casing.
 
-All Studio event handlers can draw on the same layer above the sprites. The layer belongs to the run. A new name appends a drawing, an existing name replaces it in place and erasing a missing name has no effect. A run can have 256 active drawings. At the limit, replace or erase an existing drawing before creating another one. The runtime keeps these changes separate from the saved Cast, Score and diagram. [Working example](../hugo/content/help/visual-nerve-script.md#draw-on-stage-when-the-movie-starts)
+All Studio event handlers can draw on the same layer above composited sprites and below Direct to Stage placements. The layer belongs to the run. A new name appends a drawing, an existing name replaces it in place and erasing a missing name has no effect. A run can have 256 active drawings. At the limit, replace or erase an existing drawing before creating another one. The runtime keeps these changes separate from the saved Cast, Score and diagram. [Working example](../hugo/content/help/visual-nerve-script.md#draw-on-stage-when-the-movie-starts)
 
 | VNS command | Effect and arguments |
 | --- | --- |
@@ -166,7 +166,7 @@ A movie supports eight runtime vectors with up to 64 paths and 256 points per ve
 
 ### Runtime sprite channels
 
-Every Studio event can place a Cast member, runtime vector or runtime bitmap on a runtime channel, change the sprite on that channel or remove it. Channels and layers are independent integers from 1 through 128. Runtime sprites appear above authored sprites and below script drawings. Higher layers appear in front, with the higher channel in front on a tie. These channels belong to the run and leave the saved Score untouched. [Place and turn a sprite](../hugo/content/help/visual-nerve-script.md#place-a-cast-member-from-a-script)
+Every Studio event can place a Cast member, runtime vector or runtime bitmap on a runtime channel, change the sprite on that channel or remove it. Channels and layers are independent integers from 1 through 128. In ordinary layers, runtime sprites appear above authored sprites and below script drawings. [Direct to Stage](STUDIO_DEV_CONTRACT.md#direct-to-stage) places artwork above those drawings. Higher layers appear in front, with the higher channel in front on a tie. These channels belong to the run and leave the saved Score untouched. [Place and turn a sprite](../hugo/content/help/visual-nerve-script.md#place-a-cast-member-from-a-script)
 
 | VNS command | Effect and arguments |
 | --- | --- |
@@ -174,12 +174,15 @@ Every Studio event can place a Cast member, runtime vector or runtime bitmap on 
 | `remove sprite channel` | `removeSprite` clears the channel. Removing an empty channel has no effect. |
 | `set angle of sprite channel to angle` | `setSpriteAngle` turns the runtime sprite clockwise around its Cast registration point for vectors and images or its center for shapes and text. Use whole degrees from −360 to 360. |
 | `set visible of sprite channel to visible` | `setSpriteVisible` takes a boolean. Hidden sprites still receive broadcasts but cannot be input targets. |
+| `set directToStage of sprite channel to enabled` | `setChannelDirectToStage` takes a boolean for one occupied vector channel. |
 | `set layer of sprite channel to layer` | `setSpriteLayer` changes the stacking order and keeps the channel number. |
 | `set text of sprite channel to text` | `setSpriteText` replaces a text sprite’s value for this run and clears its inline styles. The text follows the same LF and length limits as `set fieldText`. |
 
 Each proposal carries `channel`, `line` and `column` plus the arguments shown. The compiler stores the quoted member name as the plain string `member` so Player can include the required Cast content. Choose a nonblank literal matching exactly one shape, vector, bitmap image or text member by name. Other arguments can be typed expressions.
 
-Placing the same member again sets a new position and size, clearing any previous position override while preserving identity, rotation, visibility, layer and text. A different member, or a new placement after removal, creates a new sprite with the channel as its layer, zero rotation and visibility on. The four setters require an occupied channel. Text changes require a text member.
+Placing the same member again sets a new position and size, clearing any previous position override while preserving identity, rotation, visibility, layer, text and the vector’s Direct to Stage mode. A different member, or a new placement after removal, creates a new sprite with the channel as its layer, zero rotation and visibility on. Channel setters require an occupied channel. Text changes require a text member.
+
+For a vector sprite selected by a bound text parameter or `event.spriteId`, `set directToStage of sprite target to enabled` emits `setSpriteDirectToStage` with `spriteId` and `enabled`. The boolean reader `spriteDirectToStage(target)` accepts either a sprite target or a channel number. A read observes preceding writes and replacements in this handler. A different occupant starts with Direct to Stage off. For video and animated GIFs, `set directToStage of member "name" to enabled` emits `setDirectToStage` with `member` and `enabled`. The boolean reader `directToStage("name")` returns the shared mode. [Compare the two forms](../hugo/content/help/visual-nerve-script.md#switch-a-movie-between-layers).
 
 `spriteChannel(event.spriteId)` reads the channel at handler entry. It returns zero for authored sprites, background events or targets removed before a forwarded event arrives. Geometry trial rows can include an integer `channel` from 0 through 128. Omitting it means zero.
 

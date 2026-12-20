@@ -1296,6 +1296,7 @@ type StudioAuthoringCapabilities struct {
 	StudioTextRuns                  *bool     `json:"studioTextRuns,omitempty"`
 	StudioTimerObjects              *bool     `json:"studioTimerObjects,omitempty"`
 	StudioTimers                    *bool     `json:"studioTimers,omitempty"`
+	StudioVectorDirectToStage       *bool     `json:"studioVectorDirectToStage,omitempty"`
 	StudioVectorShapes              *bool     `json:"studioVectorShapes,omitempty"`
 	StudioVideoTracks               *bool     `json:"studioVideoTracks,omitempty"`
 	ValidateBatch                   bool      `json:"validateBatch"`
@@ -1487,6 +1488,7 @@ type StudioBehaviorRunProjection struct {
 	RuntimeSprites       *[]StudioRuntimeSprite                              `json:"runtimeSprites,omitempty"`
 	RuntimeVectors       *[]StudioRuntimeVector                              `json:"runtimeVectors,omitempty"`
 	SpriteColor          []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
+	SpriteDirectToStage  *[]StudioSpriteDirectToStage                        `json:"spriteDirectToStage,omitempty"`
 	SpriteHighlights     *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
 	SpriteOpacity        []StudioBehaviorRunProjectionSpriteOpacityItem      `json:"spriteOpacity"`
 	SpritePosition       *[]StudioBehaviorRunProjectionSpritePositionItem    `json:"spritePosition,omitempty"`
@@ -1696,6 +1698,8 @@ func (*StudioBehaviorTrialEffectStepScoreForward) isStudioBehaviorTrialEffectVar
 func (*StudioBehaviorTrialEffectStepScoreBackward) isStudioBehaviorTrialEffectVariant()       {}
 func (*StudioBehaviorTrialEffectSetMovieRate) isStudioBehaviorTrialEffectVariant()            {}
 func (*StudioBehaviorTrialEffectSetMovieTime) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectSetSpriteDirectToStage) isStudioBehaviorTrialEffectVariant()  {}
+func (*StudioBehaviorTrialEffectSetChannelDirectToStage) isStudioBehaviorTrialEffectVariant() {}
 func (*StudioBehaviorTrialEffectSetDirectToStage) isStudioBehaviorTrialEffectVariant()        {}
 func (*StudioBehaviorTrialEffectSetTrackEnabled) isStudioBehaviorTrialEffectVariant()         {}
 func (*StudioBehaviorTrialEffectPlaySound) isStudioBehaviorTrialEffectVariant()               {}
@@ -1794,6 +1798,8 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column"}, path: []string{"kind"}, values: []string{"stepScoreBackward"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "rate"}, path: []string{"kind"}, values: []string{"setMovieRate"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "time"}, path: []string{"kind"}, values: []string{"setMovieTime"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "enabled"}, path: []string{"kind"}, values: []string{"setSpriteDirectToStage"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "enabled"}, path: []string{"kind"}, values: []string{"setChannelDirectToStage"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "member", "enabled"}, path: []string{"kind"}, values: []string{"setDirectToStage"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "track", "enabled"}, path: []string{"kind"}, values: []string{"setTrackEnabled"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "member"}, path: []string{"kind"}, values: []string{"playSound"}},
@@ -1919,158 +1925,162 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	case 18:
 		decoded = new(StudioBehaviorTrialEffectSetMovieTime)
 	case 19:
-		decoded = new(StudioBehaviorTrialEffectSetDirectToStage)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteDirectToStage)
 	case 20:
-		decoded = new(StudioBehaviorTrialEffectSetTrackEnabled)
+		decoded = new(StudioBehaviorTrialEffectSetChannelDirectToStage)
 	case 21:
-		decoded = new(StudioBehaviorTrialEffectPlaySound)
+		decoded = new(StudioBehaviorTrialEffectSetDirectToStage)
 	case 22:
-		decoded = new(StudioBehaviorTrialEffectQueueSound)
+		decoded = new(StudioBehaviorTrialEffectSetTrackEnabled)
 	case 23:
-		decoded = new(StudioBehaviorTrialEffectPauseSound)
+		decoded = new(StudioBehaviorTrialEffectPlaySound)
 	case 24:
-		decoded = new(StudioBehaviorTrialEffectResumeSound)
+		decoded = new(StudioBehaviorTrialEffectQueueSound)
 	case 25:
-		decoded = new(StudioBehaviorTrialEffectStopSound)
+		decoded = new(StudioBehaviorTrialEffectPauseSound)
 	case 26:
-		decoded = new(StudioBehaviorTrialEffectSetSoundVolume)
+		decoded = new(StudioBehaviorTrialEffectResumeSound)
 	case 27:
-		decoded = new(StudioBehaviorTrialEffectSetSoundLoop)
+		decoded = new(StudioBehaviorTrialEffectStopSound)
 	case 28:
-		decoded = new(StudioBehaviorTrialEffectSetSoundMute)
+		decoded = new(StudioBehaviorTrialEffectSetSoundVolume)
 	case 29:
-		decoded = new(StudioBehaviorTrialEffectSpriteSend)
+		decoded = new(StudioBehaviorTrialEffectSetSoundLoop)
 	case 30:
-		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
+		decoded = new(StudioBehaviorTrialEffectSetSoundMute)
 	case 31:
-		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
+		decoded = new(StudioBehaviorTrialEffectSpriteSend)
 	case 32:
-		decoded = new(StudioBehaviorTrialEffectGotoScoreFrame)
+		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
 	case 33:
-		decoded = new(StudioBehaviorTrialEffectLoopScoreMarker)
+		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
 	case 34:
-		decoded = new(StudioBehaviorTrialEffectPlayScoreMarker)
+		decoded = new(StudioBehaviorTrialEffectGotoScoreFrame)
 	case 35:
-		decoded = new(StudioBehaviorTrialEffectPlayDone)
+		decoded = new(StudioBehaviorTrialEffectLoopScoreMarker)
 	case 36:
-		decoded = new(StudioBehaviorTrialEffectStartTimer)
+		decoded = new(StudioBehaviorTrialEffectPlayScoreMarker)
 	case 37:
-		decoded = new(StudioBehaviorTrialEffectSetTimerHandler)
+		decoded = new(StudioBehaviorTrialEffectPlayDone)
 	case 38:
-		decoded = new(StudioBehaviorTrialEffectSetTimerPeriod)
+		decoded = new(StudioBehaviorTrialEffectStartTimer)
 	case 39:
-		decoded = new(StudioBehaviorTrialEffectCancelTimer)
+		decoded = new(StudioBehaviorTrialEffectSetTimerHandler)
 	case 40:
-		decoded = new(StudioBehaviorTrialEffectSetTimeout)
+		decoded = new(StudioBehaviorTrialEffectSetTimerPeriod)
 	case 41:
-		decoded = new(StudioBehaviorTrialEffectCancelTimeout)
+		decoded = new(StudioBehaviorTrialEffectCancelTimer)
 	case 42:
-		decoded = new(StudioBehaviorTrialEffectSetPrimaryScript)
+		decoded = new(StudioBehaviorTrialEffectSetTimeout)
 	case 43:
-		decoded = new(StudioBehaviorTrialEffectFlushInputEvents)
+		decoded = new(StudioBehaviorTrialEffectCancelTimeout)
 	case 44:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteEditable)
+		decoded = new(StudioBehaviorTrialEffectSetPrimaryScript)
 	case 45:
-		decoded = new(StudioBehaviorTrialEffectSetMemberEditable)
+		decoded = new(StudioBehaviorTrialEffectFlushInputEvents)
 	case 46:
-		decoded = new(StudioBehaviorTrialEffectDrawRectangle)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteEditable)
 	case 47:
-		decoded = new(StudioBehaviorTrialEffectDrawEllipse)
+		decoded = new(StudioBehaviorTrialEffectSetMemberEditable)
 	case 48:
-		decoded = new(StudioBehaviorTrialEffectDrawLine)
+		decoded = new(StudioBehaviorTrialEffectDrawRectangle)
 	case 49:
-		decoded = new(StudioBehaviorTrialEffectEraseDrawing)
+		decoded = new(StudioBehaviorTrialEffectDrawEllipse)
 	case 50:
-		decoded = new(StudioBehaviorTrialEffectCreateBitmap)
+		decoded = new(StudioBehaviorTrialEffectDrawLine)
 	case 51:
-		decoded = new(StudioBehaviorTrialEffectPaintBitmap)
+		decoded = new(StudioBehaviorTrialEffectEraseDrawing)
 	case 52:
-		decoded = new(StudioBehaviorTrialEffectSetPixel)
+		decoded = new(StudioBehaviorTrialEffectCreateBitmap)
 	case 53:
-		decoded = new(StudioBehaviorTrialEffectCopyPixels)
+		decoded = new(StudioBehaviorTrialEffectPaintBitmap)
 	case 54:
-		decoded = new(StudioBehaviorTrialEffectPlaceBitmap)
+		decoded = new(StudioBehaviorTrialEffectSetPixel)
 	case 55:
-		decoded = new(StudioBehaviorTrialEffectPlaceSprite)
+		decoded = new(StudioBehaviorTrialEffectCopyPixels)
 	case 56:
-		decoded = new(StudioBehaviorTrialEffectRemoveSprite)
+		decoded = new(StudioBehaviorTrialEffectPlaceBitmap)
 	case 57:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteAngle)
+		decoded = new(StudioBehaviorTrialEffectPlaceSprite)
 	case 58:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteVisible)
+		decoded = new(StudioBehaviorTrialEffectRemoveSprite)
 	case 59:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteLayer)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteAngle)
 	case 60:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteText)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteVisible)
 	case 61:
-		decoded = new(StudioBehaviorTrialEffectPuppetSprite)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteLayer)
 	case 62:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteMoveable)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteText)
 	case 63:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteRect)
+		decoded = new(StudioBehaviorTrialEffectPuppetSprite)
 	case 64:
-		decoded = new(StudioBehaviorTrialEffectSetEditShortCutsEnabled)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteMoveable)
 	case 65:
-		decoded = new(StudioBehaviorTrialEffectScrollByLine)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteRect)
 	case 66:
-		decoded = new(StudioBehaviorTrialEffectScrollByPage)
+		decoded = new(StudioBehaviorTrialEffectSetEditShortCutsEnabled)
 	case 67:
-		decoded = new(StudioBehaviorTrialEffectSetScrollTop)
+		decoded = new(StudioBehaviorTrialEffectScrollByLine)
 	case 68:
-		decoded = new(StudioBehaviorTrialEffectSetItemDelimiter)
+		decoded = new(StudioBehaviorTrialEffectScrollByPage)
 	case 69:
-		decoded = new(StudioBehaviorTrialEffectCreateVector)
+		decoded = new(StudioBehaviorTrialEffectSetScrollTop)
 	case 70:
-		decoded = new(StudioBehaviorTrialEffectCopyVector)
+		decoded = new(StudioBehaviorTrialEffectSetItemDelimiter)
 	case 71:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
+		decoded = new(StudioBehaviorTrialEffectCreateVector)
 	case 72:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectCopyVector)
 	case 73:
-		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
 	case 74:
-		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
 	case 75:
-		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
+		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
 	case 76:
-		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
+		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
 	case 77:
-		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
+		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
 	case 78:
-		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
+		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
 	case 79:
-		decoded = new(StudioBehaviorTrialEffectPlaceVector)
+		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
 	case 80:
-		decoded = new(StudioBehaviorTrialEffectSetSoundPan)
+		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
 	case 81:
-		decoded = new(StudioBehaviorTrialEffectFadeInSound)
+		decoded = new(StudioBehaviorTrialEffectPlaceVector)
 	case 82:
-		decoded = new(StudioBehaviorTrialEffectFadeOutSound)
+		decoded = new(StudioBehaviorTrialEffectSetSoundPan)
 	case 83:
-		decoded = new(StudioBehaviorTrialEffectFadeSoundTo)
+		decoded = new(StudioBehaviorTrialEffectFadeInSound)
 	case 84:
-		decoded = new(StudioBehaviorTrialEffectSetMovieStartTime)
+		decoded = new(StudioBehaviorTrialEffectFadeOutSound)
 	case 85:
-		decoded = new(StudioBehaviorTrialEffectSetMovieStopTime)
+		decoded = new(StudioBehaviorTrialEffectFadeSoundTo)
 	case 86:
-		decoded = new(StudioBehaviorTrialEffectSetPan)
+		decoded = new(StudioBehaviorTrialEffectSetMovieStartTime)
 	case 87:
-		decoded = new(StudioBehaviorTrialEffectSetTilt)
+		decoded = new(StudioBehaviorTrialEffectSetMovieStopTime)
 	case 88:
-		decoded = new(StudioBehaviorTrialEffectSetFieldOfView)
+		decoded = new(StudioBehaviorTrialEffectSetPan)
 	case 89:
-		decoded = new(StudioBehaviorTrialEffectSetPanoramaNode)
+		decoded = new(StudioBehaviorTrialEffectSetTilt)
 	case 90:
-		decoded = new(StudioBehaviorTrialEffectEnableHotspot)
+		decoded = new(StudioBehaviorTrialEffectSetFieldOfView)
 	case 91:
-		decoded = new(StudioBehaviorTrialEffectCancelNavigation)
+		decoded = new(StudioBehaviorTrialEffectSetPanoramaNode)
 	case 92:
-		decoded = new(StudioBehaviorTrialEffectPauseGif)
+		decoded = new(StudioBehaviorTrialEffectEnableHotspot)
 	case 93:
-		decoded = new(StudioBehaviorTrialEffectResumeGif)
+		decoded = new(StudioBehaviorTrialEffectCancelNavigation)
 	case 94:
-		decoded = new(StudioBehaviorTrialEffectRewindGif)
+		decoded = new(StudioBehaviorTrialEffectPauseGif)
 	case 95:
+		decoded = new(StudioBehaviorTrialEffectResumeGif)
+	case 96:
+		decoded = new(StudioBehaviorTrialEffectRewindGif)
+	case 97:
 		decoded = new(StudioBehaviorTrialEffectSetGifFrame)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -2121,160 +2131,164 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 17
 	case *StudioBehaviorTrialEffectSetMovieTime:
 		expected = 18
-	case *StudioBehaviorTrialEffectSetDirectToStage:
+	case *StudioBehaviorTrialEffectSetSpriteDirectToStage:
 		expected = 19
-	case *StudioBehaviorTrialEffectSetTrackEnabled:
+	case *StudioBehaviorTrialEffectSetChannelDirectToStage:
 		expected = 20
-	case *StudioBehaviorTrialEffectPlaySound:
+	case *StudioBehaviorTrialEffectSetDirectToStage:
 		expected = 21
-	case *StudioBehaviorTrialEffectQueueSound:
+	case *StudioBehaviorTrialEffectSetTrackEnabled:
 		expected = 22
-	case *StudioBehaviorTrialEffectPauseSound:
+	case *StudioBehaviorTrialEffectPlaySound:
 		expected = 23
-	case *StudioBehaviorTrialEffectResumeSound:
+	case *StudioBehaviorTrialEffectQueueSound:
 		expected = 24
-	case *StudioBehaviorTrialEffectStopSound:
+	case *StudioBehaviorTrialEffectPauseSound:
 		expected = 25
-	case *StudioBehaviorTrialEffectSetSoundVolume:
+	case *StudioBehaviorTrialEffectResumeSound:
 		expected = 26
-	case *StudioBehaviorTrialEffectSetSoundLoop:
+	case *StudioBehaviorTrialEffectStopSound:
 		expected = 27
-	case *StudioBehaviorTrialEffectSetSoundMute:
+	case *StudioBehaviorTrialEffectSetSoundVolume:
 		expected = 28
-	case *StudioBehaviorTrialEffectSpriteSend:
+	case *StudioBehaviorTrialEffectSetSoundLoop:
 		expected = 29
-	case *StudioBehaviorTrialEffectSpriteBroadcast:
+	case *StudioBehaviorTrialEffectSetSoundMute:
 		expected = 30
-	case *StudioBehaviorTrialEffectGotoScoreMarker:
+	case *StudioBehaviorTrialEffectSpriteSend:
 		expected = 31
-	case *StudioBehaviorTrialEffectGotoScoreFrame:
+	case *StudioBehaviorTrialEffectSpriteBroadcast:
 		expected = 32
-	case *StudioBehaviorTrialEffectLoopScoreMarker:
+	case *StudioBehaviorTrialEffectGotoScoreMarker:
 		expected = 33
-	case *StudioBehaviorTrialEffectPlayScoreMarker:
+	case *StudioBehaviorTrialEffectGotoScoreFrame:
 		expected = 34
-	case *StudioBehaviorTrialEffectPlayDone:
+	case *StudioBehaviorTrialEffectLoopScoreMarker:
 		expected = 35
-	case *StudioBehaviorTrialEffectStartTimer:
+	case *StudioBehaviorTrialEffectPlayScoreMarker:
 		expected = 36
-	case *StudioBehaviorTrialEffectSetTimerHandler:
+	case *StudioBehaviorTrialEffectPlayDone:
 		expected = 37
-	case *StudioBehaviorTrialEffectSetTimerPeriod:
+	case *StudioBehaviorTrialEffectStartTimer:
 		expected = 38
-	case *StudioBehaviorTrialEffectCancelTimer:
+	case *StudioBehaviorTrialEffectSetTimerHandler:
 		expected = 39
-	case *StudioBehaviorTrialEffectSetTimeout:
+	case *StudioBehaviorTrialEffectSetTimerPeriod:
 		expected = 40
-	case *StudioBehaviorTrialEffectCancelTimeout:
+	case *StudioBehaviorTrialEffectCancelTimer:
 		expected = 41
-	case *StudioBehaviorTrialEffectSetPrimaryScript:
+	case *StudioBehaviorTrialEffectSetTimeout:
 		expected = 42
-	case *StudioBehaviorTrialEffectFlushInputEvents:
+	case *StudioBehaviorTrialEffectCancelTimeout:
 		expected = 43
-	case *StudioBehaviorTrialEffectSetSpriteEditable:
+	case *StudioBehaviorTrialEffectSetPrimaryScript:
 		expected = 44
-	case *StudioBehaviorTrialEffectSetMemberEditable:
+	case *StudioBehaviorTrialEffectFlushInputEvents:
 		expected = 45
-	case *StudioBehaviorTrialEffectDrawRectangle:
+	case *StudioBehaviorTrialEffectSetSpriteEditable:
 		expected = 46
-	case *StudioBehaviorTrialEffectDrawEllipse:
+	case *StudioBehaviorTrialEffectSetMemberEditable:
 		expected = 47
-	case *StudioBehaviorTrialEffectDrawLine:
+	case *StudioBehaviorTrialEffectDrawRectangle:
 		expected = 48
-	case *StudioBehaviorTrialEffectEraseDrawing:
+	case *StudioBehaviorTrialEffectDrawEllipse:
 		expected = 49
-	case *StudioBehaviorTrialEffectCreateBitmap:
+	case *StudioBehaviorTrialEffectDrawLine:
 		expected = 50
-	case *StudioBehaviorTrialEffectPaintBitmap:
+	case *StudioBehaviorTrialEffectEraseDrawing:
 		expected = 51
-	case *StudioBehaviorTrialEffectSetPixel:
+	case *StudioBehaviorTrialEffectCreateBitmap:
 		expected = 52
-	case *StudioBehaviorTrialEffectCopyPixels:
+	case *StudioBehaviorTrialEffectPaintBitmap:
 		expected = 53
-	case *StudioBehaviorTrialEffectPlaceBitmap:
+	case *StudioBehaviorTrialEffectSetPixel:
 		expected = 54
-	case *StudioBehaviorTrialEffectPlaceSprite:
+	case *StudioBehaviorTrialEffectCopyPixels:
 		expected = 55
-	case *StudioBehaviorTrialEffectRemoveSprite:
+	case *StudioBehaviorTrialEffectPlaceBitmap:
 		expected = 56
-	case *StudioBehaviorTrialEffectSetSpriteAngle:
+	case *StudioBehaviorTrialEffectPlaceSprite:
 		expected = 57
-	case *StudioBehaviorTrialEffectSetSpriteVisible:
+	case *StudioBehaviorTrialEffectRemoveSprite:
 		expected = 58
-	case *StudioBehaviorTrialEffectSetSpriteLayer:
+	case *StudioBehaviorTrialEffectSetSpriteAngle:
 		expected = 59
-	case *StudioBehaviorTrialEffectSetSpriteText:
+	case *StudioBehaviorTrialEffectSetSpriteVisible:
 		expected = 60
-	case *StudioBehaviorTrialEffectPuppetSprite:
+	case *StudioBehaviorTrialEffectSetSpriteLayer:
 		expected = 61
-	case *StudioBehaviorTrialEffectSetSpriteMoveable:
+	case *StudioBehaviorTrialEffectSetSpriteText:
 		expected = 62
-	case *StudioBehaviorTrialEffectSetSpriteRect:
+	case *StudioBehaviorTrialEffectPuppetSprite:
 		expected = 63
-	case *StudioBehaviorTrialEffectSetEditShortCutsEnabled:
+	case *StudioBehaviorTrialEffectSetSpriteMoveable:
 		expected = 64
-	case *StudioBehaviorTrialEffectScrollByLine:
+	case *StudioBehaviorTrialEffectSetSpriteRect:
 		expected = 65
-	case *StudioBehaviorTrialEffectScrollByPage:
+	case *StudioBehaviorTrialEffectSetEditShortCutsEnabled:
 		expected = 66
-	case *StudioBehaviorTrialEffectSetScrollTop:
+	case *StudioBehaviorTrialEffectScrollByLine:
 		expected = 67
-	case *StudioBehaviorTrialEffectSetItemDelimiter:
+	case *StudioBehaviorTrialEffectScrollByPage:
 		expected = 68
-	case *StudioBehaviorTrialEffectCreateVector:
+	case *StudioBehaviorTrialEffectSetScrollTop:
 		expected = 69
-	case *StudioBehaviorTrialEffectCopyVector:
+	case *StudioBehaviorTrialEffectSetItemDelimiter:
 		expected = 70
-	case *StudioBehaviorTrialEffectAddVectorPath:
+	case *StudioBehaviorTrialEffectCreateVector:
 		expected = 71
-	case *StudioBehaviorTrialEffectAddVectorPoint:
+	case *StudioBehaviorTrialEffectCopyVector:
 		expected = 72
-	case *StudioBehaviorTrialEffectDeleteVectorPoint:
+	case *StudioBehaviorTrialEffectAddVectorPath:
 		expected = 73
-	case *StudioBehaviorTrialEffectSetVectorPoint:
+	case *StudioBehaviorTrialEffectAddVectorPoint:
 		expected = 74
-	case *StudioBehaviorTrialEffectSetVectorHandle:
+	case *StudioBehaviorTrialEffectDeleteVectorPoint:
 		expected = 75
-	case *StudioBehaviorTrialEffectSetVectorClosed:
+	case *StudioBehaviorTrialEffectSetVectorPoint:
 		expected = 76
-	case *StudioBehaviorTrialEffectSetVectorStroke:
+	case *StudioBehaviorTrialEffectSetVectorHandle:
 		expected = 77
-	case *StudioBehaviorTrialEffectSetVectorFill:
+	case *StudioBehaviorTrialEffectSetVectorClosed:
 		expected = 78
-	case *StudioBehaviorTrialEffectPlaceVector:
+	case *StudioBehaviorTrialEffectSetVectorStroke:
 		expected = 79
-	case *StudioBehaviorTrialEffectSetSoundPan:
+	case *StudioBehaviorTrialEffectSetVectorFill:
 		expected = 80
-	case *StudioBehaviorTrialEffectFadeInSound:
+	case *StudioBehaviorTrialEffectPlaceVector:
 		expected = 81
-	case *StudioBehaviorTrialEffectFadeOutSound:
+	case *StudioBehaviorTrialEffectSetSoundPan:
 		expected = 82
-	case *StudioBehaviorTrialEffectFadeSoundTo:
+	case *StudioBehaviorTrialEffectFadeInSound:
 		expected = 83
-	case *StudioBehaviorTrialEffectSetMovieStartTime:
+	case *StudioBehaviorTrialEffectFadeOutSound:
 		expected = 84
-	case *StudioBehaviorTrialEffectSetMovieStopTime:
+	case *StudioBehaviorTrialEffectFadeSoundTo:
 		expected = 85
-	case *StudioBehaviorTrialEffectSetPan:
+	case *StudioBehaviorTrialEffectSetMovieStartTime:
 		expected = 86
-	case *StudioBehaviorTrialEffectSetTilt:
+	case *StudioBehaviorTrialEffectSetMovieStopTime:
 		expected = 87
-	case *StudioBehaviorTrialEffectSetFieldOfView:
+	case *StudioBehaviorTrialEffectSetPan:
 		expected = 88
-	case *StudioBehaviorTrialEffectSetPanoramaNode:
+	case *StudioBehaviorTrialEffectSetTilt:
 		expected = 89
-	case *StudioBehaviorTrialEffectEnableHotspot:
+	case *StudioBehaviorTrialEffectSetFieldOfView:
 		expected = 90
-	case *StudioBehaviorTrialEffectCancelNavigation:
+	case *StudioBehaviorTrialEffectSetPanoramaNode:
 		expected = 91
-	case *StudioBehaviorTrialEffectPauseGif:
+	case *StudioBehaviorTrialEffectEnableHotspot:
 		expected = 92
-	case *StudioBehaviorTrialEffectResumeGif:
+	case *StudioBehaviorTrialEffectCancelNavigation:
 		expected = 93
-	case *StudioBehaviorTrialEffectRewindGif:
+	case *StudioBehaviorTrialEffectPauseGif:
 		expected = 94
-	case *StudioBehaviorTrialEffectSetGifFrame:
+	case *StudioBehaviorTrialEffectResumeGif:
 		expected = 95
+	case *StudioBehaviorTrialEffectRewindGif:
+		expected = 96
+	case *StudioBehaviorTrialEffectSetGifFrame:
+		expected = 97
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -4217,19 +4231,20 @@ type StudioRuntimeBitmap struct {
 	Width     int64  `json:"width"`
 }
 
-// StudioRuntimeSprite. A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel.
+// StudioRuntimeSprite. A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer, text and Direct to Stage mode. A different source starts with a new spriteId, zero angle, visible and layer equal to channel.
 type StudioRuntimeSprite struct {
-	Angle    int64   `json:"angle"`
-	CastID   string  `json:"castId"`
-	Channel  int64   `json:"channel"`
-	Height   float64 `json:"height"`
-	Layer    int64   `json:"layer"`
-	SpriteID string  `json:"spriteId"`
-	Text     *string `json:"text,omitempty"`
-	Visible  bool    `json:"visible"`
-	Width    float64 `json:"width"`
-	X        float64 `json:"x"`
-	Y        float64 `json:"y"`
+	Angle         int64   `json:"angle"`
+	CastID        string  `json:"castId"`
+	Channel       int64   `json:"channel"`
+	DirectToStage *bool   `json:"directToStage,omitempty"`
+	Height        float64 `json:"height"`
+	Layer         int64   `json:"layer"`
+	SpriteID      string  `json:"spriteId"`
+	Text          *string `json:"text,omitempty"`
+	Visible       bool    `json:"visible"`
+	Width         float64 `json:"width"`
+	X             float64 `json:"x"`
+	Y             float64 `json:"y"`
 }
 
 // StudioRuntimeVector. One temporary vector. Match castId against runtimeSprites to find its placements. The name is independent of Cast and bitmap names. A new vector starts with empty paths, no fill and a one-pixel black stroke.
@@ -4467,22 +4482,23 @@ type StudioSpanRangeEdit struct {
 }
 
 type StudioSprite struct {
-	BodyID    *string                  `json:"bodyId,omitempty"`
-	CastID    string                   `json:"castId"`
-	Color     *string                  `json:"color,omitempty"`
-	Editable  *bool                    `json:"editable,omitempty"`
-	FilmLoop  *StudioSpriteFilmLoop    `json:"filmLoop,omitempty"`
-	Gif       *StudioGifPlayback       `json:"gif,omitempty"`
-	ID        string                   `json:"id"`
-	Ink       *StudioSpriteInk         `json:"ink,omitempty"`
-	Locked    *bool                    `json:"locked,omitempty"`
-	Matte     *bool                    `json:"matte,omitempty"`
-	Name      string                   `json:"name"`
-	NodeID    *string                  `json:"nodeId,omitempty"`
-	Opacity   float64                  `json:"opacity"`
-	Pivot     *StudioRegistrationPoint `json:"pivot,omitempty"`
-	Trails    *bool                    `json:"trails,omitempty"`
-	Transform StudioSpriteTransform    `json:"transform"`
+	BodyID        *string                  `json:"bodyId,omitempty"`
+	CastID        string                   `json:"castId"`
+	Color         *string                  `json:"color,omitempty"`
+	DirectToStage *bool                    `json:"directToStage,omitempty"`
+	Editable      *bool                    `json:"editable,omitempty"`
+	FilmLoop      *StudioSpriteFilmLoop    `json:"filmLoop,omitempty"`
+	Gif           *StudioGifPlayback       `json:"gif,omitempty"`
+	ID            string                   `json:"id"`
+	Ink           *StudioSpriteInk         `json:"ink,omitempty"`
+	Locked        *bool                    `json:"locked,omitempty"`
+	Matte         *bool                    `json:"matte,omitempty"`
+	Name          string                   `json:"name"`
+	NodeID        *string                  `json:"nodeId,omitempty"`
+	Opacity       float64                  `json:"opacity"`
+	Pivot         *StudioRegistrationPoint `json:"pivot,omitempty"`
+	Trails        *bool                    `json:"trails,omitempty"`
+	Transform     StudioSpriteTransform    `json:"transform"`
 }
 
 type StudioSpriteActivationInput string
@@ -4497,24 +4513,39 @@ type StudioSpriteBinding struct {
 }
 
 type StudioSpriteChanges struct {
-	CastID    *string                            `json:"castId,omitempty"`
-	Color     Nullable[string]                   `json:"color,omitzero"`
-	Editable  Nullable[bool]                     `json:"editable,omitzero"`
-	Gif       Nullable[StudioSpriteChangesGif]   `json:"gif,omitzero"`
-	Ink       Nullable[StudioSpriteChangesInk]   `json:"ink,omitzero"`
-	Locked    *bool                              `json:"locked,omitempty"`
-	Matte     *bool                              `json:"matte,omitempty"`
-	Name      *string                            `json:"name,omitempty"`
-	NodeID    Nullable[string]                   `json:"nodeId,omitzero"`
-	Opacity   *float64                           `json:"opacity,omitempty"`
-	Pivot     Nullable[StudioSpriteChangesPivot] `json:"pivot,omitzero"`
-	Trails    *bool                              `json:"trails,omitempty"`
-	Transform *StudioSpriteChangesTransform      `json:"transform,omitempty"`
+	CastID        *string                            `json:"castId,omitempty"`
+	Color         Nullable[string]                   `json:"color,omitzero"`
+	DirectToStage *bool                              `json:"directToStage,omitempty"`
+	Editable      Nullable[bool]                     `json:"editable,omitzero"`
+	Gif           Nullable[StudioSpriteChangesGif]   `json:"gif,omitzero"`
+	Ink           Nullable[StudioSpriteChangesInk]   `json:"ink,omitzero"`
+	Locked        *bool                              `json:"locked,omitempty"`
+	Matte         *bool                              `json:"matte,omitempty"`
+	Name          *string                            `json:"name,omitempty"`
+	NodeID        Nullable[string]                   `json:"nodeId,omitzero"`
+	Opacity       *float64                           `json:"opacity,omitempty"`
+	Pivot         Nullable[StudioSpriteChangesPivot] `json:"pivot,omitzero"`
+	Trails        *bool                              `json:"trails,omitempty"`
+	Transform     *StudioSpriteChangesTransform      `json:"transform,omitempty"`
 }
 
 type StudioSpriteCorner struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
+}
+
+type StudioSpriteDirectToStage struct {
+	Enabled  bool   `json:"enabled"`
+	SpriteID string `json:"spriteId"`
+}
+
+// StudioSpriteDirectToStageSample. At handler entry, a saved vector sprite has only spriteId and enabled. A runtime sprite also identifies its channel and exactly one source, a Cast member or temporary vector.
+type StudioSpriteDirectToStageSample struct {
+	Channel  *int64  `json:"channel,omitempty"`
+	Enabled  bool    `json:"enabled"`
+	Member   *string `json:"member,omitempty"`
+	SpriteID string  `json:"spriteId"`
+	Vector   *string `json:"vector,omitempty"`
 }
 
 // StudioSpriteFilmLoop. Playback overrides for a Film Loop sprite only. Omitted loop and audio settings inherit the Cast member's values. Across all Film Loop sprites the project permits up to 4,096 local sprites and audio clips combined, including at most 256 audio clips.
@@ -5134,22 +5165,24 @@ type StudioActionCastMediaReplace struct {
 }
 
 type StudioActionSpritePlace struct {
-	CastID   string                   `json:"castId"`
-	Gif      *StudioGifPlayback       `json:"gif,omitempty"`
-	Ink      *StudioSpriteInk         `json:"ink,omitempty"`
-	Matte    *bool                    `json:"matte,omitempty"`
-	Name     *string                  `json:"name,omitempty"`
-	NodeID   *string                  `json:"nodeId,omitempty"`
-	Pivot    *StudioRegistrationPoint `json:"pivot,omitempty"`
-	Position StudioPlacement          `json:"position"`
-	SpriteID string                   `json:"spriteId"`
-	Trails   *bool                    `json:"trails,omitempty"`
-	Type     string                   `json:"type"`
+	CastID        string                   `json:"castId"`
+	DirectToStage *bool                    `json:"directToStage,omitempty"`
+	Gif           *StudioGifPlayback       `json:"gif,omitempty"`
+	Ink           *StudioSpriteInk         `json:"ink,omitempty"`
+	Matte         *bool                    `json:"matte,omitempty"`
+	Name          *string                  `json:"name,omitempty"`
+	NodeID        *string                  `json:"nodeId,omitempty"`
+	Pivot         *StudioRegistrationPoint `json:"pivot,omitempty"`
+	Position      StudioPlacement          `json:"position"`
+	SpriteID      string                   `json:"spriteId"`
+	Trails        *bool                    `json:"trails,omitempty"`
+	Type          string                   `json:"type"`
 }
 
 // StudioActionSpritePlaceAtPlayhead. Place a new visual Cast sprite at a frame in an existing Score scene with the same automatic channel, timing, and saved layer order as drawing or dropping artwork on Stage. Save the sprite and span together using the supplied fresh UUIDs. Use the preferred channel when available, otherwise the first available channel, otherwise create a channel. End at the next placement or scene end, capped by the requested still duration or the source's playback duration. Return the sprite id, spanId and actual channelId. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT.
 type StudioActionSpritePlaceAtPlayhead struct {
 	CastID              string                   `json:"castId"`
+	DirectToStage       *bool                    `json:"directToStage,omitempty"`
 	Frame               int64                    `json:"frame"`
 	Gif                 *StudioGifPlayback       `json:"gif,omitempty"`
 	Ink                 *StudioSpriteInk         `json:"ink,omitempty"`
@@ -5661,33 +5694,34 @@ type StudioBehaviorRunProjectionSpritePositionItem struct {
 }
 
 type StudioBehaviorRunProjectionTraceItem struct {
-	AuthoredFrameTempo   *float64                     `json:"authoredFrameTempo,omitempty"`
-	Column               int64                        `json:"column"`
-	DefinitionID         string                       `json:"definitionId"`
-	Detail               *string                      `json:"detail,omitempty"`
-	DirectToStageSamples *[]StudioDirectToStage       `json:"directToStageSamples,omitempty"`
-	EditShortCutsEnabled *bool                        `json:"editShortCutsEnabled,omitempty"`
-	Event                StudioBehaviorEvent          `json:"event"`
-	Fields               *StudioFieldState            `json:"fields,omitempty"`
-	FrameTempo           *float64                     `json:"frameTempo,omitempty"`
-	InputState           *StudioInputState            `json:"inputState,omitempty"`
-	InstanceID           string                       `json:"instanceId"`
-	ItemDelimiter        *string                      `json:"itemDelimiter,omitempty"`
-	Keyboard             *StudioKeyboardState         `json:"keyboard,omitempty"`
-	Line                 int64                        `json:"line"`
-	ListenerSpriteIDs    *StudioMessageListeners      `json:"listenerSpriteIds,omitempty"`
-	MediaCuePositions    *[]StudioMediaCuePosition    `json:"mediaCuePositions,omitempty"`
-	MediaTrackSamples    *[]StudioMediaTrackSample    `json:"mediaTrackSamples,omitempty"`
-	Message              *StudioBehaviorMessageTrace  `json:"message,omitempty"`
-	Name                 string                       `json:"name"`
-	Outcome              string                       `json:"outcome"`
-	PanoramaSamples      *[]StudioPanoramaSample      `json:"panoramaSamples,omitempty"`
-	Propagation          *string                      `json:"propagation,omitempty"`
-	ResumedFromLine      *int64                       `json:"resumedFromLine,omitempty"`
-	SpriteGeometry       *StudioSpriteGeometrySamples `json:"spriteGeometry,omitempty"`
-	SpriteHits           *StudioSpriteHits            `json:"spriteHits,omitempty"`
-	TimerOutcome         *string                      `json:"timerOutcome,omitempty"`
-	Timers               *[]StudioTimerSnapshot       `json:"timers,omitempty"`
+	AuthoredFrameTempo         *float64                           `json:"authoredFrameTempo,omitempty"`
+	Column                     int64                              `json:"column"`
+	DefinitionID               string                             `json:"definitionId"`
+	Detail                     *string                            `json:"detail,omitempty"`
+	DirectToStageSamples       *[]StudioDirectToStage             `json:"directToStageSamples,omitempty"`
+	EditShortCutsEnabled       *bool                              `json:"editShortCutsEnabled,omitempty"`
+	Event                      StudioBehaviorEvent                `json:"event"`
+	Fields                     *StudioFieldState                  `json:"fields,omitempty"`
+	FrameTempo                 *float64                           `json:"frameTempo,omitempty"`
+	InputState                 *StudioInputState                  `json:"inputState,omitempty"`
+	InstanceID                 string                             `json:"instanceId"`
+	ItemDelimiter              *string                            `json:"itemDelimiter,omitempty"`
+	Keyboard                   *StudioKeyboardState               `json:"keyboard,omitempty"`
+	Line                       int64                              `json:"line"`
+	ListenerSpriteIDs          *StudioMessageListeners            `json:"listenerSpriteIds,omitempty"`
+	MediaCuePositions          *[]StudioMediaCuePosition          `json:"mediaCuePositions,omitempty"`
+	MediaTrackSamples          *[]StudioMediaTrackSample          `json:"mediaTrackSamples,omitempty"`
+	Message                    *StudioBehaviorMessageTrace        `json:"message,omitempty"`
+	Name                       string                             `json:"name"`
+	Outcome                    string                             `json:"outcome"`
+	PanoramaSamples            *[]StudioPanoramaSample            `json:"panoramaSamples,omitempty"`
+	Propagation                *string                            `json:"propagation,omitempty"`
+	ResumedFromLine            *int64                             `json:"resumedFromLine,omitempty"`
+	SpriteDirectToStageSamples *[]StudioSpriteDirectToStageSample `json:"spriteDirectToStageSamples,omitempty"`
+	SpriteGeometry             *StudioSpriteGeometrySamples       `json:"spriteGeometry,omitempty"`
+	SpriteHits                 *StudioSpriteHits                  `json:"spriteHits,omitempty"`
+	TimerOutcome               *string                            `json:"timerOutcome,omitempty"`
+	Timers                     *[]StudioTimerSnapshot             `json:"timers,omitempty"`
 }
 
 type StudioBehaviorScalarString string
@@ -5979,6 +6013,22 @@ type StudioBehaviorTrialEffectSetMovieTime struct {
 	Line     int64  `json:"line"`
 	SpriteID string `json:"spriteId"`
 	Time     int64  `json:"time"`
+}
+
+type StudioBehaviorTrialEffectSetSpriteDirectToStage struct {
+	Column   int64  `json:"column"`
+	Enabled  bool   `json:"enabled"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+}
+
+type StudioBehaviorTrialEffectSetChannelDirectToStage struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Enabled bool   `json:"enabled"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
 }
 
 type StudioBehaviorTrialEffectSetDirectToStage struct {

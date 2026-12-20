@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { blankGraph } from '../src/model/types';
-import { withStudioProject } from '../src/studio/authoring';
+import { projectStudioFilmLoop } from '../src/studio/film-loop-projection';
+import { captureStudioFilmLoop, restoreStudioFilmLoop } from '../src/studio/film-loop';
+import { placeStudioMember, updateStudioSprite, withStudioProject } from '../src/studio/authoring';
 import { emptyStudioProject, getStudioProject, type StudioVector } from '../src/studio/document';
 import { enableStudioSpritePhysics } from '../src/studio/physics-authoring';
 import {
@@ -93,6 +95,101 @@ function fixture() {
     spriteId,
   };
 }
+
+it('shares vector paths while keeping Direct to Stage local to a sprite and its saved spans', () => {
+  const { project, spriteId, original } = fixture();
+  const alternate = { ...original, id: id(), name: 'Pennant' };
+  const shape = {
+    id: id(),
+    name: 'Square',
+    content: { kind: 'shape' as const, shape: 'rectangle' as const },
+  };
+  project.cast.push(alternate, shape);
+  const graph = withStudioProject(blankGraph('Foreground'), project);
+  const foreground = updateStudioSprite(graph, spriteId, { directToStage: true });
+  const saved = getStudioProject(foreground)!;
+  expect(saved.sprites[0]).toEqual({ ...project.sprites[0], directToStage: true });
+  expect(saved.sprites[1]).toEqual(project.sprites[1]);
+  expect(saved.cast).toEqual(project.cast);
+  expect(saved.tracks).toEqual(project.tracks);
+  const next = updateStudioSprite(foreground, spriteId, { castId: alternate.id });
+  expect(getStudioProject(next)!.sprites[0].directToStage).toBe(true);
+  const swapped = updateStudioSprite(next, spriteId, { castId: shape.id });
+  expect(getStudioProject(swapped)!.sprites[0]).not.toHaveProperty('directToStage');
+  const position = { xPx: 0, yPx: 0 };
+  for (const directToStage of [true, false]) {
+    expect(() => updateStudioSprite(next, spriteId, { castId: shape.id, directToStage })).toThrow(
+      /Only vector/,
+    );
+    expect(() => placeStudioMember(graph, shape.id, position, { directToStage })).toThrow(
+      /Only vector/,
+    );
+    const placed = placeStudioMember(graph, original.id, position, { directToStage });
+    expect(getStudioProject(placed.graph)!.sprites.at(-1)?.directToStage).toBe(directToStage);
+  }
+  expect(() =>
+    withStudioProject(foreground, {
+      ...saved,
+      sprites: saved.sprites.map((s) => ({ ...s, castId: shape.id })),
+    }),
+  ).toThrow(/Only vector/);
+  for (const value of [0, 1, 'true', null, {}])
+    expect(() =>
+      withStudioProject(graph, {
+        ...project,
+        sprites: project.sprites.map((s) => ({ ...s, directToStage: value as boolean })),
+      }),
+    ).toThrow(/true or false/);
+});
+
+it('retains the local foreground through Film Loop capture and restore and rejects a non-vector source', () => {
+  const { graph, project, spriteId } = fixture();
+  // A direct placement still contributes to framing when its opacity track is zero.
+  project.tracks![0].keyframes[0].value = 0;
+  const foreground = updateStudioSprite(withStudioProject(graph, project), spriteId, {
+    directToStage: true,
+  });
+  const sceneId = project.scenes[0].id;
+  const saved = captureStudioFilmLoop(foreground, {
+    name: 'Signals',
+    sceneId,
+    spanIds: [project.spans[0].id, project.spans[2].id],
+    firstFrame: 0,
+    endFrame: 12,
+  });
+  const loop = getStudioProject(saved.graph)!.cast.find((m) => m.id === saved.castId)!.content;
+  if (loop.kind !== 'filmLoop') throw new Error('Expected Film Loop');
+  expect(loop.source.sprites.map((s) => s.directToStage)).toEqual([true, undefined]);
+  expect(loop.bounds.xPx).toBe(10);
+  const local = projectStudioFilmLoop(
+    loop,
+    0,
+    loop.bounds.widthPx,
+    loop.bounds.heightPx,
+    new Map(project.cast.map((member) => [member.id, member])),
+  );
+  expect(local.layers.map(({ sprite, rendered }) => [sprite.name, rendered.opacity])).toEqual([
+    ['Return', 0.5],
+    ['Direction', 1],
+  ]);
+  const restored = restoreStudioFilmLoop(saved.graph, saved.castId, sceneId, 80);
+  expect(
+    getStudioProject(restored.graph)!
+      .sprites.slice(-2)
+      .map((s) => s.directToStage),
+  ).toEqual([true, undefined]);
+  const broken = structuredClone(getStudioProject(saved.graph)!);
+  const shape = {
+    id: id(),
+    name: 'Square',
+    content: { kind: 'shape' as const, shape: 'rectangle' as const },
+  };
+  broken.cast.push(shape);
+  const copy = broken.cast.find((m) => m.id === saved.castId)!.content;
+  if (copy.kind !== 'filmLoop') throw new Error('Expected Film Loop');
+  copy.source.sprites[0].castId = shape.id;
+  expect(() => withStudioProject(graph, broken)).toThrow(/Only vector/);
+});
 
 it('creates just a Cast original on a blank document and holds no live references to draft paths', () => {
   const graph = blankGraph('Empty');

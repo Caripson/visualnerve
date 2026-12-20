@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { blankGraph, type Graph } from '../model/types';
-import { updateStudioKeyframe, withStudioProject } from './authoring';
+import { updateStudioKeyframe, updateStudioSprite, withStudioProject } from './authoring';
 import {
   getStudioProject,
   supportsStudioInk,
@@ -104,14 +104,7 @@ export function StudioFilmLoopScore({
               value={sprite.castId}
               onChange={(e) => {
                 const castId = e.target.value;
-                change(() =>
-                  withStudioProject(graph, {
-                    ...local,
-                    sprites: local.sprites.map((s) =>
-                      s === sprite || s.id === sprite.id ? { ...s, castId } : s,
-                    ),
-                  }),
-                );
+                change(() => updateStudioSprite(graph, sprite.id, { castId }));
               }}
             >
               {(ink ? png : local.cast)
@@ -154,6 +147,19 @@ export function StudioFilmLoopScore({
                   </option>
                 ))}
             </select>
+          </label>
+        )}
+        {local.cast.some((m) => m.id === sprite.castId && m.content.kind === 'vector') && (
+          <label>
+            <input
+              type="checkbox"
+              checked={!!sprite.directToStage}
+              onChange={(e) => {
+                const directToStage = e.target.checked;
+                change(() => updateStudioSprite(graph, sprite.id, { directToStage }));
+              }}
+            />
+            Direct to Stage
           </label>
         )}
         <label>

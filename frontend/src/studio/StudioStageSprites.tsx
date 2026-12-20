@@ -1287,7 +1287,7 @@ export function StudioStageSprites({
               : undefined;
           const body = sprite.bodyId ? bodyDefinitions.get(sprite.bodyId) : undefined;
           const bodyState = body && bodyStates.get(body.id);
-          const direct = isStudioDirectToStage(member.content);
+          const direct = isStudioDirectToStage(member.content, sprite);
           const rendered = projectStudioSpriteProperties(
             sprite,
             direct ? member.content : content,

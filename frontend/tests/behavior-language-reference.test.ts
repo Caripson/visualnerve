@@ -76,6 +76,7 @@ const exampleVersions = {
   'panorama-tour': 4,
   'gif-buttons': 4,
   'direct-to-stage': 4,
+  'vector-direct': 4,
   'track-switch': 4,
   'opening-media': 4,
   'media-buttons': 4,
@@ -142,6 +143,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
           ? 'parent'
           : id === 'opening-tempo' ||
               id === 'direct-to-stage' ||
+              id === 'vector-direct' ||
               id === 'panorama-tour' ||
               id === 'opening-media' ||
               id === 'media-ranges' ||
@@ -1235,6 +1237,35 @@ describe('published Visual Nerve Script reference', () => {
       );
       expect(result.actions).toMatchObject([
         { kind: 'setDirectToStage', member: 'Ferry', enabled: !before },
+      ]);
+    }
+  });
+
+  it('keeps saved and runtime vector placements independent in the Direct to Stage example', () => {
+    const wing = '00000000-0000-4000-8000-000000000033';
+    for (const before of [false, true]) {
+      const result = execute(
+        'vector-direct',
+        { wing },
+        defaultStudioBehaviorTrialEvent('movieStarted'),
+        {
+          spriteDirectToStage(target, pending) {
+            expect(pending[0]).toMatchObject({ kind: 'placeSprite', channel: 1, member: 'Wing' });
+            if (target === 1) return false;
+            expect(target).toBe(wing);
+            expect(pending[1]).toMatchObject({
+              kind: 'setChannelDirectToStage',
+              channel: 1,
+              enabled: true,
+            });
+            return before;
+          },
+        },
+      );
+      expect(result.actions).toMatchObject([
+        { kind: 'placeSprite', member: 'Wing', channel: 1, x: 40, y: 50, width: 120, height: 80 },
+        { kind: 'setChannelDirectToStage', channel: 1, enabled: true },
+        { kind: 'setSpriteDirectToStage', spriteId: wing, enabled: !before },
       ]);
     }
   });

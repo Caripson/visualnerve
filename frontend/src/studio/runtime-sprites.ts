@@ -1,4 +1,8 @@
-import type { StudioDirectToStage } from './behavior-direct-to-stage';
+import type {
+  StudioDirectToStage,
+  StudioSpriteDirectToStage,
+  StudioVectorStageSample,
+} from './behavior-direct-to-stage';
 import { withStageLayerOverrides } from './direct-to-stage';
 import type { StudioPlacementAction } from '../behaviors/language';
 import type { RuntimeBitmap } from './runtime-bitmaps';
@@ -25,6 +29,7 @@ export interface RuntimeSprite {
   angle: number;
   visible: boolean;
   layer: number;
+  directToStage?: boolean;
   text?: string;
 }
 
@@ -73,6 +78,8 @@ export class RuntimeSprites {
   private readonly byId = new Map<string, RuntimeSprite>();
   private readonly resolved = new Map<string, CastMember>();
   private readonly textMembers = new Set<string>();
+  private readonly vectorSources = new Map<string, { member: string } | { vector: string }>();
+  private readonly savedVectorModes = new Map<string, boolean>();
   private reserved?: Set<string>;
   private sequence = 0;
   readonly registeredCasts = new Map<string, { regPoint?: StudioRegistrationPoint }>();
@@ -80,9 +87,14 @@ export class RuntimeSprites {
     private readonly project: StudioProjectV1,
     private readonly emptyVectors?: ReadonlySet<string>,
   ) {
-    for (const { id, content } of project.cast)
+    for (const { id, name, content } of project.cast) {
+      if (content.kind === 'vector') this.vectorSources.set(id, { member: name });
       if (content.kind === 'asset' || content.kind === 'vector')
         this.registeredCasts.set(id, content);
+    }
+    if (this.vectorSources.size)
+      for (const { id, castId, directToStage } of project.sprites)
+        if (this.vectorSources.has(castId)) this.savedVectorModes.set(id, directToStage ?? false);
   }
   issued(id: string) {
     if (!this.sequence || !id.startsWith(prefix) || id.length !== 36 || this.reserved?.has(id))
@@ -102,6 +114,22 @@ export class RuntimeSprites {
     return !includeEmpty && sprite && this.emptyVectors?.has(sprite.castId)
       ? { ...sprite, visible: false }
       : sprite;
+  }
+  vectorStageSample(target: string | number): StudioVectorStageSample | undefined {
+    if (typeof target === 'string') {
+      const saved = this.savedVectorModes.get(target);
+      if (saved !== undefined) return { spriteId: target, enabled: saved };
+    }
+    const sprite = typeof target === 'number' ? this.byChannel.get(target) : this.byId.get(target);
+    if (!sprite) return;
+    const source = this.vectorSources.get(sprite.castId);
+    if (!source) return;
+    return {
+      spriteId: sprite.spriteId,
+      channel: sprite.channel,
+      enabled: sprite.directToStage ?? false,
+      ...source,
+    };
   }
   private allocate() {
     this.reserved ??= new Set(this.project.sprites.map(({ id }) => id.toLowerCase()));
@@ -134,6 +162,8 @@ export class RuntimeSprites {
         if (!originalId) throw new Error('Runtime artwork needs a Studio movie.');
         castId = originalId;
         this.registeredCasts.set(castId, {});
+        if (action.kind === 'placeVector')
+          this.vectorSources.set(castId, { vector: action.vector });
       } else {
         const member =
           this.resolved.get(action.member) ?? resolveRuntimeMember(this.project, action.member);
@@ -164,6 +194,12 @@ export class RuntimeSprites {
           break;
         case 'setSpriteLayer':
           after.layer = action.layer;
+          break;
+        case 'setChannelDirectToStage':
+          if (!this.vectorSources.has(before.castId))
+            throw new Error(`Runtime channel ${channel} needs a vector sprite.`);
+          if (action.enabled) after.directToStage = true;
+          else delete after.directToStage;
           break;
         case 'setSpriteText':
           if (!this.textMembers.has(before.castId))
@@ -210,8 +246,9 @@ export function withRuntimeSprites(
   bitmaps?: readonly RuntimeBitmap[],
   vectors?: readonly RuntimeVector[],
   directToStage?: readonly StudioDirectToStage[],
+  spriteDirectToStage?: readonly StudioSpriteDirectToStage[],
 ): StudioProjectV1 {
-  project = withStageLayerOverrides(project, directToStage);
+  project = withStageLayerOverrides(project, directToStage, spriteDirectToStage);
   if (!live?.length) return project;
   const cast = bitmaps?.length || vectors?.length ? [...project.cast] : project.cast;
   const pixels = new Map<string, string>();
@@ -240,6 +277,7 @@ export function withRuntimeSprites(
       opacity: 1,
       locked: true,
       runtimeChannel: entry.channel,
+      ...(entry.directToStage && { directToStage: true }),
       ...(pixels.has(entry.castId) && { runtimePng: pixels.get(entry.castId) }),
       ...(entry.text !== undefined && { runtimeText: entry.text }),
     };

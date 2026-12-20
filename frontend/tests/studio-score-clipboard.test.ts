@@ -234,6 +234,51 @@ it('pastes the full group at its destination and preserves shared links and inde
   });
 });
 
+it.each([
+  'set directToStage of sprite target to true',
+  'local plane as boolean = spriteDirectToStage(target)',
+])('keeps external and remaps copied vector sprite targets for %s', (action) => {
+  const { graph, selection, target, moving, video: vector, definition } = fixture();
+  const project = getStudioProject(graph)!;
+  project.cast.find(({ id }) => id === vector.castId)!.content = {
+    kind: 'vector',
+    intrinsicSize: { widthPx: 60, heightPx: 30 },
+    paths: [
+      {
+        closed: true,
+        vertices: [
+          { x: 0, y: 0 },
+          { x: 60, y: 0 },
+          { x: 30, y: 30 },
+        ],
+      },
+    ],
+    fill: { kind: 'solid', color: '#006688' },
+    stroke: '#ffcc22',
+    strokeWidthPx: 2,
+  };
+  delete project.spans.find(({ spriteId }) => spriteId === vector.id)!.mediaVolume;
+  const script = getBehaviorLibrary(graph).definitions.find(({ id }) => id === definition.id)!;
+  script.source = definition.source.replace('send "ready" to sprite target', action);
+  validateStudioGraph(graph);
+  expect(copyStudioScoreSprites(graph, [moving.id]).dependencies).toContainEqual({
+    kind: 'referenced sprite',
+    id: vector.id,
+  });
+  const copied = pasteStudioScoreSprites(graph, copyStudioScoreSprites(graph, selection), target);
+  const result = getStudioProject(copied.graph)!;
+  const clone = result.sprites.find(
+    ({ castId, id }) => castId === vector.castId && id !== vector.id,
+  )!;
+  expect(result.behaviorInstances).toContainEqual(
+    expect.objectContaining({
+      spanId: copied.spanId,
+      definitionId: definition.id,
+      parameters: { target: clone.id, ownSpan: copied.spanId },
+    }),
+  );
+});
+
 it('rejects overlap, missing lanes, and incomplete ranges without changing the saved graph', () => {
   const { graph, selection, target, channels } = fixture();
   const clipboard = copyStudioScoreSprites(graph, selection);

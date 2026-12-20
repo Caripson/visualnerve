@@ -122,9 +122,8 @@ export function studioFilmLoopBounds(
         heightScale: change?.heightScale,
         drivers: {},
       };
-      if (!animation.opacity) continue;
       const rendered = projectStudioSpriteProperties(sprite, content, { animation })!;
-      if (isSpriteEdgeOn(rendered.transform)) continue;
+      if (!rendered.opacity || isSpriteEdgeOn(rendered.transform)) continue;
       if (rendered.transform.quad) {
         const bounds = spriteQuadBounds(rendered.transform, rendered.scale);
         left = Math.min(left, bounds.left);

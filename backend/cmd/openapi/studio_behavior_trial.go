@@ -476,8 +476,9 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioRuntimeSprite"] = strictObject([]string{"spriteId", "castId", "channel", "x", "y", "width", "height", "angle", "visible", "layer"}, object{
 		"spriteId": id, "castId": id, "channel": channel, "x": runtimeOffset, "y": runtimeOffset, "width": studioLiveDimension(), "height": studioLiveDimension(),
 		"angle": angle, "visible": boolean, "layer": channel, "text": fieldText,
+		"directToStage": object{"type": "boolean", "default": false, "description": "Foreground setting for a runtime vector placement. Changing to different artwork clears it."},
 	})
-	schemas["StudioRuntimeSprite"].(object)["description"] = "A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel."
+	schemas["StudioRuntimeSprite"].(object)["description"] = "A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer, text and Direct to Stage mode. A different source starts with a new spriteId, zero angle, visible and layer equal to channel."
 	member := object{"type": "string", "minLength": 1, "maxLength": 16384, "pattern": `\S`, "description": "A literal quoted name matching exactly one Cast shape, vector, bitmap image or text member. The entire script is limited to 16,384 UTF-16 units."}
 	directMember := clone(member)
 	directMember["description"] = "A literal quoted name identifying exactly one video or animated GIF member."
@@ -537,6 +538,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("stepScoreBackward", nil, object{}),
 		effect("setMovieRate", []string{"spriteId", "rate"}, object{"spriteId": explicitID, "rate": object{"type": "number", "minimum": 0, "maximum": 16, "not": object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 0.0625, "exclusiveMaximum": true}}}),
 		effect("setMovieTime", []string{"spriteId", "time"}, object{"spriteId": explicitID, "time": object{"type": "integer", "minimum": 0, "maximum": 36288000, "description": "Sixtieths of a second. Playback clamps to the active source range."}}),
+		effect("setSpriteDirectToStage", []string{"spriteId", "enabled"}, object{"spriteId": explicitID, "enabled": boolean}),
+		effect("setChannelDirectToStage", []string{"channel", "enabled"}, object{"channel": channel, "enabled": boolean}),
 		effect("setDirectToStage", []string{"member", "enabled"}, object{
 			"member":  directMember,
 			"enabled": boolean,

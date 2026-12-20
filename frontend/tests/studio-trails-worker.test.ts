@@ -187,6 +187,50 @@ it('only a composited video can wipe a trail as it moves through the pen footpri
   expect(wiped(false, true)).toBe(false);
 });
 
+it('suspends vector Trails while direct and stamps at the saved opacity when a script turns the mode off', () => {
+  const score = new StudioWorkerRun(capture()).state().score;
+  const { project } = capture();
+  project.cast[0].content = {
+    kind: 'vector',
+    intrinsicSize: { widthPx: 10, heightPx: 10 },
+    paths: [
+      {
+        closed: false,
+        vertices: [
+          { x: 0, y: 0 },
+          { x: 10, y: 10 },
+        ],
+      },
+    ],
+    fill: { kind: 'none' },
+    stroke: '#ff8844',
+    strokeWidthPx: 2,
+  };
+  const sprite = project.sprites[0];
+  sprite.directToStage = true;
+  sprite.opacity = 0.25;
+  const recorder = new StudioTrailRecorder(project);
+  function sample(frame: number, enabled?: boolean) {
+    recorder.sample({
+      score: { ...score, started: true, position: { sceneId: 'paper', frame } },
+      behaviors: {
+        spriteOpacity: [],
+        spriteColor: [],
+        spriteDirectToStage: enabled === undefined ? undefined : [{ spriteId: sprite.id, enabled }],
+      },
+    });
+  }
+  sample(0);
+  sample(1);
+  sample(2, false);
+  expect(recorder.layers()).toEqual([]);
+  sample(3, false);
+  expect(recorder.layers()[0].marks).toMatchObject([
+    { sprite: { opacity: 0.25, directToStage: false } },
+  ]);
+  expect(sprite.directToStage).toBe(true);
+});
+
 it('leaves the final stamp in its Score layer after the pen span ends', () => {
   const config = capture();
   const { project } = config;

@@ -502,6 +502,8 @@ export type BehaviorActionKind =
   | 'stepScoreBackward'
   | 'setMovieRate'
   | 'setDirectToStage'
+  | 'setSpriteDirectToStage'
+  | 'setChannelDirectToStage'
   | 'setTrackEnabled'
   | 'pauseGif'
   | 'resumeGif'
@@ -645,6 +647,8 @@ interface ActionArguments {
   puppetTempo: 'fps';
   setMovieRate: 'target' | 'rate';
   setDirectToStage: 'memberName' | 'enabled';
+  setSpriteDirectToStage: 'target' | 'enabled';
+  setChannelDirectToStage: 'channel' | 'enabled';
   setTrackEnabled: 'target' | 'track' | 'enabled';
   pauseGif: 'target';
   resumeGif: 'target';
@@ -1788,6 +1792,14 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     }),
     setDirectToStage: mediaAction('set directToStage of member "member name" to enabled', {
       memberName: 'text',
+      enabled: 'boolean',
+    }),
+    setSpriteDirectToStage: mediaAction('set directToStage of sprite target to enabled', {
+      target: 'text',
+      enabled: 'boolean',
+    }),
+    setChannelDirectToStage: mediaAction('set directToStage of sprite channel to enabled', {
+      channel: 'number',
       enabled: 'boolean',
     }),
     setTrackEnabled: mediaAction('setTrackEnabled sprite target track enabled', {

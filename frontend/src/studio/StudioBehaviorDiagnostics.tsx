@@ -1070,6 +1070,8 @@ function HandlerTrial({
             timerBindingId: fromCapture?.timerBindingId,
             directToStageSamples:
               fromCapture?.event.kind === kind ? fromCapture.directToStageSamples : undefined,
+            spriteDirectToStageSamples:
+              fromCapture?.event.kind === kind ? fromCapture.spriteDirectToStageSamples : undefined,
             panoramaSamples:
               fromCapture?.event.kind === kind ? fromCapture.panoramaSamples : undefined,
             mediaTrackSamples:
@@ -1711,6 +1713,11 @@ export function StudioBehaviorDiagnostics({
             enabled,
             name: members.get(castId) ?? castId,
           })),
+          vectorSamples: row.spriteDirectToStageSamples?.map(({ spriteId, enabled, channel }) => ({
+            spriteId,
+            enabled,
+            name: channel ? 'Runtime channel ' + channel : (sprites.get(spriteId) ?? spriteId),
+          })),
           mediaName: 'mediaKind' in event ? (members.get(event.castId) ?? event.castId) : undefined,
           inputTarget:
             'phase' in event
@@ -2020,6 +2027,11 @@ export function StudioBehaviorDiagnostics({
                       ))}
                       {entry.directSamples?.map(({ castId, enabled, name }) => (
                         <small key={'direct-' + castId}>
+                          {name} at handler entry · Direct to Stage {enabled ? 'on' : 'off'}
+                        </small>
+                      ))}
+                      {entry.vectorSamples?.map(({ spriteId, enabled, name }) => (
+                        <small key={'vector-' + spriteId}>
                           {name} at handler entry · Direct to Stage {enabled ? 'on' : 'off'}
                         </small>
                       ))}

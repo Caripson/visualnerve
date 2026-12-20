@@ -118,7 +118,7 @@ export function projectStudioSpriteProperties(
 ) {
   const rendered = resolveStudioSpriteProperties(sprite, content, inputs);
   if (!rendered) return;
-  if (isStudioDirectToStage(content)) rendered.opacity = 1;
+  if (isStudioDirectToStage(content, sprite)) rendered.opacity = 1;
   const registration = spriteRegistration(sprite, content);
   if (registration)
     rendered.transform = registeredTransform(rendered.transform, rendered.scale, registration);

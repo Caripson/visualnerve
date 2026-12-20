@@ -1,18 +1,31 @@
-import type { StudioDirectToStage } from './behavior-direct-to-stage';
-import type { CastContent, StudioProjectV1 } from './document';
+import type { StudioDirectToStage, StudioSpriteDirectToStage } from './behavior-direct-to-stage';
+import type { CastContent, SpriteInstance, StudioProjectV1 } from './document';
 
-export function isStudioDirectToStage(content: CastContent) {
+export function isStudioDirectToStage(content: CastContent, sprite: SpriteInstance) {
+  if (content.kind === 'vector') return sprite.directToStage === true;
   return (
     (content.kind === 'media' || content.kind === 'animatedGif') && content.directToStage === true
   );
 }
 
-// Direct to Stage belongs to the member. Resolve it before turning an animated
-// GIF into the PNG for this frame, including when a script turns a saved flag off.
+// Resolve movie and GIF settings before a GIF becomes a frame PNG.
+// Vector sprites keep independent settings even when sharing one original.
 export function withStageLayerOverrides(
   project: StudioProjectV1,
   overrides?: readonly StudioDirectToStage[],
+  spriteOverrides?: readonly StudioSpriteDirectToStage[],
 ): StudioProjectV1 {
+  if (spriteOverrides?.length) {
+    const modes = new Map(spriteOverrides.map(({ spriteId, enabled }) => [spriteId, enabled]));
+    project = {
+      ...project,
+      sprites: project.sprites.map((sprite) => {
+        const enabled = modes.get(sprite.id);
+        if (enabled === undefined || enabled === !!sprite.directToStage) return sprite;
+        return { ...sprite, directToStage: enabled };
+      }),
+    };
+  }
   if (!overrides?.length) return project;
   const modes = new Map(overrides.map(({ castId, enabled }) => [castId, enabled]));
   return {

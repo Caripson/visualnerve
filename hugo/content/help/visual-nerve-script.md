@@ -367,6 +367,8 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `rewind gif sprite target` | All Studio handlers | Return to the first image. A paused sprite stays paused. |
 | `set gifFrame of sprite target to frame` | All Studio handlers | Select a zero-based image in the GIF without changing whether playback is paused. |
 | `set directToStage of member "member name" to enabled` | All Studio handlers | Put every placement of a video or animated GIF in front of other artwork, or return them to their saved layers. |
+| `set directToStage of sprite target to enabled` | All Studio handlers | Use a bound text parameter or `event.spriteId` to bring one vector sprite to the front or return it to its layer. |
+| `set directToStage of sprite channel to enabled` | All Studio handlers | Use the number of a script channel occupied by a vector. Other placements keep their own settings. |
 | `setTrackEnabled sprite target track enabled` | All Studio handlers | Enable or disable a numbered video, sound or text track on one sprite. |
 | `set movieRate of sprite target to rate` | All Studio handlers | Set video speed from 0.0625 to 16. Use 1 for normal speed or 0 to pause. |
 | `set movieTime of sprite target to time` | All Studio handlers | Seek in whole sixtieths of a second. Use 0 to rewind to the in point. |
@@ -423,7 +425,7 @@ end
 
 **Choose the start event.** `On startmovie` and `on movieStarted` run at the same moment. Use one per script. You can close the handler with `end` or `end startMovie`. The Director spelling accepts any capitalization.
 
-**Reuse a drawing.** All Studio handlers share one drawing layer above the sprites. Reusing `"dot"` replaces the dot in its original drawing order. Erasing a missing drawing is harmless. Choose a distinct name for each drawing you want to keep. Names are case-sensitive and can contain up to 80 UTF-16 units. Avoid blank names and control characters. Up to 256 drawings can be visible at once. Reset clears them. The script stays in Cast.
+**Reuse a drawing.** All Studio handlers share one drawing layer above ordinary sprites and below [Direct to Stage](../studio-templates/#direct-to-stage) artwork. Reusing `"dot"` replaces the dot in its original drawing order. Erasing a missing drawing is harmless. Choose a distinct name for each drawing you want to keep. Names are case-sensitive and can contain up to 80 UTF-16 units. Avoid blank names and control characters. Up to 256 drawings can be visible at once. Reset clears them. The script stays in Cast.
 
 **Set the geometry.** Coordinates are whole Stage pixels from −1,000,000 to 1,000,000. For rectangles and ellipses, give the top-left corner of the box and a width and height from 1 to 100,000. Equal dimensions make a circle. For a line, give both endpoints and a width from 1 to 128. Use a six-digit hex color such as `"#197150"`. You can supply variables and expressions in place of these values.
 
@@ -573,7 +575,7 @@ on startMovie
 end
 ```
 
-**Stack and turn sprites.** Runtime sprites appear above saved sprites and below script drawings. The initial layer matches the channel number. Use `set layer of sprite 1 to 3` to put the badge in front of a sprite on layer 2. Layers run from 1 to 128. On the same layer the higher channel appears in front. Angles are whole degrees from −360 to 360. Positive angles turn clockwise. A shape or text box turns around its center. Images turn around the point you set in Cast. Hidden sprites can receive broadcasts but cannot receive clicks.
+**Stack and turn sprites.** By default, runtime sprites appear above saved sprites and below script drawings. Use [Direct to Stage](#bring-one-wing-to-the-front) to bring a vector above those drawings. The initial layer matches the channel number. Use `set layer of sprite 1 to 3` to put the badge in front of a sprite on layer 2. Layers run from 1 to 128. On the same layer the higher channel appears in front. Angles are whole degrees from −360 to 360. Positive angles turn clockwise. A shape or text box turns around its center. Images turn around the point you set in Cast. Hidden sprites can receive broadcasts but cannot receive clicks.
 
 **Find the current channel.** `spriteChannel(event.spriteId)` returns zero for a saved sprite, a background event or a sprite removed during event delivery. Check for a positive value before changing the channel. You can also use `spriteX(event.spriteId)`, `spriteY(event.spriteId)` and the bounds readers to measure a sprite at the start of the handler. Reset clears the runtime channels and leaves the saved Score and Cast unchanged.
 
@@ -1155,6 +1157,22 @@ end
 ```
 
 On Play, the picture covers the overlapping part of the text. The rest of the text stays visible. Every placement of **Ferry** follows the change, including placements that appear later. Use the exact name of a single Cast member in quotes. The read returns the current boolean setting, including changes earlier in the handler. Setting it to `false` restores the usual layer order, Ink and Opacity. Playback keeps its position. Stop the run to return to the saved [Cast setting](../studio-templates/#direct-to-stage).
+
+### Bring one wing to the front
+
+Place the same vector **Wing** twice behind a title. In the movie script, bind the text parameter **wing** to the right sprite. Leave **Direct to Stage** off for both sprites in Inspector.
+
+<!-- vn-script: vector-direct v4 -->
+```text
+parameter wing as text
+on startMovie
+  place sprite 1 from member "Wing" at 40, 50 size 120, 80
+  set directToStage of sprite 1 to true
+  set directToStage of sprite wing to not spriteDirectToStage(wing)
+end
+```
+
+On Play, the right wing and the new wing on channel 1 cover the title wherever they overlap. The left wing stays behind it. Read the current setting with `spriteDirectToStage(wing)` or `spriteDirectToStage(1)`. The read includes earlier changes in the same handler. Set the value to `false` to restore the sprite’s normal layer, Ink and Opacity. Replacing the script placement starts with the normal layer again. The Cast drawing stays unchanged.
 
 ### Switch narration and subtitles
 

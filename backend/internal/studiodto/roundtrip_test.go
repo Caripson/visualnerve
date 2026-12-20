@@ -1360,3 +1360,30 @@ func TestDirectToStageRoundTrip(t *testing.T) {
 		roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[`+trace+`],"directToStage":`+mode+`}`), &StudioBehaviorRunProjection{})
 	}
 }
+
+func TestVectorDirectToStageRoundTrip(t *testing.T) {
+	const sprite = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	const member = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const scene = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const span = `"4330082d-2ecc-4761-a60a-62474ad1e9d8"`
+	for _, enabled := range []string{"false", "true"} {
+		placement := `"spriteId":` + sprite + `,"castId":` + member + `,"position":{"xPx":0,"yPx":0},"directToStage":` + enabled
+		for _, action := range []string{
+			`{"type":"sprite.place",` + placement + `}`,
+			`{"type":"sprite.placeAtPlayhead",` + placement + `,"sceneId":` + scene + `,"frame":0,"spanId":` + span + `}`,
+			`{"type":"sprite.update","spriteId":` + sprite + `,"changes":{"directToStage":` + enabled + `}}`,
+		} {
+			roundTrip(t, []byte(`{"baseVersion":7,"actions":[`+action+`]}`), &StudioCommandBatch{})
+		}
+		roundTrip(t, []byte(`{"id":`+sprite+`,"castId":`+member+`,"name":"Flag","directToStage":`+enabled+`,"transform":{"xPx":0,"yPx":0,"widthPx":18,"heightPx":18,"rotationRad":0},"opacity":1}`), &StudioSprite{})
+		roundTrip(t, []byte(`{"spriteId":`+sprite+`,"castId":`+member+`,"directToStage":`+enabled+`,"channel":1,"layer":1,"x":1,"y":1,"width":40,"height":30,"angle":0,"visible":true}`), &StudioRuntimeSprite{})
+		roundTrip(t, []byte(`{"kind":"setSpriteDirectToStage","line":2,"column":3,"spriteId":`+sprite+`,"enabled":`+enabled+`}`), &StudioBehaviorTrialEffect{})
+		roundTrip(t, []byte(`{"kind":"setChannelDirectToStage","line":3,"column":3,"channel":128,"enabled":`+enabled+`}`), &StudioBehaviorTrialEffect{})
+		saved := `{"spriteId":` + sprite + `,"enabled":` + enabled + `}`
+		runtime := `{"spriteId":` + span + `,"enabled":` + enabled + `,"channel":2,"vector":"Wind"}`
+		cast := `{"spriteId":` + scene + `,"enabled":` + enabled + `,"channel":3,"member":"Flag"}`
+		const event = `{"kind":"frameExited","sceneId":` + scene + `,"frame":0,"tick":3600,"arrivalOrdinal":1}`
+		trace := `{"instanceId":` + member + `,"definitionId":"listener","name":"Read mode","event":` + event + `,"outcome":"handled","line":2,"column":3,"spriteDirectToStageSamples":[` + saved + `,` + runtime + `,` + cast + `]}`
+		roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[`+trace+`],"spriteDirectToStage":[`+saved+`]}`), &StudioBehaviorRunProjection{})
+	}
+}

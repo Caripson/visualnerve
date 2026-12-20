@@ -717,9 +717,13 @@ Look for `tempo` records in `state.trace` when a script changes the override. `f
 
 `studioDirectToStage` enables [the Cast layer switch](../hugo/content/help/studio-templates.md#direct-to-stage). A video or animated GIF member owns the optional boolean `content.directToStage`. Omit it or use `false` for standard compositing. A direct member's placements appear above ordinary Stage artwork, including runtime sprites, trails and script drawings. Direct placements keep their relative order. Their source transparency and captions remain visible. The renderer bypasses sprite Ink and Opacity, preserves the saved values and still fades the Stage as a whole. A direct picture cannot supply a backdrop to a lower Ink layer or erase trails as it moves.
 
-The editor, Player, Stage stills and recorded frames use this ordering. Changes take effect without restarting the decoder, replacing a sprite, or reordering Score channels. This implements the layer behavior in *Director MX Lingo Dictionary*, p. 194, for digital video and animated GIF members. It does not expose a hardware overlay or reproduce legacy redraw artifacts. Director's separate vector-sprite and 3D settings remain outside this Cast switch.
+The editor, Player, Stage stills and recorded frames use this ordering. Changes take effect without restarting the decoder, replacing a sprite, or reordering Score channels. This implements the layer behavior in *Director MX Lingo Dictionary*, p. 194, for digital video and animated GIF members. It does not expose a hardware overlay or reproduce legacy redraw artifacts. 3D settings are separate from this Cast switch.
 
 A VNS 4 [movie script](../hugo/content/help/visual-nerve-script.md#switch-a-movie-between-layers) can override the member for one run. A write to the saved value clears the override. Changes persist across scenes and the completed frame, while resetting the run restores the saved selection. [Inspect or change saved modes](STUDIO_DEV_MCP.md#direct-to-stage).
+
+`studioVectorDirectToStage` enables the sprite form on p. 194. The optional boolean `sprite.directToStage` defaults to false. It applies to every span of this vector sprite. Two sprites sharing one vector may use different settings. The same foreground order applies, with Trails suspended on the direct sprite. A Film Loop keeps its own internal order. Replacing the original with another vector retains the setting. Changing to a different content type drops it. Supplying the flag on a non-vector sprite is invalid even when false.
+
+[VNS 4](../hugo/content/help/visual-nerve-script.md#bring-one-wing-to-the-front) addresses a saved vector sprite by binding, a live channel by number or the current target by `event.spriteId`. An override ends with the saved sprite’s active span. Moving the same vector in the same live channel keeps its setting. A new occupant starts in the ordinary layer. Stopping playback leaves the saved project unchanged.
 
 ### Per-sprite audio, captions and picture
 
@@ -838,7 +842,7 @@ The run journal holds 4,096 inputs. The worker counts both recorded inputs and q
 
 ### Scripted Stage drawings
 
-When `capabilities.studioDrawings` is true, all Studio v4 event handlers in a run share one drawing layer above Stage sprites. A movie handler can start with `On startmovie` and close with `end` or `end startMovie`. The alias is case-insensitive. Trials and traces use the canonical event kind `movieStarted`. [Draw on movie start](STUDIO_DEV_MCP.md#draw-on-movie-start)
+When `capabilities.studioDrawings` is true, all Studio v4 event handlers in a run share one drawing layer above composited sprites and below [Direct to Stage](#direct-to-stage) placements. A movie handler can start with `On startmovie` and close with `end` or `end startMovie`. The alias is case-insensitive. Trials and traces use the canonical event kind `movieStarted`. [Draw on movie start](STUDIO_DEV_MCP.md#draw-on-movie-start)
 
 Each command accepts typed expressions. Every proposed effect includes `kind`, `name`, `line` and `column`. Use a nonblank, case-sensitive text name of at most 80 UTF-16 units without control characters. Colors are six-digit hex strings such as `"#ffbf44"`. Coordinates are integer Stage pixels from −1,000,000 to 1,000,000.
 
@@ -932,7 +936,7 @@ Place a sprite before setting its properties. A new occupant starts with a fresh
 
 `place sprite` requires integer coordinates. After `set position of sprite`, the published `x` and `y` describe the unrotated top-left transform. Rotation or a custom registration point can make these offsets fractional even when the registration point is at a whole pixel. The offsets and all edges of the rotated bounds must stay within ±1,000,000 Stage pixels. After [resizing](#points-and-rectangles), the published `width` and `height` can be fractional. Each must be positive and at most 2,000,000 pixels.
 
-`state.behaviors.runtimeSprites` lists occupied channels by ascending layer, breaking ties by ascending channel. It omits the array when empty. Visible placements appear above authored sprites and below script drawings, including in [run SVG and PNG exports](STUDIO_DEV_MCP.md#export-a-stage-frame). Reset clears the channels. The optional `channel` on each `spriteGeometry` sample supplies the result of `spriteChannel(id)` at handler entry. An omitted channel defaults to zero. Authored sprites and the Stage background both return zero. A background hit needs no geometry sample for `spriteChannel(event.spriteId)`.
+`state.behaviors.runtimeSprites` lists occupied channels by ascending layer, breaking ties by ascending channel. It omits the array when empty. In ordinary layers, visible placements appear above authored sprites and below script drawings, including in [run SVG and PNG exports](STUDIO_DEV_MCP.md#export-a-stage-frame). Reset clears the channels. The optional `channel` on each `spriteGeometry` sample supplies the result of `spriteChannel(id)` at handler entry. An omitted channel defaults to zero. Authored sprites and the Stage background both return zero. A background hit needs no geometry sample for `spriteChannel(event.spriteId)`.
 
 ### Panorama sprites
 

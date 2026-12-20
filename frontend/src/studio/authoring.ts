@@ -104,7 +104,10 @@ export function addStudioChannel(
 }
 
 export type StudioSpriteChanges = Partial<
-  Pick<SpriteInstance, 'castId' | 'name' | 'transform' | 'locked' | 'opacity' | 'matte' | 'trails'>
+  Pick<
+    SpriteInstance,
+    'castId' | 'name' | 'transform' | 'locked' | 'opacity' | 'matte' | 'trails' | 'directToStage'
+  >
 > & {
   color?: string | null;
   nodeId?: string | null;
@@ -120,6 +123,7 @@ export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' 
     locked: boolean;
     matte: boolean;
     trails: boolean;
+    directToStage: boolean;
     ink: StudioSpriteInk | null;
     gif: StudioGifPlayback | null;
     color: string | null;
@@ -176,6 +180,14 @@ export function applyStudioSpriteChanges(
   if (current.locked && (changes.transform || pivot !== undefined) && changes.locked !== false)
     throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
   const updated = { ...current, ...changes };
+  if (
+    updated.directToStage !== undefined &&
+    project.cast.find(({ id }) => id === updated.castId)?.content.kind !== 'vector'
+  ) {
+    if (changes.directToStage !== undefined)
+      throw new StorageError(422, 'Only vector sprites support Direct to Stage per placement.');
+    delete updated.directToStage;
+  }
   if (changes.trails === false) delete updated.trails;
   if (changes.matte && ink)
     throw new StorageError(422, 'Choose either Matte or another Ink effect.');
@@ -410,7 +422,10 @@ export function placeStudioMember(
   castId: string,
   position: StudioImagePosition,
   placement: Partial<
-    Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'ink' | 'trails' | 'pivot' | 'gif'>
+    Pick<
+      SpriteInstance,
+      'id' | 'name' | 'nodeId' | 'matte' | 'ink' | 'trails' | 'pivot' | 'gif' | 'directToStage'
+    >
   > = {},
 ) {
   const studio = editableProject(graph);
@@ -418,6 +433,8 @@ export function placeStudioMember(
   if (!cast) throw new StorageError(422, 'Choose a member from this project’s Cast.');
   if (placement.gif && cast.content.kind !== 'animatedGif')
     throw new StorageError(422, 'Only animated GIF sprites have GIF playback settings.');
+  if (placement.directToStage !== undefined && cast.content.kind !== 'vector')
+    throw new StorageError(422, 'Only vector sprites support Direct to Stage per placement.');
   if (cast.content.kind === 'asset') return placeStudioImage(graph, castId, position, placement);
   const mediaId = cast.content.kind === 'media' ? cast.content.assetId : undefined;
   const media = studio.mediaAssets?.find(({ id }) => id === mediaId);
@@ -446,6 +463,7 @@ export function placeStudioMember(
     castId,
     name: placement.name ?? cast.name,
     ...(placement.matte === undefined ? {} : { matte: placement.matte }),
+    ...(placement.directToStage !== undefined && { directToStage: placement.directToStage }),
     ...(placement.trails && { trails: true }),
     ...(placement.ink && { ink: { ...placement.ink } }),
     ...(placement.gif && { gif: { ...placement.gif } }),

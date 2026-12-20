@@ -253,7 +253,16 @@ const actionFields = {
   'chartNode.create': ['nodeId', 'nodeType', 'title', 'x', 'y'],
 } as const;
 
-const spritePlacementFields = ['gif', 'name', 'nodeId', 'matte', 'ink', 'trails', 'pivot'];
+const spritePlacementFields = [
+  'gif',
+  'name',
+  'nodeId',
+  'matte',
+  'ink',
+  'trails',
+  'pivot',
+  'directToStage',
+];
 
 const timedPlacementFields = [
   'preferredChannelId',
@@ -328,6 +337,7 @@ export interface StudioBridgeProjection {
     studioMediaWaits?: boolean;
     studioVideoTracks?: boolean;
     studioDirectToStage?: boolean;
+    studioVectorDirectToStage?: boolean;
     studioMediaCueReads?: boolean;
     studioPanoramas?: boolean;
     studioPanoramaScripts?: boolean;
@@ -655,6 +665,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMediaWaits: true,
       studioVideoTracks: true,
       studioDirectToStage: true,
+      studioVectorDirectToStage: true,
       studioMediaCueReads: true,
       studioPanoramas: true,
       studioPanoramaScripts: true,
@@ -942,7 +953,7 @@ function applyAction(
           ['xPx', 'yPx'],
           ['widthPx', 'heightPx'],
         );
-        for (const key of ['matte', 'trails'] as const) {
+        for (const key of ['matte', 'trails', 'directToStage'] as const) {
           if (Object.hasOwn(input, key) && typeof input[key] !== 'boolean')
             invalid(`${path}.${key}`, 'Choose on or off.');
         }
@@ -970,6 +981,7 @@ function applyAction(
             ...(gif && { gif }),
             ...(typeof input.matte === 'boolean' && { matte: input.matte }),
             ...(typeof input.trails === 'boolean' && { trails: input.trails }),
+            ...(typeof input.directToStage === 'boolean' && { directToStage: input.directToStage }),
             ...(Object.hasOwn(input, 'ink') && { ink: spriteInk(input, path) }),
             ...(Object.hasOwn(input, 'pivot') && {
               pivot: registrationPoint(input.pivot, `${path}.pivot`),
@@ -1062,6 +1074,7 @@ function applyAction(
           'gif',
           'ink',
           'trails',
+          'directToStage',
           'pivot',
           'opacity',
           'color',
@@ -1088,7 +1101,7 @@ function applyAction(
           invalid(`${changesPath}.color`, 'Use a six-digit hexadecimal color or null to clear it.');
         changes.color = raw.color;
       }
-      for (const key of ['locked', 'matte', 'trails'] as const) {
+      for (const key of ['locked', 'matte', 'trails', 'directToStage'] as const) {
         if (!Object.hasOwn(raw, key)) continue;
         const value = raw[key];
         if (typeof value !== 'boolean') invalid(`${changesPath}.${key}`, 'Choose on or off.');

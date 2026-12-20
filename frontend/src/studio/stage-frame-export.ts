@@ -209,7 +209,7 @@ function* stageArtwork(
   function* composited() {
     for (const item of visibleArtwork(source, casts)) {
       const member = casts.get(item.sprite.castId);
-      if (member && isStudioDirectToStage(member.content)) direct?.push(item);
+      if (member && isStudioDirectToStage(member.content, item.sprite)) direct?.push(item);
       else yield item;
     }
   }

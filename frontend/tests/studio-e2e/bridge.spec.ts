@@ -898,6 +898,149 @@ end`;
   }
 });
 
+test('REST and MCP keep vector Direct to Stage per sprite and runtime channel', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, decorativeId: flag, sceneId } = fixture;
+  const project = getStudioProject(graph)!;
+  const { castId } = project.sprites.find(({ id }) => id === flag)!;
+  const member = project.cast.find(({ id }) => id === castId)!;
+  member.name = 'Pennant';
+  member.content = {
+    kind: 'vector',
+    intrinsicSize: { widthPx: 60, heightPx: 30 },
+    paths: [
+      {
+        closed: true,
+        vertices: [
+          { x: 0, y: 0 },
+          { x: 60, y: 0 },
+          { x: 30, y: 30 },
+        ],
+      },
+    ],
+    fill: { kind: 'solid', color: '#006688' },
+    stroke: '#ffcc22',
+    strokeWidthPx: 2,
+  };
+  fixture.definition.source = `parameter flag as text
+on spriteActivated
+  place sprite 7 from member "Pennant" at 120, 100 size 60, 30
+  set directToStage of sprite flag to not spriteDirectToStage(flag)
+  set directToStage of sprite 7 to not spriteDirectToStage(7)
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: { flag } }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest'),
+      mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio',
+      commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioVectorDirectToStage).toBe(true);
+    const place = {
+      type: 'sprite.place',
+      spriteId: randomUUID(),
+      castId,
+      position: { xPx: 200, yPx: 30 },
+      directToStage: false,
+    };
+    const timed = {
+      ...place,
+      spriteId: randomUUID(),
+      type: 'sprite.placeAtPlayhead',
+      sceneId,
+      frame: 0,
+      spanId: randomUUID(),
+      directToStage: true,
+    };
+    const update = { type: 'sprite.update', spriteId: flag, changes: { directToStage: true } };
+    for (const action of [
+      { ...update, spriteId },
+      { ...update, changes: { directToStage: null } },
+      { ...place, directToStage: 1 },
+      { ...timed, castId: project.cast[0].id },
+    ]) {
+      const batch = { baseVersion: initial.baseVersion, actions: [action] };
+      const failed = await mcp(commands + '/validate', 'POST', batch, 422);
+      expect(await rest(commands, 'POST', batch, 422)).toEqual(failed);
+    }
+    expect(await mcp(path)).toEqual(initial);
+    const batch = { baseVersion: initial.baseVersion, actions: [place, timed, update] };
+    await rest(commands + '/validate', 'POST', batch);
+    const { baseVersion } = await mcp<AuthoringResult>(commands, 'POST', batch);
+    const saved = await rest<StudioDocument>(path);
+    expect(
+      [flag, place.spriteId, timed.spriteId].map(
+        (id) => saved.project!.sprites.find((s) => s.id === id)?.directToStage,
+      ),
+    ).toEqual([true, false, true]);
+    expect(saved.project!.cast).toEqual(initial.project!.cast);
+    await approveScriptedStageSource(page, fixture);
+    const run = await rest<Run>(path + '/runs', 'POST', { baseVersion, durationSeconds: 60 }, 201);
+    const route = path + '/runs/' + run.id,
+      controls = route + '/controls';
+    await mcp(controls, 'POST', { kind: 'play' });
+    await rest(controls, 'POST', { kind: 'sprite-activate', spriteId });
+    await expect
+      .poll(async () => (await mcp<Run>(route)).state?.behaviors?.spriteDirectToStage)
+      .toEqual([{ spriteId: flag, enabled: false }]);
+    const placed = (await rest<Run>(route)).state!.behaviors!.runtimeSprites!.find(
+      (s) => s.channel === 7,
+    )!;
+    expect(placed.directToStage).toBe(true);
+    await mcp(controls, 'POST', { kind: 'sprite-activate', spriteId });
+    await expect
+      .poll(async () => (await rest<Run>(route)).state?.behaviors?.spriteDirectToStage)
+      .toBeUndefined();
+    const paused = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    const trace = paused.state!.behaviors!.trace;
+    const traceIndex = trace.findIndex(
+      (row) =>
+        row.event.kind === 'spriteActivated' &&
+        row.outcome === 'handled' &&
+        row.spriteDirectToStageSamples?.some((s) => s.spriteId === flag && !s.enabled),
+    );
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    expect(trace[traceIndex].spriteDirectToStageSamples).toEqual(
+      expect.arrayContaining([
+        { spriteId: flag, enabled: false },
+        { spriteId: placed.spriteId, channel: 7, member: 'Pennant', enabled: true },
+      ]),
+    );
+    const source = { kind: 'captured', runId: run.id, snapshotId: paused.snapshotId, traceIndex };
+    const trial = await mcp(path + '/behavior-trials', 'POST', { source });
+    expect(trial).toMatchObject({
+      result: {
+        ok: true,
+        effects: [
+          { kind: 'placeSprite', channel: 7, member: 'Pennant' },
+          { kind: 'setSpriteDirectToStage', spriteId: flag, enabled: true },
+          { kind: 'setChannelDirectToStage', channel: 7, enabled: false },
+        ],
+      },
+    });
+    expect(await rest(path + '/behavior-trials', 'POST', { source })).toEqual(trial);
+    const verified = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(verified.lastReplay).toMatchObject({ tick: paused.state?.tick, inputCount: 2 });
+    expect(verified.state).toEqual(paused.state);
+    await rest(controls, 'POST', { kind: 'stop' });
+    expect((await rest<StudioDocument>(path)).project).toEqual(saved.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP switch Direct to Stage for shared Cast members and verify replay', async ({
   page,
   playwright,

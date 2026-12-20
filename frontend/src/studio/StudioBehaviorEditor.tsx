@@ -91,6 +91,19 @@ const opacityActivation = {
     'parameter amount as number\n\non spriteActivated\n  set opacity of sprite to amount\nend',
 };
 
+const mediaSpriteLabels = {
+  vector: { label: 'Vector', subject: 'vector sprite' },
+  panorama: { label: 'Panorama', subject: 'panorama sprite' },
+  gif: { label: 'GIF', subject: 'GIF sprite' },
+  video: { label: 'Video', subject: 'video sprite' },
+} as const;
+
+function mediaSpriteKind(reference: ReturnType<typeof studioBehaviorMediaReferences>[number]) {
+  if (reference.kind === 'vectorSpriteTarget') return 'vector';
+  if (reference.kind === 'panoramaTarget') return 'panorama';
+  return isStudioGifCommand(reference) ? 'gif' : 'video';
+}
+
 function ReferencePicker({
   label,
   subject,
@@ -101,7 +114,10 @@ function ReferencePicker({
   onChange,
 }: {
   label: string;
-  subject: 'Explore control' | 'Score marker' | 'video sprite' | 'GIF sprite' | 'panorama sprite';
+  subject:
+    | 'Explore control'
+    | 'Score marker'
+    | (typeof mediaSpriteLabels)[keyof typeof mediaSpriteLabels]['subject'];
   options: ReadonlyMap<string, string>;
   value: string | number | boolean | undefined;
   usesDefault?: boolean;
@@ -433,7 +449,10 @@ export function StudioBehaviorEditor({
       project &&
       (project.mediaAssets?.length ||
         project.cast.some(
-          ({ content }) => content.kind === 'animatedGif' || content.kind === 'panorama',
+          ({ content }) =>
+            content.kind === 'animatedGif' ||
+            content.kind === 'panorama' ||
+            content.kind === 'vector',
         ))
         ? studioBehaviorMediaCatalog(project.cast, project.mediaAssets, project.sprites)
         : undefined,
@@ -441,12 +460,14 @@ export function StudioBehaviorEditor({
   );
   const mediaOptions = {
     panorama: new Map<string, string>(),
+    vector: new Map<string, string>(),
     video: new Map<string, string>(),
     gif: new Map<string, string>(),
   };
   if (mediaTargets)
     for (const { id, name } of sprites) {
       const label = (spriteNames.get(name) ?? 0) > 1 ? `${name} · ${id}` : name;
+      if (mediaTargets.vectorSprites.has(id)) mediaOptions.vector.set(id, label);
       if (mediaTargets.panoramaSprites.has(id)) mediaOptions.panorama.set(id, label);
       if (mediaTargets.videoSprites.has(id)) mediaOptions.video.set(id, label);
       if (mediaTargets.gifSprites.has(id)) mediaOptions.gif.set(id, label);
@@ -485,16 +506,7 @@ export function StudioBehaviorEditor({
                   ? new Map(
                       studioBehaviorMediaReferences(compiled.program).flatMap((statement) =>
                         'target' in statement && statement.target.kind === 'parameter'
-                          ? [
-                              [
-                                statement.target.name,
-                                statement.kind === 'panoramaTarget'
-                                  ? 'panorama'
-                                  : isStudioGifCommand(statement)
-                                    ? 'gif'
-                                    : 'video',
-                              ] as const,
-                            ]
+                          ? [[statement.target.name, mediaSpriteKind(statement)] as const]
                           : [],
                       ),
                     )
@@ -1271,14 +1283,8 @@ export function StudioBehaviorEditor({
                   return (
                     <ReferencePicker
                       key={parameter.name}
-                      label={`${media === 'panorama' ? 'Panorama' : media === 'gif' ? 'GIF' : 'Video'} sprite · ${parameter.name}`}
-                      subject={
-                        media === 'panorama'
-                          ? 'panorama sprite'
-                          : media === 'gif'
-                            ? 'GIF sprite'
-                            : 'video sprite'
-                      }
+                      label={`${mediaSpriteLabels[media].label} sprite · ${parameter.name}`}
+                      subject={mediaSpriteLabels[media].subject}
                       options={mediaOptions[media]}
                       value={hasValue ? binding.parameters[parameter.name] : undefined}
                       onChange={(id) => changeParameter(parameter.name, id)}

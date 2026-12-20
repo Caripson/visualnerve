@@ -1738,11 +1738,19 @@ function StudioWorkspaceView({
   const liveBitmaps = stageBehavior?.runtimeBitmaps;
   const liveVectors = stageBehavior?.runtimeVectors;
   const liveLayers = stageBehavior?.directToStage;
+  const liveSpriteLayers = stageBehavior?.spriteDirectToStage;
   const stageProject = useMemo(
     () =>
       authoredStage &&
-      withRuntimeSprites(authoredStage, livePlacements, liveBitmaps, liveVectors, liveLayers),
-    [authoredStage, livePlacements, liveBitmaps, liveVectors, liveLayers],
+      withRuntimeSprites(
+        authoredStage,
+        livePlacements,
+        liveBitmaps,
+        liveVectors,
+        liveLayers,
+        liveSpriteLayers,
+      ),
+    [authoredStage, livePlacements, liveBitmaps, liveVectors, liveLayers, liveSpriteLayers],
   );
   const arrangementSceneId = stageEditPosition?.sceneId ?? scene?.id;
   const arrangementFrame = stageEditPosition?.frame ?? 0;
@@ -3052,6 +3060,7 @@ function StudioWorkspaceView({
           selectedMember?.content.kind === 'text' ? selectedMember.content.editable : undefined,
         sprite: sprite.editable,
         matte: sprite.matte,
+        directToStage: sprite.directToStage,
         gif: sprite.gif,
         gifSource:
           selectedMember?.content.kind === 'animatedGif' ? selectedMember.content : undefined,
@@ -3067,6 +3076,7 @@ function StudioWorkspaceView({
     await (property === 'nodeId' ||
     property === 'editable' ||
     property === 'matte' ||
+    property === 'directToStage' ||
     property === 'gif' ||
     property === 'ink' ||
     property === 'pivot'

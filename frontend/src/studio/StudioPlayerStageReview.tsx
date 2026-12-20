@@ -313,7 +313,7 @@ function StagePlacement({
       <p>
         Saved layer {layer} · Opacity {opacityPercent.format(sprite.opacity)}
         {artwork &&
-          isStudioDirectToStage(artwork) &&
+          isStudioDirectToStage(artwork, sprite) &&
           ' · Direct to Stage overrides the layer, Ink and Opacity'}
         {saved.inkLabel && ` · Ink · ${saved.inkLabel}`}
         {sprite.trails && ' · Trails'}

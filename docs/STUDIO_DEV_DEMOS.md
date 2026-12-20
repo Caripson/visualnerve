@@ -200,6 +200,14 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Vingparet
+
+[Filmskriptet Flygledare](../frontend/tests/studio-e2e/vector-layer-movie.ts) visar två spegelvända placeringar av samma vektororiginal. Öppna **Behavior sources → Flygledare · v4** i spelaren, välj **Allow Flygledare** och tryck på **Play**.
+
+1. Höger vinge täcker en del av titelbandet. I `on startMovie` placerar skriptet också en liten vinge på kanal 1 och ritar en linje. Den lilla vingen följer den högra vingens inställning.
+2. Välj **Båda bakom**. Bandet syns över båda vingarna och linjen går framför den lilla. Välj **Vänster framför**. Bara den vänstra vingen får full opacitet och täcker bandet.
+3. Prova **Pause → Verify replay** och jämför med en exporterad bild. I Studio kan du ändra det sparade läget för varje placering i **Inspector → Direct to Stage**. Banan och färgen är fortfarande gemensamma i Cast.
+
 ## Kvällslinjen
 
 [Filmskriptet Bildmixer](../frontend/tests/studio-e2e/direct-stage-movie.ts) visar skillnaden mellan vanliga lager och **Direct to Stage**. Öppna **Behavior sources → Bildmixer · v4** i spelaren, välj **Allow Bildmixer** och starta filmen.

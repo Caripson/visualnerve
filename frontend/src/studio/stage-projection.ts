@@ -246,6 +246,7 @@ export function captureStudioStageFrameExport(
       effects.behavior?.runtimeBitmaps,
       effects.behavior?.runtimeVectors,
       effects.behavior?.directToStage,
+      effects.behavior?.spriteDirectToStage,
     ),
     animation,
     boundProperties: effects.boundProperties,

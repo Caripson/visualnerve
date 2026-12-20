@@ -18,7 +18,13 @@ import {
   type StudioPanoramaState,
 } from './panorama';
 import { isStudioGifCommand } from './behavior-media';
-import { authoredDirectToStage, type StudioDirectToStage } from './behavior-direct-to-stage';
+import {
+  authoredDirectToStage,
+  vectorStageReader,
+  type StudioDirectToStage,
+  type StudioSpriteDirectToStage,
+  type StudioVectorStageSample,
+} from './behavior-direct-to-stage';
 import {
   mediaTrackReader,
   trackNumberValid,
@@ -519,6 +525,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   listenerSpriteIds?: readonly string[];
   timers?: readonly StudioTimerSnapshot[];
   directToStageSamples?: readonly StudioDirectToStage[];
+  spriteDirectToStageSamples?: readonly StudioVectorStageSample[];
   mediaTrackSamples?: readonly StudioTrackSample[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
   panoramaSamples?: StudioPanoramaSample[];
@@ -584,6 +591,7 @@ export type StudioDrawing = Exclude<StudioDrawingAction, { kind: 'eraseDrawing' 
 
 export interface StudioBehaviorSnapshot {
   directToStage?: StudioDirectToStage[];
+  spriteDirectToStage?: StudioSpriteDirectToStage[];
   panoramas?: StudioPanoramaState[];
   media?: StudioMediaSnapshot;
   drawings?: StudioDrawing[];
@@ -661,6 +669,7 @@ function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
 export class StudioBehaviorRuntime {
   readonly timers = new StudioTimers();
   private readonly directToStage = new Map<string, boolean>();
+  private readonly spriteDirectToStage = new Map<string, boolean>();
   readonly runtimeSprites: RuntimeSprites;
   private readonly runtimeBitmaps: RuntimeBitmaps;
   private readonly runtimeVectors: RuntimeVectors;
@@ -1239,6 +1248,12 @@ export class StudioBehaviorRuntime {
       ...(this.directToStage.size && {
         directToStage: Array.from(this.directToStage, ([castId, enabled]) => ({ castId, enabled })),
       }),
+      ...(this.spriteDirectToStage.size && {
+        spriteDirectToStage: Array.from(this.spriteDirectToStage, ([spriteId, enabled]) => ({
+          spriteId,
+          enabled,
+        })),
+      }),
       ...(this.puppets.size && { puppetChannels: this.puppets.snapshot() }),
       spriteOpacity: structuredClone([...this.opacity.values()]),
       spriteColor: structuredClone([...this.color.values()]),
@@ -1309,6 +1324,7 @@ export class StudioBehaviorRuntime {
       if (this.fields.focus === spriteId) this.focusField('score');
       this.media?.release(spriteId);
       this.resetPanorama(spriteId);
+      this.spriteDirectToStage.delete(spriteId);
       this.opacity.delete(spriteId);
       this.color.delete(spriteId);
       this.positions.delete(spriteId);
@@ -1875,6 +1891,7 @@ export class StudioBehaviorRuntime {
     this.media?.release(spriteId);
     this.resetPanorama(spriteId);
     this.moveable.delete(spriteId);
+    this.spriteDirectToStage.delete(spriteId);
     this.opacity.delete(spriteId);
     this.color.delete(spriteId);
     this.positions.delete(spriteId);
@@ -2961,6 +2978,10 @@ export class StudioBehaviorRuntime {
         .usesDirectToStage
         ? []
         : undefined;
+      const spriteDirectToStageSamples: StudioVectorStageSample[] | undefined = entry.program
+        .usesSpriteDirectToStage
+        ? []
+        : undefined;
       let mediaTrackSamples: StudioTrackSample[] | undefined;
       const captureTrack = (spriteId: string) => {
         mediaTrackSamples ??= [];
@@ -3023,6 +3044,7 @@ export class StudioBehaviorRuntime {
           ...(listenerSpriteIds && { listenerSpriteIds }),
           ...(timers && { timers }),
           ...(directToStageSamples && { directToStageSamples }),
+          ...(spriteDirectToStageSamples && { spriteDirectToStageSamples }),
           ...(mediaTrackSamples && { mediaTrackSamples }),
           ...(mediaCuePositions && { mediaCuePositions }),
           ...(panoramaSamples && { panoramaSamples }),
@@ -3082,6 +3104,16 @@ export class StudioBehaviorRuntime {
         globals: this.globals,
         globalDeclarations: this.globalDeclarations,
         timers: () => (timers ??= this.timers.registered()),
+        spriteDirectToStage: spriteDirectToStageSamples
+          ? vectorStageReader(this.project, (target) => {
+              const sample = this.runtimeSprites.vectorStageSample(target);
+              if (!sample) return;
+              if (sample.channel === undefined)
+                sample.enabled = this.spriteDirectToStage.get(sample.spriteId) ?? sample.enabled;
+              spriteDirectToStageSamples.push(sample);
+              return sample;
+            })
+          : undefined,
         // The evaluator overlays this handler's writes on the sampled entry
         // values. Only apply them to the shared Cast after evaluation succeeds.
         directToStage: directToStageSamples
@@ -3189,6 +3221,16 @@ export class StudioBehaviorRuntime {
           }[]
         | undefined;
       let directCommands: Extract<BehaviorStudioAction, { kind: 'setDirectToStage' }>[] | undefined;
+      let vectorModes:
+        | {
+            effect: Extract<
+              BehaviorStudioAction,
+              { kind: 'setSpriteDirectToStage' | 'setChannelDirectToStage' }
+            >;
+            entry: StudioVectorStageSample;
+            spanId?: string;
+          }[]
+        | undefined;
       const evaluated = record('handled', continuation ?? handler);
       const beforeSpans = this.liveSpanIds;
       const leftSpan = () =>
@@ -3258,6 +3300,31 @@ export class StudioBehaviorRuntime {
           (cameraCommands ??= []).push({ command: effect, camera });
         } else if (effect.kind === 'setDirectToStage') {
           (directCommands ??= []).push(effect);
+        } else if (
+          effect.kind === 'setSpriteDirectToStage' ||
+          effect.kind === 'setChannelDirectToStage'
+        ) {
+          // Resolve the current occupant here, after earlier place/remove
+          // commands. A later replacement must not inherit this write.
+          const sample = this.runtimeSprites.vectorStageSample(
+            effect.kind === 'setSpriteDirectToStage' ? effect.spriteId : effect.channel,
+          );
+          if (!sample) return fail(effect, 'Choose a vector sprite.');
+          if (
+            sample.channel === undefined &&
+            (this.spriteBodyAbsent(sample.spriteId) ||
+              (this.scheduledSprites.has(sample.spriteId) &&
+                !this.activeSpans.has(sample.spriteId)) ||
+              ('spriteId' in event && event.spriteId === sample.spriteId && leftSpan()))
+          ) {
+            record('conflict', effect, 'The vector sprite has left the Stage.');
+            continue;
+          }
+          (vectorModes ??= []).push({
+            effect,
+            entry: sample,
+            spanId: this.activeSpans.get(sample.spriteId),
+          });
         } else if (isStudioGifCommand(effect)) {
           if (
             event.sceneId !== this.liveSceneId ||
@@ -3762,6 +3829,36 @@ export class StudioBehaviorRuntime {
       appliedVectors = 0;
       if (evaluation.state) entry.state = evaluation.state;
       if (this.globalDeclarations.length && evaluation.globals) this.globals = evaluation.globals;
+      if (vectorModes)
+        for (const {
+          effect,
+          entry: { spriteId, channel, enabled },
+          spanId,
+        } of vectorModes) {
+          if (channel !== undefined) {
+            if (this.runtimeSprites.get(spriteId, true)?.channel !== channel) {
+              record('conflict', effect, 'The runtime vector was removed or replaced.');
+              continue;
+            }
+            this.updateRuntimeSprite({
+              kind: 'setChannelDirectToStage',
+              channel,
+              enabled: effect.enabled,
+              line: effect.line,
+              column: effect.column,
+            });
+          } else if (spanId !== this.activeSpans.get(spriteId) || this.spriteBodyAbsent(spriteId)) {
+            // Releasing a puppet channel can restore the Score during this handler.
+            record('conflict', effect, 'The vector sprite has left the Stage.');
+            continue;
+          } else if (effect.enabled === enabled) this.spriteDirectToStage.delete(spriteId);
+          else this.spriteDirectToStage.set(spriteId, effect.enabled);
+          record(
+            'applied',
+            effect,
+            `${channel === undefined ? 'Vector ' + spriteId : 'Runtime channel ' + channel} · Direct to Stage ${effect.enabled ? 'on' : 'off'}`,
+          );
+        }
       if (directCommands)
         for (const effect of directCommands) {
           const target = authoredDirectToStage(this.mediaTransport().catalog, effect.member);

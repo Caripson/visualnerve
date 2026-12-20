@@ -51,5 +51,8 @@ export function projectStudioFilmLoop(
     if (!stageSpriteIntersectsFrame(bounds, relative, rendered.scale)) return [];
     return [{ sprite, member, rendered: { ...rendered, transform: relative } }];
   });
+  // Direct placements cover the other captured layers inside this Film Loop.
+  if (layers.some(({ sprite }) => sprite.directToStage))
+    layers.sort((a, b) => Number(!!a.sprite.directToStage) - Number(!!b.sprite.directToStage));
   return { ...filmLoopLayout(loop, width, height), layers };
 }

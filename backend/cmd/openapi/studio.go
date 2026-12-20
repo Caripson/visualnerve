@@ -355,16 +355,21 @@ func addStudioSchemas(schemas object) {
 			"ink":   object{"type": "object"},
 		},
 	}
+	vectorDirect := object{
+		"type": "boolean", "default": false,
+		"description": "Vector placements only. Show this sprite above composited sprites and drawings without applying its opacity or ink. Other placements of the same vector keep their own mode. In a Film Loop the foreground is local to the loop.",
+	}
 	trails := object{"type": "boolean", "default": false, "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video, animated GIFs and panoramas. Requires capabilities.studioSpriteTrails."}
 	matte := object{"type": "boolean", "default": false, "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites use Matte, Mask or Background Transparent, intersects and within use the visible contours. Otherwise they compare transformed boxes."}
 	schemas["StudioSprite"] = strictObject([]string{"id", "castId", "name", "transform", "opacity"}, object{
 		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean, "trails": trails, "matte": matte, "ink": ref("StudioSpriteInk"),
-		"pivot":     ref("StudioRegistrationPoint"),
-		"filmLoop":  ref("StudioSpriteFilmLoop"),
-		"gif":       ref("StudioGifPlayback"),
-		"editable":  object{"type": "boolean", "description": "Text sprites only. Override the Cast default for field entry during playback. False keeps a read-only field. Omission inherits the Cast setting. This is independent of the geometry lock."},
-		"color":     savedSpriteColor,
-		"transform": savedTransform, "opacity": studioNumber(0, 1),
+		"directToStage": vectorDirect,
+		"pivot":         ref("StudioRegistrationPoint"),
+		"filmLoop":      ref("StudioSpriteFilmLoop"),
+		"gif":           ref("StudioGifPlayback"),
+		"editable":      object{"type": "boolean", "description": "Text sprites only. Override the Cast default for field entry during playback. False keeps a read-only field. Omission inherits the Cast setting. This is independent of the geometry lock."},
+		"color":         savedSpriteColor,
+		"transform":     savedTransform, "opacity": studioNumber(0, 1),
 	})
 	schemas["StudioSprite"].(object)["not"] = inkConflict
 	changeFields := clone(transform)
@@ -385,13 +390,14 @@ func addStudioSchemas(schemas object) {
 	pivotChange["description"] = "Set both coordinates to choose the point this sprite rotates and scales around. Null restores the Cast point or default geometry. Omission preserves the pivot, even when changing Cast members. Unlock the sprite before changing its pivot or include locked false in the same patch."
 	spriteChanges := strictObject(nil, object{
 		"name": name, "locked": boolean, "opacity": studioNumber(0, 1), "transform": transformChanges,
-		"pivot":    pivotChange,
-		"gif":      studioGIFPlaybackChange(schemas),
-		"ink":      ink(true),
-		"trails":   object{"type": "boolean", "description": "True enables Trails for this sprite, except on video, animated GIFs and panoramas. False clears the flag. Omit to keep the current setting. Ink and Matte are independent."},
-		"matte":    object{"type": "boolean", "description": "Enable or disable Matte on a shape or PNG placement. True clears Ink. Omission preserves the setting unless the edit selects Ink or unsupported Cast content."},
-		"editable": object{"type": "boolean", "nullable": true, "description": "Set true for an editable text field or false for a read-only field. Null restores the Cast default. Omitting editable preserves the override unless castId changes."},
-		"color":    spriteColorChange, "castId": spriteCastChange, "nodeId": spriteNodeChange,
+		"directToStage": object{"type": "boolean", "description": "Vector placements only. Set true for the foreground, false to composite. Omit to keep the value when switching between vectors. Switching to another type clears it."},
+		"pivot":         pivotChange,
+		"gif":           studioGIFPlaybackChange(schemas),
+		"ink":           ink(true),
+		"trails":        object{"type": "boolean", "description": "True enables Trails for this sprite, except on video, animated GIFs and panoramas. False clears the flag. Omit to keep the current setting. Ink and Matte are independent."},
+		"matte":         object{"type": "boolean", "description": "Enable or disable Matte on a shape or PNG placement. True clears Ink. Omission preserves the setting unless the edit selects Ink or unsupported Cast content."},
+		"editable":      object{"type": "boolean", "nullable": true, "description": "Set true for an editable text field or false for a read-only field. Null restores the Cast default. Omitting editable preserves the override unless castId changes."},
+		"color":         spriteColorChange, "castId": spriteCastChange, "nodeId": spriteNodeChange,
 	})
 	spriteChanges["minProperties"] = 1
 	spriteChanges["not"] = inkConflict
@@ -638,14 +644,16 @@ func addStudioSchemas(schemas object) {
 	stillDuration["description"] = "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video and Film Loop placements use their source duration. Animated GIFs use their own playback settings."
 	place := behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{
 		"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID(),
-		"gif":    ref("StudioGifPlayback"),
-		"trails": trails, "matte": matte, "ink": ref("StudioSpriteInk"), "pivot": ref("StudioRegistrationPoint"),
+		"directToStage": vectorDirect,
+		"gif":           ref("StudioGifPlayback"),
+		"trails":        trails, "matte": matte, "ink": ref("StudioSpriteInk"), "pivot": ref("StudioRegistrationPoint"),
 	})
 	place["not"] = inkConflict
 	placeAtPlayhead := behaviorAction("sprite.placeAtPlayhead", []string{"spriteId", "castId", "position", "sceneId", "frame", "spanId"}, object{
 		"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "sceneId": id,
-		"gif":   ref("StudioGifPlayback"),
-		"frame": frame, "spanId": id, "preferredChannelId": preferredChannelID, "newChannelId": newChannelID,
+		"directToStage": vectorDirect,
+		"gif":           ref("StudioGifPlayback"),
+		"frame":         frame, "spanId": id, "preferredChannelId": preferredChannelID, "newChannelId": newChannelID,
 		"stillDurationFrames": stillDuration, "name": name, "nodeId": behaviorID(), "moveable": moveable, "trails": trails, "matte": matte, "ink": ref("StudioSpriteInk"), "pivot": ref("StudioRegistrationPoint"),
 	})
 	placeAtPlayhead["not"] = inkConflict
@@ -880,26 +888,27 @@ func addStudioSchemas(schemas object) {
 			"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": len(audioFormats), "items": behaviorChoice(audioFormats...),
 			"description": "Canonical audio MIME types recognized for Cast import and replacement. If absent, use audio/wav only. Use audio/mpeg for MP3, audio/ogg for one Vorbis or Opus stream and audio/flac for native FLAC. Playback also depends on the local browser decoder. Try studio-keyboard (Color keys) to hear MP3, Ogg Vorbis, Ogg Opus and FLAC on Stage.",
 		},
-		"studioDirectToStage":      object{"type": "boolean", "description": "Use content.directToStage on a video or animated GIF. VNS 4 can read and override the shared mode during playback."},
-		"studioVideoTracks":        object{"type": "boolean", "description": "Video Cast members support alternate audio, timed text and per-sprite VNS 4 and stage-track controls."},
-		"studioMediaTransport":     object{"type": "boolean", "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback."},
-		"studioMediaRanges":        object{"type": "boolean", "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds."},
-		"studioMediaCues":          object{"type": "boolean", "description": "Cast media supports cuePoints. Script-controlled sounds and video sprites emit VNS 4 cue and end events. Use signal score in a handler to release a matching Score wait."},
-		"studioMediaCueReads":      object{"type": "boolean", "description": "WAV import reads embedded cue points. In VNS 4, cuePointCount, cuePointNames and cuePointTimes read Cast cues by unique literal member name. Lists return up to 64 values starting at an optional one-based index. mostRecentCuePoint and isPastCuePoint read a sound channel or video sprite at handler entry. Captured trials reuse trace samples."},
-		"studioMediaWaits":         object{"type": "boolean", "description": "A waitMedia Score cue can wait for an active audio clip or video span to reach a Cast cue point or its trimmed end without a script."},
-		"studioSoundMix":           object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
-		"studioScoreTransport":     object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
-		"studioFrameNavigation":    object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
-		"studioPlayContinuations":  object{"type": "boolean", "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and resume it on return, including inside a repeat."},
-		"studioPlaySequences":      object{"type": "boolean", "description": "VNS 4 play marker and play done can call and return from sequences within the captured project."},
-		"studioPointerEvents":      object{"type": "boolean", "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers."},
-		"studioTimerObjects":       object{"type": "boolean", "description": "Studio v4 scripts can inspect named timers in registration order, set a custom handler and target a movie-owned child instance. Supply timers at handler entry in isolated trials."},
-		"studioTimers":             object{"type": "boolean", "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity."},
-		"studioMessagePropagation": object{"type": "boolean", "description": "Custom messages reach sprite scripts, the Cast member, the current frame and the movie. Use pass or stopEvent to control forwarding. Trace and trial results report explicit propagation."},
-		"studioMessageBroadcast":   object{"type": "boolean", "description": "Studio v4 can send to all active sprite listeners in Score order. An optional into clause reports whether any targeted sprite currently listens."},
-		"studioMessageGroups":      object{"type": "boolean", "description": "Studio v4 can send one message to an ordered group of 1–16 saved sprite parameters."},
-		"studioMessages":           object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock."},
-		"spriteHighlights":         object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can show temporary Stage outlines on the simulation clock."},
+		"studioVectorDirectToStage": object{"type": "boolean", "description": "Set directToStage on a vector sprite with sprite.place, sprite.placeAtPlayhead or sprite.update. VNS 4 can read or change the mode of a saved vector sprite or an occupied runtime vector channel."},
+		"studioDirectToStage":       object{"type": "boolean", "description": "Use content.directToStage on a video or animated GIF. VNS 4 can read and override the shared mode during playback."},
+		"studioVideoTracks":         object{"type": "boolean", "description": "Video Cast members support alternate audio, timed text and per-sprite VNS 4 and stage-track controls."},
+		"studioMediaTransport":      object{"type": "boolean", "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback."},
+		"studioMediaRanges":         object{"type": "boolean", "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds."},
+		"studioMediaCues":           object{"type": "boolean", "description": "Cast media supports cuePoints. Script-controlled sounds and video sprites emit VNS 4 cue and end events. Use signal score in a handler to release a matching Score wait."},
+		"studioMediaCueReads":       object{"type": "boolean", "description": "WAV import reads embedded cue points. In VNS 4, cuePointCount, cuePointNames and cuePointTimes read Cast cues by unique literal member name. Lists return up to 64 values starting at an optional one-based index. mostRecentCuePoint and isPastCuePoint read a sound channel or video sprite at handler entry. Captured trials reuse trace samples."},
+		"studioMediaWaits":          object{"type": "boolean", "description": "A waitMedia Score cue can wait for an active audio clip or video span to reach a Cast cue point or its trimmed end without a script."},
+		"studioSoundMix":            object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
+		"studioScoreTransport":      object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
+		"studioFrameNavigation":     object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
+		"studioPlayContinuations":   object{"type": "boolean", "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and resume it on return, including inside a repeat."},
+		"studioPlaySequences":       object{"type": "boolean", "description": "VNS 4 play marker and play done can call and return from sequences within the captured project."},
+		"studioPointerEvents":       object{"type": "boolean", "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers."},
+		"studioTimerObjects":        object{"type": "boolean", "description": "Studio v4 scripts can inspect named timers in registration order, set a custom handler and target a movie-owned child instance. Supply timers at handler entry in isolated trials."},
+		"studioTimers":              object{"type": "boolean", "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity."},
+		"studioMessagePropagation":  object{"type": "boolean", "description": "Custom messages reach sprite scripts, the Cast member, the current frame and the movie. Use pass or stopEvent to control forwarding. Trace and trial results report explicit propagation."},
+		"studioMessageBroadcast":    object{"type": "boolean", "description": "Studio v4 can send to all active sprite listeners in Score order. An optional into clause reports whether any targeted sprite currently listens."},
+		"studioMessageGroups":       object{"type": "boolean", "description": "Studio v4 can send one message to an ordered group of 1–16 saved sprite parameters."},
+		"studioMessages":            object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock."},
+		"spriteHighlights":          object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can show temporary Stage outlines on the simulation clock."},
 
 		"stageFrameExportAnimationToggle": object{"type": "boolean", "description": "The connected browser accepts animationsEnabled on Studio Stage frame export jobs."},
 	})
@@ -1173,13 +1182,30 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioDirectToStage"] = strictObject([]string{"castId", "enabled"}, object{
 		"castId": id, "enabled": object{"type": "boolean"},
 	})
+	schemas["StudioSpriteDirectToStage"] = strictObject([]string{"spriteId", "enabled"}, object{
+		"spriteId": id, "enabled": object{"type": "boolean"},
+	})
+	sample := strictObject([]string{"spriteId", "enabled"}, object{
+		"spriteId": id, "enabled": object{"type": "boolean"},
+		"channel": object{"type": "integer", "minimum": 1, "maximum": 128},
+		"member":  object{"type": "string", "minLength": 1, "maxLength": 16384, "pattern": `\S`},
+		"vector":  studioRuntimeArtworkName("vector"),
+	})
+	sample["description"] = "At handler entry, a saved vector sprite has only spriteId and enabled. A runtime sprite also identifies its channel and exactly one source, a Cast member or temporary vector."
+	sample["oneOf"] = []any{
+		object{"maxProperties": 2},
+		object{"required": []string{"channel", "member"}},
+		object{"required": []string{"channel", "vector"}},
+	}
+	schemas["StudioSpriteDirectToStageSample"] = sample
 	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
-		"moveableSprites": object{"type": "array", "minItems": 1, "uniqueItems": true, "items": id, "description": "Sprite UUIDs currently eligible for direct dragging on Stage. Omitted while empty. Read spritePosition for the resulting offsets."},
-		"media":           studioScriptMedia(),
-		"directToStage":   object{"type": "array", "minItems": 1, "items": ref("StudioDirectToStage"), "description": "Live overrides shared by all placements of each video or animated GIF. Use the saved member default for any absent castId."},
-		"panoramas":       behaviorArray(ref("StudioPanoramaState")),
-		"puppetChannels":  object{"type": "array", "minItems": 1, "maxItems": 1000000, "items": ref("StudioPuppetChannel"), "description": "Pinned placements in ascending scoreChannel order. Omitted while empty. Release, scene exit and Reset clear pins. Release resumes the current Score frame, including keyframes and default field editability. Field text edits persist on release."},
-		"spritePosition":  behaviorArray(spritePosition),
+		"moveableSprites":     object{"type": "array", "minItems": 1, "uniqueItems": true, "items": id, "description": "Sprite UUIDs currently eligible for direct dragging on Stage. Omitted while empty. Read spritePosition for the resulting offsets."},
+		"media":               studioScriptMedia(),
+		"spriteDirectToStage": object{"type": "array", "minItems": 1, "items": ref("StudioSpriteDirectToStage"), "description": "Live overrides of saved vector placements. Use the saved sprite setting for other placements. Runtime channels report their mode in runtimeSprites."},
+		"directToStage":       object{"type": "array", "minItems": 1, "items": ref("StudioDirectToStage"), "description": "Live overrides shared by all placements of each video or animated GIF. Use the saved member default for any absent castId."},
+		"panoramas":           behaviorArray(ref("StudioPanoramaState")),
+		"puppetChannels":      object{"type": "array", "minItems": 1, "maxItems": 1000000, "items": ref("StudioPuppetChannel"), "description": "Pinned placements in ascending scoreChannel order. Omitted while empty. Release, scene exit and Reset clear pins. Release resumes the current Score frame, including keyframes and default field editability. Field text edits persist on release."},
+		"spritePosition":      behaviorArray(spritePosition),
 		"spriteOpacity": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "percent"}, object{
 			"spriteId": id, "spanId": spriteReference, "instanceId": id, "percent": object{"type": "integer", "minimum": 0, "maximum": 100},
 		})),
@@ -1187,8 +1213,8 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"spriteId": id, "spanId": spriteReference, "instanceId": id, "color": object{"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
 		})),
 		"spriteHighlights":     behaviorArray(ref("StudioSpriteHighlight")),
-		"drawings":             object{"type": "array", "minItems": 1, "maxItems": 256, "items": ref("StudioDrawing"), "description": "Active drawings in paint order above composited sprites and below Direct to Stage members. Omitted while empty. Drawing an existing name replaces it in place. All handlers in this run share the same layer. Live SVG and PNG exports include these drawings."},
-		"runtimeSprites":       object{"type": "array", "minItems": 1, "maxItems": 128, "items": ref("StudioRuntimeSprite"), "description": "Occupied runtime channels in ascending layer order, then ascending channel order. Omitted while empty. Visible placements appear above ordinary authored sprites and below script drawings and Direct to Stage members, including in SVG and PNG exports of this run."},
+		"drawings":             object{"type": "array", "minItems": 1, "maxItems": 256, "items": ref("StudioDrawing"), "description": "Active drawings in paint order above composited sprites and below Direct to Stage sprites. Omitted while empty. Drawing an existing name replaces it in place. All handlers in this run share the same layer. Live SVG and PNG exports include these drawings."},
+		"runtimeSprites":       object{"type": "array", "minItems": 1, "maxItems": 128, "items": ref("StudioRuntimeSprite"), "description": "Occupied runtime channels in ascending layer order, then ascending channel order. Omitted while empty. Composited placements appear above ordinary authored sprites and below script drawings. Direct to Stage vectors and members are in the foreground, including in SVG and PNG exports of this run."},
 		"runtimeVectors":       object{"type": "array", "minItems": 1, "maxItems": 8, "items": ref("StudioRuntimeVector"), "description": "Temporary named vectors, omitted when empty. Up to 256 points per vector and 1,024 points in total. The run allows 65,536 units of vector work per tick. Reset clears the vectors and replay rebuilds them."},
 		"runtimeBitmaps":       object{"type": "array", "minItems": 1, "maxItems": 8, "items": ref("StudioRuntimeBitmap"), "description": "Temporary named RGBA bitmaps, omitted when empty. The run allows 65,536 pixels in total and 262,144 pixel operations per tick. Reset clears them. Replay rebuilds them from source and inputs."},
 		"timers":               object{"type": "array", "maxItems": 128, "items": ref("StudioTimerSnapshot"), "description": "Named timers in deadline order. Due tick and iteration describe the next callback. Persistent timers freeze on Stop. Reset clears every timer."},
@@ -1212,17 +1238,18 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"trace": behaviorArray(strictObject([]string{"instanceId", "definitionId", "name", "event", "outcome", "line", "column"}, object{
 			"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),
 			"outcome": behaviorChoice("handled", "applied", "conflict", "error"), "detail": text, "line": ordinal, "column": ordinal,
-			"resumedFromLine":      object{"type": "integer", "minimum": 1, "description": "Source line of the play marker call that suspended this handler. Its event preserves the calling frame and uses the tick and arrival ordinal of the return."},
-			"inputState":           ref("StudioInputState"),
-			"mediaCuePositions":    behaviorArray(ref("StudioMediaCuePosition")),
-			"directToStageSamples": object{"type": "array", "items": ref("StudioDirectToStage"), "description": "Member modes observed at handler entry for captured trials. Replaying a trial uses these values, even when the handler changed the mode."},
-			"mediaTrackSamples":    behaviorArray(ref("StudioMediaTrackSample")),
-			"panoramaSamples":      behaviorArray(ref("StudioPanoramaSample")),
-			"itemDelimiter":        studioItemDelimiterSample(),
-			"frameTempo":           studioFrameTempo("Observed frames per second at handler entry."),
-			"authoredFrameTempo":   studioFrameTempo("Saved Score rate in frames per second at handler entry."),
-			"editShortCutsEnabled": studioEditShortCutsSample(),
-			"message":              ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "fields": ref("StudioFieldState"),
+			"resumedFromLine":            object{"type": "integer", "minimum": 1, "description": "Source line of the play marker call that suspended this handler. Its event preserves the calling frame and uses the tick and arrival ordinal of the return."},
+			"inputState":                 ref("StudioInputState"),
+			"mediaCuePositions":          behaviorArray(ref("StudioMediaCuePosition")),
+			"spriteDirectToStageSamples": behaviorArray(ref("StudioSpriteDirectToStageSample")),
+			"directToStageSamples":       object{"type": "array", "items": ref("StudioDirectToStage"), "description": "Member modes observed at handler entry for captured trials. Replaying a trial uses these values, even when the handler changed the mode."},
+			"mediaTrackSamples":          behaviorArray(ref("StudioMediaTrackSample")),
+			"panoramaSamples":            behaviorArray(ref("StudioPanoramaSample")),
+			"itemDelimiter":              studioItemDelimiterSample(),
+			"frameTempo":                 studioFrameTempo("Observed frames per second at handler entry."),
+			"authoredFrameTempo":         studioFrameTempo("Saved Score rate in frames per second at handler entry."),
+			"editShortCutsEnabled":       studioEditShortCutsSample(),
+			"message":                    ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "fields": ref("StudioFieldState"),
 			"propagation":  behaviorChoice("pass", "stopEvent"),
 			"timerOutcome": behaviorChoice("inactive", "unhandled", "limit"),
 			"timers":       object{"type": "array", "maxItems": 128, "items": ref("StudioTimerSnapshot"), "description": "Named timers in registration order at handler entry for captured trials."},

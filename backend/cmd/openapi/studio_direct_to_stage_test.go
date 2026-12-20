@@ -42,3 +42,45 @@ func TestStudioDirectToStageContract(t *testing.T) {
 		t.Fatal("Trials must expose the setter and cannot override member samples", effect)
 	}
 }
+
+func TestStudioVectorDirectToStageContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	fields := func(raw any) object { return raw.(object)["properties"].(object) }
+	actions := map[string]object{}
+	for _, raw := range schemas["StudioAction"].(object)["oneOf"].([]any) {
+		name := fields(raw)["type"].(object)["enum"].([]any)[0].(string)
+		actions[name] = raw.(object)
+	}
+	if fields(schemas["StudioAuthoringCapabilities"])["studioVectorDirectToStage"].(object)["type"] != "boolean" {
+		t.Fatal("Missing capability for per-vector rendering")
+	}
+	for name, raw := range map[string]any{
+		"sprite": schemas["StudioSprite"], "update": schemas["StudioSpriteChanges"],
+		"runtime": schemas["StudioRuntimeSprite"], "place": actions["sprite.place"], "playhead": actions["sprite.placeAtPlayhead"],
+	} {
+		flag := fields(raw)["directToStage"].(object)
+		required, _ := raw.(object)["required"].([]any)
+		if flag["type"] != "boolean" || slices.Contains(required, any("directToStage")) || (name != "update" && flag["default"] != false) {
+			t.Errorf("%s must support an optional foreground setting", name)
+		}
+	}
+	state := fields(schemas["StudioBehaviorRunProjection"])
+	trace := fields(state["trace"].(object)["items"])
+	if state["spriteDirectToStage"].(object)["items"].(object)["$ref"] != "#/components/schemas/StudioSpriteDirectToStage" ||
+		trace["spriteDirectToStageSamples"].(object)["items"].(object)["$ref"] != "#/components/schemas/StudioSpriteDirectToStageSample" ||
+		fields(schemas["StudioBehaviorTrialInput"])["spriteDirectToStageSamples"] != nil {
+		t.Fatal("Report vector modes by sprite ID and keep trial samples read-only")
+	}
+	sample := schemas["StudioSpriteDirectToStageSample"].(object)
+	if len(sample["oneOf"].([]any)) != 3 || fields(sample)["channel"].(object)["maximum"] != float64(128) ||
+		fields(sample)["enabled"].(object)["type"] != "boolean" || fields(sample)["spriteId"].(object)["format"] != "uuid" {
+		t.Fatal("Distinguish a saved sprite from a runtime channel with one source", sample)
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	for kind, target := range map[string]string{"setSpriteDirectToStage": "spriteId", "setChannelDirectToStage": "channel"} {
+		effect := effects[kind]
+		if !reflect.DeepEqual(effect["required"], []any{"kind", "line", "column", target, "enabled"}) || fields(effect)["enabled"].(object)["type"] != "boolean" {
+			t.Fatal("Missing target or mode in vector effect", kind)
+		}
+	}
+}

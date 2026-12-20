@@ -757,6 +757,7 @@ type StudioPlacement<N, B, T> = { channel: N } & (
   | { kind: 'setSpriteAngle'; angle: N }
   | { kind: 'setSpriteVisible'; visible: B }
   | { kind: 'setSpriteLayer'; layer: N }
+  | { kind: 'setChannelDirectToStage'; enabled: B }
   | { kind: 'setSpriteText'; text: T }
 );
 export type StudioPlacementAction = BehaviorLocation & StudioPlacement<number, boolean, string>;
@@ -845,6 +846,7 @@ export type BehaviorStudioAction = BehaviorLocation &
     | StudioPanoramaAction
     | StudioMediaAction
     | { kind: 'setDirectToStage'; member: string; enabled: boolean }
+    | { kind: 'setSpriteDirectToStage'; spriteId: string; enabled: boolean }
     | { kind: 'setPrimaryScript'; slot: StudioPrimarySlot; handler: string }
     | { kind: 'flushInputEvents' }
     | StudioDrawingAction
@@ -937,6 +939,8 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   ) => number | StudioRect;
   /** Resolve the exact video or animated GIF Cast name at handler entry. */
   directToStage?: (member: string) => boolean;
+  /** Resolve the active vector after earlier placements, removals and writes of this handler. */
+  spriteDirectToStage?: (target: string | number, pending: readonly BehaviorAction[]) => boolean;
   /** Read track state and source time captured at handler entry. */
   mediaTracks?: (
     reader: keyof typeof studioMediaTrackReaders,
@@ -1013,6 +1017,7 @@ type Expression =
       timer?: keyof typeof studioTimerReaders;
       media?: keyof typeof studioMediaReaders;
       mediaTrack?: keyof typeof studioMediaTrackReaders;
+      spriteDirectToStage?: true;
       panorama?: keyof typeof studioPanoramaReaders;
       input?: keyof typeof studioInputReaders;
       field?: true;
@@ -1135,6 +1140,7 @@ type Statement = BehaviorLocation &
     | (PanoramaCommand<Expression, Expression> & { target: MovieTarget })
     | { kind: 'cancelNavigation' }
     | { kind: 'setDirectToStage'; member: string; enabled: Expression }
+    | { kind: 'setSpriteDirectToStage'; target: MovieTarget; enabled: Expression }
     | { kind: 'setTrackEnabled'; target: MovieTarget; track: Expression; enabled: Expression }
     | { kind: 'setMovieRate'; target: MovieTarget; rate: Expression }
     | { kind: 'setMovieTime'; target: MovieTarget; time: Expression }
@@ -1316,6 +1322,9 @@ export interface BehaviorProgram {
   readonly usesVectors?: true;
   readonly usesTimers?: true;
   readonly usesDirectToStage?: true;
+  readonly usesSpriteDirectToStage?: true;
+  readonly spriteDirectToStageParameters?: readonly string[];
+  readonly eventSpriteDirectToStage?: true;
   readonly directToStageMembers?: readonly StudioDirectToStageMember[];
   readonly usesMediaCues?: true;
   readonly mediaCueMembers?: readonly StudioMediaCueMember[];
@@ -1979,6 +1988,9 @@ class Parser {
   private eventSpriteGeometry = false;
   private eventPanorama = false;
   private readonly panoramaParameters = new Set<string>();
+  private usesSpriteDirectToStage = false;
+  private eventSpriteDirectToStage = false;
+  private readonly spriteDirectToStageParameters = new Set<string>();
   private eventMediaTrack = false;
   private readonly mediaTrackParameters = new Set<string>();
   private eventSpriteChannel = false;
@@ -2178,6 +2190,11 @@ class Parser {
       ...(this.eventSpriteGeometry && { eventSpriteGeometry: true as const }),
       ...(this.eventPanorama && { eventPanorama: true as const }),
       ...(this.panoramaParameters.size && { panoramaParameters: [...this.panoramaParameters] }),
+      ...(this.usesSpriteDirectToStage && { usesSpriteDirectToStage: true as const }),
+      ...(this.eventSpriteDirectToStage && { eventSpriteDirectToStage: true as const }),
+      ...(this.spriteDirectToStageParameters.size && {
+        spriteDirectToStageParameters: [...this.spriteDirectToStageParameters],
+      }),
       ...(this.eventMediaTrack && { eventMediaTrack: true as const }),
       ...(this.mediaTrackParameters.size && {
         mediaTrackParameters: [...this.mediaTrackParameters],
@@ -3870,6 +3887,28 @@ class Parser {
       : this.geometryTarget(sprite, 'Stage sprite');
   }
 
+  // Channel numbers are evaluated at runtime. Text must be a static binding or
+  // an event target, including when a reader is the only use of this sprite.
+  private directSpriteTarget(operand: Expression) {
+    this.usesSpriteDirectToStage = true;
+    if (operand.type === 'number') {
+      if (operand.kind === 'literal') spriteChannel(operand.value, operand);
+      return { kind: 'setChannelDirectToStage', channel: operand } as const;
+    }
+    if (operand.type !== 'text')
+      fail('type', operand, 'Choose a vector sprite or a runtime channel number.');
+    if (operand.kind === 'field' && operand.name === 'event.spriteId') {
+      this.eventSpriteDirectToStage = true;
+      return {
+        kind: 'setSpriteDirectToStage',
+        target: { ...location(operand), kind: 'field', type: 'text', name: 'event.spriteId' },
+      } as const;
+    }
+    const target = this.studioBindingTarget(operand, 'Stage sprite');
+    this.spriteDirectToStageParameters.add(target.name);
+    return { kind: 'setSpriteDirectToStage', target } as const;
+  }
+
   private directMember(member: string, token: BehaviorLocation) {
     this.directToStageMembers.push({
       kind: 'directToStageMember',
@@ -3883,9 +3922,19 @@ class Parser {
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
       const property = line.peek().text;
       if (property === 'directToStage' && line.peek(1).text === 'of') {
+        line.take();
+        line.take();
+        if (line.accept('sprite')) {
+          const target = this.directSpriteTarget(
+            this.parseExpression(line, event, 'text', 'number'),
+          );
+          const args = this.actionArguments(target.kind, event, start);
+          line.expect('to');
+          const enabled = this.parseExpression(line, event, args.enabled);
+          line.finish();
+          return { ...location(start), ...target, enabled };
+        }
         const args = this.actionArguments('setDirectToStage', event, start);
-        line.take();
-        line.take();
         line.expect('member');
         const literal = line.take();
         const member = memberLiteral(literal);
@@ -4642,6 +4691,20 @@ class Parser {
         callers.add(caller);
         this.localCallers.set(token.text, callers);
       }
+    }
+    if (!definition && token.text === 'spriteDirectToStage') {
+      if (this.currentFunction)
+        fail('context', token, 'Read Direct to Stage only in a Studio event handler.');
+      if (args.length !== 1) fail('type', token, 'Expected spriteDirectToStage(target).');
+      this.directSpriteTarget(args[0]);
+      return {
+        ...location(token),
+        kind: 'call',
+        spriteDirectToStage: true,
+        name: token.text,
+        type: 'boolean',
+        args,
+      };
     }
     if (!definition && token.text === 'directToStage') {
       if (this.currentFunction)
@@ -6057,6 +6120,30 @@ export function runBehavior(
     return enabled;
   }
 
+  function spritePlane(target: Expression, where: BehaviorLocation) {
+    const raw = read(target);
+    const id =
+      target.type === 'number'
+        ? spriteChannel(raw, target)
+        : target.kind === 'field' && typeof raw === 'string'
+          ? raw
+          : studioBindingId(raw, target, 'Choose a saved vector sprite UUID.');
+    if (!id) fail('binding', target, 'Choose a vector sprite.');
+    let enabled;
+    try {
+      enabled = options.spriteDirectToStage?.(id, actions.slice());
+    } catch (error) {
+      fail(
+        'binding',
+        where,
+        (error instanceof Error && error.message) || 'Vector sprite lookup failed.',
+      );
+    }
+    if (typeof enabled !== 'boolean')
+      fail('binding', where, 'Expected a vector sprite with a Direct to Stage setting.');
+    return { id, enabled };
+  }
+
   function mediaTrackRead(
     reader: keyof typeof studioMediaTrackReaders,
     [target, index]: Expression[],
@@ -6350,6 +6437,7 @@ export function runBehavior(
       }
       return editShortCutsEnabled;
     }
+    if (expression.spriteDirectToStage) return spritePlane(expression.args[0], expression).enabled;
     if (expression.builtin && expression.name === 'directToStage')
       return directMode(read(expression.args[0]) as string, expression);
     if (expression.builtin && expression.name === 'itemDelimiter') return currentDelimiter();
@@ -6834,6 +6922,20 @@ export function runBehavior(
               spriteId,
               value: panoramaValue(kind, read(statement.value), statement.value),
             });
+          break;
+        }
+        case 'setChannelDirectToStage':
+        case 'setSpriteDirectToStage': {
+          const { id } = spritePlane(
+            'channel' in statement ? statement.channel : statement.target,
+            where,
+          );
+          const enabled = read(statement.enabled) as boolean;
+          actions.push(
+            typeof id === 'number'
+              ? { ...where, kind: 'setChannelDirectToStage', channel: id, enabled }
+              : { ...where, kind: 'setSpriteDirectToStage', spriteId: id, enabled },
+          );
           break;
         }
         case 'setDirectToStage': {

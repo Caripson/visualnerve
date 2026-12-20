@@ -2126,6 +2126,7 @@ export class Workspace {
       member?: boolean;
       sprite?: boolean;
       matte?: boolean;
+      directToStage?: boolean;
       ink?: SpriteInstance['ink'];
       gif?: SpriteInstance['gif'];
       gifSource?: import('../studio/document').StudioAnimatedGif;
@@ -2169,6 +2170,7 @@ export class Workspace {
           editable: editable ?? null,
           matte: !!matte,
           trails: !!sprite.trails,
+          directToStage: !!sprite.directToStage,
           ink: ink ?? null,
           gif: sprite.gif ?? null,
           pivot: pivot ?? null,
@@ -2199,11 +2201,13 @@ export class Workspace {
             property === 'pivot' ||
             property === 'matte' ||
             property === 'trails' ||
+            property === 'directToStage' ||
             property === 'ink') &&
             sprite.castId !== expectedCastId) ||
           (property === 'castId' &&
             (editable !== expectedEditing.sprite ||
               matte !== expectedEditing.matte ||
+              !!sprite.directToStage !== !!expectedEditing.directToStage ||
               stableJson(sprite.gif) !== stableJson(expectedEditing.gif))) ||
           (property === 'gif' &&
             (content?.kind !== 'animatedGif' ||

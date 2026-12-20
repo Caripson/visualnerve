@@ -15,6 +15,7 @@ import {
 import { mediaAsset, mediaTransport } from './media-transport-fixtures';
 import { stageMouse } from './stage-mouse';
 import { checkImportedMovie } from './movie-example';
+import { vectorLayerMovie } from './vector-layer-movie';
 import { directStageMovie } from './direct-stage-movie';
 
 test.use({ viewport: { width: 1660, height: 1080 }, actionTimeout: 10000 });
@@ -50,6 +51,133 @@ async function sample(
     { data: 'data:image/' + mime + ';base64,' + bytes.toString('base64'), points, width, height },
   );
 }
+
+const band = [245, 233, 205],
+  orangeWing = [255, 151, 85];
+const wingPoints = [
+  [212, 185],
+  [412, 185],
+];
+
+test('switches Direct to Stage on a shared wing and a scripted vector in Studio and Player', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(110000);
+  const movie = vectorLayerMovie();
+  await checkImportedMovie(page, browser, movie, async (stage, controls) => {
+    const running = stage.page();
+    const frame = stage.locator('[data-stage-frame]');
+    const probes = [...wingPoints, [573, 33]];
+    const pixels = async () =>
+      sample(running, await frame.screenshot({ scale: 'css' }), probes, 624, 414);
+    await button(controls, 'Play').click();
+    await expect(stage.locator('[data-drawing="Flyglinje"]')).toHaveCount(1);
+    const move = await stageMouse(running, stage, 624, 414);
+    const press = async (x: number) => {
+      await move(x, 358);
+      await running.mouse.down();
+      await running.mouse.up();
+      await running.mouse.move(1, 1);
+    };
+    const front = stage.locator('[data-direct-to-stage=true]');
+    await expect(front).toHaveCount(2);
+    await expect.poll(pixels).toEqual([band, orangeWing, orangeWing]);
+    await press(295);
+    await expect(front).toHaveCount(0);
+    await expect.poll(pixels).toEqual([band, band, band]);
+    await press(100);
+    await expect(front).toHaveCount(1);
+    await expect.poll(pixels).toEqual([orangeWing, band, band]);
+    await button(controls, 'Pause').click();
+    if (running === page) {
+      for (const format of ['svg', 'png'] as const) {
+        expect(
+          await sample(
+            page,
+            await exportFrame(page, format),
+            probes,
+            624,
+            414,
+            format === 'svg' ? 'svg+xml' : 'png',
+          ),
+        ).toEqual([orangeWing, band, band]);
+      }
+    }
+    await button(controls, 'Verify replay').click();
+    await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+    await button(controls, 'Play').click();
+    await press(513);
+    await expect.poll(pixels).toEqual([band, orangeWing, orangeWing]);
+    await button(controls, 'Pause').click();
+    await button(controls, 'Verify replay').click();
+    await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  });
+});
+
+test('saves Direct to Stage on just one vector sprite and restores its layer in frame exports', async ({
+  page,
+}) => {
+  test.setTimeout(100000);
+  const password = await openWorkspace(page);
+  const movie = vectorLayerMovie();
+  const studio = getStudioProject(movie.graph)!;
+  const [left, right] = studio.sprites;
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'wings.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(movie)),
+  });
+  await expect(page.getByRole('heading', { name: 'Vingparet', exact: true })).toBeVisible();
+  const select = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+  const layer = page
+    .getByRole('region', { name: 'Inspector panel', exact: true })
+    .getByRole('checkbox', { name: 'Direct to Stage', exact: true });
+  const front = page.locator('.studio-dock-stage [data-direct-to-stage=true]');
+  const output = async (format: 'png' | 'svg') =>
+    sample(
+      page,
+      await exportFrame(page, format),
+      wingPoints,
+      624,
+      414,
+      format === 'svg' ? 'svg+xml' : 'png',
+    );
+  await select.selectOption(right.id);
+  await expect(layer).not.toBeChecked();
+  expect(await output('png')).toEqual([band, band]);
+  await layer.click();
+  await expect(front).toHaveCount(1);
+  await expect(front).toHaveAttribute('data-sprite-id', right.id);
+  await expect(front).toHaveCSS('opacity', '1');
+  await button(page, 'Undo').click();
+  await expect(front).toHaveCount(0);
+  await button(page, 'Redo').click();
+  await expect(front).toHaveCount(1);
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(front).toHaveCount(1);
+  await select.selectOption(left.id);
+  await expect(layer).not.toBeChecked();
+  for (const format of ['svg', 'png'] as const)
+    expect(await output(format)).toEqual([band, orangeWing]);
+  const reopened = authored(await exportStudio(page));
+  expect(reopened.sprites[0]).toEqual(left);
+  expect(reopened.sprites[1]).toEqual({ ...right, directToStage: true });
+  expect(reopened.cast).toEqual(studio.cast);
+  await select.selectOption(right.id);
+  await expect(layer).toBeChecked();
+  await layer.click();
+  await expect(front).toHaveCount(0);
+  await expect(page.locator('.studio-dock-stage [data-sprite-id="' + right.id + '"]')).toHaveCSS(
+    'opacity',
+    '0.55',
+  );
+  expect(await output('svg')).toEqual([band, band]);
+  await select.selectOption(studio.sprites[2].id);
+  await expect(layer).toHaveCount(0);
+});
 
 test('keeps live Direct to Stage video over drawings and other sprites in Studio and Player', async ({
   page,

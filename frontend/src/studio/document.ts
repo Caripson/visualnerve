@@ -416,6 +416,8 @@ export interface SpriteInstance {
   editable?: boolean;
   matte?: boolean;
   trails?: boolean;
+  /** Vector artwork only. This placement can play above composited sprites. */
+  directToStage?: boolean;
   ink?: StudioSpriteInk;
   pivot?: StudioRegistrationPoint;
   filmLoop?: { startFrame?: number; loop?: boolean; audio?: boolean };
@@ -1728,6 +1730,7 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
       'matte',
       'ink',
       'trails',
+      'directToStage',
       'pivot',
       'color',
       'filmLoop',
@@ -1758,6 +1761,12 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
     );
   if (Object.hasOwn(item, 'trails'))
     requireValue(typeof item.trails === 'boolean', `${path}.trails`, 'Trails must be a boolean.');
+  if (Object.hasOwn(item, 'directToStage'))
+    requireValue(
+      typeof item.directToStage === 'boolean',
+      path + '.directToStage',
+      'Choose true or false for Direct to Stage.',
+    );
   if (Object.hasOwn(item, 'matte'))
     requireValue(typeof item.matte === 'boolean', `${path}.matte`, 'Matte must be a boolean.');
   if (Object.hasOwn(item, 'ink')) {
@@ -3585,6 +3594,11 @@ function readStudioProject(
       );
     }
     requireValue(member, `${path}.castId`, 'Choose a Cast member in this project.');
+    requireValue(
+      item.directToStage === undefined || member.content.kind === 'vector',
+      path + '.directToStage',
+      'Only vector sprites support Direct to Stage per placement.',
+    );
     if (!supportsStudioColorAnimation(member.content)) {
       const message =
         member.content.kind === 'vector'

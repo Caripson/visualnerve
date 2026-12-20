@@ -621,6 +621,7 @@ export function StudioSpriteInspector({
   const heading = useId();
   const playbackHint = useId();
   const inkHint = useId();
+  const direct = isStudioDirectToStage(member.content, sprite);
   const trailsHint = useId();
   const canMatte =
     supportsStudioMatte(member.content, imageAsset) && sequenceInfo?.canMatte !== false;
@@ -963,10 +964,38 @@ export function StudioSpriteInspector({
             }}
           />
         )}
-        {isStudioDirectToStage(member.content) && (
-          <p>Direct to Stage is on in Cast. Turn it off to see Ink and Opacity changes.</p>
+        {member.content.kind === 'vector' && (
+          <>
+            <label className="studio-appearance-toggle">
+              <input
+                type="checkbox"
+                checked={!!sprite.directToStage}
+                aria-describedby={direct ? inkHint : undefined}
+                disabled={disabled || isSaving('directToStage') || isSaving('castId')}
+                onChange={(event) => {
+                  const value = event.currentTarget.checked;
+                  changeProperty(
+                    'directToStage',
+                    'Direct to Stage',
+                    value,
+                    !!sprite.directToStage,
+                    value ? 'On' : 'Off',
+                  );
+                }}
+              />
+              Direct to Stage
+            </label>
+            {propertySaveError('directToStage')}
+          </>
         )}
-        {mode !== 'copy' && !isStudioDirectToStage(member.content) && (
+        {direct && (
+          <p id={inkHint}>
+            {member.content.kind === 'vector'
+              ? 'Only this sprite appears in front. Turn off Direct to Stage to restore its layer, Ink, Opacity and Trails.'
+              : 'Direct to Stage is on in Cast. Turn it off to see Ink and Opacity changes.'}
+          </p>
+        )}
+        {mode !== 'copy' && !direct && (
           <p id={inkHint}>
             {mode === 'matte'
               ? member.content.kind === 'asset'

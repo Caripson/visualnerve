@@ -206,6 +206,7 @@ export function studioBehaviorTrialCommand(
       timers: timers === undefined ? seed.timers : timers,
       timerBindingId: seed.timerBindingId,
       directToStageSamples: seed.directToStageSamples,
+      spriteDirectToStageSamples: seed.spriteDirectToStageSamples,
       mediaTrackSamples: seed.mediaTrackSamples,
       mediaCuePositions: seed.mediaCuePositions,
       panoramaSamples: seed.panoramaSamples,

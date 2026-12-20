@@ -377,6 +377,8 @@ export function highlightBehaviorSource(source: string, version: number) {
             command === contract.actions.setPanoramaNode ||
             command === contract.actions.enableHotspot ||
             command === contract.actions.setDirectToStage ||
+            command === contract.actions.setSpriteDirectToStage ||
+            command === contract.actions.setChannelDirectToStage ||
             command === contract.actions.setTrackEnabled ||
             command === contract.actions.setGifFrame ||
             command === contract.actions.setMovieRate ||
@@ -722,7 +724,12 @@ function typeChoices(
   return [];
 }
 
-const cueArgs: Record<keyof typeof studioMediaReaders, string> = {
+const mediaArgs: Record<
+  keyof typeof studioMediaReaders | 'directToStage' | 'spriteDirectToStage',
+  string
+> = {
+  directToStage: '"member name"',
+  spriteDirectToStage: 'vector sprite or runtime channel',
   cuePointNames: '"member" [, first]',
   cuePointTimes: '"member" [, first]',
   cuePointCount: '"member"',
@@ -739,6 +746,11 @@ const spriteReaders = {
 function signatures(scope: Scope, name: string) {
   const declared = scope.functions.get(name);
   if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
+  if (scope.event && name === 'spriteDirectToStage')
+    return [
+      { args: ['text' as const], result: 'boolean' as const },
+      { args: ['number' as const], result: 'boolean' as const },
+    ];
   if (scope.event && name === 'directToStage')
     return [{ args: ['text' as const], result: 'boolean' as const }];
   if (Object.hasOwn(studioMediaReaders, name)) {
@@ -831,6 +843,7 @@ function argumentTypes(
       builtin,
       castMember:
         builtin && !previous.length && (isStudioCastCueReader(name) || name === 'directToStage'),
+      directSpriteTarget: builtin && !previous.length && name === 'spriteDirectToStage',
       cueTarget:
         builtin && !previous.length && (name === 'mostRecentCuePoint' || name === 'isPastCuePoint'),
       oneBased:
@@ -1351,8 +1364,10 @@ function candidateList(
     calls.push(...Object.keys(studioStateReaders).filter((name) => !scope.functions.has(name)));
     calls.push(...Object.keys(studioMediaReaders).filter((name) => !scope.functions.has(name)));
   }
-  if (studio && currentEvent && (studioScope || prefix) && !scope.functions.has('directToStage'))
-    calls.push('directToStage');
+  if (studio && currentEvent && (studioScope || prefix)) {
+    if (!scope.functions.has('directToStage')) calls.push('directToStage');
+    if (!scope.functions.has('spriteDirectToStage')) calls.push('spriteDirectToStage');
+  }
   if (studio && currentEvent && !scope.functions.has('getPixel')) calls.push('getPixel');
   if (studio && currentEvent && (studioScope || prefix || hasGeometry))
     calls.push(...Object.keys(studioVectorReaders).filter((name) => !scope.functions.has(name)));
@@ -1379,11 +1394,9 @@ function candidateList(
       const signature = signatures(scope, name).find(({ result }) => !type || result === type);
       if (!signature) return [];
       const inputs =
-        !scope.functions.has(name) && name === 'directToStage'
-          ? '"member name"'
-          : !scope.functions.has(name) && Object.hasOwn(cueArgs, name)
-            ? cueArgs[name as keyof typeof cueArgs]
-            : signature.args.join(', ');
+        !scope.functions.has(name) && Object.hasOwn(mediaArgs, name)
+          ? mediaArgs[name as keyof typeof mediaArgs]
+          : signature.args.join(', ');
       return [
         {
           label: `${name}()`,
@@ -1525,6 +1538,12 @@ function candidateList(
           : undefined,
       );
     if (args.castMember) return [{ label: '"name"', detail: 'Exact Cast member name', cursor: 1 }];
+    if (args.directSpriteTarget)
+      return [
+        choice('1', 'Runtime vector channel'),
+        ...spriteTargets(),
+        ...operands('number').filter(({ label }) => label !== '0'),
+      ];
     if (args.cueTarget)
       return [
         choice('1', 'Sound channel (1–8)'),
@@ -1768,6 +1787,7 @@ function candidateList(
             entry === contract.actions.setFieldOfView ||
             entry === contract.actions.setPanoramaNode ||
             entry === contract.actions.enableHotspot ||
+            entry === contract.actions.setSpriteDirectToStage ||
             entry === contract.actions.setTrackEnabled ||
             entry === contract.actions.setGifFrame ||
             entry === contract.actions.pauseGif ||

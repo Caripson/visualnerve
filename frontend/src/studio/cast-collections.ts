@@ -461,6 +461,7 @@ function behaviorReferences(
       if (type === 'node' || type === 'resource') add(type, name, stringDefault(name));
     for (const { member } of program.mediaCueMembers ?? []) add('cast', member);
     for (const { member } of program.directToStageMembers ?? []) add('cast', member);
+    for (const name of program.spriteDirectToStageParameters ?? []) add('sprite', name);
     for (const name of program.mediaTrackParameters ?? []) add('sprite', name);
     for (const name of program.panoramaParameters ?? []) add('sprite', name);
     for (const name of program.spriteGeometryParameters ?? []) add('sprite', name);

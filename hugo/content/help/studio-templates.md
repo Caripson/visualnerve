@@ -437,7 +437,9 @@ A new image, audio clip or video appears in Cast after its encrypted save. Durin
 
 ### Direct to Stage
 
-Select a video or animated GIF in **Cast**. The **Direct to Stage** checkbox applies to every sprite that uses this Cast member.
+**Vector artwork.** Place the same vector twice behind a title. Select the right copy on Stage, open **Inspector** and turn on **Direct to Stage** beside Ink. Only the right copy covers the title. Turn it off to restore its layer, Ink, Opacity and Trails. Editing the path or fill in Cast still updates both copies. For a captured layer, open its Film Loop Score. The setting affects the layers inside that loop. You can also [bring one wing to the front from a script](../visual-nerve-script/#bring-one-wing-to-the-front).
+
+**Video and animated GIF.** Select the original in **Cast**. The **Direct to Stage** checkbox applies to every sprite that uses this Cast member.
 
 - Leave it off to layer titles, illustrations and controls over the picture. Studio composites the picture in the usual Stage and Score order.
 - Turn it on to show the picture above regular sprites and script drawings. Studio ignores sprite Ink and Opacity in this mode. If two direct members overlap, their usual order decides which appears on top. Captions stay with the video. A transition still fades the whole Stage.

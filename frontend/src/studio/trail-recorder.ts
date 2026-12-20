@@ -1,4 +1,4 @@
-import { isStudioDirectToStage } from './direct-to-stage';
+import { isStudioDirectToStage, withStageLayerOverrides } from './direct-to-stage';
 import { BoundedRing } from '../simulation/ring';
 import type { StudioRunState } from '../simulation/protocol';
 import type { StudioProjectV1 } from './document';
@@ -18,7 +18,12 @@ type Sample = {
   physics?: import('./physics-runtime').StudioPhysicsSnapshot;
   behaviors?: Pick<
     NonNullable<StudioRunState['behaviors']>,
-    'puppetChannels' | 'spritePosition' | 'spriteColor' | 'spriteOpacity' | 'directToStage'
+    | 'puppetChannels'
+    | 'spritePosition'
+    | 'spriteColor'
+    | 'spriteOpacity'
+    | 'directToStage'
+    | 'spriteDirectToStage'
   >;
 };
 type Entry = { spriteId: string; mark: StudioTrailMark };
@@ -138,7 +143,11 @@ export class StudioTrailRecorder {
     this.transition = transition;
     if (hidden) return;
     const poses = projectStudioKeyframes(project, position, true, behaviors?.puppetChannels, true);
-    const stage = projectStudioStage(project, poses);
+    const stage = withStageLayerOverrides(
+      projectStudioStage(project, poses),
+      undefined,
+      behaviors?.spriteDirectToStage,
+    );
     const current = new Map<string, Stamp>();
     const direct = new Map(
       behaviors?.directToStage?.map(({ castId, enabled }) => [castId, enabled]),
@@ -151,7 +160,8 @@ export class StudioTrailRecorder {
     for (const sprite of stage.sprites) {
       const content = this.cast.get(sprite.castId);
       // A sprite moving above the composited plane cannot wipe trails on that plane.
-      if (!content || (direct.get(sprite.castId) ?? isStudioDirectToStage(content))) continue;
+      if (!content || (direct.get(sprite.castId) ?? isStudioDirectToStage(content, sprite)))
+        continue;
       const pose = poses.get(sprite.id);
       const body = sprite.bodyId ? this.bodies.get(sprite.bodyId) : undefined;
       const rendered = projectStudioSpriteProperties(sprite, content, {

@@ -151,7 +151,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			if !reflect.DeepEqual(action["not"], schemas["StudioSprite"].(object)["not"]) {
 				t.Errorf("%s must enforce the same Ink and Matte exclusion as a saved sprite", name)
 			}
-			for _, field := range []string{"matte", "ink", "trails", "pivot", "gif"} {
+			for _, field := range []string{"matte", "ink", "trails", "pivot", "gif", "directToStage"} {
 				saved := schemas["StudioSprite"].(object)["properties"].(object)[field]
 				if !reflect.DeepEqual(props[field], saved) || slices.Contains(action["required"].([]any), any(field)) {
 					t.Errorf("%s must accept the same optional %s as a saved sprite", name, field)
@@ -170,7 +170,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		if name == "sprite.placeAtPlayhead" {
 			foundTimedPlacement = true
 			duration := props["stillDurationFrames"].(map[string]any)
-			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 18 ||
+			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 19 ||
 				props["position"].(map[string]any)["$ref"] != "#/components/schemas/StudioPlacement" ||
 				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
 				duration["type"] != "integer" || duration["minimum"] != float64(1) {
@@ -387,7 +387,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
 	transformChanges := spriteFields["transform"].(map[string]any)
-	if len(spriteFields) != 13 || len(transformChanges["properties"].(map[string]any)) != 9 ||
+	if len(spriteFields) != 14 || len(transformChanges["properties"].(map[string]any)) != 9 ||
 		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
 		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
 		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)
@@ -2599,10 +2599,11 @@ func TestStudioRuntimeSpriteContract(t *testing.T) {
 	sprite := properties("StudioRuntimeSprite")
 	required := []any{"spriteId", "castId", "channel", "x", "y", "width", "height", "angle", "visible", "layer"}
 	if schema["additionalProperties"] != false || !reflect.DeepEqual(schema["required"], required) ||
-		len(sprite) != len(required)+1 || sprite["spriteId"].(object)["format"] != "uuid" ||
+		len(sprite) != len(required)+2 || sprite["directToStage"].(object)["type"] != "boolean" ||
+		sprite["spriteId"].(object)["format"] != "uuid" ||
 		sprite["castId"].(object)["format"] != "uuid" || sprite["visible"].(object)["type"] != "boolean" ||
 		!reflect.DeepEqual(sprite["text"], properties("StudioFieldValue")["text"]) {
-		t.Fatal("Runtime sprites require UUIDs, geometry, channel, angle, visibility and layer, with optional text")
+		t.Fatal("Runtime sprites require UUIDs, geometry, channel, angle, visibility and layer, with optional text and vector rendering mode")
 	}
 	for key, bounds := range map[string][2]int{"channel": {1, 128}, "layer": {1, 128}, "angle": {-360, 360}} {
 		field := sprite[key].(object)

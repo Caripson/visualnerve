@@ -534,6 +534,7 @@ func TestStudioPointerNavigationMCPGuide(t *testing.T) {
 		"capabilities.studioPlayContinuations", "resumedFromLine", "suspendedAtLine",
 		"capabilities.studioAudioFormats", "audio/wav", "audio/mpeg for MP3", "audio/ogg for one Vorbis or Opus stream", "audio/flac for native FLAC",
 		"capabilities.studioMediaTransport", "state.behaviors.media.videos", "state.behaviors.media.sounds", "set movieTime of sprite screen to 180",
+		"capabilities.studioVectorDirectToStage", "changes.directToStage", "state.behaviors.spriteDirectToStage", "runtimeSprites[].directToStage", "trace[].spriteDirectToStageSamples", "setSpriteDirectToStage", "setChannelDirectToStage",
 		"capabilities.studioDirectToStage", "content.directToStage", "state.behaviors.directToStage", "state.behaviors.trace[].directToStageSamples", "setDirectToStage", "set directToStage of member",
 		"capabilities.studioVideoTracks", "content.audioTrack", "content.textTrack", "stage-track", "state.behaviors.media.tracks", "setTrackEnabled", "trackText",
 		"capabilities.studioMediaRanges", "set startTime of sprite screen to 60", "set stopTime of sprite screen to 180",

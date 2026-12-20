@@ -13,7 +13,7 @@ import type { StudioMediaAssetV1 } from './media-definition';
 type Statement = BehaviorProgram['handlers'][number]['body'][number];
 type MediaReference =
   | {
-      kind: 'panoramaTarget' | 'videoTrackTarget';
+      kind: 'panoramaTarget' | 'videoTrackTarget' | 'vectorSpriteTarget';
       target: { kind: 'parameter' | 'field'; name: string; line: number; column: number };
     }
   | NonNullable<BehaviorProgram['mediaCueMembers']>[number]
@@ -74,12 +74,14 @@ export function studioBehaviorMediaCatalog(
   const panoramaMembers = new Set<string>();
   const gifMembers = new Map<string, number>();
   const videoMembers = new Set<string>();
+  const vectorMembers = new Set<string>();
   for (const member of cast) {
     const { name, content } = member;
     const kind = content.kind === 'media' && kinds.get(content.assetId);
     if (content.kind === 'panorama') panoramaMembers.add(member.id);
     if (content.kind === 'animatedGif') gifMembers.set(member.id, content.frames.length);
     if (kind === 'video') videoMembers.add(member.id);
+    if (content.kind === 'vector') vectorMembers.add(member.id);
     directMembers.set(
       name,
       (kind === 'video' || content.kind === 'animatedGif') && !members.has(name)
@@ -91,9 +93,11 @@ export function studioBehaviorMediaCatalog(
     sounds.set(name, kind === 'audio' && !sounds.has(name) ? member : undefined);
   }
   const videoSprites = new Set<string>();
+  const vectorSprites = new Map<string, boolean>();
   const panoramaSprites = new Set<string>();
   const gifSprites = new Map<string, number>();
-  for (const { id, castId } of sprites) {
+  for (const { id, castId, directToStage } of sprites) {
+    if (vectorMembers.has(castId)) vectorSprites.set(id, directToStage ?? false);
     if (panoramaMembers.has(castId)) panoramaSprites.add(id);
     if (videoMembers.has(castId)) videoSprites.add(id);
     const frameCount = gifMembers.get(castId);
@@ -106,6 +110,8 @@ export function studioBehaviorMediaCatalog(
     sounds,
     videoMembers,
     videoSprites,
+    vectorMembers,
+    vectorSprites,
     gifMembers,
     gifSprites,
     panoramaMembers,
@@ -140,6 +146,21 @@ export function studioBehaviorMediaReferences(program: BehaviorProgram): MediaRe
   ];
   // Readers can occur anywhere in an expression. The compiler indexes both
   // command and reader targets, including branches that did not execute.
+  for (const name of program.spriteDirectToStageParameters ?? []) {
+    const param = program.parameters.find((p) => p.name === name);
+    if (param)
+      references.push({
+        kind: 'vectorSpriteTarget',
+        target: { kind: 'parameter', name, line: param.line, column: param.column },
+      });
+  }
+  if (program.eventSpriteDirectToStage) {
+    const handler = program.handlers[0];
+    references.push({
+      kind: 'vectorSpriteTarget',
+      target: { kind: 'field', name: 'event.spriteId', line: handler.line, column: handler.column },
+    });
+  }
   for (const name of program.mediaTrackParameters ?? []) {
     const param = program.parameters.find((p) => p.name === name);
     if (param)
@@ -213,18 +234,14 @@ export function validateStudioBehaviorMedia(
         },
       };
     }
-    const panorama = statement.kind === 'panoramaTarget';
-    const gif = isStudioGifCommand(statement);
-    const sprites = panorama
-      ? catalog.panoramaSprites
-      : gif
-        ? catalog.gifSprites
-        : catalog.videoSprites;
-    const members = panorama
-      ? catalog.panoramaMembers
-      : gif
-        ? catalog.gifMembers
-        : catalog.videoMembers;
+    const [sprites, members, label] =
+      statement.kind === 'vectorSpriteTarget'
+        ? ([catalog.vectorSprites, catalog.vectorMembers, 'a vector'] as const)
+        : statement.kind === 'panoramaTarget'
+          ? ([catalog.panoramaSprites, catalog.panoramaMembers, 'a panorama'] as const)
+          : isStudioGifCommand(statement)
+            ? ([catalog.gifSprites, catalog.gifMembers, 'an animated GIF'] as const)
+            : ([catalog.videoSprites, catalog.videoMembers, 'a video'] as const);
     const target = statement.target;
     if (target.kind === 'parameter') {
       const id = Object.hasOwn(parameters, target.name) ? parameters[target.name] : undefined;
@@ -244,7 +261,7 @@ export function validateStudioBehaviorMedia(
         code: 'binding',
         line: target.line,
         column: target.column,
-        message: `Choose ${panorama ? 'a panorama' : gif ? 'an animated GIF' : 'a video'} sprite for “${target.name}”.`,
+        message: `Choose ${label} sprite for “${target.name}”.`,
       },
     };
   }

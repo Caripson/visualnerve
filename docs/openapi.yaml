@@ -39179,6 +39179,11 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "directToStage": {
+                "default": false,
+                "description": "Vector placements only. Show this sprite above composited sprites and drawings without applying its opacity or ink. Other placements of the same vector keep their own mode. In a Film Loop the foreground is local to the loop.",
+                "type": "boolean"
+              },
               "gif": {
                 "$ref": "#/components/schemas/StudioGifPlayback"
               },
@@ -39254,6 +39259,11 @@
               "castId": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "directToStage": {
+                "default": false,
+                "description": "Vector placements only. Show this sprite above composited sprites and drawings without applying its opacity or ink. Other placements of the same vector keep their own mode. In a Film Loop the foreground is local to the loop.",
+                "type": "boolean"
               },
               "frame": {
                 "maximum": 9007199254740991,
@@ -41918,6 +41928,10 @@
             "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity.",
             "type": "boolean"
           },
+          "studioVectorDirectToStage": {
+            "description": "Set directToStage on a vector sprite with sprite.place, sprite.placeAtPlayhead or sprite.update. VNS 4 can read or change the mode of a saved vector sprite or an occupied runtime vector channel.",
+            "type": "boolean"
+          },
           "studioVectorShapes": {
             "description": "Use cast.upsert with kind vector for reusable open and closed Bézier paths, a shared stroke and solid or gradient fills.",
             "type": "boolean"
@@ -42847,7 +42861,7 @@
             "type": "array"
           },
           "drawings": {
-            "description": "Active drawings in paint order above composited sprites and below Direct to Stage members. Omitted while empty. Drawing an existing name replaces it in place. All handlers in this run share the same layer. Live SVG and PNG exports include these drawings.",
+            "description": "Active drawings in paint order above composited sprites and below Direct to Stage sprites. Omitted while empty. Drawing an existing name replaces it in place. All handlers in this run share the same layer. Live SVG and PNG exports include these drawings.",
             "items": {
               "$ref": "#/components/schemas/StudioDrawing"
             },
@@ -43235,7 +43249,7 @@
             "type": "array"
           },
           "runtimeSprites": {
-            "description": "Occupied runtime channels in ascending layer order, then ascending channel order. Omitted while empty. Visible placements appear above ordinary authored sprites and below script drawings and Direct to Stage members, including in SVG and PNG exports of this run.",
+            "description": "Occupied runtime channels in ascending layer order, then ascending channel order. Omitted while empty. Composited placements appear above ordinary authored sprites and below script drawings. Direct to Stage vectors and members are in the foreground, including in SVG and PNG exports of this run.",
             "items": {
               "$ref": "#/components/schemas/StudioRuntimeSprite"
             },
@@ -43289,6 +43303,14 @@
               ],
               "type": "object"
             },
+            "type": "array"
+          },
+          "spriteDirectToStage": {
+            "description": "Live overrides of saved vector placements. Use the saved sprite setting for other placements. Runtime channels report their mode in runtimeSprites.",
+            "items": {
+              "$ref": "#/components/schemas/StudioSpriteDirectToStage"
+            },
+            "minItems": 1,
             "type": "array"
           },
           "spriteHighlights": {
@@ -43545,6 +43567,12 @@
                   "description": "Source line of the play marker call that suspended this handler. Its event preserves the calling frame and uses the tick and arrival ordinal of the return.",
                   "minimum": 1,
                   "type": "integer"
+                },
+                "spriteDirectToStageSamples": {
+                  "items": {
+                    "$ref": "#/components/schemas/StudioSpriteDirectToStageSample"
+                  },
+                  "type": "array"
                 },
                 "spriteGeometry": {
                   "$ref": "#/components/schemas/StudioSpriteGeometrySamples"
@@ -44596,6 +44624,81 @@
               "column",
               "spriteId",
               "time"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "setSpriteDirectToStage"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "maximum": 128,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "setChannelDirectToStage"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel",
+              "enabled"
             ],
             "type": "object"
           },
@@ -57376,7 +57479,7 @@
       },
       "StudioRuntimeSprite": {
         "additionalProperties": false,
-        "description": "A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel.",
+        "description": "A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer, text and Direct to Stage mode. A different source starts with a new spriteId, zero angle, visible and layer equal to channel.",
         "properties": {
           "angle": {
             "description": "Rotation in whole degrees.",
@@ -57392,6 +57495,11 @@
             "maximum": 128,
             "minimum": 1,
             "type": "integer"
+          },
+          "directToStage": {
+            "default": false,
+            "description": "Foreground setting for a runtime vector placement. Changing to different artwork clears it.",
+            "type": "boolean"
           },
           "height": {
             "description": "Transform dimension in pixels. Resizing a scaled or rotated sprite can produce fractional dimensions.",
@@ -58633,6 +58741,11 @@
             "pattern": "^#[0-9a-fA-F]{6}$",
             "type": "string"
           },
+          "directToStage": {
+            "default": false,
+            "description": "Vector placements only. Show this sprite above composited sprites and drawings without applying its opacity or ink. Other placements of the same vector keep their own mode. In a Film Loop the foreground is local to the loop.",
+            "type": "boolean"
+          },
           "editable": {
             "description": "Text sprites only. Override the Cast default for field entry during playback. False keeps a read-only field. Omission inherits the Cast setting. This is independent of the geometry lock.",
             "type": "boolean"
@@ -58842,6 +58955,10 @@
             "nullable": true,
             "pattern": "^#[0-9a-fA-F]{6}$",
             "type": "string"
+          },
+          "directToStage": {
+            "description": "Vector placements only. Set true for the foreground, false to composite. Omit to keep the value when switching between vectors. Switching to another type clears it.",
+            "type": "boolean"
           },
           "editable": {
             "description": "Set true for an editable text field or false for a read-only field. Null restores the Cast default. Omitting editable preserves the override unless castId changes.",
@@ -59338,6 +59455,79 @@
         "required": [
           "x",
           "y"
+        ],
+        "type": "object"
+      },
+      "StudioSpriteDirectToStage": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spriteId",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "StudioSpriteDirectToStageSample": {
+        "additionalProperties": false,
+        "description": "At handler entry, a saved vector sprite has only spriteId and enabled. A runtime sprite also identifies its channel and exactly one source, a Cast member or temporary vector.",
+        "oneOf": [
+          {
+            "maxProperties": 2
+          },
+          {
+            "required": [
+              "channel",
+              "member"
+            ]
+          },
+          {
+            "required": [
+              "channel",
+              "vector"
+            ]
+          }
+        ],
+        "properties": {
+          "channel": {
+            "maximum": 128,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "member": {
+            "maxLength": 16384,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "vector": {
+            "description": "Trimmed case-sensitive name of a temporary vector. Up to 80 UTF-16 units without C0 or C1 controls.",
+            "maxLength": 80,
+            "minLength": 1,
+            "not": {
+              "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+            },
+            "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spriteId",
+          "enabled"
         ],
         "type": "object"
       },
