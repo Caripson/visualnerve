@@ -1090,7 +1090,7 @@ Read `GET /diagrams/{diagramId}/studio` and check `capabilities.authoringActions
 |---|---|---|
 | `frames.insert` | `frame`, `count` | Add a positive number of frames **after** the selected frame. Extend still sprites and their tweens. Move later material right. Audio, video and Film Loop spans crossing the insertion split around a gap and resume at the next source frame. |
 | `frames.delete` | `firstFrame`, `endFrame` | Delete the interval and close the gap. Send `shift: false` to clear the interval and leave later content in place. |
-| `frames.copy` | `firstFrame`, `endFrame`, `targetSceneId`, `targetFrame` | Copy the interval, including portions of spans, and insert it starting **at** the destination frame. Set `targetFrame` to the destination frame count to append. With `shift: false`, the copy overwrites an interval that must fit the current scene. |
+| `frames.copy` | `firstFrame`, `endFrame`, `targetSceneId`, `targetFrame` | Copy the interval, including portions of spans, and insert it starting **at** the destination frame. Set `targetFrame` to the destination frame count to append. Use `shift: false` to overwrite an interval that fits the current scene or `truncate: true` to fill only the available gap. |
 
 Omit both lane lists to edit **whole frames**, including markers, scripts and sounds. Whole-frame copies start on the first channel and add missing destination channels in source order. Inserting and deleting whole frames changes the scene length. Removing every frame leaves one empty frame.
 
@@ -1098,6 +1098,10 @@ To edit only part of the Score, supply either or both lists below. A supplied li
 
 - `channelIds` selects consecutive sprite channels in source scene order. For `frames.copy` with this list, optional `targetChannelId` sets the first destination channel. The default is the corresponding channel position in the target scene.
 - `effects` selects any of `markers`, `cue`, `frameCode`, `tempo`, `transition` and `audio`. For example, `effects: ["audio"]` alone leaves every sprite in place.
+
+With `truncate: true`, `frames.copy` starts at `targetFrame` and stops before the first occupied frame on **any** targeted lane or the end of the destination scene. Existing content stays in place. All lanes use the same length, including partial audio, video and animation. A transition occupies its finishing frame. Omit `shift` or set it to false. An occupied first frame, no remaining space or both options set to true returns 422. Copied references follow the retained objects. If a required reference cannot be preserved, the batch fails without saving.
+
+For example, to copy ten frames starting at frame 30 without moving later material, add `"truncate": true` to the action below. If a selected audio clip starts at frame 36 and all other targeted lanes stay free until then, only source frames 10–15 are copied into frames 30–35. The clip still starts at 36.
 
 To repeat frames 10–19 at frame 30, substitute the saved scene ID and revision. Send this batch to `POST /diagrams/{diagramId}/studio/commands/validate` and then to `POST /diagrams/{diagramId}/studio/commands`.
 

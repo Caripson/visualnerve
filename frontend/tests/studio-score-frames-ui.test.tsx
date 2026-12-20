@@ -222,6 +222,60 @@ it('allows appending and validates overwrite bounds and destination channels on 
   });
 });
 
+it('allows fitting only the remaining empty frames without relaxing the start or channel bounds', async () => {
+  const score = props();
+  render(<StudioScore {...score} frameClipboard={{ count: 10, channelCount: 2, whole: false }} />);
+  await openMenu();
+  change('Frame action', 'paste');
+  expect(dialog().queryByLabelText('Fit empty frames only')).toBeNull();
+  fireEvent.click(dialog().getByLabelText('Shift later frames'));
+  change('Paste at frame', '57');
+  expect(dialog().getByRole('alert')).toHaveTextContent('do not fit');
+  fireEvent.click(dialog().getByLabelText('Fit empty frames only'));
+  expect(dialog().getByRole('status')).toHaveTextContent('Up to 3 frames · Copied rows');
+  expect(dialog().getByRole('status')).toHaveTextContent(
+    'first occupied frame in any destination row',
+  );
+  change('Paste at frame', '60');
+  expect(dialog().getByRole('alert')).toHaveTextContent('Choose a frame from 0 to 59');
+  expect(dialog().getByRole('button', { name: 'Paste Frames' })).toBeDisabled();
+  change('Paste at frame', '59');
+  expect(dialog().getByRole('status')).toHaveTextContent('Up to 1 frame · Copied rows');
+  selectRow('First destination channel', 'Sun');
+  expect(dialog().getByRole('alert')).toHaveTextContent('enough sprite channels');
+  selectRow('First destination channel', 'Star');
+  await submit('Paste Frames');
+  expect(score.onEditFrames).toHaveBeenCalledExactlyOnceWith({
+    kind: 'paste',
+    sceneId,
+    frame: 59,
+    channelId: 'star',
+    shift: false,
+    truncate: true,
+  });
+});
+
+it('limits the fit preview to the clipboard length and omits truncation when shifting again', async () => {
+  const score = props();
+  render(<StudioScore {...score} frameClipboard={{ count: 4, channelCount: 3, whole: true }} />);
+  await openMenu();
+  change('Frame action', 'paste');
+  fireEvent.click(dialog().getByLabelText('Shift later frames'));
+  fireEvent.click(dialog().getByLabelText('Fit empty frames only'));
+  expect(dialog().getByRole('status')).toHaveTextContent('Up to 4 frames · All rows');
+  fireEvent.click(dialog().getByLabelText('Shift later frames'));
+  expect(dialog().queryByLabelText('Fit empty frames only')).toBeNull();
+  expect(dialog().getByRole('status')).not.toHaveTextContent('Up to');
+  change('Paste at frame', '60');
+  await submit('Paste Frames');
+  expect(score.onEditFrames).toHaveBeenCalledExactlyOnceWith({
+    kind: 'paste',
+    sceneId,
+    frame: 60,
+    shift: true,
+  });
+});
+
 it('freezes the reviewed edit across rerenders and keeps rejected entries open for correction', async () => {
   const score = props();
   const { rerender } = render(<StudioScore {...score} />);

@@ -21,7 +21,7 @@ const effectNames: Record<StudioFrameEffect, string> = {
   audio: 'Audio',
 };
 
-function hint(kind: Action, whole: boolean, shift: boolean) {
+function hint(kind: Action, whole: boolean, shift: boolean, truncate: boolean) {
   switch (kind) {
     case 'copy':
       return whole
@@ -30,6 +30,8 @@ function hint(kind: Action, whole: boolean, shift: boolean) {
     case 'insert':
       return 'Sprites extend across the inserted frames. Audio, video and Film Loops pause for the gap.';
     case 'paste':
+      if (truncate)
+        return 'Pasting stops at the first occupied frame in any destination row or at the end of the scene.';
       return shift
         ? 'Later frames move to make room.'
         : 'Existing content in the destination range will be overwritten.';
@@ -82,12 +84,14 @@ export default function StudioScoreFramesDialog({
     String(initial.lastFrame - initial.firstFrame + 1),
   );
   const [shift, setShift] = useState(true);
+  const [fitEmpty, setFitEmpty] = useState(false);
   const effects = effectRows.length;
   const [firstRow, setFirstRow] = useState(initial.firstRow ?? (channels.length ? effects : 0));
   const [lastRow, setLastRow] = useState(initial.lastRow ?? firstRow);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const paste = kind === 'paste';
+  const truncate = paste && !shift && fitEmpty;
   const insert = kind === 'insert';
   const targetChannel = paste && clipboard && !clipboard.whole && clipboard.channelCount > 0;
   const maxFirst = frameCount - (paste && shift ? 0 : 1);
@@ -99,6 +103,7 @@ export default function StudioScoreFramesDialog({
   const [destination, setDestination] = useState<number>();
   const destIndex = destination ?? Math.max(0, firstRow - effects);
   const frame = Number(first);
+  const displayCount = truncate ? Math.min(count, frameCount - frame) : count;
   const totalRows = lastRow - firstRow + 1;
   const rowsLabel =
     paste && !clipboard?.whole
@@ -120,8 +125,8 @@ export default function StudioScoreFramesDialog({
     )
       return `Choose a last frame from ${first} to ${frameCount - 1}.`;
     if (paste && !clipboard) return 'Copy or cut frames first.';
-    if (paste && !shift && frame + count > frameCount)
-      return 'The copied frames do not fit. Paste earlier or shift later frames.';
+    if (paste && !shift && !truncate && frame + count > frameCount)
+      return 'The copied frames do not fit. Paste earlier, shift later frames or fit empty frames only.';
     if (targetChannel && clipboard && destIndex + clipboard.channelCount > channels.length)
       return 'Choose a destination with enough sprite channels.';
     return '';
@@ -170,6 +175,7 @@ export default function StudioScoreFramesDialog({
           sceneId,
           frame,
           shift,
+          ...(truncate ? { truncate: true } : {}),
           ...(targetChannel ? { channelId: channels[destIndex].id } : {}),
         });
       else if (insert) await edit({ kind: 'insert', selection, count });
@@ -292,12 +298,24 @@ export default function StudioScoreFramesDialog({
             Shift later frames
           </label>
         )}
+        {paste && !shift && (
+          <label className="check-field">
+            <input
+              type="checkbox"
+              checked={fitEmpty}
+              disabled={saving}
+              onChange={(event) => setFitEmpty(event.target.checked)}
+            />
+            Fit empty frames only
+          </label>
+        )}
         {!validation && (
           <p role="status" className="studio-score-frame-summary">
             <strong>
-              {count} {count === 1 ? 'frame' : 'frames'} · {rowsLabel}
+              {truncate && 'Up to '}
+              {displayCount} {displayCount === 1 ? 'frame' : 'frames'} · {rowsLabel}
             </strong>
-            {hint(kind, whole, shift)}
+            {hint(kind, whole, shift, truncate)}
           </p>
         )}
         {(validation || error) && (

@@ -131,8 +131,9 @@ Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappe
 3. Öppna dialogen igen. Välj **Paste Frames**, ruta 150 och **Aurora** som första målkanal. Avmarkera **Shift later frames**. Klistra in och jämför rörelsen på rutorna 150–179 med 30–59. Markören **Half turn** ligger kvar på 180. Ångra en gång.
 4. Välj **Insert Frames** och **Whole frames**. Lägg till 30 rutor efter ruta 59. Markören **Half turn** ska nu ligga på 210 och vänteläget på 390. Ångra. Markören och vänteläget går tillbaka till 180 och 360.
 5. Prova **Shift** och dra från en tom cell i ett glest Score för att välja flera rader. Från tangentbordet kan du fokusera linjalen och trycka **Enter**.
+6. Välj **Delete Frames** för rutorna 210–229 på enbart **Aurora** och **Ember**. Avmarkera **Shift later frames** så att du får en lucka på 20 rutor. Klistra in de 30 rutorna från steg 2 vid ruta 210 med **Aurora** som första målkanal. Avmarkera **Shift later frames** och välj **Fit empty frames only**. Kontrollera att 20 rutor klistras in, att båda ljusen fortsätter som tidigare vid 230 och att urklippet fortfarande innehåller 30 rutor.
 
-[Using Director MX 2004, s. 21–22](https://manualmachine.com/macromedia/directormx2004/22628981-use-manual/) beskriver markering från linjalen och redigering av hela bildrutor. Studio erbjuder plats genom förskjutning eller överskrivning. Om urklippet inte ryms vid överskrivning kan du byta startpunkt eller slå på förskjutning.
+[Using Director MX 2004, s. 21–22](https://manualmachine.com/macromedia/directormx2004/22628981-use-manual/) beskriver markering från linjalen och tre sätt att klistra in. Studio använder samma längd för alla valda rader när en kopia kortas till en lucka.
 
 ## Byt bild på en sprite i Score
 

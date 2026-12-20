@@ -260,7 +260,7 @@ const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly s
   'span.spaceToTime': ['exposure'],
   'frames.insert': ['channelIds', 'effects'],
   'frames.delete': ['channelIds', 'effects', 'shift'],
-  'frames.copy': ['channelIds', 'effects', 'shift', 'targetChannelId'],
+  'frames.copy': ['channelIds', 'effects', 'shift', 'targetChannelId', 'truncate'],
   'span.recordMotion': ['keySpacing'],
   'track.positionTween': ['segments'],
   'physics.enable': ['bodyId'],
@@ -1224,7 +1224,10 @@ function applyAction(
           }).graph,
           sceneId,
         );
-      const shift = Object.hasOwn(input, 'shift') ? input.shift : true;
+      const truncate =
+        type === 'frames.copy' && Object.hasOwn(input, 'truncate') ? input.truncate : false;
+      if (typeof truncate !== 'boolean') invalid(path + '.truncate', 'Provide a boolean.');
+      const shift = Object.hasOwn(input, 'shift') ? input.shift : !truncate;
       if (typeof shift !== 'boolean') invalid(path + '.shift', 'Provide a boolean.');
       if (type === 'frames.delete')
         return done(editStudioFrames(graph, { kind: 'delete', selection, shift }).graph, sceneId);
@@ -1242,6 +1245,7 @@ function applyAction(
           frame: number(input.targetFrame, path + '.targetFrame'),
           channelId,
           shift,
+          truncate,
         },
         copied,
         budget,

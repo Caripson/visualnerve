@@ -11020,11 +11020,21 @@ test('REST and MCP edit whole Score frames and selected lanes in one transaction
           targetSceneId: sceneId,
           targetFrame: 62,
         },
+        {
+          type: 'frames.copy',
+          sceneId,
+          firstFrame: 41,
+          endFrame: 45,
+          channelIds: [targetChannelId],
+          targetSceneId: sceneId,
+          targetFrame: 38,
+          truncate: true,
+        },
       ],
     };
     expect(await rest(`${commands}/validate`, 'POST', batch)).toMatchObject({
       baseVersion,
-      actionCount: 4,
+      actionCount: 5,
     });
     expect(await mcp(studio)).toEqual(before);
     const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
@@ -11046,8 +11056,9 @@ test('REST and MCP edit whole Score frames and selected lanes in one transaction
       [41, 45],
       [67, 68],
       [68, 72],
+      [38, 40],
     ]);
-    expect(new Set(copied.map((s) => s.spriteId)).size).toBe(4);
+    expect(new Set(copied.map((s) => s.spriteId)).size).toBe(5);
     for (const { spriteId } of copied) {
       expect(project.sprites.some((s) => s.id === spriteId)).toBe(false);
       expect(after.behaviorInstances!.some((b) => b.spriteId === spriteId)).toBe(true);

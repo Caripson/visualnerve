@@ -313,6 +313,7 @@ const compiledAlphaCases = new RegExp(
     'plays the exported Mass and impulse comparison offline with desktop keys and mobile touch',
     'ends selected sprite spans on the playhead with one undoable edit',
     'selects whole frames on a scrolled Score ruler and a rectangle across sprite channels',
+    'fits a pasted Score selection into the gap and refuses to overwrite an occupied start',
     'copies a frame interval including effects, splices it into a tween and undoes the entire paste after a failed save',
     'inserts whole Score frames, cuts a row without closing the gap and pastes it onto another channel',
     'requires pointer movement before a Score span can move',

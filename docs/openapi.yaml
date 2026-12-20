@@ -41108,13 +41108,35 @@
             "additionalProperties": false,
             "description": "Copy the source interval, including partial spans, from firstFrame inclusive to endFrame exclusive. Paste starting at targetFrame in the same project. Frames are zero-based. Whole-frame copies add missing destination channels in source order. Invalid references reject the entire batch. Whole-frame shifts change scene length. Shifting selected lanes alone keeps the existing length unless more space is needed. Trimming complex curves can generate up to 20,000 sampled keyframes per edit. The result id is the destination scene UUID.",
             "not": {
-              "not": {
-                "required": [
-                  "channelIds"
-                ]
-              },
-              "required": [
-                "targetChannelId"
+              "anyOf": [
+                {
+                  "not": {
+                    "required": [
+                      "channelIds"
+                    ]
+                  },
+                  "required": [
+                    "targetChannelId"
+                  ]
+                },
+                {
+                  "properties": {
+                    "shift": {
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "truncate": {
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "shift",
+                    "truncate"
+                  ]
+                }
               ]
             },
             "properties": {
@@ -41161,8 +41183,7 @@
                 "type": "string"
               },
               "shift": {
-                "default": true,
-                "description": "Insert space at targetFrame. Set targetFrame to the destination frame count to append. Set shift to false to overwrite an interval that fits in the existing scene.",
+                "description": "By default insert space at targetFrame. To append, use the destination frame count. Set shift to false to overwrite an interval that fits in the existing scene. When truncate is true, omit shift or set it to false.",
                 "type": "boolean"
               },
               "targetChannelId": {
@@ -41178,6 +41199,11 @@
               "targetSceneId": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "truncate": {
+                "default": false,
+                "description": "Copy as many consecutive frames from firstFrame as fit before the first occupied frame on any targeted lane or the destination scene end. All selected lanes use the same length. Transitions occupy their finishing frame. This leaves existing material in place. A blocked start, shift set to true or an unresolved reference returns 422.",
+                "type": "boolean"
               },
               "type": {
                 "enum": [

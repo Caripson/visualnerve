@@ -142,6 +142,10 @@ func TestScoreFrameEditsRoundTrip(t *testing.T) {
 		{"type":"frames.copy","sceneId":` + scene + `,"firstFrame":1,"endFrame":4,"targetSceneId":` + scene + `,"targetFrame":0,"channelIds":[` + channel + `],"targetChannelId":` + channel + `,"effects":["audio"],"shift":true}
 	]}`
 	roundTrip(t, []byte(batch), &StudioCommandBatch{})
+	for _, mode := range []string{`"truncate":true`, `"truncate":true,"shift":false`, `"truncate":false,"shift":true`} {
+		const copyRange = `"type":"frames.copy","sceneId":` + scene + `,"firstFrame":0,"endFrame":5,"targetSceneId":` + scene + `,"targetFrame":9`
+		roundTrip(t, []byte(`{`+copyRange+`,`+mode+`}`), &StudioAction{})
+	}
 	for _, offset := range []string{"", `,"sourceOffsetFrames":0`, `,"sourceOffsetFrames":90`} {
 		const fields = `"id":` + span + `,"spriteId":` + sprite + `,"channelId":` + channel + `,"firstFrame":2,"endFrame":4`
 		roundTrip(t, []byte(`{"type":"span.upsert","span":{`+fields+offset+`}}`), &StudioAction{})

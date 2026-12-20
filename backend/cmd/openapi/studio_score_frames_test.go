@@ -52,17 +52,27 @@ func TestStudioScoreFrameContract(t *testing.T) {
 		} else {
 			optional++
 			shift := fields["shift"].(object)
-			if shift["type"] != "boolean" || shift["default"] != true ||
+			if shift["type"] != "boolean" || (name == "frames.delete" && shift["default"] != true) ||
 				fields["firstFrame"].(object)["minimum"] != float64(0) || fields["endFrame"].(object)["minimum"] != float64(1) {
 				t.Fatal("Copy and delete must shift by default and use half-open ranges", fields)
 			}
 		}
 		if name == "frames.copy" {
-			optional++
+			optional += 2
+			exclusions := action["not"].(object)["anyOf"].([]any)
 			if fields["targetSceneId"].(object)["format"] != "uuid" || fields["targetFrame"].(object)["minimum"] != float64(0) ||
-				fields["targetChannelId"].(object)["format"] != "uuid" || !reflect.DeepEqual(action["not"],
+				fields["targetChannelId"].(object)["format"] != "uuid" || len(exclusions) != 2 || !reflect.DeepEqual(exclusions[0],
 				object{"required": []any{"targetChannelId"}, "not": object{"required": []any{"channelIds"}}}) {
 				t.Fatal("Copy requires a destination scene and frame. A destination channel needs source channels.", action)
+			}
+			truncate := fields["truncate"].(object)
+			if truncate["type"] != "boolean" || truncate["default"] != false || fields["shift"].(object)["default"] != nil ||
+				!reflect.DeepEqual(exclusions[1], object{
+					"required": []any{"shift", "truncate"}, "properties": object{
+						"shift": object{"enum": []any{true}}, "truncate": object{"enum": []any{true}},
+					},
+				}) {
+				t.Fatal("Truncation must accept omitted or false shift and reject explicit shifting", action)
 			}
 		}
 		if len(fields) != len(keys)+optional {

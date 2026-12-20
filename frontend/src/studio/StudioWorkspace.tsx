@@ -2738,7 +2738,7 @@ function StudioWorkspaceView({
     }[action.kind];
     const count =
       action.kind === 'paste'
-        ? frameClipboard!.info.count
+        ? (result.pastedFrames ?? frameClipboard!.info.count)
         : action.kind === 'insert'
           ? action.count
           : action.selection.endFrame - action.selection.firstFrame;

@@ -2472,6 +2472,42 @@ test('inserts whole Score frames, cuts a row without closing the gap and pastes 
   expect(authored(await exportStudio(page))).toEqual(pasted);
 });
 
+test('fits a pasted Score selection into the gap and refuses to overwrite an occupied start', async ({
+  page,
+}) => {
+  const { envelope, channelId } = scoreFixture();
+  await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const copy = await frameEditor(page, 'copy');
+  const box = (name: string) => copy.getByRole('combobox', { name, exact: true });
+  await box('Frame scope').selectOption('rows');
+  await box('First row').selectOption({ label: parallel });
+  await box('Last row').selectOption({ label: parallel });
+  await copy.getByLabel('First frame', { exact: true }).fill('0');
+  await copy.getByLabel('Last frame', { exact: true }).fill('11');
+  await copy.getByRole('button', { name: 'Copy Frames', exact: true }).click();
+  await expect(copy).toBeHidden();
+  const paste = await frameEditor(page, 'paste');
+  await box('First destination channel').selectOption({ label: editing });
+  const first = paste.getByLabel('Paste at frame', { exact: true });
+  await first.fill('3');
+  await paste.getByLabel('Shift later frames', { exact: true }).uncheck();
+  await paste.getByLabel('Fit empty frames only', { exact: true }).check();
+  const submit = paste.getByRole('button', { name: 'Paste Frames', exact: true });
+  await submit.click();
+  await expect(paste.getByRole('alert')).toContainText('empty start frame');
+  await first.fill('7');
+  await submit.click();
+  await expect(paste).toBeHidden();
+  await expect(page.getByText('Pasted 5 frames.', { exact: true })).toBeVisible();
+  const result = authored(await exportStudio(page));
+  expect(result.scenes).toEqual(initial.scenes);
+  expect(result.spans.slice(0, -1)).toEqual(initial.spans);
+  expect(result.spans.at(-1)).toMatchObject({ channelId, firstFrame: 7, endFrame: 12 });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+});
+
 test('selects whole frames on a scrolled Score ruler and a rectangle across sprite channels', async ({
   page,
 }) => {

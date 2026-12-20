@@ -48,7 +48,14 @@ export interface StudioFrameSelection {
 export type StudioFrameAction =
   | { kind: 'insert'; selection: StudioFrameSelection; count: number }
   | { kind: 'delete' | 'cut' | 'copy'; selection: StudioFrameSelection; shift: boolean }
-  | { kind: 'paste'; sceneId: string; frame: number; channelId?: string; shift: boolean };
+  | {
+      kind: 'paste';
+      sceneId: string;
+      frame: number;
+      channelId?: string;
+      shift: boolean;
+      truncate?: boolean;
+    };
 
 export interface StudioFrameClipboardInfo {
   count: number;
@@ -93,7 +100,7 @@ function readSelection(project: StudioProjectV1, selection: StudioFrameSelection
     throw new StorageError(422, 'Choose distinct Score effects rows.');
   const channels = whole ? all : all.slice(firstChannel, firstChannel + (channelIds?.length ?? 0));
   return {
-    scene,
+    sceneId,
     whole,
     firstFrame,
     endFrame,
@@ -162,11 +169,23 @@ export function copyStudioFrames(
 ) {
   const project = projectOf(graph);
   const range = readSelection(project, selection);
-  const { scene, firstFrame, endFrame, whole, channels, firstChannel, ids, effects } = range;
-  const tools = spanTools(project, budget);
+  // Only copied authoring values, never asset bytes or a previous workspace.
+  return structuredClone(collectFrames(graph, project, range, budget));
+}
+
+function collectFrames(
+  graph: Graph,
+  project: StudioProjectV1,
+  range: ReturnType<typeof readSelection>,
+  budget: SampleBudget,
+  source = project,
+  transitionEnd = range.endFrame,
+) {
+  const { sceneId, firstFrame, endFrame, whole, channels, firstChannel, ids, effects } = range;
+  const tools = spanTools(source, budget);
   const spans: ScoreSpan[] = [];
   const tracks: StudioTrack[] = [];
-  for (const s of project.spans) {
+  for (const s of source.spans) {
     if (!ids.has(s.channelId) || !overlaps(s, range)) continue;
     const clipped = tools.slice(
       s,
@@ -182,22 +201,20 @@ export function copyStudioFrames(
   const points = <T extends Point>(lane: StudioFrameEffect, items?: readonly T[]) =>
     effects.has(lane)
       ? (items ?? [])
-          .filter((p) => p.sceneId === scene.id && firstFrame <= p.frame && p.frame < endFrame)
+          .filter((p) => p.sceneId === sceneId && firstFrame <= p.frame && p.frame < endFrame)
           .map((p) => ({ ...p, frame: p.frame - firstFrame }))
       : [];
-  const frameBehaviors = points('frameCode', project.frameBehaviors);
-  const behaviorInstances = (project.behaviorInstances ?? []).filter(
+  const frameBehaviors = points('frameCode', source.frameBehaviors);
+  const behaviorInstances = (source.behaviorInstances ?? []).filter(
     (b) => spriteIds.has(b.spriteId) && (!b.spanId || spanIds.has(b.spanId)),
   );
-  const sprites = project.sprites.filter((s) => spriteIds.has(s.id));
-  const propertyBindings = (project.propertyBindings ?? []).filter((b) =>
-    spriteIds.has(b.spriteId),
-  );
-  const markers = points('markers', project.markers);
+  const sprites = source.sprites.filter((s) => spriteIds.has(s.id));
+  const propertyBindings = (source.propertyBindings ?? []).filter((b) => spriteIds.has(b.spriteId));
+  const markers = points('markers', source.markers);
   const dependencies = scoreClipboardDependencies(
     graph,
     project,
-    scene.id,
+    sceneId,
     spans,
     sprites,
     propertyBindings,
@@ -207,10 +224,9 @@ export function copyStudioFrames(
   );
   const count = endFrame - firstFrame;
   const info: StudioFrameClipboardInfo = { count, channelCount: channels.length, whole };
-  // Keep the copied authoring values, never the asset bytes or a previous workspace.
-  return structuredClone({
+  return {
     diagramId: graph.diagram.id,
-    sceneId: scene.id,
+    sceneId,
     info,
     channels,
     firstChannel,
@@ -223,15 +239,15 @@ export function copyStudioFrames(
     dependencies,
     propertyBindings,
     markers,
-    cues: points('cue', project.cues),
-    tempoPoints: points('tempo', project.tempoPoints),
-    transitionPoints: points('transition', project.transitionPoints).map((p) => ({
+    cues: points('cue', source.cues),
+    tempoPoints: points('tempo', source.tempoPoints),
+    transitionPoints: points('transition', source.transitionPoints).map((p) => ({
       ...p,
-      durationFrames: Math.min(p.durationFrames, count - p.frame),
+      durationFrames: Math.min(p.durationFrames, transitionEnd - firstFrame - p.frame),
     })),
     audioClips: effects.has('audio')
-      ? (project.audioClips ?? [])
-          .filter((c) => c.sceneId === scene.id && overlaps(c, range))
+      ? (source.audioClips ?? [])
+          .filter((c) => c.sceneId === sceneId && overlaps(c, range))
           .map((c) =>
             audioSegment(
               c,
@@ -241,7 +257,7 @@ export function copyStudioFrames(
             ),
           )
       : [],
-  });
+  };
 }
 export type StudioFrameClipboard = ReturnType<typeof copyStudioFrames>;
 
@@ -391,12 +407,91 @@ function spliceEffects(project: StudioProjectV1, edit: Splice) {
   }
 }
 
+// One common end keeps all destination rows synchronized, even if the
+// clipboard begins with blank cells or an occupied row is currently hidden.
+function emptyFrames(project: StudioProjectV1, edit: Splice, end: number) {
+  const { sceneId, effects, ids, from } = edit;
+  const block = (first: number, last = first) => {
+    if (last >= from) end = Math.min(end, first);
+  };
+  for (const span of project.spans)
+    if (ids.has(span.channelId)) block(span.firstFrame, span.endFrame - 1);
+  if (effects.has('audio'))
+    for (const clip of project.audioClips ?? [])
+      if (clip.sceneId === sceneId) block(clip.firstFrame, clip.endFrame - 1);
+  if (effects.has('transition'))
+    for (const p of project.transitionPoints ?? [])
+      if (p.sceneId === sceneId) block(p.frame, p.frame + p.durationFrames);
+  function points(lane: StudioFrameEffect, entries?: Point[]) {
+    if (!effects.has(lane)) return;
+    for (const p of entries ?? []) if (p.sceneId === sceneId) block(p.frame);
+  }
+  points('cue', project.cues);
+  points('frameCode', project.frameBehaviors);
+  points('markers', project.markers);
+  points('tempo', project.tempoPoints);
+  return Math.max(0, end - from);
+}
+
+function fitFrameCopy(
+  graph: Graph,
+  project: StudioProjectV1,
+  clip: StudioFrameClipboard,
+  room: number,
+  budget: SampleBudget,
+) {
+  if (
+    clip.info.count <= room &&
+    clip.transitionPoints.every((p) => p.frame + p.durationFrames < room)
+  )
+    return clip;
+  // Read only the original snapshot, including after a cut. The first
+  // occupied frame cannot be used even as the end of a fade.
+  const part = collectFrames(
+    graph,
+    project,
+    {
+      sceneId: clip.sceneId,
+      firstFrame: 0,
+      endFrame: Math.min(room, clip.info.count),
+      whole: clip.info.whole,
+      channels: clip.channels,
+      firstChannel: clip.firstChannel,
+      ids: new Set(clip.channels.map((c) => c.id)),
+      effects: clip.effects,
+    },
+    budget,
+    { ...project, ...clip },
+    room - 1,
+  );
+  if (part.transitionPoints.some((p) => p.durationFrames < 1))
+    throw new StorageError(422, 'The pasted transition needs another empty frame to finish.');
+  // Never redirect a copied cue or script to its original target simply
+  // because the target fell outside the fitted selection.
+  const markers = new Set(clip.markers.map((p) => p.id));
+  const kept = new Set(part.markers.map((p) => p.id));
+  const dependencies = new Set(clip.dependencies.map((d) => d.kind + ':' + d.id));
+  if (
+    part.cues.some(
+      ({ action }) => action.markerId && markers.has(action.markerId) && !kept.has(action.markerId),
+    ) ||
+    part.dependencies.some((d) => !dependencies.has(d.kind + ':' + d.id))
+  )
+    throw new StorageError(
+      422,
+      'A copied target would fall outside the empty frames. Choose a longer gap or shift later frames.',
+    );
+  return part;
+}
+
 function destination(
   project: StudioProjectV1,
   clipboard: StudioFrameClipboard,
   target: Extract<StudioFrameAction, { kind: 'paste' }>,
 ) {
-  const { sceneId, frame, shift, channelId } = target;
+  const { sceneId, frame, shift, channelId, truncate } = target;
+  if (shift && truncate)
+    throw new StorageError(422, 'Fit empty frames without shifting later frames.');
   const { count, whole, channelCount } = clipboard.info;
   const scene = project.scenes.find((s) => s.id === sceneId);
   if (
@@ -404,7 +499,7 @@ function destination(
     !Number.isSafeInteger(frame) ||
     frame < 0 ||
     frame > scene.frameCount ||
-    (!shift && frame + count > scene.frameCount)
+    (!shift && !truncate && frame + count > scene.frameCount)
   )
     throw new StorageError(
       422,
@@ -436,7 +531,14 @@ function destination(
     ids: new Set(whole ? channels.map((c) => c.id) : channelMap.values()),
     effects: clipboard.effects,
   };
-  return { edit, added, channelMap };
+  if (truncate) {
+    const room = emptyFrames(project, edit, scene.frameCount);
+    if (!room) throw new StorageError(422, 'Choose an empty start frame on all destination rows.');
+    edit.put = Math.min(count, room);
+    edit.to = frame + edit.put;
+    return { edit, added, channelMap, room };
+  }
+  return { edit, added, channelMap, room: undefined };
 }
 
 function appendFrames(
@@ -638,14 +740,16 @@ export function editStudioFrames(
     checkScoreClipboardDependencies(graph, before, clipboard.dependencies);
     paste = destination(before, clipboard, action);
     edit = paste.edit;
+    if (paste.room !== undefined)
+      clipboard = fitFrameCopy(graph, before, clipboard, paste.room, budget);
   } else {
     const { selection } = action;
-    const { scene, whole, firstFrame, endFrame, ids, effects } = readSelection(before, selection);
+    const { sceneId, whole, firstFrame, endFrame, ids, effects } = readSelection(before, selection);
     if (action.kind === 'copy' || action.kind === 'cut') {
       copied = copyStudioFrames(graph, selection, budget);
-      if (action.kind === 'copy') return { graph, copied, rewritten: 0 };
+      if (action.kind === 'copy') return { graph, copied, rewritten: 0, pastedFrames: undefined };
     }
-    const base = { sceneId: scene.id, whole, ids, effects };
+    const base = { sceneId, whole, ids, effects };
     if (action.kind === 'insert') {
       if (!Number.isSafeInteger(action.count) || action.count < 1)
         throw new StorageError(422, 'Insert at least one whole frame.');
@@ -672,5 +776,10 @@ export function editStudioFrames(
   }
   fitScene(project, edit);
   protectReferences(result.graph, before, project);
-  return { graph: withStudioProject(result.graph, project), copied, rewritten: result.rewritten };
+  return {
+    graph: withStudioProject(result.graph, project),
+    copied,
+    rewritten: result.rewritten,
+    pastedFrames: paste?.edit.put,
+  };
 }

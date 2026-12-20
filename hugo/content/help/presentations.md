@@ -177,6 +177,8 @@ Choose **Insert Frames** to add time after a frame. A still sprite visible there
 
 **Cut Frames** and **Delete Frames** close the gap. Turn off **Shift later frames** to clear the cells and keep later timing. **Copy Frames** and **Cut Frames** keep the selection available while this project is open. To repeat it, reopen **Edit Frames…** and choose **Paste Frames**. Select the destination frame and, for selected sprite rows, the first destination channel. Leave **Shift later frames** on to make room. Turn it off to overwrite the same number of frames, including blank cells in the copy. A transition needs at least one frame after its start.
 
+To use only a gap, turn off **Shift later frames** and check **Fit empty frames only**. All selected rows stop together before the first occupied frame or at the end of the scene. For example, if the next sprite starts at 12 and you paste at 7, only frames 7–11 are available. The original copy stays on the clipboard. If the starting frame is occupied or a copied script would lose its target, choose another position or make room by shifting.
+
 Editing whole frames with shifting changes the scene length. Editing selected rows keeps other rows in place and lengthens the scene only when needed. If a surviving script or cue still needs a marker or sprite you want to delete, change its target first. **Undo** reverses each saved edit in one step.
 
 ## Move and trim spans in Score

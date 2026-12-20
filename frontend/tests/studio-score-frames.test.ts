@@ -408,3 +408,95 @@ it('accepts a mixed rows rectangle through the bridge while rejecting extra keys
   ).toThrow(/Film Loop/);
   expect(getStudioProject(graph)).toEqual(project);
 });
+
+it('fits a transition including its finishing frame and leaves the next transition untouched', () => {
+  const { graph, sceneId, other } = movie();
+  const clip = copyStudioFrames(graph, {
+    sceneId,
+    firstFrame: 7,
+    endFrame: 12,
+    effects: ['transition'],
+  });
+  const paste = (target: string, frame: number) =>
+    editStudioFrames(
+      graph,
+      { kind: 'paste', sceneId: target, frame, truncate: true, shift: false },
+      clip,
+    );
+  expect(paste(sceneId, 4).pastedFrames).toBe(3);
+  const fitted = getStudioProject(paste(sceneId, 4).graph)!;
+  expect(fitted.transitionPoints).toMatchObject([
+    { frame: 7, durationFrames: 3 },
+    { frame: 4, durationFrames: 2 },
+  ]);
+  expect(() => paste(sceneId, 6)).toThrow(/empty frame to finish/);
+  expect(() => paste(sceneId, 10)).toThrow(/empty start frame/);
+  expect(getStudioProject(paste(other, 2).graph)!.transitionPoints!.at(-1)).toMatchObject({
+    frame: 2,
+    durationFrames: 3,
+  });
+  expect(clip.transitionPoints[0].durationFrames).toBe(3);
+});
+
+it('refuses to turn a truncated internal marker target into a jump back to the original', () => {
+  const { graph, project, selection, other, beam } = movie();
+  const shifted = withStudioProject(graph, {
+    ...project,
+    markers: [{ ...project.markers![0], frame: 10 }, project.markers![1]],
+  });
+  const target = { kind: 'paste', sceneId: other, frame: 2, truncate: true, shift: false } as const;
+  const cue = copyStudioFrames(shifted, { ...selection, effects: ['cue', 'markers'] });
+  expect(() => editStudioFrames(shifted, target, cue)).toThrow(/target would fall outside/);
+  const graphWithChannel = withStudioProject(shifted, {
+    ...getStudioProject(shifted)!,
+    channels: [...project.channels, { id: id(), name: 'Empty', sceneId: other }],
+  });
+  const click = copyStudioFrames(graphWithChannel, {
+    ...selection,
+    effects: ['markers'],
+    channelIds: [beam.id],
+  });
+  expect(() =>
+    editStudioFrames(
+      graphWithChannel,
+      { ...target, channelId: getStudioProject(graphWithChannel)!.channels.at(-1)!.id },
+      click,
+    ),
+  ).toThrow(/target would fall outside/);
+  const pasted = getStudioProject(editStudioFrames(shifted, { ...target, frame: 0 }, cue).graph)!;
+  expect(pasted.cues!.at(-1)!.action.markerId).toBe(pasted.markers!.at(-1)!.id);
+});
+
+it('accepts a truncate-only bridge request and rejects contradictory or malformed frame options', () => {
+  const { graph, selection, sceneId, other } = movie();
+  const copy = {
+    type: 'frames.copy',
+    ...selection,
+    targetSceneId: other,
+    targetFrame: 3,
+    truncate: true,
+  };
+  const send = (change: object) =>
+    applyStudioBridgeCommands(graph, {
+      baseVersion: graph.diagram.version,
+      actions: [{ ...copy, ...change }],
+    });
+  for (const opts of [{}, { shift: false }]) {
+    const saved = getStudioProject(send(opts).graph)!;
+    expect(saved.scenes[1].frameCount).toBe(6);
+    expect(saved.spans.slice(-2).map((s) => [s.firstFrame, s.endFrame])).toEqual([
+      [3, 6],
+      [4, 6],
+    ]);
+    expect(saved.markers?.at(-1)).toMatchObject({ frame: 4, sceneId: other });
+  }
+  for (const opts of [
+    { shift: true },
+    { truncate: 1 },
+    { truncate: null },
+    { targetFrame: 6 },
+    { targetSceneId: sceneId, targetFrame: 2 },
+    { type: 'frames.delete' },
+  ])
+    expect(() => send(opts)).toThrow();
+});

@@ -4907,6 +4907,7 @@ type StudioActionFramesCopy struct {
 	TargetChannelID *string   `json:"targetChannelId,omitempty"`
 	TargetFrame     int64     `json:"targetFrame"`
 	TargetSceneID   string    `json:"targetSceneId"`
+	Truncate        *bool     `json:"truncate,omitempty"`
 	Type            string    `json:"type"`
 }
 
