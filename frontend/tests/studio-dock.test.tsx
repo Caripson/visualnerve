@@ -97,6 +97,7 @@ it('round trips Top and custom panel order alongside older layout preferences', 
     'inspector',
     'vector',
     'control',
+    'message',
   ];
   expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout);
   const repeated = ['code', 'score', 'cast', 'cast'];
@@ -266,6 +267,7 @@ it('preserves panel order and grouping from before Behavior diagnostics was adde
     'vector',
     'score2',
     'control',
+    'message',
   ]);
   expect(remembered.tabGroups).toEqual(tabGroups);
   expect(remembered.panels.diagnostics.open).toBe(false);
@@ -289,6 +291,7 @@ it('preserves panel order and grouping from before Behavior diagnostics was adde
     'vector',
     'score2',
     'control',
+    'message',
   ]);
 });
 

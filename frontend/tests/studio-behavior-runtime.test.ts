@@ -287,6 +287,41 @@ describe('Studio Behavior run admission', () => {
 });
 
 describe('Studio Behavior worker integration', () => {
+  it('keeps bounded put output in execution order across repeat visits and replay', () => {
+    const capture = fixture();
+    capture.model = createEmptySimulationModel();
+    delete capture.queueSignals;
+    delete capture.project.cues;
+    const source = 'on exitFrame\n' + '  put event.frame\n'.repeat(33) + '  go to the frame\nend';
+    capture.behaviorSources = [{ ...frameSource, source }];
+    delete capture.project.behaviorInstances;
+    capture.project.frameBehaviors = [
+      { ...capture.project.frameBehaviors![0], frame: 0, parameters: {} },
+    ];
+    const run = new StudioWorkerRun(capture);
+    const history = new StudioReplayHistory();
+    history.apply(run, { kind: 'studio-play' });
+    while (!run.advance(600)) {}
+    history.apply(run, { kind: 'studio-pause' });
+    const output = run.state().behaviors?.output;
+    expect(output).toHaveLength(128);
+    expect(output![0].sequence).toBeGreaterThan(1);
+    expect(output!.at(-1)).toMatchObject({
+      name: 'Announce frame',
+      event: 'frameExited',
+      line: 33,
+      column: 3,
+      frame: 0,
+      text: '0',
+      truncated: true,
+    });
+    expect(output![0].tick).toBeLessThan(output!.at(-1)!.tick);
+    const replay = history.prepare(run);
+    while (!replay.advance()) {}
+    expect(replay.candidate.state().behaviors?.output).toEqual(output);
+    output![0].text = 'changed';
+    expect(run.state().behaviors?.output?.[0].text).toBe('0');
+  });
   it('replays the latest sprite highlight and expires it on a logical tick during Hold', () => {
     const run = new StudioWorkerRun(highlightCapture());
     const initial = run.state();

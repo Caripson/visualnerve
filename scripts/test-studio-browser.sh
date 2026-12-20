@@ -21,6 +21,12 @@ exec npm run test:e2e -- --config playwright.studio.config.ts \
   cast-behavior-library.spec.ts \
   chart-interactions.spec.ts \
   copy-behavior-references.spec.ts \
+  /control.spec.ts \
+  /dock-group-names.spec.ts \
+  /dock-hide-tools.spec.ts \
+  /frame-navigation.spec.ts \
+  /message.spec.ts \
+  /player-html.spec.ts \
   dock.spec.ts \
   dock-arrangement.spec.ts \
   dock-surfaces.spec.ts \

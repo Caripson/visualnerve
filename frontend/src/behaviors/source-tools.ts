@@ -238,7 +238,7 @@ function logicalWords(tokens: BehaviorSourceToken[], scope: Scope) {
   const shadowed = hasVariable(scope, 'not');
   // Outside calls and groups the expression begins after a command's
   // target. A sprite channel or a physics coordinate can be called or.
-  let expression = first === 'if' || first === 'return';
+  let expression = first === 'if' || first === 'return' || first === 'put';
   let depth = 0;
   let operand = false;
   for (let i = 1; i < tokens.length; i++) {
@@ -320,6 +320,7 @@ export function highlightBehaviorSource(source: string, version: number) {
           'instance',
           'global',
           'clearGlobals',
+          'put',
           'call',
           'callAncestor',
           'pass',
@@ -830,7 +831,7 @@ function argumentTypes(
       continue;
     }
     const name = tokens[index - 1]?.text;
-    if (!name) return;
+    if (!name || (index === 1 && name === 'put')) return;
     const overloads = signatures(scope, name);
     if (!overloads.length) return;
     previous.reverse();
@@ -913,7 +914,7 @@ function studioPredicate(
       previous = tokens[i - 1];
     if (token.text === '(') {
       const call =
-        previous && !logical.has(previous) && signatures(scope, previous.text).length
+        i > root && previous && !logical.has(previous) && signatures(scope, previous.text).length
           ? previous.text
           : undefined;
       stack.push(frame);
@@ -1446,6 +1447,7 @@ function candidateList(
       choice('if', 'Conditional block'),
       choice(block ? `end ${block.kind}` : fn ? 'end function' : 'end'),
       ...(fn ? [choice('return', fn.result)] : []),
+      ...(studio && currentEvent ? [choice('put', 'Display an expression value')] : []),
       ...(studio &&
       !fn &&
       (isStudioMessageEvent(event) ||
@@ -1485,7 +1487,12 @@ function candidateList(
     if (suggestions) predicateStart = suggestions.predicateStart;
   }
   if (studio) {
-    if (first === 'if' || (first === 'return' && fn?.result === 'boolean')) predicateStart = 1;
+    if (
+      first === 'if' ||
+      (first === 'put' && currentEvent) ||
+      (first === 'return' && fn?.result === 'boolean')
+    )
+      predicateStart = 1;
     else if (first === 'local' && tokens[3]?.text === 'boolean' && tokens[4]?.text === '=')
       predicateStart = 5;
     else if (first === 'set') {
@@ -1512,7 +1519,9 @@ function candidateList(
     return [
       ...(!hasVariable(scope, 'not') ? [choice('not', 'Negate the following condition')] : []),
       choice('(', 'Group the following expression'),
-      ...operands(first === 'if' || predicate.logical || prefix ? undefined : 'boolean'),
+      ...operands(
+        first === 'if' || first === 'put' || predicate.logical || prefix ? undefined : 'boolean',
+      ),
     ];
   }
   const argumentStart = studio && (last === '(' || last === ',');

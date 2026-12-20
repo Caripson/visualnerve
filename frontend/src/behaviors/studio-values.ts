@@ -197,6 +197,13 @@ export function runStudioBuiltin(
   return result;
 }
 
+export function studioValueText(value: StudioValue): string {
+  if (validGeometry('point', value)) return `point(${value.x}, ${value.y})`;
+  if (validGeometry('rect', value))
+    return `rect(${value.left}, ${value.top}, ${value.right}, ${value.bottom})`;
+  return String(value);
+}
+
 function evaluate(
   name: BuiltinName,
   [first, second, third, fourth]: readonly StudioValue[],
@@ -278,10 +285,7 @@ function evaluate(
         third as StudioRect,
       );
     case 'asText':
-      if (validGeometry('point', first)) return `point(${first.x}, ${first.y})`;
-      if (validGeometry('rect', first))
-        return `rect(${first.left}, ${first.top}, ${first.right}, ${first.bottom})`;
-      return String(first);
+      return studioValueText(first);
     case 'min':
       return Math.min(first as number, second as number);
     case 'max':

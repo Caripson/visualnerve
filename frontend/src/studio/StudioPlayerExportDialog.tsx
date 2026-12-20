@@ -723,7 +723,7 @@ export function StudioPlayerExportDialog({
     ),
   );
   const [reviewed, setReviewed] = useState<ReviewedStudioPlayerPackage>();
-  const [activity, setActivity] = useState<'review' | 'preview' | 'download'>();
+  const [activity, setActivity] = useState<'review' | 'preview' | 'zip' | 'html'>();
   const busy = activity !== undefined;
   const [error, setError] = useState('');
   const request = useRef<Request | undefined>(undefined);
@@ -894,15 +894,22 @@ export function StudioPlayerExportDialog({
     }
   }
 
-  async function exportPackage() {
+  async function exportPackage(format: 'zip' | 'html') {
     const active = request.current;
     if (busy || !reviewed || !active?.operation) return;
     const guard = guardFor(active, active.operation);
-    setActivity('download');
+    setActivity(format);
     setError('');
     try {
       await checkExportActive(guard);
-      download(`${safeName(reviewed.content.graph.diagram.name)}-player.zip`, reviewed.archive);
+      let file = reviewed.archive;
+      if (format === 'html') {
+        const { buildStudioPlayerHTML } = await import('./player/html');
+        assertExportActive(guard);
+        file = await buildStudioPlayerHTML(reviewed, guard.signal);
+        await checkExportActive(guard);
+      }
+      download(`${safeName(reviewed.content.graph.diagram.name)}-player.${format}`, file);
       finishReview();
     } catch (cause) {
       if (request.current === active)
@@ -943,7 +950,7 @@ export function StudioPlayerExportDialog({
         className="studio-player-export"
         onSubmit={(event) => {
           event.preventDefault();
-          if (reviewed) void exportPackage();
+          if (reviewed) void exportPackage('zip');
           else if (!busy && !preparation) void review();
         }}
       >
@@ -1224,7 +1231,9 @@ export function StudioPlayerExportDialog({
                 : 'Preparing package for review…'
               : activity === 'preview'
                 ? 'Connecting to the Player tab…'
-                : 'Preparing download…'}
+                : activity === 'html'
+                  ? 'Preparing offline HTML…'
+                  : 'Preparing download…'}
           </p>
         )}
         <div className="modal-actions">
@@ -1251,14 +1260,24 @@ export function StudioPlayerExportDialog({
             Cancel
           </button>
           {reviewed && (
-            <button
-              ref={previewButton}
-              type="button"
-              disabled={busy}
-              onClick={() => void preview()}
-            >
-              Open audience preview
-            </button>
+            <>
+              <button
+                ref={previewButton}
+                type="button"
+                disabled={busy}
+                onClick={() => void preview()}
+              >
+                Open audience preview
+              </button>
+              <button
+                type="button"
+                title="Save one HTML file to open offline in a browser"
+                disabled={busy}
+                onClick={() => void exportPackage('html')}
+              >
+                Download HTML
+              </button>
+            </>
           )}
           {(reviewed || !preparation) && (
             <button type="submit" className="primary" disabled={busy}>

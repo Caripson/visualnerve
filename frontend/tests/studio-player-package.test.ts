@@ -13,10 +13,12 @@ import {
 } from '../src/studio/player/document';
 import {
   buildStudioPlayerPackage,
+  openEmbeddedStudioPlayer,
   openHostedStudioPlayer,
   openStudioPlayerPackage,
   validateStudioPlayerRuntime,
 } from '../src/studio/player/package';
+import { buildStudioPlayerHTML } from '../src/studio/player/html';
 import queueFixture from './fixtures/studio/queue-behaviors.json?raw';
 
 const base = new URL('https://static.example.test/project/');
@@ -43,9 +45,10 @@ function serve(files: Record<string, Uint8Array>) {
   return fetch;
 }
 
-function displayRuntime() {
+function displayRuntime(style?: string) {
   const files = {
     'assets/player-a1.js': text('const playerVersion = 1;'),
+    ...(style ? { 'assets/style.css': text(style) } : {}),
     'index.html': text('<main>Player</main>'),
   };
   const entries = Object.entries(files).map(([path, bytes]) => ({
@@ -381,4 +384,39 @@ it('rejects unrelated paths and unauthenticated runtime metadata', async () => {
   await expect(validateStudioPlayerRuntime({ ...descriptor, id: 'b'.repeat(64) })).rejects.toThrow(
     'runtime identity',
   );
+});
+
+it('publishes the reviewed revision as one offline page without executing imported archives', async () => {
+  const { content } = await bundle();
+  const { files } = displayRuntime('body { background: white; }');
+  const fetch = serve(files);
+  const review = await buildStudioPlayerPackage(content, base);
+  fetch.mockClear();
+  const html = await buildStudioPlayerHTML(review);
+  expect(html.type).toContain('text/html');
+  const page = await html.text();
+  expect(fetch).not.toHaveBeenCalled();
+  const dom = new DOMParser().parseFromString(page, 'text/html');
+  expect(dom.querySelector('script[src], link[rel="stylesheet"]')).toBeNull();
+  const source = dom.querySelector('script[type="module"]')!.textContent!;
+  const digest = createHash('sha256').update(source).digest('base64');
+  expect(dom.querySelector('meta[http-equiv]')?.getAttribute('content')).toContain(
+    "script-src 'sha256-" + digest + "'",
+  );
+  const manifest = dom.getElementById('visual-nerve-manifest')!.textContent!;
+  const data = dom.getElementById('visual-nerve-content')!.textContent!;
+  const opened = await openEmbeddedStudioPlayer(manifest, data);
+  expect(opened.content).toEqual(content);
+  expect(opened.identity.contentSha256).toBe(review.manifest.content.sha256);
+  expect(fetch).not.toHaveBeenCalled();
+  await expect(openEmbeddedStudioPlayer(manifest, data.slice(4))).rejects.toThrow(/incomplete/);
+  await expect(openEmbeddedStudioPlayer(manifest, 'AAA' + data.slice(3))).rejects.toThrow();
+  await expect(
+    buildStudioPlayerHTML({ ...review, archive: review.archive.slice() }),
+  ).rejects.toThrow(/Review/);
+  const controller = new AbortController();
+  controller.abort();
+  await expect(buildStudioPlayerHTML(review, controller.signal)).rejects.toMatchObject({
+    name: 'AbortError',
+  });
 });

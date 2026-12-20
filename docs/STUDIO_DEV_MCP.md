@@ -27,6 +27,7 @@ The OpenAPI reference marks operations that require Studio with `x-visual-nerve-
 | `POST /studio/commands` | Apply an ordered 1–32 action batch at `baseVersion`. Returns the resulting `baseVersion` and ordered results with each action's `type` and `id`. Original import and replacement actions also return `assetId`. |
 | `POST /studio/runs` | Start a paused run, pinned to saved inputs at `baseVersion`. Returns 201 with the run ID. |
 | `GET /studio/runs/{runId}` | Read the worker's latest model, Score, traces, and any Behavior, physics or Explore projection. |
+| `POST /studio/behavior-trials` | [Try a saved or captured handler](#try-a-studio-behavior-handler) under either read grant. |
 | `POST /studio/runs/{runId}/controls` | Submit one live run control and return the latest available snapshot. Reset waits for the rebuilt run to be published. Poll the matching GET for later projections. Stop releases the worker and discards queued Stage and Chart activations and Explore changes for this project. Subsequent reads of that run return 404. |
 | `POST /studio/player-packages/prepare` | Prepare a Player ZIP from the selected saved revision. Returns a package summary for review in the connected tab. |
 | `POST /studio/frame-exports` | Start a Stage SVG or PNG export job from a saved Score position or a published run snapshot. Returns 201 with the job status. |
@@ -1605,6 +1606,14 @@ For [sprite hit tests](#try-a-sprite-hit-test), use UUIDs for sprite IDs in the 
 
 The response contains the selected source and a `result`. Each trial starts from the source's initial properties under the normal evaluator budgets. A successful result contains the event, resolved parameters, initial and resulting properties, handler position and ordered proposed effects. A language failure returns `ok: false`, a stage and a diagnostic with line and column. The live host applies effects only during an approved run.
 
+With `capabilities.studioMessageOutput`, try a saved movie handler containing `put event.frame` on line 2 at column 3. At frame 17, the successful trial includes the following entry.
+
+```json
+{"output":[{"line":2,"column":3,"text":"17"}]}
+```
+
+Read `result.output` separately from `result.effects`. A trial returns only values it evaluated, in order. With no values, the field is absent. Each trial returns up to 32 entries with 1,024 UTF-16 code units per entry and 4,096 in total. A clipped value ends with `…`. The optional `result.outputTruncated` flag is true if the trial clipped a value or dropped an entry. Reading a run or trying a captured event leaves the workspace's live Message history private.
+
 A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
 ## Prepare a Player package
@@ -1627,7 +1636,7 @@ Set optional `selection.nodeIds` or `selection.edgeIds` to distinct saved Chart 
 
 Set optional `selection.scenarioIds` to the distinct saved IDs for additional **Free play** model scenarios. Base and the named `options.scenarioId` are available automatically. Included Explain steps retain any model scenarios they need for Reset. To offer one of these scenarios in Free play as well, choose it as the start scenario or include it in `selection.scenarioIds`. Use `selection.physicsScenarioIds` for additional physics variants. [Audience scope and review](STUDIO_PLAYER_PACKAGE.md#review-and-download)
 
-The result contains `id`, `diagramId`, `baseVersion`, `archiveBytes` and `runtimeId`. The ZIP is held in the browser tab. `GET /studio` shows its summary as `preparedPlayerPackage` while it is available for that diagram. The workspace owner can open **Window → Review prepared Player package**, inspect the projected content, preview the audience view and download the same ZIP. The saved revision stays pinned if the project is edited after preparation. Preview and download are separate user actions.
+The result contains `id`, `diagramId`, `baseVersion`, `archiveBytes` and `runtimeId`. The workspace owner can choose **Download HTML** after review to embed the same content and Player in a single offline file. The receipt size always refers to the ZIP. The ZIP is held in the browser tab. `GET /studio` shows its summary as `preparedPlayerPackage` while it is available for that diagram. The workspace owner can open **Window → Review prepared Player package**, inspect the projected content, preview the audience view and download the same ZIP. The saved revision stays pinned if the project is edited after preparation. Preview and download are separate user actions.
 
 With `options.queueSignals.closeReserveNodeId`, a playable package requires enabled native model Behaviors for Base and every published model scenario, including Explain Reset targets. Preparation returns 422 and names the scenario when this check fails.
 

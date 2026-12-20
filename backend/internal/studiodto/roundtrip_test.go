@@ -314,6 +314,7 @@ func TestStudioBehaviorTrialRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"source":{"kind":"captured","runId":"254178ca-7c27-4403-a151-3a7be7459b0a","snapshotId":9,"traceIndex":0}}`), &StudioBehaviorTrialInput{})
 	const response = `{"diagramId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","source":{"kind":"saved","baseVersion":7,"definitionId":"test-source","name":"Opacity","scope":"sprite","version":4,"source":"on spriteActivated\n  set opacity of sprite to 52\nend"},"result":`
 	roundTrip(t, []byte(response+`{"ok":true,"event":`+event+`,"parameters":{},"initialProperties":{},"properties":{},"effects":[{"kind":"setSpriteOpacity","spriteId":"test-sprite","percent":52,"line":2,"column":3}],"handler":{"line":1,"column":1}}}`), &StudioBehaviorTrial{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},"initialProperties":{},"properties":{},"effects":[],"output":[{"line":2,"column":3,"text":""},{"line":3,"column":3,"text":"Hej…"}],"outputTruncated":true,"handler":{"line":1,"column":1}}`), &StudioBehaviorTrialSuccess{})
 	roundTrip(t, []byte(response+`{"ok":false,"stage":"event","diagnostic":{"line":1,"column":1,"code":"context","message":"Choose a Studio event for sprite scope."},"path":"event.kind"}}`), &StudioBehaviorTrial{})
 }
 

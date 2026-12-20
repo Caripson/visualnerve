@@ -31,6 +31,7 @@ import {
   type BehaviorDiagnostic,
   type BehaviorInstanceState,
   type BehaviorLocation,
+  type BehaviorOutput,
   type BehaviorStudioAction,
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
@@ -227,6 +228,8 @@ export type StudioBehaviorTrialResult =
       properties: BehaviorInstanceState;
       initialGlobals?: BehaviorInstanceState;
       globals?: BehaviorInstanceState;
+      output?: readonly BehaviorOutput[];
+      outputTruncated?: true;
       effects: BehaviorStudioAction[];
       suspendedAtLine?: number;
       handler: BehaviorLocation;
@@ -1408,6 +1411,8 @@ export function evaluateStudioBehaviorTrial(
     ...(initialGlobals && { initialGlobals, globals: result.globals ?? initialGlobals }),
     // The Studio-only compiler admits only Studio effects in this program.
     effects: result.actions as BehaviorStudioAction[],
+    ...(result.output && { output: result.output }),
+    ...(result.outputTruncated && { outputTruncated: true }),
     ...(result.continuation && { suspendedAtLine: result.actions.at(-1)!.line }),
     handler,
   };

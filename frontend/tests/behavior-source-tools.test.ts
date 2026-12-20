@@ -12,6 +12,22 @@ function suggestions(source: string, version = 2) {
 }
 
 describe('Behavior source tools', () => {
+  it('distinguishes Studio put statements from map calls and suggests expressions', () => {
+    const source = 'on startMovie\n  local hits as number = 4\n  ';
+    expect(suggestions(source + 'pu', 4)).toContain('put');
+    expect(suggestions('on connectionAdded\n  pu', 3)).not.toContain('put');
+    expect(suggestions(source + 'put ', 4)).toEqual(
+      expect.arrayContaining(['event.frame', 'hits', 'not']),
+    );
+    expect(suggestions(source + 'put poi', 4)).toContain('point()');
+    expect(suggestions(source + 'put (event.', 4)).toContain('event.tick');
+    const line = highlightBehaviorSource('put put(data, "key", 2)', 4)[0];
+    expect(line.filter(({ text }) => text === 'put')).toEqual([
+      { kind: 'keyword', text: 'put' },
+      { kind: 'function', text: 'put' },
+    ]);
+  });
+
   it('uses the registered fields and actions only in the matching handler and version', () => {
     expect(suggestions('on ')).toEqual(['connectionAdded', 'queueChanged', '"message name"']);
     expect(suggestions('on connectionAdded\n  ')).toContain('set status of');

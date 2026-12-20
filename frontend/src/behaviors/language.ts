@@ -7,6 +7,7 @@ import {
   STUDIO_MEDIA_TRACK_LIMIT,
   isStudioTextCueText,
   STUDIO_FUNCTION_LIMITS,
+  STUDIO_OUTPUT_LIMITS,
   STUDIO_FIELD_LIMIT,
   STUDIO_FIELD_SCROLL_LIMIT,
   STUDIO_BITMAP_SIDE_LIMIT,
@@ -119,6 +120,7 @@ import {
   sameGeometry,
   studioReservedBuiltinNames,
   studioBuiltinType,
+  studioValueText,
   validCollection,
   validGeometry,
   type CollectionType,
@@ -146,6 +148,10 @@ export type BehaviorBindings = Readonly<Record<string, BehaviorValue>>;
 export interface BehaviorLocation {
   line: number;
   column: number;
+}
+
+export interface BehaviorOutput extends BehaviorLocation {
+  text: string;
 }
 
 export interface BehaviorDiagnostic extends BehaviorLocation {
@@ -1081,6 +1087,7 @@ type Statement = BehaviorLocation &
         otherwise?: readonly Statement[];
       }
     | { kind: 'writeLocal'; slot: number; value: Expression }
+    | { kind: 'put'; value: Expression }
     | { kind: 'return'; value: Expression }
     | { kind: 'writeProperty'; name: string; value: Expression }
     | { kind: 'writeGlobal'; name: string; value: Expression }
@@ -2732,6 +2739,11 @@ class Parser {
     if (this.studio) {
       const verb = start.text,
         noun = line.peek().text;
+      if (verb === 'put') {
+        const value = this.parseExpression(line, event);
+        line.finish();
+        return { ...where, kind: 'put', value };
+      }
       if (
         ((verb === 'create' || verb === 'copy') && noun === 'vector') ||
         (verb === 'add' && (noun === 'path' || noun === 'point')) ||
@@ -3243,7 +3255,7 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go, play, queue, pause, stop, fade, hold, resume, step, puppetTempo, apply, add, delete or remove.',
+          'Expected if, local, set, put, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go, play, queue, pause, stop, fade, hold, resume, step, puppetTempo, apply, add, delete or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
@@ -5686,6 +5698,8 @@ export function runBehavior(
   options: BehaviorRunOptions = {},
 ): Result<{
   actions: BehaviorAction[];
+  output?: readonly BehaviorOutput[];
+  outputTruncated?: true;
   continuation?: BehaviorContinuation;
   state?: BehaviorInstanceState;
   globals?: BehaviorInstanceState;
@@ -5753,10 +5767,37 @@ export function runBehavior(
   }
   let propagation: StudioMessagePropagation | undefined = options.continuation?.propagation;
   let continuation: BehaviorContinuation | undefined;
+  let output: BehaviorOutput[] | undefined;
+  let outputLength = 0;
+  let outputTruncated = false;
+  function put(where: BehaviorLocation, expression: Expression) {
+    // Keep evaluating expressions even after the display fills, so replay and
+    // error handling stay independent of the output limits.
+    const value = evaluate(expression);
+    const { entries, entryLength, totalLength } = STUDIO_OUTPUT_LIMITS;
+    const available = Math.min(entryLength, totalLength - outputLength);
+    if (output?.length === entries || !available) {
+      outputTruncated = true;
+      return;
+    }
+    // Use the declared type so a map with x and y keys stays a map.
+    let text = isCollectionType(expression.type)
+      ? JSON.stringify(value, Object.keys(value).sort())
+      : studioValueText(value);
+    if (text.length > available) {
+      text = text.slice(0, available - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…';
+      outputTruncated = true;
+    }
+    outputLength += text.length;
+    (output ??= []).push({ ...location(where), text });
+  }
+
   function success(actions: BehaviorAction[]) {
     return {
       ok: true as const,
       actions,
+      ...(output && { output }),
+      ...(outputTruncated && { outputTruncated: true as const }),
       ...(continuation && { continuation }),
       ...(stagedState ? { state: stagedState } : {}),
       ...(stagedGlobals && { globals: stagedGlobals }),
@@ -6705,6 +6746,10 @@ export function runBehavior(
       }
       const statement = current.body[current.next++];
       step(statement);
+      if (statement.kind === 'put') {
+        put(statement, statement.value);
+        continue;
+      }
       if (statement.kind === 'return') return evaluate(statement.value);
       if (statement.kind === 'stopEvent') {
         propagation = 'stopEvent';

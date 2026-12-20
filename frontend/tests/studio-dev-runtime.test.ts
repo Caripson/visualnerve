@@ -1124,6 +1124,64 @@ it('counts a hidden preview startup against the worker limit and cancels it when
   }
 });
 
+it('omits Message history from run snapshots and returns only the requested trial output', async () => {
+  const { db, graph, diagramId, service, workers, cleanup, projectOf } =
+    await studioPreviewFixture();
+  const { approveBehaviorSource, resetBehaviorTrust } = await import('../src/behaviors/trust');
+  const { simulationService } = await import('../src/simulation/service');
+  const { studioCommand } = await import('../src/storage/studio-commands');
+  const { Repository } = await import('../src/storage/repository');
+  try {
+    await db.settings.put({ key: 'mcp-access', value: 'read' });
+    const definition = {
+      id: crypto.randomUUID(),
+      name: 'Frame log',
+      version: 4,
+      source: 'on startMovie\n  put "Hej"\nend\non moviePrepared\n  put "earlier"\nend',
+    };
+    graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+    projectOf(graph)!.movieBehaviors = [
+      { id: crypto.randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+    ];
+    await db.diagrams.put(graph.diagram);
+    resetBehaviorTrust(diagramId);
+    approveBehaviorSource(diagramId, definition);
+    await service.startStudio(graph);
+    workers[0].run!.play();
+    workers[0].run!.advance(0);
+    workers[0].run!.pause();
+    workers[0].ack();
+    const run = service.studioView(diagramId)!;
+    const live = run.state!.behaviors!;
+    expect(live.output?.map(({ text }) => text)).toEqual(['earlier', 'Hej']);
+    vi.spyOn(simulationService, 'studioView').mockReturnValue(run);
+    const request = (path: string, data?: unknown) =>
+      studioCommand(
+        new Repository(db),
+        diagramId,
+        new URL(`http://browser.local/diagrams/${diagramId}/studio/${path}`),
+        data ? 'POST' : 'GET',
+        data,
+        {},
+        { inspect: vi.fn(), mutate: vi.fn(), transact: vi.fn() },
+      );
+    const snapshot = await request(`runs/${run.id}`);
+    expect(snapshot).not.toHaveProperty('state.behaviors.output');
+    expect(snapshot).toMatchObject({ state: { behaviors: { trace: live.trace } } });
+    const traceIndex = live.trace.findIndex(({ event }) => event.kind === 'movieStarted');
+    const source = { kind: 'captured', runId: run.id, snapshotId: run.snapshotId, traceIndex };
+    const trial = await request('behavior-trials', { source });
+    expect(trial).toMatchObject({
+      result: { ok: true, effects: [], output: [{ line: 2, column: 3, text: 'Hej' }] },
+    });
+    expect(trial).not.toHaveProperty('result.outputTruncated');
+    expect(live.output?.map(({ text }) => text)).toEqual(['earlier', 'Hej']);
+  } finally {
+    resetBehaviorTrust();
+    await cleanup();
+  }
+});
+
 it('omits local trail history from bridge run snapshots without changing the Stage state', async () => {
   const { db, service, workers, cleanup, projectOf } = await studioPreviewFixture();
   const { createStudioOrbitLightsExample } = await import('../src/studio/orbit-lights-example');

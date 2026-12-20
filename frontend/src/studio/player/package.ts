@@ -370,6 +370,10 @@ async function readRuntimeFiles(base: URL, runtime: StudioPlayerRuntime, signal?
   return files;
 }
 
+// Only archives assembled here contain executable files from the installed Player.
+// An imported ZIP is data, even when it passes every package validation check.
+const authoredPackages = new WeakSet<Blob>();
+
 export async function buildStudioPlayerPackage(
   content: StudioPlayerContent,
   base: URL,
@@ -404,10 +408,58 @@ export async function buildStudioPlayerPackage(
     { level: 0 },
   );
   assertPlayerBytes(zip.length, packageLimit, 'Player package');
-  return {
-    archive: new Blob([Uint8Array.from(zip).buffer], { type: 'application/zip' }),
-    manifest,
-  };
+  const archive = new Blob([Uint8Array.from(zip).buffer], { type: 'application/zip' });
+  authoredPackages.add(archive);
+  return { archive, manifest };
+}
+
+export async function reviewedHTMLFiles(
+  { archive, manifest }: { archive: Blob; manifest: StudioPlayerManifest },
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  if (!authoredPackages.has(archive)) throw new Error('Review this project before exporting HTML.');
+  const bytes = new Uint8Array(await archive.arrayBuffer());
+  signal?.throwIfAborted();
+  const zip = new BoundedZip(bytes, {
+    label: 'Player',
+    fileBytes: packageLimit,
+    expandedBytes: packageLimit,
+    entries: runtimeFileLimit + 3,
+  });
+  const captured = await readManifest(decode(zip.read(manifestName), 'Player manifest'));
+  matchRuntime(captured, manifest.runtime);
+  if (captured.content.sha256 !== manifest.content.sha256)
+    throw new Error('Player content changed. Review the project again.');
+  const files = captured.runtime.files;
+  const js = files.find((item) => item.path.endsWith('.js'));
+  const css = files.find((item) => item.path.endsWith('.css'));
+  if (!js || !css || files.length !== 3)
+    throw new Error('This Player runtime cannot be embedded. Download the ZIP package instead.');
+  const script = zip.read(js.path);
+  const style = zip.read(css.path);
+  const data = zip.read(contentName);
+  await verifyFile(js, script, signal);
+  await verifyFile(css, style, signal);
+  await verifyFile(captured.content, data, signal);
+  return { script: utf8.decode(script), style: utf8.decode(style), data, manifest: captured };
+}
+
+export async function openEmbeddedStudioPlayer(
+  manifestJSON: string,
+  encoded: string,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  assertPlayerBytes(manifestJSON.length, metadataLimit * 6, 'Player manifest');
+  const manifest = await readManifest(JSON.parse(manifestJSON));
+  assertPlayerBytes(manifest.content.bytes, packageLimit, 'Player content');
+  if (encoded.length !== Math.ceil(manifest.content.bytes / 3) * 4)
+    throw new Error('The embedded Player content is incomplete.');
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return readContent(manifest, bytes, signal);
 }
 
 /** Read only validated data from the ZIP. Playback uses the Player already loaded in the page. */

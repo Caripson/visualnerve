@@ -10,7 +10,9 @@ export default defineConfig({
   plugins: [react(), studioPlayerRuntimeDescriptor()],
   define: { __VISUAL_NERVE_PLAYER_RUNTIME__: 'true' },
   worker: {
-    format: 'es',
+    // Chromium rejects module workers from opaque file:// origins. The self-contained
+    // Player uses a classic blob worker for local HTML and hosted packages alike.
+    format: 'iife',
     rollupOptions: { output: { inlineDynamicImports: true } },
   },
   build: {

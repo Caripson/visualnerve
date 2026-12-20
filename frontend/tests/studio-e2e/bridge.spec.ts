@@ -6388,12 +6388,14 @@ end`;
     const path = `/diagrams/${graph.diagram.id}/studio`;
     const initial = await rest<StudioDocument>(path);
     expect(initial.capabilities.studioMessagePropagation).toBe(true);
+    expect(initial.capabilities.studioMessageOutput).toBe(true);
     const definition = {
       id: randomUUID(),
       name: 'Member receiver',
       version: 4,
       source: `on castMessage
   if textArgument(2) == "ok" then
+    put textArgument(2)
     set opacity of sprite to numberArgument(1)
     pass
   end if
@@ -6445,6 +6447,7 @@ end`,
     await rest(run + '/controls', 'POST', { kind: 'pause' });
     const paused = await mcp<Run>(run);
     const trace = paused.state!.behaviors!.trace;
+    expect(paused.state!.behaviors).not.toHaveProperty('output');
     expect(trace.filter((row) => row.message?.outcome === 'handled')).toMatchObject([
       { event: { kind: 'spriteMessage', message: 'skip' }, propagation: 'stopEvent' },
       { event: { kind: 'spriteMessage', message: 'show' } },
@@ -6466,6 +6469,7 @@ end`,
         ok: true,
         propagation: 'pass',
         event: { castId, spriteId },
+        output: [{ text: 'ok', line: 3, column: 5 }],
         effects: [{ kind: 'setSpriteOpacity', percent: 47 }],
       },
     });

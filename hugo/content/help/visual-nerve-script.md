@@ -2300,6 +2300,23 @@ If you're coming from Director, Lingo could share globals across movies and `cle
 
 Hold Score in the checkout recipe and watch the waiting queue drain. Pause stops the queue and the frame together. A colored sprite or an illustrative animation is part of the presentation. Check the published Work metric or physics values for the calculated result. [Try the queue hold](/help/studio-recipes/#hold-score-until-a-queue-condition)
 
+## Print values with put
+
+Choose **Window → Message** and keep the window beside Code or Stage. In Studio v4, attach this script to a frame in Score. Run the movie and watch that frame print two lines.
+
+```text
+on frameEntered
+  put "Arrived"
+  put event.frame
+end
+```
+
+You can print an expression from a movie, scene, Cast, sprite or frame handler. **Message** shows each value with the script name, event, frame, tick and source location. The tick distinguishes visits to a frame repeated with `go to the frame`. **Window → Behavior diagnostics → Trace** shows the events leading up to it. **Handler trial** displays its own output separately.
+
+Use **Copy messages** or **Save message log** to keep a local text copy. **Clear messages** clears the view. A new run or reset starts a new log. The window retains the last 128 entries per run. Each handler evaluation prints up to 32 entries with a limit of 1,024 UTF-16 code units per entry and 4,096 in total. A notice identifies shortened output or removed entries. A failed evaluation publishes no partial output. Text can include values entered by viewers. Review the log before sharing it.
+
+Use `put expression` inside event handlers. A helper function can return a value for the handler to print. The existing `put(map, key, value)` returns a new map. The Lingo text editing forms `put … into`, `before` and `after` are unavailable.
+
 ## Studio diagnostics and recovery
 
 When playback pauses on a Behavior fault, choose **Inspect fault source** in the notice. Studio shows the saved revision used by the run and highlights the failing line in that revision's source. **Open target** selects the related sprite, span, frame, scene or movie attachment when it still has the same saved identity. Use **Reset faulted run** to rewind the reviewed capture, or **Stop faulted run** to start again from a corrected saved revision.

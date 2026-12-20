@@ -217,6 +217,8 @@ export const studioGeometryReaders = {
 } as const;
 export const BEHAVIOR_BINDING_LIMIT = 500;
 export const STUDIO_CONTINUATION_LOCAL_BYTES = 64 * 1024;
+/** Observations from one evaluation. Text limits count UTF-16 code units. */
+export const STUDIO_OUTPUT_LIMITS = { entries: 32, entryLength: 1024, totalLength: 4096 } as const;
 export const STUDIO_FUNCTION_LIMITS = {
   imports: 16,
   expressionDepth: 16,

@@ -347,6 +347,7 @@ export interface StudioBridgeProjection {
     studioMessageArguments?: boolean;
     studioMessageBroadcast?: boolean;
     studioMessagePropagation?: boolean;
+    studioMessageOutput?: boolean;
     studioTimers?: boolean;
     studioTimerObjects?: boolean;
     studioPointerEvents?: boolean;
@@ -685,6 +686,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMessageArguments: true,
       studioMessageBroadcast: true,
       studioMessagePropagation: true,
+      studioMessageOutput: true,
       studioTimers: true,
       studioTimerObjects: true,
       studioPointerEvents: true,

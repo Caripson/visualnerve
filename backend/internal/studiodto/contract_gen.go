@@ -1302,6 +1302,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessageArguments          *bool     `json:"studioMessageArguments,omitempty"`
 	StudioMessageBroadcast          *bool     `json:"studioMessageBroadcast,omitempty"`
 	StudioMessageGroups             *bool     `json:"studioMessageGroups,omitempty"`
+	StudioMessageOutput             *bool     `json:"studioMessageOutput,omitempty"`
 	StudioMessagePayloads           *bool     `json:"studioMessagePayloads,omitempty"`
 	StudioMessagePropagation        *bool     `json:"studioMessagePropagation,omitempty"`
 	StudioMessages                  *bool     `json:"studioMessages,omitempty"`
@@ -2466,6 +2467,12 @@ type StudioBehaviorTrialLocation struct {
 	Line   int64 `json:"line"`
 }
 
+type StudioBehaviorTrialOutput struct {
+	Column int64  `json:"column"`
+	Line   int64  `json:"line"`
+	Text   string `json:"text"`
+}
+
 type StudioBehaviorTrialPhysics struct {
 	Value StudioBehaviorTrialPhysicsVariant
 }
@@ -2562,6 +2569,8 @@ type StudioBehaviorTrialSuccess struct {
 	Keyboard             *StudioKeyboardState                                 `json:"keyboard,omitempty"`
 	ListenerSpriteIDs    *StudioMessageListeners                              `json:"listenerSpriteIds,omitempty"`
 	Ok                   bool                                                 `json:"ok"`
+	Output               *[]StudioBehaviorTrialOutput                         `json:"output,omitempty"`
+	OutputTruncated      *bool                                                `json:"outputTruncated,omitempty"`
 	Parameters           map[string]StudioBehaviorTrialSuccessParametersValue `json:"parameters"`
 	Propagation          *string                                              `json:"propagation,omitempty"`
 	Properties           StudioBehaviorProperties                             `json:"properties"`

@@ -251,7 +251,8 @@ function PlayerSession({
   const showReadout =
     !explain ||
     (currentStep && (currentStep.exploreControlIds === undefined || controls.length > 0));
-  const exploreFacts = showReadout ? readout.facts : [];
+  // A standalone movie or chart has no simulated deliveries to report.
+  const exploreFacts = showReadout && (graph.simulation || controls.length) ? readout.facts : [];
   const modelAssumptions = graph.simulation?.description?.trim();
   const explainPaused = explain && player.status === 'paused';
   const ready = live?.status === 'paused' && !live.score.started && !explainPaused;

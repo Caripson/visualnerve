@@ -188,6 +188,10 @@ An accepted physics command returns `acceptedPhysicsTick`, the scheduled solver 
 
 ## Review, transfer and publish
 
+**Message** is a local playback window for `put expression` in v4 handlers. The trial API returns the isolated output with its source positions. Live message history stays in the authoring workspace. The Player executes the same handlers without opening an authoring console.
+
+**Download HTML** embeds the reviewed content and the matching Player into one offline page. The author can choose HTML or ZIP after preparing a package from Studio, REST or MCP. The preparation receipt continues to describe the ZIP. The browser handles final download and script approvals.
+
 | Workflow | Studio UI | Script v4 | REST and MCP |
 | --- | --- | --- | --- |
 | Approve execution | The human reviews and allows exact saved source in the Studio editor. The Player asks again for the opened package. | Execution uses the supplied scope and reviewed source. | Define and bind source through authoring actions. The grant to execute source is a human decision in Studio or Player. |

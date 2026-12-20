@@ -508,9 +508,12 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
   }
 }
 
-// Trail layers are local rendering history. Frame exports use the original snapshot.
+// Keep trail layers and Message history in the workspace. An explicit trial
+// evaluates its own output independently of this live run.
 function publicRunState({ trails: _trails, ...state }: NonNullable<StudioSimulationView['state']>) {
-  return state;
+  if (!state.behaviors?.output) return state;
+  const { output: _output, ...behaviors } = state.behaviors;
+  return { ...state, behaviors };
 }
 
 function runProjection(live: StudioSimulationView, stopped = false) {

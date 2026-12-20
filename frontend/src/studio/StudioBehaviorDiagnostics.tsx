@@ -645,6 +645,20 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
           : `Handler completed at line ${result.handler.line}, column ${result.handler.column}.`}
       </p>
       {result.propagation && <p>Propagation · {result.propagation}</p>}
+      {result.output && (
+        <>
+          <h4>Message output</h4>
+          <ol aria-label="Trial messages">
+            {result.output.map(({ text, line, column }, index) => (
+              <li key={index}>
+                Line {line}, column {column}
+                <pre>{text}</pre>
+              </li>
+            ))}
+          </ol>
+          {result.outputTruncated && <p>Output shortened for this handler.</p>}
+        </>
+      )}
       {result.effects.length > 0 ? (
         <ol aria-label="Proposed effects">
           {result.effects.map(({ kind, ...effect }, index) => (

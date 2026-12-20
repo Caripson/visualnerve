@@ -20,6 +20,10 @@ An authorized simulator run keeps its captured source for replay while its appro
 
 The template library stores built-in and workspace-local source revisions. Copying a template creates an editable draft with a fresh definition ID. Applying a later template revision in the same language version replaces the draft and keeps the approved active source in place until activation.
 
+## Studio version 4 Message output
+
+In an event handler, `put expression` evaluates the expression once and emits a value with its own source line and column. The statement proposes no action. Pure functions and earlier versions keep their existing grammar. A map update still uses `put(map, key, value)`. A failed evaluation discards its pending output. Each successful evaluation emits up to 32 lines, 1,024 UTF-16 code units per line and 4,096 in total. `outputTruncated` indicates shortening or omission. Studio keeps the most recent 128 messages in sequence with their event, script and Score position. Clearing the view leaves replay unchanged. The live bridge omits this local history. Isolated trials return only their own output. See [Message in Studio](../hugo/content/help/visual-nerve-script.md#print-values-with-put).
+
 ## Studio version 4 Explore input
 
 In the Studio development host, a reviewed Studio Behavior can use `set control ID to VALUE`. Supply the saved Explore control UUID as a text expression and a boolean, integer or decimal expression that satisfies the control's type, choices or range and increment.

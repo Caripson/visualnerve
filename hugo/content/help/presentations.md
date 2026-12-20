@@ -253,8 +253,16 @@ Use **Pause** or **Reset** while a Chart, Stage or Explore action is waiting for
 ## Share a Studio presentation with Player
 
 1. In Studio, save the project. Open **Window → Export Player package**, choose which Score scenes, Explain steps and Explore controls to publish, and select **Review package**.
-2. Check the revision, settings, included originals, exact script versions and the controls available on each Explain step. Open **Included Chart content**, **Included model descriptions** and **Included image originals** when present to inspect what the ZIP carries. Open **Included Stage artwork** and **Included Stage text** to inspect saved positions, opacity and layer order, including transparent placements and artwork outside the Stage frame or on later Score frames. **Model assumptions** shows the published model description. Use **Included physics bodies → Body settings** to inspect the saved colliders and their physics values, including bodies without a published sprite. Player shows a step’s selected controls when they were also selected for export. Choose **Open audience preview** and try the presentation in the separate Player tab. Use **Behavior sources** to approve each included script for that tab.
-3. Back in the review, choose **Download Player package**. To publish it on a static HTTPS site you control, extract and upload the whole ZIP into one directory. Test that address in a fresh browser session before sharing it.
+2. Check the revision, settings, included originals, exact script versions and the controls available on each Explain step. Open **Included Chart content**, **Included model descriptions** and **Included image originals** when present to inspect the selected content. Open **Included Stage artwork** and **Included Stage text** to inspect saved positions, opacity and layer order, including transparent placements and artwork outside the Stage frame or on later Score frames. **Model assumptions** shows the published model description. Use **Included physics bodies → Body settings** to inspect the saved colliders and their physics values, including bodies without a published sprite. Player shows a step’s selected controls when they were also selected for export. Choose **Open audience preview** and try the presentation in the separate Player tab. Use **Behavior sources** to approve each included script for that tab.
+3. Choose **Download HTML** for a single file or **Download Player package** for the ZIP. Both use the revision you just reviewed.
+
+### Share a game or an interactive Chart as one HTML file
+
+Save the downloaded `.html` file and open it directly in a modern desktop browser. It contains the Player, the selected scenes and Chart content, scripts and media. You can move the file to another computer and play offline. Open it in the browser itself if a mail or cloud preview blocks scripts. For a movie with scripts, open **Behavior sources**, review the source of each script and choose **Allow** for the scripts you trust. Choose **Play**, interact with Stage or select a linked Chart node. For a guided presentation, choose **Explain**.
+
+Share the HTML file only with people who may read its contents. Like a Player ZIP, it contains the reviewed data in readable form. Your encrypted workspace and approvals stay in Studio. Keep your editable project separately.
+
+For static HTTPS hosting with separate assets, extract and upload the complete ZIP into one directory. Test the address in a fresh browser session before sharing it.
 
 Player shows the **Saved revision** of the presentation currently open in that tab. Open **Package details** to compare its content hash with the reviewed manifest.
 

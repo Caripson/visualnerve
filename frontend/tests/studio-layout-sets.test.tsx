@@ -14,19 +14,27 @@ function actions() {
 }
 
 it('adds closed drawing panels and Score 2 to pre-Paint layouts without losing custom order or grouped tabs', () => {
-  const { paint, vector, score2, control, ...panels } = defaultStudioPanelLayout().panels;
+  const { paint, vector, score2, control, message, ...panels } = defaultStudioPanelLayout().panels;
   panels.diagnostics.open = true;
   panels.code.open = true;
   const order = ['diagnostics', 'inspector', 'code', 'score', 'cast'];
   const tabGroups = [{ panels: ['diagnostics', 'code'], active: 'code', folded: true }];
   const layout = { schemaVersion: 1, panels, order, tabGroups };
   const [restored] = readStudioLayoutSets([{ id: 'custom', name: 'Custom', layout }]);
-  expect(restored.layout.order).toEqual([...order, 'paint', 'vector', 'score2', 'control']);
+  expect(restored.layout.order).toEqual([
+    ...order,
+    'paint',
+    'vector',
+    'score2',
+    'control',
+    'message',
+  ]);
   expect(restored.layout.tabGroups).toEqual(tabGroups);
   expect(restored.layout.panels.paint).toEqual(paint);
   expect(restored.layout.panels.paint.open).toBe(false);
   expect(restored.layout.panels.vector).toEqual(vector);
   expect(restored.layout.panels.vector.open).toBe(false);
+  expect(restored.layout.panels.message).toEqual(message);
   expect(restored.layout.panels.control).toEqual(control);
   expect(restored.layout.panels.score2).toEqual(score2);
   expect(restored.layout.panels.score2.open).toBe(false);
@@ -37,11 +45,12 @@ it('adds closed drawing panels and Score 2 to pre-Paint layouts without losing c
 });
 
 it('upgrades a saved pre-Score 2 layout and restores a custom second Score without changing the first', () => {
-  const { score2, control, ...panels } = defaultStudioPanelLayout().panels;
+  const { score2, control, message, ...panels } = defaultStudioPanelLayout().panels;
   const order = ['code', 'paint', 'score', 'diagnostics', 'cast', 'inspector', 'vector'];
   const layout = { schemaVersion: 1, panels, order };
   const [restored] = readStudioLayoutSets([{ id: 'my-layout', name: 'Animation review', layout }]);
-  expect(restored.layout.order).toEqual([...order, 'score2', 'control']);
+  expect(restored.layout.order).toEqual([...order, 'score2', 'control', 'message']);
+  expect(restored.layout.panels.message).toEqual(message);
   expect(restored.layout.panels.control).toEqual(control);
   expect(restored.layout.panels.score2).toEqual(score2);
   restored.layout.panels.score2.open = true;

@@ -1685,6 +1685,26 @@ func TestStudioTimerContract(t *testing.T) {
 	}
 }
 
+func TestStudioBehaviorTrialOutputSchema(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if props("StudioAuthoringCapabilities")["studioMessageOutput"].(object)["type"] != "boolean" {
+		t.Fatal("expected studioMessageOutput capability")
+	}
+	success := props("StudioBehaviorTrialSuccess")
+	output := success["output"].(object)
+	if output["maxItems"] != float64(32) || output["items"].(object)["$ref"] != "#/components/schemas/StudioBehaviorTrialOutput" ||
+		props("StudioBehaviorTrialOutput")["text"].(object)["maxLength"] != float64(1024) ||
+		!reflect.DeepEqual(success["outputTruncated"].(object)["enum"], []any{true}) {
+		t.Fatal("expected bounded, positioned trial output with a truncation flag")
+	}
+	for _, name := range []string{"StudioBehaviorTrialInput", "StudioBehaviorTrialFailure", "StudioBehaviorRunProjection"} {
+		if props(name)["output"] != nil || props(name)["outputTruncated"] != nil {
+			t.Errorf("%s must omit handler output", name)
+		}
+	}
+}
+
 func TestStudioMessagePayloadSchema(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)

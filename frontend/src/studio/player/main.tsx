@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { StudioStandalonePlayer } from './Player';
 import {
   loadStudioPlayerRuntime,
+  openEmbeddedStudioPlayer,
   openHostedStudioPlayer,
   openStudioPlayerPackage,
   type OpenedStudioPlayerPackage,
@@ -13,6 +14,7 @@ import { receiveStudioPlayerPreview, takeStudioPlayerPreviewId } from './preview
 import './shell.css';
 
 const base = new URL('./', location.href);
+const embedded = document.getElementById('visual-nerve-manifest');
 
 function PlayerApp() {
   const [runtime, setRuntime] = useState<StudioPlayerRuntime>();
@@ -82,8 +84,19 @@ function PlayerApp() {
   }
 
   useEffect(() => {
-    const previewId = takeStudioPlayerPreviewId();
     load(async (signal) => {
+      if (embedded) {
+        const content = document.getElementById('visual-nerve-content');
+        if (!content?.textContent) throw new Error('The embedded Player content is missing.');
+        const loaded = await openEmbeddedStudioPlayer(
+          embedded.textContent ?? '',
+          content.textContent,
+          signal,
+        );
+        await install(loaded, signal);
+        return;
+      }
+      const previewId = takeStudioPlayerPreviewId();
       if (previewId) {
         await receiveStudioPlayerPreview(
           previewId,
@@ -105,25 +118,27 @@ function PlayerApp() {
     <>
       <header className="standalone-player-header">
         <strong>Visual Nerve Player</strong>
-        <label>
-          Open Player package
-          <input
-            ref={picker}
-            aria-label="Open Player package"
-            type="file"
-            accept=".zip,application/zip"
-            disabled={!runtime}
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = '';
-              if (file && runtime)
-                load(async (signal) => {
-                  const loaded = await openStudioPlayerPackage(file, runtime, signal);
-                  await install(loaded, signal);
-                });
-            }}
-          />
-        </label>
+        {!embedded && (
+          <label>
+            Open Player package
+            <input
+              ref={picker}
+              aria-label="Open Player package"
+              type="file"
+              accept=".zip,application/zip"
+              disabled={!runtime}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file && runtime)
+                  load(async (signal) => {
+                    const loaded = await openStudioPlayerPackage(file, runtime, signal);
+                    await install(loaded, signal);
+                  });
+              }}
+            />
+          </label>
+        )}
       </header>
       <main ref={main}>
         <div role="status">

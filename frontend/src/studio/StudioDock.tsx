@@ -16,6 +16,7 @@ import {
   PanelTop,
   PanelsTopLeft,
   SlidersHorizontal,
+  SquareTerminal,
   RotateCcw,
   X,
 } from 'lucide-react';
@@ -39,7 +40,15 @@ export const StudioDockPanelVisibility = createContext(true);
 
 const basePanelIds = ['cast', 'inspector', 'score'] as const;
 // Append new panels so older saved orders can retain every existing slot.
-const optionalPanelIds = ['code', 'diagnostics', 'paint', 'vector', 'score2', 'control'] as const;
+const optionalPanelIds = [
+  'code',
+  'diagnostics',
+  'paint',
+  'vector',
+  'score2',
+  'control',
+  'message',
+] as const;
 const panelIds = [...basePanelIds, ...optionalPanelIds] as const;
 // Keep both Score commands together without reordering previously saved panels.
 const windowPanelIds = [
@@ -63,12 +72,13 @@ const panelNames: Record<StudioPanelId, string> = {
   score: 'Score',
   score2: 'Score 2',
   control: 'Control',
+  message: 'Message',
   code: 'Code',
   diagnostics: 'Behavior diagnostics',
   paint: 'Paint',
   vector: 'Vector Shape',
 };
-const toolPanels = new Set<StudioPanelId>(['inspector', 'diagnostics', 'control']);
+const toolPanels = new Set<StudioPanelId>(['inspector', 'diagnostics', 'control', 'message']);
 const surfaceNames = { charts: 'Charts', stage: 'Stage' };
 
 export type StudioPanelId = (typeof panelIds)[number];
@@ -163,6 +173,12 @@ export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
         placement: 'floating',
         size: 160,
         floating: { x: 48, y: 48, width: 430, height: 145 },
+      },
+      message: {
+        open: false,
+        placement: 'floating',
+        size: 232,
+        floating: { x: 80, y: 120, width: 464, height: 264 },
       },
       score2: {
         open: false,
@@ -306,7 +322,7 @@ function panelWithGeometry(
 export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
   if (!record(value) || value.schemaVersion !== 1 || !record(value.panels))
     return defaultStudioPanelLayout();
-  const { cast, inspector, score, code, diagnostics, paint, vector, score2, control } =
+  const { cast, inspector, score, code, diagnostics, paint, vector, score2, control, message } =
     value.panels;
   if (!validPanel(cast) || !validPanel(inspector) || !validPanel(score))
     return defaultStudioPanelLayout();
@@ -328,6 +344,7 @@ export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
     diagnostics: validPanel(diagnostics) ? diagnostics : defaults.diagnostics,
     paint: validPanel(paint) ? paint : defaults.paint,
     vector: validPanel(vector) ? vector : defaults.vector,
+    message: validPanel(message) ? message : defaults.message,
     control: validPanel(control) ? control : defaults.control,
     score2: validPanel(score2) ? score2 : defaults.score2,
   };
@@ -2580,6 +2597,7 @@ export function StudioDock({
                     aria-controls={`${idPrefix}-${id}`}
                     onClick={() => runWindowAction(() => toggle(id))}
                   >
+                    {id === 'message' && <SquareTerminal size={14} aria-hidden="true" />}
                     {id === 'control' && <SlidersHorizontal size={14} aria-hidden="true" />}
                     {newScore ? 'New Score Window' : panelNames[id]}
                   </button>

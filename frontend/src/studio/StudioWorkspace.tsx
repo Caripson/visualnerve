@@ -193,6 +193,7 @@ import {
 import type { StageSpriteGeometryChange, StageSpriteGeometryReview } from './stage-sprite-geometry';
 import { StudioPointEditor } from './StudioPointEditor';
 import { StudioBehaviorEditor, type StudioBehaviorDraft } from './StudioBehaviorEditor';
+import { StudioMessage } from './StudioMessage';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
 import { StudioBehaviorDiagnostics } from './StudioBehaviorDiagnostics';
 import { StudioBehaviorFaultNotice } from './StudioBehaviorFaultNotice';
@@ -8042,6 +8043,7 @@ function StudioWorkspaceView({
               renderScore('score2')
             : undefined,
           code,
+          message: <StudioMessage key={documentSession} run={run} />,
           diagnostics: (
             <StudioBehaviorDiagnostics
               open={layout.panels.diagnostics.open && editable && !spatial && !stageOnly}

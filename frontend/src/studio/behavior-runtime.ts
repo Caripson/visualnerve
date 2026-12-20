@@ -58,6 +58,7 @@ import {
   type BehaviorDiagnostic,
   type BehaviorInstanceState,
   type BehaviorLocation,
+  type BehaviorOutput,
   type BehaviorProgram,
   type BehaviorProperty,
   type BehaviorStudioAction,
@@ -597,7 +598,20 @@ export interface PendingStudioSpriteMessage {
 
 export type StudioDrawing = Exclude<StudioDrawingAction, { kind: 'eraseDrawing' }>;
 
+export interface StudioMessageLine extends BehaviorOutput {
+  sequence: number;
+  name: string;
+  definitionId: string;
+  instanceId: string;
+  event: BehaviorStudioEvent['kind'];
+  sceneId: string;
+  frame: number;
+  tick: number;
+  truncated?: true;
+}
+
 export interface StudioBehaviorSnapshot {
+  output?: StudioMessageLine[];
   directToStage?: StudioDirectToStage[];
   spriteDirectToStage?: StudioSpriteDirectToStage[];
   panoramas?: StudioPanoramaState[];
@@ -785,6 +799,9 @@ export class StudioBehaviorRuntime {
   private readonly highlights = new Map<string, StudioSpriteHighlight>();
   // Map keeps painting order stable when a handler redraws a named object.
   private readonly drawings = new Map<string, StudioDrawing>();
+  // Unrelated frame and input activity must not evict put messages.
+  private readonly output = new BoundedRing<StudioMessageLine>(128);
+  private outputSequence = 0;
   private readonly trace = new BoundedRing<StudioBehaviorTrace>(traceRows);
   private readonly budget = createBehaviorBudget();
   private previousTick = -1;
@@ -1322,6 +1339,7 @@ export class StudioBehaviorRuntime {
           },
         ];
       }),
+      ...(this.output.length && { output: this.output.values().map((row) => ({ ...row })) }),
       trace: structuredClone(this.trace.values()),
     };
   }
@@ -3264,6 +3282,18 @@ export class StudioBehaviorRuntime {
           }[]
         | undefined;
       const evaluated = record('handled', continuation ?? handler);
+      evaluation.output?.forEach((line, index, output) => {
+        this.output.push({
+          ...identity,
+          ...line,
+          sequence: ++this.outputSequence,
+          event: event.kind,
+          sceneId: event.sceneId,
+          frame: event.frame,
+          tick: event.tick,
+          ...(evaluation.outputTruncated && index === output.length - 1 && { truncated: true }),
+        });
+      });
       const beforeSpans = this.liveSpanIds;
       const leftSpan = () =>
         event.kind === 'spriteExited' ||

@@ -569,6 +569,8 @@ With `capabilities.behaviorFaultPause`, a Studio v4 runtime fault returns `pause
 
 With `capabilities.behaviorTrials`, `POST /diagrams/{diagramId}/studio/behavior-trials` evaluates one handler from a saved revision or from a trace row in an exact published run snapshot. Either read grant is sufficient. The response includes the selected source, test values and proposed effects or a positioned diagnostic. Omit the operation ID. [Trial requests and snapshot selection](docs/STUDIO_DEV_MCP.md#try-a-studio-behavior-handler)
 
+With `capabilities.studioMessageOutput`, a successful Studio v4 trial can return `result.output` for `put` statements. Each entry contains one-based `line` and `column` and the displayed `text`. The trial returns up to 32 entries in order, with up to 1,024 UTF-16 code units each and 4,096 in total. Check `result.outputTruncated` for clipped values or dropped entries. Run snapshots omit the local Message history.
+
 When `capabilities.scoreTransport` is true, send the following commands to `POST /diagrams/{diagramId}/studio/runs/{runId}/controls` with **Read + write**.
 
 | Command | Effect |
@@ -775,7 +777,7 @@ Choose `source.kind: "run"` to include visible runtime sprites above authored sp
 
 With `capabilities.stageFrameExportAnimationToggle`, set `animationsEnabled: false` to match Stage export with **Animate keyframes** off. Omission or `true` samples the keys. Both values use the specified frame, active spans and current Cast images. The option applies to both formats and both source kinds. [Stage frame export options](docs/STUDIO_DEV_MCP.md#export-a-stage-frame)
 
-With **Read + write**, `POST /diagrams/{diagramId}/studio/player-packages/prepare` prepares a ZIP for a selected saved revision in the connected tab. REST and MCP receive a receipt and compact package summary. For a playable package with queue-driven reserve closing, 422 names the scenario if Base or a published model scenario lacks enabled native Behaviors. The workspace owner opens **Window → Review prepared Player package** to inspect and download that exact archive. [Player preparation and result fields](docs/STUDIO_DEV_MCP.md#prepare-a-player-package)
+With **Read + write**, `POST /diagrams/{diagramId}/studio/player-packages/prepare` prepares a ZIP for a selected saved revision in the connected tab. REST and MCP receive a receipt and compact package summary. For a playable package with queue-driven reserve closing, 422 names the scenario if Base or a published model scenario lacks enabled native Behaviors. The workspace owner opens **Window → Review prepared Player package** to inspect and download that exact archive. The owner may also choose **Download HTML** for a single offline page built from the reviewed content. [Player preparation and result fields](docs/STUDIO_DEV_MCP.md#prepare-a-player-package)
 
 Optional `selection.nodeIds` and `selection.edgeIds` add saved Chart objects. A selected connection includes both endpoints. When an included Explain step uses a saved Chart view and the projection contains zero of the project's Chart nodes, preparation returns 422 so the caller can pick the Chart content explicitly.
 

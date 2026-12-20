@@ -303,6 +303,10 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialLocation"] = strictObject([]string{"line", "column"}, object{
 		"line": ordinal, "column": ordinal,
 	})
+	schemas["StudioBehaviorTrialOutput"] = strictObject([]string{"line", "column", "text"}, object{
+		"line": ordinal, "column": ordinal,
+		"text": object{"type": "string", "maxLength": 1024, "description": "Value displayed by put at this source location, up to 1,024 UTF-16 code units."},
+	})
 	schemas["StudioTimerPeriod"] = object{"type": "integer", "minimum": 1, "maximum": 86400000, "description": "Milliseconds on the run clock. One millisecond is three Studio ticks."}
 	schemas["StudioTrialTimerSnapshot"] = studioTimerSnapshot(explicitID, optionalID)
 	schemas["StudioTrialTimers"] = object{
@@ -621,9 +625,14 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"frameTempo":           studioFrameTempo("Live frames per second at handler entry."),
 		"authoredFrameTempo":   studioFrameTempo("Saved frames per second at handler entry."),
 		"spriteGeometry":       ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
-		"inputState":     ref("StudioInputState"),
-		"propagation":    behaviorChoice("pass", "stopEvent"),
-		"initialGlobals": ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),
+		"inputState":  ref("StudioInputState"),
+		"propagation": behaviorChoice("pass", "stopEvent"),
+		"output": object{
+			"type": "array", "minItems": 1, "maxItems": 32, "items": ref("StudioBehaviorTrialOutput"),
+			"description": "Values from put statements in this trial in evaluation order, up to 4,096 UTF-16 code units in total. Absent when the handler produced no output.",
+		},
+		"outputTruncated": object{"type": "boolean", "enum": []bool{true}, "description": "Present when a value was clipped or an output entry was omitted."},
+		"initialGlobals":  ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),
 		"initialProperties": ref("StudioBehaviorProperties"), "properties": ref("StudioBehaviorProperties"), "effects": behaviorArray(ref("StudioBehaviorTrialEffect")), "handler": location,
 	})
 	schemas["StudioBehaviorTrialFailure"] = strictObject([]string{"ok", "stage", "diagnostic"}, object{
