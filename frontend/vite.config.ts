@@ -74,6 +74,7 @@ export default defineConfig(({ command, mode }) => ({
         manualChunks: (id) => {
           if (id.endsWith('/src/flowchart/ibm-symbols.ts')) return 'flowchart-symbols';
           if (id.endsWith('/src/studio/document.ts')) return 'studio-document';
+          if (id.endsWith('/src/studio/StudioDock.tsx')) return 'studio-dock';
           if (
             /\/src\/studio\/(?:StudioBehaviorDiagnostics|StudioHitTrial|sprite-hits)\.tsx?$/.test(
               id,

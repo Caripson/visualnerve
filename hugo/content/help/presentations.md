@@ -166,6 +166,14 @@ Moveable starts off for each new placement. Copies keep the setting. You can ena
 
 **Lock geometry** protects the sprite while you edit. **Moveable** controls dragging during playback. Physics, a position binding or position keyframes can control the position instead. To let the viewer drag a keyframed sprite temporarily, a script can [hold its Score channel](/help/visual-nerve-script/#hold-a-sprite-while-the-score-advances) and release it afterwards. For text, select **Playback editing → Read-only** if you want dragging to move the text instead of selecting characters.
 
+## Move sprites between Score windows
+
+1. Open a scene and choose **Window → New Score Window**. Leave **Score** at the start of the scene. In **Score 2**, scroll to a later part and set **Score zoom** to 200%.
+2. Drag the middle of a sprite span from one window to a free channel in the other. The grabbed frame stays under the pointer. For instance, if you grab the third frame of a six-frame span and drop it on frame 70, the sprite now occupies 68–73. Drag a selected group to move its spans together.
+3. Check the preview and release to move the selection, or press **Escape** to cancel. A single **Undo** restores the whole move in both windows. To keep the original instead, copy the span with **Ctrl+C** or **Cmd+C**, click an empty cell in the other view and paste with **Ctrl+V** or **Cmd+V**.
+
+Both views edit the same scene. Channel visibility, solo, playback and edits apply to both. Each view has its own zoom, scroll position and **Show Effects Lanes** setting. When both timelines are visible, use the playback controls in **Score**. They appear in **Score 2** when it is the only visible timeline. A Film Loop's internal Score remains a separate editor.
+
 ## Edit whole frames or selected rows
 
 Stop playback and open **Edit Score → Edit Frames…**. You can also focus the Score ruler and press **Enter**, or open **Edit Frames…** from a sprite span's menu. The first frame is 0. Both **First frame** and **Last frame** are included. For example, 30 through 59 selects 30 frames.

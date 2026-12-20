@@ -84,6 +84,8 @@ import {
 } from './StudioScriptMenu';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
 import { revealScorePlacement, revealScoreRange } from './score-scroll';
+import type { ScoreWindowDrag } from './score-window-drag';
+import type { ScoreWindowId } from './score-windows';
 import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
 import {
   studioTransitionKinds,
@@ -103,7 +105,10 @@ export type StudioScoreUsageRequest = { sceneId: string } & (
 );
 
 interface StudioScoreProps {
+  windowId?: ScoreWindowId;
+  rowSelection?: { channelId?: string; audioId?: string; setAudioId: (id?: string) => void };
   project: StudioProjectV1;
+  windowDrag?: ScoreWindowDrag;
   diagramId?: string;
   documentSession?: number;
   sceneId: string;
@@ -176,6 +181,7 @@ interface StudioScoreProps {
 
 interface SpanDrag {
   timeline: ScoreTimeline;
+  windows?: NonNullable<ReturnType<ScoreWindowDrag['begin']>>;
   spans: ScoreSpan[];
   anchor: ScoreSpan;
   mode: DragMode;
@@ -213,6 +219,7 @@ export interface StudioScoreSpanSelection {
 }
 
 export interface StudioScoreKeyframeSelection {
+  revealWindow?: ScoreWindowId;
   origin: 'stage' | 'score';
   sceneId: string;
   spanId: string;
@@ -1617,7 +1624,10 @@ function ScoreTransitionEditor({
 }
 
 export function StudioScore({
+  windowId = 'score',
+  rowSelection,
   project,
+  windowDrag,
   diagramId,
   documentSession = 0,
   sceneId,
@@ -1703,7 +1713,8 @@ export function StudioScore({
     spanMovement?.change.sceneId === sceneId && spanMovement.documentSession === documentSession
       ? spanMovement
       : undefined;
-  const [selectedChannelId, setSelectedChannelId] = useState<string>();
+  const [localChannel, setSelectedChannelId] = useState<string>();
+  const selectedChannelId = rowSelection ? rowSelection.channelId : localChannel;
   const [channelRename, setChannelRename] = useState<ScoreChannel>();
   const [channelAction, setChannelAction] = useState<{
     change: ScoreChannelAction;
@@ -1715,7 +1726,9 @@ export function StudioScore({
       ? channelAction.change
       : undefined;
   const [editingPlacementPreferences, setEditingPlacementPreferences] = useState(false);
-  const [selectedAudioId, setSelectedAudioId] = useState<string>();
+  const [localAudio, setLocalAudio] = useState<string>();
+  const selectedAudioId = rowSelection ? rowSelection.audioId : localAudio;
+  const setSelectedAudioId = rowSelection?.setAudioId ?? setLocalAudio;
   const [revealedCastAudioId, setRevealedCastAudioId] = useState<string>();
   const [localKeyframeSelection, setLocalKeyframeSelection] =
     useState<StudioScoreKeyframeSelection>();
@@ -1852,7 +1865,13 @@ export function StudioScore({
       : undefined;
   useLayoutEffect(() => {
     const port = scrollport.current;
-    if (keyframeSelection?.origin !== 'stage' || !selectedKeyframeId || !port) return;
+    if (
+      keyframeSelection?.origin !== 'stage' ||
+      !selectedKeyframeId ||
+      !port ||
+      (keyframeSelection.revealWindow && keyframeSelection.revealWindow !== windowId)
+    )
+      return;
     if (appliedStageKeyframe.current !== keyframeSelection) {
       appliedStageKeyframe.current = keyframeSelection;
       setSelectedAudioId(undefined);
@@ -1873,7 +1892,7 @@ export function StudioScore({
         ? target.top - viewport.top
         : Math.max(0, target.bottom - viewport.bottom);
     if (dx || dy) port.scrollBy(dx, dy);
-  }, [keyframeSelection, onSelectChannel, selectedAudioId, selectedKeyframeId]);
+  }, [keyframeSelection, onSelectChannel, selectedAudioId, selectedKeyframeId, windowId]);
   const keyframeTracks = useMemo(
     () => projectTracks?.filter(({ spanId }) => spanId === primarySpanId) ?? [],
     [projectTracks, primarySpanId],
@@ -1997,6 +2016,7 @@ export function StudioScore({
     const drag = gesture.current;
     if (!drag) return;
     gesture.current = undefined;
+    drag.windows?.finish();
     setPreview(undefined);
     if (drag.control.hasPointerCapture?.(drag.pointerId))
       drag.control.releasePointerCapture(drag.pointerId);
@@ -2006,7 +2026,30 @@ export function StudioScore({
     clearTimeout(pendingFrameCode.current);
     pendingFrameCode.current = undefined;
   }, []);
-  useLayoutEffect(cancelDrag, [cancelDrag, timeline, pixelsPerFrame, projectTracks]);
+  useLayoutEffect(cancelDrag, [cancelDrag, timeline, pixelsPerFrame, projectTracks, visible]);
+  useLayoutEffect(() => {
+    const port = scrollport.current;
+    if (!windowDrag || !visible || !port) return;
+    return windowDrag.register({
+      port,
+      diagramId,
+      documentSession,
+      sceneId,
+      pixelsPerFrame,
+      editable: canUpdateRanges && !spanMovementSave.saving,
+      setPreview,
+    });
+  }, [
+    windowDrag,
+    visible,
+    hasTimeline,
+    diagramId,
+    documentSession,
+    sceneId,
+    pixelsPerFrame,
+    canUpdateRanges,
+    spanMovementSave.saving,
+  ]);
   useLayoutEffect(cancelFrameCode, [cancelFrameCode, sceneId, effectsLanesHidden]);
   useLayoutEffect(() => {
     activeSceneId.current = sceneId;
@@ -2436,8 +2479,19 @@ export function StudioScore({
     const selection = selectedIds.has(span.id) ? selectedSpans : [span];
     const pendingTap =
       mode === 'move' && (event.pointerType === 'touch' || multiple || selection.length > 1);
+    const track = tracks.current.get(span.channelId);
+    const windows =
+      mode === 'move' && windowDrag && scrollport.current && track
+        ? windowDrag.begin(
+            scrollport.current,
+            clamp(frameAt(event.clientX, track), span.firstFrame, span.endFrame - 1),
+            cancelDrag,
+          )
+        : undefined;
+    if (windows === null) return;
     gesture.current = {
       timeline,
+      windows,
       spans: selection,
       anchor: span,
       mode,
@@ -2463,6 +2517,15 @@ export function StudioScore({
     drag.movedHorizontally ||= Math.abs(pointerX) >= spanDragThresholdPx;
     drag.movedVertically ||= Math.abs(pointerY) >= spanDragThresholdPx;
     if (!drag.movedHorizontally && !drag.movedVertically) return;
+
+    const target = drag.windows?.locate(event.clientX, event.clientY);
+    if (target === null) return [];
+    if (target) {
+      const row = timeline.channelIndices.get(target.channelId);
+      if (row === undefined) return [];
+      const rows = row - timeline.channelIndices.get(drag.anchor.channelId)!;
+      return offsetRanges(timeline, drag.spans, 'move', target.frames, rows);
+    }
 
     const deltaPx = drag.movedHorizontally
       ? pointerX + (scrollport.current?.scrollLeft ?? 0) - drag.scrollLeft
@@ -2500,10 +2563,11 @@ export function StudioScore({
       selectSpan(drag.anchor, drag.spans);
     }
     if (drag.mode === 'end') setPreview({ edits, endAnchor: drag.anchor.id });
-    else
-      setPreview(
-        edits.some((edit, index) => !sameRange(drag.spans[index], edit)) ? { edits } : undefined,
-      );
+    else {
+      const changed = edits.some((edit, index) => !sameRange(drag.spans[index], edit));
+      setPreview(changed ? { edits } : undefined);
+      drag.windows?.preview(changed ? edits : undefined);
+    }
   };
 
   const finishDrag = (event: PointerEvent, apply: boolean) => {
@@ -2516,6 +2580,7 @@ export function StudioScore({
     const last = drag.lastPreview;
     // The preview can move the Score panel without moving the pointer inside it.
     const atLastPreview =
+      !drag.windows &&
       last &&
       last.clientX === event.clientX &&
       last.clientY === event.clientY &&
@@ -2523,6 +2588,7 @@ export function StudioScore({
       last.scrollTop === (scrollport.current?.scrollTop ?? 0);
     const edits = atLastPreview ? last.edits : rangesAtPointer(event, drag);
     cancelDrag();
+    if (edits?.length === 0) return;
     if (!edits) {
       if (drag.pendingTap) {
         // Let the browser finish the touch click before selecting a potentially taller editor.
@@ -3364,10 +3430,12 @@ export function StudioScore({
       }}
       onBlurCapture={(event) => {
         if (
-          event.relatedTarget instanceof Node &&
+          !(event.relatedTarget instanceof Node) ||
           !event.currentTarget.contains(event.relatedTarget)
-        )
-          lastScoreFocus.current = undefined;
+        ) {
+          keyboardFrame.current = undefined;
+          if (event.relatedTarget) lastScoreFocus.current = undefined;
+        }
       }}
       onKeyDown={clipboardEditable || canUpdateRanges ? scoreShortcut : undefined}
       onDragOver={(event) => {
@@ -3408,7 +3476,7 @@ export function StudioScore({
           document.fullscreenElement ?? document.body,
         )}
       <header className="studio-score-header">
-        <h2 id={heading}>Score</h2>
+        <h2 id={heading}>{windowId === 'score2' ? 'Score 2' : 'Score'}</h2>
         <span className="studio-score-scene" title={scene.name}>
           {scene.name}
         </span>

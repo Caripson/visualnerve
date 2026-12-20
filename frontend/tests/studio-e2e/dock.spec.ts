@@ -188,6 +188,74 @@ test('opens Paint from the top Window menu and restores its floating position af
   await expect.poll(() => paint.boundingBox()).toEqual(moved);
 });
 
+test('restores an independently positioned second Score window across unlocking and compact switches', async ({
+  page,
+}) => {
+  const password = await openStudio(page);
+  const original = await exportStudio(page);
+  const first = panel(page, 'Score');
+  const second = panel(page, 'Score 2');
+  const zoom = (view: Locator) => view.getByRole('combobox', { name: 'Score zoom', exact: true });
+  const menu = page.locator('.site-shell .studio-top-menu');
+  await expect(second).toBeHidden();
+  await first.getByRole('button', { name: 'Maximize Score panel' }).press('Enter');
+  await menu.getByRole('button', { name: 'Window', exact: true }).press('Enter');
+  await menu.getByRole('button', { name: 'New Score Window', exact: true }).press('Enter');
+  await expect(first).toHaveAttribute('data-expanded', 'false');
+  await expect(second).toHaveAttribute('data-dock', 'floating');
+  const initial = (await second.boundingBox())!;
+  const primary = (await first.boundingBox())!;
+  expect(initial.y + initial.height).toBeLessThanOrEqual(primary.y);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect
+    .poll(async () => {
+      const above = (await second.boundingBox())!;
+      const below = (await first.boundingBox())!;
+      return above.y + above.height - below.y;
+    })
+    .toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => second.boundingBox()).toEqual(initial);
+  await drag(page, second.getByRole('button', { name: 'Move floating Score 2 panel' }), 72, 48);
+  await second.getByRole('button', { name: 'Resize floating Score 2 panel' }).press('ArrowRight');
+  const moved = { ...initial, x: initial.x + 72, y: initial.y + 48, width: initial.width + 10 };
+  await expect.poll(() => second.boundingBox()).toEqual(moved);
+  await expect.poll(() => first.boundingBox()).toEqual(primary);
+  await expect(
+    studio(page)
+      .getByRole('status')
+      .filter({ hasText: /^Layout saved$/ }),
+  ).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect.poll(() => second.boundingBox()).toEqual(moved);
+  await expect(first).toHaveAttribute('data-dock', 'bottom');
+
+  await zoom(second).selectOption('200');
+  await expect(zoom(first)).toHaveValue('100');
+  await windowButton(page).focus();
+  await page.setViewportSize({ width: 650, height: 850 });
+  await expect(page.locator('.studio-dock')).toHaveAttribute('data-studio-compact', 'true');
+  await windowAction(page, 'Open Score');
+  await expect(zoom(first)).toHaveValue('100');
+  await expect(second).toBeHidden();
+  await windowAction(page, 'Open Score 2');
+  await expect(first).toBeHidden();
+  await expect(zoom(second)).toHaveValue('200');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => second.boundingBox()).toEqual(moved);
+  await windowAction(page, 'Close Score 2');
+  await expect(second).toBeHidden();
+  await expect(first).toBeVisible();
+  await windowAction(page, 'New Score Window');
+  await expect.poll(() => second.boundingBox()).toEqual(moved);
+  await expect(zoom(second)).toHaveValue('200');
+  await windowAction(page, 'Reset panels');
+  await expect(second).toBeHidden();
+  await expectDefaultDocks(page);
+  expect((await exportStudio(page)).graph).toEqual(original.graph);
+});
+
 test('docks, moves, resizes and restores the local panel layout after unlocking', async ({
   page,
 }) => {

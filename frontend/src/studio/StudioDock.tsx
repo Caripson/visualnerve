@@ -36,8 +36,14 @@ export const StudioDockPanelVisibility = createContext(true);
 
 const basePanelIds = ['cast', 'inspector', 'score'] as const;
 // Append new panels so older saved orders can retain every existing slot.
-const optionalPanelIds = ['code', 'diagnostics', 'paint', 'vector'] as const;
+const optionalPanelIds = ['code', 'diagnostics', 'paint', 'vector', 'score2'] as const;
 const panelIds = [...basePanelIds, ...optionalPanelIds] as const;
+// Keep both Score commands together without reordering previously saved panels.
+const windowPanelIds = [
+  ...basePanelIds,
+  'score2',
+  ...optionalPanelIds.filter((id) => id !== 'score2'),
+] as const;
 const sidePlacements = ['left', 'right'] as const;
 const surfacePlacements = [...sidePlacements, 'top', 'bottom'] as const;
 const placements = [...surfacePlacements, 'floating'] as const;
@@ -52,6 +58,7 @@ const panelNames: Record<StudioPanelId, string> = {
   cast: 'Cast',
   inspector: 'Inspector',
   score: 'Score',
+  score2: 'Score 2',
   code: 'Code',
   diagnostics: 'Behavior diagnostics',
   paint: 'Paint',
@@ -117,6 +124,8 @@ export interface StudioPanelLayoutV1 {
   floatingSurfaceFront?: SurfaceId;
 }
 
+const secondScoreRect = { x: 32, y: 24, width: 816, height: 344 };
+
 export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
   return {
     schemaVersion: 1,
@@ -140,6 +149,12 @@ export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
         placement: 'bottom',
         size: 232,
         floating: { x: 80, y: 184, width: 560, height: 260 },
+      },
+      score2: {
+        open: false,
+        placement: 'floating',
+        size: 280,
+        floating: { ...secondScoreRect },
       },
       code: {
         open: false,
@@ -266,7 +281,7 @@ function panelWithGeometry(
 export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
   if (!record(value) || value.schemaVersion !== 1 || !record(value.panels))
     return defaultStudioPanelLayout();
-  const { cast, inspector, score, code, diagnostics, paint, vector } = value.panels;
+  const { cast, inspector, score, code, diagnostics, paint, vector, score2 } = value.panels;
   if (!validPanel(cast) || !validPanel(inspector) || !validPanel(score))
     return defaultStudioPanelLayout();
   const rawOrder = value.order;
@@ -287,6 +302,7 @@ export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
     diagnostics: validPanel(diagnostics) ? diagnostics : defaults.diagnostics,
     paint: validPanel(paint) ? paint : defaults.paint,
     vector: validPanel(vector) ? vector : defaults.vector,
+    score2: validPanel(score2) ? score2 : defaults.score2,
   };
   const tabGroups = parseTabGroups(value.tabGroups);
   const surfaceLayout = parseSurfaceLayout(value.surfaceLayout);
@@ -418,6 +434,7 @@ const minSide = 148;
 const minStack = 124;
 const foldedStack = 72;
 const minFloat = { width: 176, height: 136 };
+const floatingPanelZ = 3;
 const narrowDockWidth = 720;
 const compactDockHeight = 294;
 const initialDockDimensions = { width: 1024, height: 640 };
@@ -610,7 +627,7 @@ export function StudioDock({
     swapTarget?: SurfaceId;
     floatTarget?: boolean;
   }>();
-  const [arrangeId, setArrangeId] = useState<StudioPanelId>('cast');
+  const [arrangeSelection, setArrangeId] = useState<StudioPanelId>('cast');
   const [compactPanel, setCompactPanel] = useState<StudioPanelId>();
   const [compactSurface, setCompactSurface] = useState(initialCompactSurface);
   const [maximized, setMaximized] = useState<StudioPanelId>();
@@ -789,7 +806,13 @@ export function StudioDock({
   const compact = isCompactDock(dimensions);
   const overlayId = compact ? compactPanel : maximized;
   const overlay =
-    !audience && !surfaceOnly && overlayId && layout.panels[overlayId].open ? overlayId : undefined;
+    !audience &&
+    !surfaceOnly &&
+    overlayId &&
+    panelAvailable(overlayId) &&
+    layout.panels[overlayId].open
+      ? overlayId
+      : undefined;
   const maximizedOverlay = overlay === maximized ? overlay : undefined;
   const surfaceOverlay =
     !audience && desk && !surfaceOnly && (maximizedSurface?.id === 'stage' ? stageOpen : chartsOpen)
@@ -1135,7 +1158,20 @@ export function StudioDock({
     ),
   );
   for (const id of foldedStacks) heights.set(id, foldedHeight);
+  const fitPanel = (id: StudioPanelId, rect: FloatingRect) => {
+    // Keep the first Score accessible on short displays. Once moved or resized,
+    // the second window follows its saved bounds like any floating panel.
+    if (id !== 'score2' || groupOf(id) || !sameFloatingRect(rect, secondScoreRect))
+      return fitFloating(rect, dimensions);
+    const stackHeight = (ids: StudioPanelId[]) =>
+      ids.reduce((sum, member) => sum + heights.get(member)!, 0);
+    const offset = stackHeight(top);
+    const height = dimensions.height - offset - stackHeight(bottom);
+    const fitted = fitFloating(rect, { width: dimensions.width, height });
+    return { ...fitted, y: fitted.y + offset };
+  };
   const bodyStyle = {
+    '--dock-raised-surface': floatingPanelZ + panelIds.length,
     gridTemplateColumns: [
       ...left.map((id) => `${widths.get(id)}px`),
       ...surfaceColumns,
@@ -1311,6 +1347,7 @@ export function StudioDock({
     if (control.ownerDocument.activeElement === control) arrangementFocus.current = control;
   };
 
+  const arrangeId = panelAvailable(arrangeSelection) ? arrangeSelection : 'cast';
   const arrangedPanel = layout.panels[arrangeId];
   const arrangedGroup = groupOf(arrangeId);
   const tabTargets = availablePanels.filter(
@@ -1404,7 +1441,9 @@ export function StudioDock({
       revealTab(id, { unfold: true });
       return;
     }
-    if (compact || overlay) {
+    // New Score Window should let authors see both timelines even from a maximized Score.
+    const newScore = id === 'score2' && !panel.open;
+    if (compact || (overlay && !newScore)) {
       if (overlay === id) {
         if (compact) showWorkspace();
         else close(id);
@@ -1415,6 +1454,7 @@ export function StudioDock({
       }
     } else if (panel.open && !surfaceOverlay) close(id);
     else {
+      if (newScore) setMaximized(undefined);
       setRaised(id);
       update(id, { ...panel, open: true });
     }
@@ -1476,7 +1516,7 @@ export function StudioDock({
     )
       return;
     const source = layout.panels[id];
-    const origin = { ...source, floating: fitFloating(source.floating, dimensions) };
+    const origin = { ...source, floating: fitPanel(id, source.floating) };
     if (kind === 'dock-size') origin.size = resizeLimits(id, origin.placement).size;
     const bounds =
       kind === 'panel-move' && source.placement === 'floating'
@@ -1922,7 +1962,7 @@ export function StudioDock({
     const origin = {
       ...panel,
       size: resizeLimits(id, panel.placement).size,
-      floating: fitFloating(panel.floating, dimensions),
+      floating: fitPanel(id, panel.floating),
     };
     update(
       id,
@@ -2006,14 +2046,16 @@ export function StudioDock({
               : canvasRow + surfaceRows.length + bottom.indexOf(slot),
         };
       case 'floating': {
-        const { x, y, width, height } = fitFloating(panel.floating, dimensions);
+        const { x, y, width, height } = fitPanel(id, panel.floating);
         return {
           position: 'absolute',
           left: x,
           top: y,
           width,
           height: folded ? undefined : height,
-          zIndex: 3 + (floatingFront === slot ? floatingOrder.length : floatingOrder.indexOf(slot)),
+          zIndex:
+            floatingPanelZ +
+            (floatingFront === slot ? floatingOrder.length : floatingOrder.indexOf(slot)),
         };
       }
     }
@@ -2368,19 +2410,22 @@ export function StudioDock({
                   {surface.label}
                 </button>
               ))}
-              {availablePanels.map((id) => {
+              {windowPanelIds.filter(panelAvailable).map((id) => {
                 const open = regular && !groupOf(id) ? view[id].open : isPanelOpen(id);
+                const newScore = id === 'score2' && !view[id].open;
                 return (
                   <button
                     type="button"
                     key={id}
-                    aria-label={`${open ? 'Close' : 'Open'} ${panelNames[id]}`}
+                    aria-label={
+                      newScore ? 'New Score Window' : `${open ? 'Close' : 'Open'} ${panelNames[id]}`
+                    }
                     aria-pressed={open}
                     disabled={!!audience && compact}
                     aria-controls={`${idPrefix}-${id}`}
                     onClick={() => runWindowAction(() => toggle(id))}
                   >
-                    {panelNames[id]}
+                    {newScore ? 'New Score Window' : panelNames[id]}
                   </button>
                 );
               })}

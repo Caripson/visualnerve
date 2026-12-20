@@ -98,3 +98,14 @@
     }
   }
 }
+
+/* A single transport serves both visible timelines. Keep open forms and focus. */
+.studio-dock-body:has(
+    .studio-dock-panel:not([hidden])
+      > .studio-dock-panel-content:not([hidden])
+      > [data-score-window='score']
+  )
+  [data-score-window='score2']
+  > .studio-score-setup:not(:focus-within):not(:has(details[open])) {
+  display: none;
+}

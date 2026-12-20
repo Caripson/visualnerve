@@ -13,24 +13,40 @@ function actions() {
   return { onSave: vi.fn(), onApply: vi.fn(), onRename: vi.fn(), onRemove: vi.fn() };
 }
 
-it('adds closed Paint and Vector Shape to pre-Paint layouts without losing custom order or grouped tabs', () => {
-  const { paint, vector, ...panels } = defaultStudioPanelLayout().panels;
+it('adds closed drawing panels and Score 2 to pre-Paint layouts without losing custom order or grouped tabs', () => {
+  const { paint, vector, score2, ...panels } = defaultStudioPanelLayout().panels;
   panels.diagnostics.open = true;
   panels.code.open = true;
   const order = ['diagnostics', 'inspector', 'code', 'score', 'cast'];
   const tabGroups = [{ panels: ['diagnostics', 'code'], active: 'code', folded: true }];
   const layout = { schemaVersion: 1, panels, order, tabGroups };
   const [restored] = readStudioLayoutSets([{ id: 'custom', name: 'Custom', layout }]);
-  expect(restored.layout.order).toEqual([...order, 'paint', 'vector']);
+  expect(restored.layout.order).toEqual([...order, 'paint', 'vector', 'score2']);
   expect(restored.layout.tabGroups).toEqual(tabGroups);
   expect(restored.layout.panels.paint).toEqual(paint);
   expect(restored.layout.panels.paint.open).toBe(false);
   expect(restored.layout.panels.vector).toEqual(vector);
   expect(restored.layout.panels.vector.open).toBe(false);
+  expect(restored.layout.panels.score2).toEqual(score2);
+  expect(restored.layout.panels.score2.open).toBe(false);
   expect(restored.layout.panels.code.placement).toBe('bottom');
   restored.layout.panels.paint.open = true;
   restored.layout.panels.paint.floating = { x: 38, y: 26, width: 720, height: 480 };
   expect(readStudioLayoutSets(JSON.parse(JSON.stringify([restored])))).toEqual([restored]);
+});
+
+it('upgrades a saved pre-Score 2 layout and restores a custom second Score without changing the first', () => {
+  const { score2, ...panels } = defaultStudioPanelLayout().panels;
+  const order = ['code', 'paint', 'score', 'diagnostics', 'cast', 'inspector', 'vector'];
+  const layout = { schemaVersion: 1, panels, order };
+  const [restored] = readStudioLayoutSets([{ id: 'my-layout', name: 'Animation review', layout }]);
+  expect(restored.layout.order).toEqual([...order, 'score2']);
+  expect(restored.layout.panels.score2).toEqual(score2);
+  restored.layout.panels.score2.open = true;
+  restored.layout.panels.score2.floating = { x: 52, y: 62, width: 732, height: 314 };
+  const [again] = readStudioLayoutSets(JSON.parse(JSON.stringify([restored])));
+  expect(again).toEqual(restored);
+  expect(again.layout.panels.score).toEqual(panels.score);
 });
 
 it('restores both floating surfaces when reading a saved named layout', () => {

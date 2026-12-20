@@ -20,6 +20,10 @@ The explicit **Bring Charts to front** and **Bring Stage to front** actions save
 
 Studio saves the latest panel arrangement as a workspace preference. If you open another diagram while the preference is saving, Studio applies the arrangement after the encrypted write finishes. After a successful **Retry save**, a diagram still using the workspace arrangement reads the recovered layout. A locally adjusted layout shows **Layout saved** when the stored preference matches it.
 
+**Window → New Score Window** adds a second view of the same scene. Window position and size use the workspace layout. Earlier layouts load with the second window closed. Each window scrolls and zooms independently and saves its own effect lane setting. Both share playhead, starting marker, channel and sprite selection, clipboard, channel visibility, solo, and one Undo history. Playback controls appear in the first visible Score window. A Stage or Cast reveal targets one Score window. The separate Film Loop editor does not participate.
+
+A drag between Score windows uses the source frame under the pointer and the receiving channel's frame scale and scroll position. The result uses the same range validation and encrypted transaction as a move within one Score. Escape, a covered drop target, or closing a participating window cancels the cross-window move. No view geometry is added to the project, REST or MCP.
+
 In a short Score panel, the timeline has its own scroll area for channels and frames. At the bottom of the channel list, continuing to scroll down brings the exact range fields and available run diagnostics into view.
 
 Stage has a vertical tool strip for selecting, drawing and placing text and buttons. In a short Stage, scroll the strip independently of the canvas or tab through its tools. With focus on Stage, **U** activates the last shape tool, initially rectangle. **Shift+U** switches between rectangle and circle. **T** selects text. Each successful shape draw keeps its tool active for another shape. **V** or **Escape** returns to **Select and move**. Stage drawing is available in Build with the run stopped. The editing playhead can be on a scrubbed frame.

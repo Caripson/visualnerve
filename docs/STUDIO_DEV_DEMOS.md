@@ -124,6 +124,15 @@ Pausa körningen och använd **Preview** på en annan Score-bildruta. Bindningen
 
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
+## Arbeta i två Score-fönster
+
+1. Öppna **Blank Studio** och rita en rektangel på Stage. Välj den i Score och ange **First frame** 0 och **End frame (exclusive)** 6. Spara med **Apply range**.
+2. Välj **Window → New Score Window**. **Score 2** öppnas flytande. Ändra storlek eller docka det ovanför arbetsytan. Ställ zoom på 200 % i **Score 2** och rulla till ruta 70. Kontrollera att den första vyn fortfarande visar början i 100 %.
+3. Dra den tredje rutan av rektangelns spann från första fönstret till ruta 70 i samma kanal i det andra. Släpp när förhandsvisningen ligger på rutorna 68–73. Ångra en gång och gör om. Båda fönstren ska visa samma ändring med bibehållen zoom och rullning. Prova även att avbryta ett drag med Escape.
+4. Fäll ihop effektspåren i bara ett fönster med pilen vid **Channels**. Klicka på en placering i Cast och kontrollera att den visas i det senast använda synliga Score-fönstret. På en smal skärm kan du växla mellan fönstren via **Window**.
+
+[Using Director MX 2004, s. 19](https://manualmachine.com/macromedia/directormx2004/22628981-use-manual/) beskriver ett andra Score-fönster och hur man drar sprites mellan vyer av samma film.
+
 ## Redigera hela bildrutor och valda rader
 
 1. Skapa **Light trails**. I **Score**, håll ned **Shift** och dra på linjalen. Välj **Whole frames** i dialogen. Ange 30 som **First frame** och 59 som **Last frame**. Kontrollera att 30 bildrutor är markerade. Avbryt.

@@ -138,7 +138,8 @@ import {
   type StudioScoreSpanSelection,
   type StudioScoreUsageRequest,
 } from './StudioScore';
-import { StudioScoreControls } from './StudioScoreControls';
+import { StudioScoreControls, type ScoreMarkerChoice } from './StudioScoreControls';
+import { useScoreWindows, type ScoreWindowId } from './score-windows';
 import { StudioSpanMoveable } from './StudioSpanMoveable';
 import { useScoreDraftSave } from './StudioScoreEventForms';
 import {
@@ -417,7 +418,10 @@ const layoutPreference = 'studio-panel-layout';
 // Panel arrangements belong to the workspace and must survive a diagram remount.
 let layoutWrite = Promise.resolve();
 let latestLayoutRevision = 0;
-const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
+const scoreEffectsLanesPreference = {
+  score: 'studio-score-effects-lanes-hidden',
+  score2: 'studio-score-2-effects-lanes-hidden',
+};
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
 const StudioSpriteInspector = lazy(() =>
@@ -782,10 +786,10 @@ function StudioWorkspaceView({
   const replayRequest = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => replayRequest.current?.abort(), [diagramId]);
   const [editingSceneId, setEditingSceneId] = useState<string>();
-  const scoreChannelChoice = useRef<string>(undefined);
-  const chooseScoreChannel = useCallback((id?: string) => {
-    scoreChannelChoice.current = id;
-  }, []);
+  const scoreWindows = useScoreWindows(diagramId, documentSession);
+  const [scoreChannelChoice, chooseScoreChannel] = useState<string>();
+  const [scoreAudioId, setScoreAudioId] = useState<string>();
+  const [markerChoice, setMarkerChoice] = useState<ScoreMarkerChoice>({ selectedMarker: '' });
   const [channelViews, setChannelViews] = useState<ReadonlyMap<string, StudioChannelVisibility>>(
     () => new Map(),
   );
@@ -799,7 +803,7 @@ function StudioWorkspaceView({
   >();
   const stillDurationFrames =
     typeof stillDurationPreference === 'number' ? stillDurationPreference : undefined;
-  const [scoreEffectsLanesHidden, setScoreEffectsLanesHidden] = useState(false);
+  const [hiddenEffects, setHiddenEffects] = useState({ score: false, score2: false });
   const [keyframeEditorRequest, setKeyframeEditor] = useState<StudioKeyframeSessionRequest>();
   const [keyframeMovement, setKeyframeMovement] = useState<StudioKeyframeMovement>();
   const keyframeMovementWrite = useRef<StudioKeyframeMovement>(undefined);
@@ -894,6 +898,7 @@ function StudioWorkspaceView({
     StudioVectorRequest & { documentSession: number }
   >();
   const [vectorSession, setVectorSession] = useState<number>();
+  const [secondScoreSession, setSecondScoreSession] = useState<number>();
   const [vectorDirty, setVectorDirty] = useState(
     () => !!workspace.studioVectorDrafts.get(diagramId),
   );
@@ -903,6 +908,9 @@ function StudioWorkspaceView({
   useEffect(() => {
     if (layout.panels.paint.open) setPaintSession(documentSession);
   }, [documentSession, layout.panels.paint.open]);
+  useEffect(() => {
+    if (layout.panels.score2.open) setSecondScoreSession(documentSession);
+  }, [documentSession, layout.panels.score2.open]);
   const [castChartTargets, setCastChartTargets] = useState<{
     session: number;
     nodes: Record<string, string>;
@@ -919,6 +927,7 @@ function StudioWorkspaceView({
     castScriptDraft?.documentSession === documentSession ? castScriptDraft : undefined;
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
   const [newStagePlacement, setNewStagePlacement] = useState<{
+    revealWindow: ScoreWindowId;
     castId?: string;
     spanId: string;
     documentSession: number;
@@ -943,7 +952,7 @@ function StudioWorkspaceView({
   >(openedFromExplore ? 'explore' : 'sprite');
   const [panelRequest, setPanelRequest] = useState<
     | {
-        id: 'inspector' | 'score' | 'code' | 'paint' | 'vector' | 'cast';
+        id: 'inspector' | ScoreWindowId | 'code' | 'paint' | 'vector' | 'cast';
         focus?: 'cast-usage';
         scoreUsage?: StudioScoreUsageRequest;
       }
@@ -1028,6 +1037,9 @@ function StudioWorkspaceView({
     setStageImageDraft(undefined);
     setScoreClipboard(undefined);
     setFrameClipboard(undefined);
+    chooseScoreChannel(undefined);
+    setScoreAudioId(undefined);
+    setMarkerChoice({ selectedMarker: '' });
     setSpaceToTime(undefined);
     setMotionDialog(undefined);
     setFilmDialog(undefined);
@@ -1056,7 +1068,9 @@ function StudioWorkspaceView({
   const physicsTab = useRef<HTMLButtonElement>(null);
   const physicsBodyPicker = useRef<HTMLSelectElement>(null);
   const physicsScenarioPicker = useRef<HTMLSelectElement>(null);
-  const scoreRegion = useRef<HTMLDivElement>(null);
+  function scoreRegion() {
+    return scoreWindows.regions[scoreWindows.preferred(currentLayout.current)];
+  }
   const coordinates = useRef<StudioStageCoordinates>(null);
   const root = useRef<HTMLElement>(null);
   const fullscreenExit = useRef<HTMLButtonElement>(null);
@@ -1086,7 +1100,7 @@ function StudioWorkspaceView({
         useEditor.getState().documentSession === documentSession &&
         document.activeElement === document.body
       )
-        scoreRegion.current?.focus({ preventScroll: true });
+        scoreRegion().current?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [documentSession]);
@@ -1150,7 +1164,10 @@ function StudioWorkspaceView({
           if (!hasProject) {
             saved.panels.cast.open = false;
             saved.panels.inspector.open = false;
-            if (!scoreAvailable) saved.panels.score.open = false;
+            if (!scoreAvailable) {
+              saved.panels.score.open = false;
+              saved.panels.score2.open = false;
+            }
           }
           if (openedFromExplore) {
             saved.chartsOpen = true;
@@ -1202,10 +1219,13 @@ function StudioWorkspaceView({
         .catch(() => {
           if (current === revision) setStillDurationPreference('unavailable');
         });
-      void db.settings
-        .get(scoreEffectsLanesPreference)
-        .then((entry) => {
-          if (current === revision) setScoreEffectsLanesHidden(entry?.value === true);
+      void Promise.all([
+        db.settings.get(scoreEffectsLanesPreference.score),
+        db.settings.get(scoreEffectsLanesPreference.score2),
+      ])
+        .then(([first, second]) => {
+          if (current === revision)
+            setHiddenEffects({ score: first?.value === true, score2: second?.value === true });
         })
         .catch(() => undefined);
     };
@@ -1383,7 +1403,8 @@ function StudioWorkspaceView({
   const workspaceError =
     (stageDropError?.documentSession === documentSession && stageDropError.message) ||
     (!panelOpen ? error : '');
-  const scoreVisible = layout.panels.score.open && editable && !stageOnly;
+  const scoreVisible =
+    (layout.panels.score.open || layout.panels.score2.open) && editable && !stageOnly;
   const studioToolsOpen = layout.stageOpen || layout.panels.inspector.open;
   const capture = live && run ? run.project : project;
   const stageFrame = capture?.stageFrame;
@@ -1472,7 +1493,11 @@ function StudioWorkspaceView({
     stageMemberDraft,
     stageShapeDraft,
   ]);
-  const canDropScoreAudio = canAuthorStage && !busy && !scoreEffectsLanesHidden && !!scene;
+  const canDropScoreAudio =
+    canAuthorStage &&
+    !busy &&
+    !!scene &&
+    (!hiddenEffects.score || (layout.panels.score2.open && !hiddenEffects.score2));
   const legacyBehaviorIds = new Set(
     behaviorDefinitions
       .filter(({ version }) => version !== BEHAVIOR_STUDIO_VERSION)
@@ -1911,6 +1936,7 @@ function StudioWorkspaceView({
   function rememberSelection(next: StudioSelection) {
     userSelected.current = true;
     setSelection(next);
+    setScoreAudioId(undefined);
     setScoreSpanSelection(undefined);
     setScoreKeyframeSelection(undefined);
     setUntimedStageSelection(undefined);
@@ -2139,7 +2165,8 @@ function StudioWorkspaceView({
         (picker.current ?? physicsTab.current)?.focus({ preventScroll: true });
         return;
       }
-      const focus = origin === 'stage' ? stageCanvas : origin === 'score' ? scoreRegion : spriteTab;
+      const focus =
+        origin === 'stage' ? stageCanvas : origin === 'score' ? scoreRegion() : spriteTab;
       focus.current?.focus({ preventScroll: true });
     });
   }
@@ -2559,7 +2586,7 @@ function StudioWorkspaceView({
     return {
       sceneId: scene?.id,
       frame: scorePlacementFrame,
-      channelId: scoreChannelChoice.current,
+      channelId: scoreChannelChoice,
       selectedSpriteChannelId: selection.spanId ? selectedSpan?.channelId : undefined,
       stillDurationFrames,
     };
@@ -2574,7 +2601,13 @@ function StudioWorkspaceView({
     sceneId: string | undefined,
     soloChannelId: string | undefined,
   ) {
-    if (spanId) setNewStagePlacement({ castId, spanId, documentSession });
+    if (spanId)
+      setNewStagePlacement({
+        castId,
+        spanId,
+        documentSession,
+        revealWindow: scoreWindows.preferred(currentLayout.current),
+      });
     if (sceneId) {
       if (soloChannelId && channelId !== soloChannelId) {
         setChannelViews((previous) => {
@@ -3116,7 +3149,10 @@ function StudioWorkspaceView({
     const { currentSpan, currentSprite, keyframe, sceneId } = target;
     if (selection.spriteId !== currentSprite.id || selection.spanId !== currentSpan.id)
       chooseSprite(currentSprite.id, currentSpan.id, 'sprite');
+    const layout = currentLayout.current;
+    const windowId = scoreWindows.preferred(layout);
     setScoreKeyframeSelection({
+      revealWindow: windowId,
       origin: 'stage',
       sceneId,
       spanId: currentSpan.id,
@@ -3127,15 +3163,14 @@ function StudioWorkspaceView({
       changeEditorPreview({ sceneId, frame });
 
     // Reveal the Score without transferring keyboard focus from the Stage point.
-    const layout = currentLayout.current;
-    const group = layout.tabGroups?.find(({ panels }) => panels.includes('score'));
-    if (!layout.panels.score.open || (group && (group.active !== 'score' || group.folded)))
+    const group = layout.tabGroups?.find(({ panels }) => panels.includes(windowId));
+    if (!layout.panels[windowId].open || (group && (group.active !== windowId || group.folded)))
       rearrangePanels({
         ...layout,
-        panels: { ...layout.panels, score: { ...layout.panels.score, open: true } },
+        panels: { ...layout.panels, [windowId]: { ...layout.panels[windowId], open: true } },
         ...(group && {
           tabGroups: layout.tabGroups?.map((item) =>
-            item === group ? { ...item, active: 'score', folded: undefined } : item,
+            item === group ? { ...item, active: windowId, folded: undefined } : item,
           ),
         }),
       });
@@ -3481,10 +3516,16 @@ function StudioWorkspaceView({
   }
 
   function revealPanel(
-    id: 'inspector' | 'score' | 'code' | 'paint' | 'vector' | 'cast',
+    panel: 'inspector' | 'score' | 'monitor' | 'code' | 'paint' | 'vector' | 'cast',
     scoreUsage?: StudioScoreUsageRequest,
   ) {
     const saved = currentLayout.current;
+    const id =
+      panel === 'monitor'
+        ? monitorWindow
+        : panel === 'score' && scene
+          ? scoreWindows.preferred(saved)
+          : panel;
     if (!saved.panels[id].open)
       rearrangePanels({
         ...saved,
@@ -3552,7 +3593,7 @@ function StudioWorkspaceView({
         revealPanel('code');
         break;
       case 'model':
-        revealPanel('score');
+        revealPanel('monitor');
         break;
     }
   }
@@ -3641,7 +3682,7 @@ function StudioWorkspaceView({
     setError('');
     chooseScoreScene(sceneId);
     if (span) chooseSprite(span.spriteId, span.id);
-    chooseScoreChannel();
+    chooseScoreChannel(undefined);
     const offset = span?.castFrames?.find((key) => key.castId === castId)?.frame;
     if (offset !== undefined) setCastId(castId);
     if (!run) changeEditorPreview({ sceneId, frame: placement.firstFrame + (offset ?? 0) });
@@ -3745,7 +3786,8 @@ function StudioWorkspaceView({
   function chooseScoreScene(id?: string) {
     setScoreEditError('');
     if (id !== scene?.id) {
-      chooseScoreChannel();
+      chooseScoreChannel(undefined);
+      setScoreAudioId(undefined);
       setScoreSpanSelection(undefined);
       setScoreKeyframeSelection(undefined);
       setUntimedStageSelection(undefined);
@@ -3899,7 +3941,7 @@ function StudioWorkspaceView({
             !previewStartRequest.current &&
             isPlaybackDocumentCurrent(request.documentSession)
           )
-            scoreRegion.current?.focus({ preventScroll: true });
+            scoreRegion().current?.focus({ preventScroll: true });
         });
         await simulationService.controlStudio(diagramId, started.id, { kind: 'studio-play' });
       } catch (cause) {
@@ -5729,6 +5771,8 @@ function StudioWorkspaceView({
     scoreControlProject && scoreControlScene ? (
       <StudioScoreControls
         key={`controls:${documentSession}`}
+        markerChoice={markerChoice}
+        onMarkerChoice={setMarkerChoice}
         project={scoreControlProject}
         scriptChannels={
           <>
@@ -5819,13 +5863,17 @@ function StudioWorkspaceView({
         onEditScoreEntry={scene ? editScoreEntry : undefined}
       />
     ) : undefined;
-  const score =
+  // Keep the model editor, trace and live announcements in a single panel.
+  const monitorWindow: ScoreWindowId =
+    scene && !layout.panels.score.open && layout.panels.score2.open ? 'score2' : 'score';
+  const renderScore = (windowId: ScoreWindowId) =>
     project && scene ? (
       <div
-        ref={scoreRegion}
+        {...scoreWindows.bind(windowId)}
         className="studio-score-workspace"
         role="region"
-        aria-label="Score editing"
+        data-score-window={windowId}
+        aria-label={windowId === 'score' ? 'Score editing' : 'Score 2 editing'}
         tabIndex={-1}
       >
         <div className="studio-score-setup">
@@ -5864,7 +5912,7 @@ function StudioWorkspaceView({
               title="Discard Score sequence edit"
               onClick={() => {
                 setScoreSequenceDraft(undefined);
-                scoreRegion.current?.focus({ preventScroll: true });
+                scoreRegion().current?.focus({ preventScroll: true });
               }}
             >
               <X size={14} aria-hidden="true" />
@@ -5873,18 +5921,26 @@ function StudioWorkspaceView({
         )}
         <p
           className={scoreActionStatus?.needsReview ? 'notice' : 'studio-score-action-status'}
-          role="status"
+          role={monitorWindow === windowId ? 'status' : undefined}
         >
           {scoreActionStatus?.text}
         </p>
         <StudioScore
+          windowId={windowId}
+          windowDrag={scoreWindows.drag}
+          rowSelection={{
+            channelId: scoreChannelChoice,
+            audioId: scoreAudioId,
+            setAudioId: setScoreAudioId,
+          }}
           project={project}
           diagramId={diagramId}
           documentSession={documentSession}
           sceneId={scene.id}
-          castUsage={panelRequest?.scoreUsage}
+          castUsage={panelRequest?.id === windowId ? panelRequest.scoreUsage : undefined}
           stagePlacementToReveal={
             newStagePlacement?.documentSession === documentSession &&
+            newStagePlacement.revealWindow === windowId &&
             newStagePlacement.spanId === selection.spanId
               ? newStagePlacement.spanId
               : undefined
@@ -6006,11 +6062,11 @@ function StudioWorkspaceView({
           onRemoveChannel={
             editable ? (id) => requestRemoval({ kind: 'channel', id, origin: 'score' }) : undefined
           }
-          effectsLanesHidden={scoreEffectsLanesHidden}
+          effectsLanesHidden={hiddenEffects[windowId]}
           onSetEffectsLanesHidden={(hidden) => {
             void workspace
-              .setPreference(scoreEffectsLanesPreference, hidden)
-              .then(() => setScoreEffectsLanesHidden(hidden))
+              .setPreference(scoreEffectsLanesPreference[windowId], hidden)
+              .then(() => setHiddenEffects((previous) => ({ ...previous, [windowId]: hidden })))
               .catch(() => undefined);
           }}
           placementPreferences={
@@ -6030,9 +6086,9 @@ function StudioWorkspaceView({
               : undefined
           }
           onDropCast={placeInScore}
-          onDropAudio={canDropScoreAudio ? placeAudio : undefined}
+          onDropAudio={canDropScoreAudio && !hiddenEffects[windowId] ? placeAudio : undefined}
         />
-        {graph.simulation && (
+        {windowId === monitorWindow && graph.simulation && (
           <div className="studio-queue-controls">
             <label>
               Rush above
@@ -6059,7 +6115,7 @@ function StudioWorkspaceView({
             )}
           </div>
         )}
-        {graph.simulation && (
+        {windowId === monitorWindow && graph.simulation && (
           <StudioModelBehaviors
             graph={graph}
             enabled={runModelBehaviors}
@@ -6072,10 +6128,10 @@ function StudioWorkspaceView({
           />
         )}
 
-        {run && live?.behaviors && (
+        {windowId === monitorWindow && run && live?.behaviors && (
           <StudioBehaviorTrace rows={live.behaviors.trace} project={run.project} />
         )}
-        {live?.physics && (
+        {windowId === monitorWindow && live?.physics && (
           <details className="studio-behavior-trace">
             <summary>Physics contacts ({live.physics.contacts.length})</summary>
             <ol aria-label="Physics contacts">
@@ -6108,7 +6164,7 @@ function StudioWorkspaceView({
         )}
       </div>
     ) : (
-      <div className="studio-score-workspace" ref={scoreRegion} tabIndex={-1}>
+      <div className="studio-score-workspace" {...scoreWindows.bind(windowId)} tabIndex={-1}>
         {run && (
           <div role="group" aria-label="Current Studio run">
             <div className="studio-queue-controls">
@@ -7453,7 +7509,11 @@ function StudioWorkspaceView({
             </Suspense>
           ),
           inspector,
-          score,
+          score: renderScore('score'),
+          score2: scene
+            ? (layout.panels.score2.open || secondScoreSession === documentSession) &&
+              renderScore('score2')
+            : undefined,
           code,
           diagnostics: (
             <StudioBehaviorDiagnostics

@@ -112,9 +112,21 @@ test('Cast opens the exact saved Studio sprite, frame and model source', async (
     sprite.getByRole('combobox', { name: 'Saved Behavior' }).locator('option:checked'),
   ).toHaveText('Checkout staff opacity');
 
+  // Model scripts live in one Score. A foreground timeline tab must not hide their source.
+  const windowMenu = page.getByRole('button', { name: 'Window', exact: true });
+  await windowMenu.press('Enter');
+  await page.getByRole('button', { name: 'New Score Window', exact: true }).press('Enter');
+  await windowMenu.press('Enter');
+  await page.getByText('Arrange panels', { exact: true }).press('Enter');
+  await page.getByRole('combobox', { name: 'Panel to arrange' }).selectOption({ label: 'Score 2' });
+  await page.getByRole('combobox', { name: 'Tab with panel' }).selectOption({ label: 'Score' });
+  await windowMenu.press('Escape');
+  const second = page.getByRole('region', { name: 'Score 2 panel', exact: true });
+  await second.getByRole('slider', { name: 'Score playhead', exact: true }).focus();
   await cast
     .getByRole('button', { name: 'Review in Score · Watch checkout queue', exact: true })
     .click();
+  await expect(second).toBeHidden();
   await expect(page.getByLabel('Saved source for Watch checkout queue')).toContainText(
     'queue.length',
   );

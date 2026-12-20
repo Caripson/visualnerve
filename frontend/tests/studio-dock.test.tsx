@@ -14,6 +14,7 @@ function Demo({
   stageOnly = false,
   chartsOnly = false,
   desk = false,
+  secondScore = false,
   castHost,
   windowHost,
   panelRequest,
@@ -24,6 +25,7 @@ function Demo({
   stageOnly?: boolean;
   chartsOnly?: boolean;
   desk?: boolean;
+  secondScore?: boolean;
   castHost?: HTMLElement | null;
   windowHost?: HTMLElement | null;
   panelRequest?: { id: 'inspector' | 'code' | 'score' | 'paint' };
@@ -43,6 +45,7 @@ function Demo({
         cast: <input aria-label="Cast search" defaultValue="" />,
         inspector: <p>Inspector content</p>,
         score: <p>Score content</p>,
+        score2: secondScore ? <input aria-label="Score 2 zoom" /> : undefined,
         code: desk ? <input aria-label="Code draft" /> : undefined,
         paint: desk ? <input aria-label="Paint draft" /> : undefined,
       }}
@@ -84,7 +87,7 @@ it('round trips known preferences and falls back from unknown or invalid layouts
 it('round trips Top and custom panel order alongside older layout preferences', () => {
   const layout = defaultStudioPanelLayout();
   layout.panels.code.placement = 'top';
-  layout.order = ['code', 'paint', 'score', 'diagnostics', 'cast', 'inspector', 'vector'];
+  layout.order = ['code', 'paint', 'score', 'diagnostics', 'cast', 'score2', 'inspector', 'vector'];
   expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout);
   const repeated = ['code', 'score', 'cast', 'cast'];
   expect(parseStudioPanelLayout({ ...layout, order: repeated }).order).toBeUndefined();
@@ -232,18 +235,20 @@ it('preserves panel order and grouping from before Behavior diagnostics was adde
     'diagnostics',
     'paint',
     'vector',
+    'score2',
   ]);
   expect(remembered.tabGroups).toEqual(tabGroups);
   expect(remembered.panels.diagnostics.open).toBe(false);
   expect(remembered.panels.paint.open).toBe(false);
   expect(remembered.panels.vector.open).toBe(false);
+  expect(remembered.panels.score2.open).toBe(false);
   expect(
     parseStudioPanelLayout({
       schemaVersion: 1,
       panels: { cast, inspector, score },
       order: ['score', 'cast', 'inspector'],
     }).order,
-  ).toEqual(['score', 'cast', 'inspector', 'code', 'diagnostics', 'paint', 'vector']);
+  ).toEqual(['score', 'cast', 'inspector', 'code', 'diagnostics', 'paint', 'vector', 'score2']);
 });
 
 it('puts Score below Charts and stacks Stage above Inspector in an independent column', () => {
@@ -960,6 +965,147 @@ it('previews a dock target and commits only a completed pointer movement', () =>
   fireEvent.keyDown(grip, { key: 'ArrowRight', altKey: true });
   expect(score).toHaveAttribute('data-dock', 'right');
   expect(grip).toHaveFocus();
+});
+
+it('opens a movable second Score beside the first, then restores its own docking from Window', () => {
+  const onChange = vi.fn();
+  const { rerender } = render(<Demo desk onChange={onChange} />);
+  const menu = screen.getByRole('button', { name: 'Window' });
+  fireEvent.click(menu);
+  expect(screen.queryByRole('button', { name: 'New Score Window' })).not.toBeInTheDocument();
+  fireEvent.click(menu);
+  rerender(<Demo desk secondScore onChange={onChange} />);
+  const first = screen.getByRole('region', { name: 'Score panel' });
+  fireEvent.click(within(first).getByRole('button', { name: 'Maximize Score panel' }));
+  expect(first).toHaveAttribute('data-expanded', 'true');
+  const open = () => {
+    fireEvent.click(menu);
+    fireEvent.click(screen.getByRole('button', { name: 'New Score Window' }));
+  };
+  open();
+  const second = screen.getByRole('region', { name: 'Score 2 panel' });
+  expect(first).toBeVisible();
+  expect(first).toHaveAttribute('data-expanded', 'false');
+  expect(second).toHaveAttribute('data-dock', 'floating');
+  expect(second).toHaveStyle({ left: '32px', top: '24px', width: '816px', height: '344px' });
+  const grip = within(second).getByRole('button', { name: 'Move floating Score 2 panel' });
+  fireEvent.keyDown(grip, { key: 'ArrowRight' });
+  fireEvent.keyDown(within(second).getByRole('button', { name: 'Resize floating Score 2 panel' }), {
+    key: 'ArrowDown',
+  });
+  expect(second).toHaveStyle({ left: '42px', height: '354px' });
+  fireEvent.keyDown(grip, { key: 'ArrowUp', altKey: true });
+  expect(second).toHaveAttribute('data-dock', 'top');
+  expect(first).toHaveAttribute('data-dock', 'bottom');
+  fireEvent.click(menu);
+  fireEvent.click(screen.getByRole('button', { name: 'Close Score 2' }));
+  expect(second).not.toBeVisible();
+  expect(first).toBeVisible();
+  expect(menu).toHaveFocus();
+  open();
+  expect(second).toHaveAttribute('data-dock', 'top');
+  expect(onChange.mock.lastCall?.[0].panels.score).toEqual(defaultStudioPanelLayout().panels.score);
+});
+
+it('fits the new Score above the primary dock and starts a resize at its displayed dimensions', () => {
+  const dimensions = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(DOMRect.fromRect({ width: 1100, height: 502 }));
+  try {
+    const initial = defaultStudioPanelLayout();
+    initial.panels.score2.open = true;
+    const onChange = vi.fn();
+    render(<Demo desk secondScore initial={initial} onChange={onChange} />);
+    const second = screen.getByRole('region', { name: 'Score 2 panel' });
+    expect(second).toHaveStyle({ top: '0px', height: '270px' });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(
+      within(second).getByRole('button', { name: 'Resize floating Score 2 panel' }),
+      {
+        key: 'ArrowDown',
+      },
+    );
+    expect(second).toHaveStyle({ top: '0px', height: '280px' });
+    expect(onChange.mock.lastCall?.[0].panels.score2.floating.height).toBe(280);
+  } finally {
+    dimensions.mockRestore();
+  }
+});
+
+it('reveals the workspace if a maximized second Score loses its scene', () => {
+  const initial = defaultStudioPanelLayout();
+  initial.panels.score2.open = true;
+  const onChange = vi.fn();
+  const { rerender } = render(<Demo desk secondScore initial={initial} onChange={onChange} />);
+  const menu = screen.getByRole('button', { name: 'Window' });
+  fireEvent.click(menu);
+  fireEvent.click(screen.getByText('Arrange panels', { exact: true }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Panel to arrange' }), {
+    target: { value: 'score2' },
+  });
+  fireEvent.click(menu);
+  fireEvent.click(screen.getByRole('button', { name: 'Maximize Score 2 panel' }));
+  expect(screen.queryByRole('region', { name: 'Score panel' })).not.toBeInTheDocument();
+  rerender(<Demo desk initial={initial} onChange={onChange} />);
+  expect(screen.getByRole('region', { name: 'Score panel' })).toBeVisible();
+  fireEvent.click(menu);
+  expect(screen.getByRole('combobox', { name: 'Panel to arrange' })).toHaveValue('cast');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Panel placement' }), {
+    target: { value: 'top' },
+  });
+  expect(onChange.mock.lastCall?.[0].panels.cast.placement).toBe('top');
+  expect(onChange.mock.lastCall?.[0].panels.score2.placement).toBe('floating');
+});
+
+it('switches between Score views on a compact desktop and returns focus to Window on close', () => {
+  const dimensions = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(DOMRect.fromRect({ width: 600, height: 450 }));
+  try {
+    render(<Demo desk secondScore onChange={vi.fn()} />);
+    const menu = screen.getByRole('button', { name: 'Window' });
+    const choose = (name: string) => {
+      fireEvent.click(menu);
+      fireEvent.click(screen.getByRole('button', { name }));
+    };
+    choose('New Score Window');
+    const second = screen.getByRole('region', { name: 'Score 2 panel' });
+    expect(second).toHaveAttribute('data-expanded', 'true');
+    choose('Open Score');
+    expect(second).not.toBeVisible();
+    expect(screen.getByRole('region', { name: 'Score panel' })).toBeVisible();
+    choose('Open Score 2');
+    expect(second).toBeVisible();
+    fireEvent.click(within(second).getByRole('button', { name: 'Close Score 2 panel' }));
+    expect(second).not.toBeVisible();
+    expect(menu).toHaveFocus();
+    choose('New Score Window');
+    expect(second).toBeVisible();
+  } finally {
+    dimensions.mockRestore();
+  }
+});
+
+it('restores a folded Score tab group and switches the two views without mixing panel state', () => {
+  const initial = defaultStudioPanelLayout();
+  initial.panels.score2.open = true;
+  initial.tabGroups = [{ panels: ['score', 'score2'], active: 'score', folded: true }];
+  render(<Demo desk secondScore initial={parseStudioPanelLayout(initial)} onChange={vi.fn()} />);
+  const first = screen.getByRole('region', { name: 'Score panel' });
+  const menu = screen.getByRole('button', { name: 'Window' });
+  fireEvent.click(menu);
+  fireEvent.click(screen.getByRole('button', { name: 'Open Score 2' }));
+  const second = screen.getByRole('region', { name: 'Score 2 panel' });
+  expect(second).toHaveAttribute('data-dock', 'bottom');
+  expect(first).not.toBeVisible();
+  const input = within(second).getByRole('textbox', { name: 'Score 2 zoom' });
+  fireEvent.change(input, { target: { value: '150' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Score' }));
+  expect(first).toBeVisible();
+  expect(second).not.toBeVisible();
+  fireEvent.click(screen.getByRole('tab', { name: 'Score 2' }));
+  expect(input).toHaveValue('150');
+  expect(second).toBeVisible();
 });
 
 it('arranges stacked and floating panels from Window without remounting their contents', () => {

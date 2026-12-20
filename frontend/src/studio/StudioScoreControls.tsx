@@ -42,7 +42,14 @@ interface ScoreScenarioChoice {
   select: (id: string) => void;
 }
 
+export interface ScoreMarkerChoice {
+  selectedMarker: string;
+  startChoice?: { boundary: string; value: string };
+}
+
 interface StudioScoreControlsProps {
+  markerChoice?: ScoreMarkerChoice;
+  onMarkerChoice?: (choice: ScoreMarkerChoice) => void;
   scriptChannels?: ReactNode;
   onEditScoreEntry?: (change: StudioScoreEntryChange) => Promise<void>;
   project: StudioProjectV1;
@@ -259,6 +266,8 @@ function ScoreAuthoring({
 
 export function StudioScoreControls({
   project,
+  markerChoice,
+  onMarkerChoice,
   scriptChannels,
   sceneId,
   playbackOnly = false,
@@ -287,8 +296,8 @@ export function StudioScoreControls({
   onStartFromPreview,
   onEditScoreEntry,
 }: StudioScoreControlsProps) {
-  const [selectedMarker, setSelectedMarker] = useState('');
-  const [startChoice, setStartChoice] = useState<{ boundary: string; value: string }>();
+  const [localChoice, setLocalChoice] = useState<ScoreMarkerChoice>({ selectedMarker: '' });
+  const { selectedMarker, startChoice } = markerChoice ?? localChoice;
   const [draft, setDraft] = useState<{ sceneId: string; frame: string }>();
   const scenes = new Map(project.scenes.map((scene) => [scene.id, scene]));
   const scene = scenes.get(sceneId);
@@ -493,8 +502,11 @@ export function StudioScoreControls({
             value={showingOpening ? startMarker : markerId}
             onChange={(event) => {
               const { value } = event.currentTarget;
-              if (choosingStart) setStartChoice({ boundary, value });
-              setSelectedMarker(value === capturedStartValue ? '' : value);
+              const choose = onMarkerChoice ?? setLocalChoice;
+              choose({
+                startChoice: choosingStart ? { boundary, value } : startChoice,
+                selectedMarker: value === capturedStartValue ? '' : value,
+              });
             }}
           >
             <option value="">{showingOpening ? 'Scene start' : 'Choose marker'}</option>

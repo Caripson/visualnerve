@@ -2577,3 +2577,200 @@ test('selects whole frames on a scrolled Score ruler and a rectangle across spri
   await page.keyboard.press('Escape');
   await expect(ruler).toBeFocused();
 });
+
+test.describe('Two Score windows', () => {
+  test.use({ hasTouch: false, viewport: { width: 1680, height: 1100 } });
+
+  async function windows(page: Page) {
+    const input = scoreFixture();
+    const project = authored(input.envelope);
+    project.markers = [
+      { id: randomUUID(), name: 'Destination', frame: 73, sceneId: project.scenes[0].id },
+    ];
+    await openScore(page, input.envelope);
+    const first = page.getByRole('region', { name: 'Score panel', exact: true });
+    const second = page.getByRole('region', { name: 'Score 2 panel', exact: true });
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'New Score Window', exact: true }).click();
+    await expect(second).toBeVisible();
+    const left = first.locator('.studio-score-scroll');
+    const right = second.locator('.studio-score-scroll');
+    const source = first.getByRole('combobox', { name: 'Score zoom', exact: true });
+    await second.getByRole('combobox', { name: 'Score zoom', exact: true }).selectOption('200');
+    await expect(source).toHaveValue('100');
+    await right.evaluate((el) => {
+      el.scrollLeft = 64 * 36;
+    });
+    return { ...input, first, second, left, right };
+  }
+
+  test('moves a sprite between independently scrolled Score windows at different zoom levels and undoes both views', async ({
+    page,
+  }) => {
+    const { envelope, first, second, left, right, parallelChannelId } = await windows(page);
+    const initial = authored(envelope);
+    const original = initial.spans[0];
+    const query = `[data-span-id="${original.id}"] > button`;
+    const from = left.locator(query);
+    const to = right.locator(query);
+    await from.press('Enter');
+    await expect(to).toHaveAttribute('aria-pressed', 'true');
+    const target = right.locator(`[data-channel-id="${parallelChannelId}"]`);
+    await target.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+    await from.scrollIntoViewIfNeeded();
+    const mark = async () => {
+      const row = (await target.boundingBox())!;
+      return { x: row.x + (70.5 * row.width) / 900, y: row.y + row.height / 2 };
+    };
+    const position = async () => [
+      await left.evaluate((el) => el.scrollLeft),
+      await right.evaluate((el) => el.scrollLeft),
+    ];
+    expect(await position()).toEqual([0, 64 * 36]);
+    const start = async () => {
+      const origin = (await from.boundingBox())!;
+      await page.mouse.move(origin.x + 2.5 * 18, origin.y + origin.height / 2);
+      await page.mouse.down();
+      const p = await mark();
+      await page.mouse.move(p.x, p.y, { steps: 10 });
+      await expect(right.locator('.studio-score-span-preview')).toBeVisible();
+    };
+    await start();
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(right.locator('.studio-score-span-preview')).toHaveCount(0);
+    expect(authored(await exportStudio(page))).toEqual(initial);
+    await start();
+    await page.mouse.up();
+    for (const entry of [from, to]) {
+      await expect(entry).toHaveAccessibleName(/frames 68 through 73$/);
+      await expect(entry).toHaveAttribute('aria-pressed', 'true');
+    }
+    await expect(second.locator('.studio-score-span-preview')).toHaveCount(0);
+    expect(await position()).toEqual([0, 64 * 36]);
+    const moved = authored(await exportStudio(page));
+    expect(moved).toEqual({
+      ...initial,
+      spans: [
+        { ...original, channelId: parallelChannelId, firstFrame: 68, endFrame: 74 },
+        ...initial.spans.slice(1),
+      ],
+    });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    for (const entry of [from, to]) await expect(entry).toHaveAccessibleName(/frames 0 through 5$/);
+    expect(authored(await exportStudio(page))).toEqual(initial);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(first.locator(query)).toHaveAccessibleName(/frames 68 through 73$/);
+    await expect(second.locator(query)).toHaveAccessibleName(/frames 68 through 73$/);
+    expect(authored(await exportStudio(page))).toEqual(moved);
+  });
+
+  test('opens a Cast usage in the last active Score and keeps the remaining window usable on its own', async ({
+    page,
+  }) => {
+    const { envelope, first, second, left, right } = await windows(page);
+    const project = authored(envelope);
+    const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+    const region = second.getByRole('region', { name: 'Score 2 editing', exact: true });
+    const target = right.locator(`[data-span-id="${project.spans[1].id}"] > button`);
+    const marker = project.markers![0].id;
+    await first.getByRole('combobox', { name: 'Score marker', exact: true }).selectOption(marker);
+    await second.getByRole('slider', { name: 'Score playhead', exact: true }).focus();
+    await cast.getByRole('button', { name: 'Scheduled drawing', exact: true }).press('Enter');
+    await cast.getByText('Used by 1 sprite', { exact: true }).press('Enter');
+    const usage = cast.getByRole('button', {
+      name: /Show Scheduled drawing in Score.*frames 12 through 17/,
+    });
+    await usage.press('Enter');
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport();
+    await expect(first.getByRole('slider', { name: 'Score playhead' })).toHaveAttribute(
+      'aria-valuenow',
+      '12',
+    );
+    expect(await left.evaluate((el) => el.scrollLeft)).toBe(0);
+    // Closing a view must not replay its old Cast request when it returns.
+    await second.getByRole('button', { name: 'Close Score 2 panel', exact: true }).press('Enter');
+    const channel = first.getByRole('button', { name: 'Select channel ' + parallel, exact: true });
+    await channel.press('Enter');
+    await expect(channel).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'New Score Window', exact: true }).click();
+    await expect(region).toBeVisible();
+    await expect(channel).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Close Score', exact: true }).click();
+    await expect(first).toBeHidden();
+    await expect(second.getByRole('combobox', { name: 'Score marker', exact: true })).toHaveValue(
+      marker,
+    );
+    await usage.press('Enter');
+    await expect(target).toBeFocused();
+    await expect(first).toBeHidden();
+    await target.press('ArrowRight');
+    await expect(target).toHaveAccessibleName(/frames 13 through 18$/);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(target).toHaveAccessibleName(/frames 12 through 17$/);
+    await expect(region).toBeVisible();
+    await expect(first).toBeHidden();
+    expect(authored(await exportStudio(page))).toEqual(project);
+  });
+
+  test('shares the playhead, clipboard and channel selection between Score windows without scrolling the other view', async ({
+    page,
+  }) => {
+    const { envelope, first, second, left, right, parallelChannelId } = await windows(page);
+    const initial = authored(envelope);
+    const source = left.locator(`[data-span-id="${initial.spans[0].id}"] > button`);
+    await expect(page.getByRole('combobox', { name: 'Score marker', exact: true })).toHaveCount(1);
+    await expect(second.locator('.studio-score-setup')).toBeHidden();
+    await second.getByRole('button', { name: 'Channels · Hide Effects Lanes' }).click();
+    await expect(
+      second.getByRole('button', { name: 'Channels · Show Effects Lanes' }),
+    ).toHaveAttribute('aria-expanded', 'false');
+    await expect(
+      first.getByRole('button', { name: 'Channels · Hide Effects Lanes' }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    await source.press('Enter');
+    await source.press('ControlOrMeta+c');
+    const target = right.locator(`[data-channel-id="${parallelChannelId}"]`);
+    await target.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+    const box = (await target.boundingBox())!;
+    await page.mouse.click(box.x + (73.5 * box.width) / 900, box.y + box.height / 2);
+    for (const panel of [first, second]) {
+      await expect(
+        panel.getByRole('slider', { name: 'Score playhead', exact: true }),
+      ).toHaveAttribute('aria-valuenow', '73');
+      await expect(
+        panel.getByRole('button', { name: 'Select channel ' + parallel, exact: true }),
+      ).toHaveAttribute('aria-pressed', 'true');
+    }
+    await target.press('ControlOrMeta+v');
+    const pasted = second.getByRole('button', { name: /frames 73 through 78$/ });
+    await expect(pasted).toBeFocused();
+    await expect(first.getByRole('button', { name: /frames 73 through 78$/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(await left.evaluate((el) => el.scrollLeft)).toBe(0);
+    const result = authored(await exportStudio(page));
+    expect(result.spans).toHaveLength(4);
+    expect(result.spans.at(-1)).toMatchObject({
+      channelId: parallelChannelId,
+      firstFrame: 73,
+      endFrame: 79,
+    });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(initial);
+    const ruler = left.getByRole('slider', { name: 'Score playhead' });
+    await ruler.press('ArrowRight');
+    await expect(right.getByRole('slider', { name: 'Score playhead' })).toHaveAttribute(
+      'aria-valuenow',
+      '74',
+    );
+    await right.getByRole('slider', { name: 'Score playhead' }).press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Edit Score frames' });
+    await expect(dialog.getByLabel('First frame', { exact: true })).toHaveValue('74');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+  });
+});
