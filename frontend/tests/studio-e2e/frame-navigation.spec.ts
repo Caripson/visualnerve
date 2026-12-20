@@ -22,7 +22,7 @@ function titleScreen() {
   const animation = { id: randomUUID(), sceneId, name: 'Animation', frame: 15 };
   studio.markers = [title, animation];
   const script = (name: string, source: string) => ({ id: randomUUID(), name, version: 4, source });
-  const hold = script('Stay on title', 'on exitFrame\n  go the frame\nend');
+  const hold = script('Stay on title', 'on exitFrame\n  go to the frame\nend');
   const loop = script('Repeat animation', 'on exitFrame\n  go loop\nend');
   const jump = script(
     'Switch section',
