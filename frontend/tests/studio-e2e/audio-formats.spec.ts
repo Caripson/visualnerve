@@ -5,6 +5,7 @@ import type { StudioEnvelope } from '../../src/studio/document';
 import { interactiveExample } from '../../src/studio/interactive-example';
 import { authored, exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
 import { button } from './player-preview-fixtures';
+import { observeAudio } from './audio-meter';
 import { offlinePackage } from './offline-playback';
 
 // Original A-major arpeggio. Generate in src/studio/template-fixtures with FFmpeg:
@@ -222,61 +223,25 @@ test('plays a four-note Score from MP3, Vorbis, Opus and FLAC in Studio and the 
   expect(authored(await exportStudio(page))).toEqual(before);
 
   const play = async (stage: Locator, transport: Locator) => {
-    const sound = stage.page().locator('audio[hidden]');
-    // Listen to the element the Stage really plays, including the offline
-    // Player where policy intentionally disallows fetching media blobs.
-    const meter = await stage.page().evaluateHandle(() => {
-      const context = new AudioContext();
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 4096;
-      analyser.smoothingTimeConstant = 0;
-      analyser.connect(context.destination);
-      const samples = new Float32Array(analyser.frequencyBinCount);
-      const observed = new WeakSet<HTMLAudioElement>();
-      const onPlay = (event: Event) => {
-        const element = event.target;
-        if (!(element instanceof HTMLAudioElement) || observed.has(element)) return;
-        observed.add(element);
-        context.createMediaElementSource(element).connect(analyser);
-        void context.resume();
-      };
-      document.addEventListener('playing', onPlay, true);
-      return {
-        hz() {
-          analyser.getFloatFrequencyData(samples);
-          let peak = 0;
-          for (let i = 1; i < samples.length; i++) if (samples[i] > samples[peak]) peak = i;
-          return (peak * context.sampleRate) / analyser.fftSize;
-        },
-        close() {
-          document.removeEventListener('playing', onPlay, true);
-          return context.close();
-        },
-      };
-    });
-    await button(transport, 'Play').click();
-    for (const [i, n] of originals.entries()) {
-      await expect(
-        transport.getByText('audio ' + n.file + ' · end of clip', { exact: false }).first(),
-      ).toBeVisible();
-      await expect(
-        stage.getByText('0' + (i + 1) + ' / ' + n.pitch + ' · ' + n.codec, { exact: true }).first(),
-      ).toBeVisible();
-      await expect(sound).toHaveJSProperty('paused', false);
-      await expect(sound).toHaveJSProperty('muted', false);
-      await expect
-        .poll(() => sound.evaluate((a: HTMLAudioElement) => a.currentTime))
-        .toBeGreaterThan(0.2);
-      await expect
-        .poll(async () => Math.abs((await meter.evaluate((m) => m.hz())) - n.hz), {
-          intervals: [50],
-          timeout: 1200,
-        })
-        .toBeLessThan(12);
+    const meter = await observeAudio(stage.page(), 'audio[hidden]');
+    try {
+      await button(transport, 'Play').click();
+      for (const [i, n] of originals.entries()) {
+        await expect(
+          transport.getByText('audio ' + n.file + ' · end of clip', { exact: false }).first(),
+        ).toBeVisible();
+        await expect(
+          stage
+            .getByText('0' + (i + 1) + ' / ' + n.pitch + ' · ' + n.codec, { exact: true })
+            .first(),
+        ).toBeVisible();
+        await meter.expectTone(n.file, n.hz);
+      }
+    } finally {
+      await meter.close();
     }
-    await meter.evaluate((m) => m.close());
     await expect(stage.getByText('A4 C♯5 E5 A5', { exact: true }).first()).toBeVisible();
-    await expect(sound).toHaveCount(0);
+    await expect(meter.sound).toHaveCount(0);
     await button(transport, 'Pause').click();
     await button(transport, 'Verify replay').click();
     await expect(transport.getByText(/^Replay verified at /)).toBeVisible();

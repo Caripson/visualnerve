@@ -18,7 +18,15 @@ it.each([
   (file, mime, codec, paddingMs) => {
     const fileData = original(file);
     const buffer = Uint8Array.from(fileData);
-    expect(inspectStudioAudio(buffer.buffer)).toEqual({ mime, codec, durationMs: 2000, paddingMs });
+    expect(inspectStudioAudio(buffer.buffer)).toEqual({
+      mime,
+      codec,
+      durationMs: 2000,
+      paddingMs,
+      ...(codec !== 'MP3' && {
+        pcm: { channels: codec === 'Ogg Vorbis' ? 2 : 1, rate: 48_000, samples: 96_000 },
+      }),
+    });
     expect(Buffer.from(buffer)).toEqual(fileData);
     for (const length of [4, 9, 16, 24, 40, 65, fileData.length - 1]) {
       expect(() => inspect(fileData.subarray(0, length))).toThrow(StorageError);

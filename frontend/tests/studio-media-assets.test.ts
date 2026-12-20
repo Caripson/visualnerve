@@ -732,6 +732,116 @@ it.each([
   },
 );
 
+function stubPcmDecoder(decodeAudioData: (bytes: ArrayBuffer) => Promise<unknown>) {
+  vi.stubGlobal(
+    'OfflineAudioContext',
+    class {
+      decodeAudioData = decodeAudioData;
+    },
+  );
+}
+
+it.each([
+  ['chime-vorbis.ogg', 2.029125, 2],
+  ['chime-opus.ogg', 2.04, 1],
+  ['chime.flac', 2.005333, 1],
+] as const)(
+  'checks a late %s end time against PCM and preserves the exact original on reopen',
+  async (name, time, numberOfChannels) => {
+    const bytes = await recording(name);
+    decodedSeconds = time;
+    const decode = vi.fn(async (copy: ArrayBuffer) => {
+      const transferred = structuredClone(copy, { transfer: [copy] });
+      expect(sha(new Uint8Array(transferred))).toBe(sha(bytes));
+      return { length: 96_000, sampleRate: 48_000, numberOfChannels };
+    });
+    stubPcmDecoder(decode);
+    const asset = { ...(await prepareStudioMedia(file(bytes))), id: crypto.randomUUID() };
+    expect(asset).toMatchObject({
+      durationMs: 2000,
+      sha256: sha(bytes),
+      data: Buffer.from(bytes).toString('base64'),
+    });
+    expect(asset).not.toHaveProperty('pcm');
+    await verifyStudioMediaAssets([asset]);
+    expect(decode).toHaveBeenCalledTimes(2);
+    await expect(verifyStudioMediaAssets([{ ...asset, durationMs: 2005 }])).rejects.toThrow(
+      'does not match its saved original',
+    );
+  },
+);
+
+it('requires a matching PCM duration and channel count for a late clock', async () => {
+  decodedSeconds = 2.04;
+  const clip = file(await recording('chime-opus.ogg'));
+  const check = () =>
+    expect(prepareStudioMedia(clip)).rejects.toThrow(/Ogg Opus duration does not match.*PCM WAV/);
+  vi.stubGlobal('OfflineAudioContext', undefined);
+  await check();
+  stubPcmDecoder(async () => {
+    throw new Error('decoder failed');
+  });
+  await check();
+  stubPcmDecoder(async () => ({ length: 96_000, sampleRate: 48_000, numberOfChannels: 2 }));
+  await check();
+  stubPcmDecoder(async () => ({ length: 96_001, sampleRate: 48_000, numberOfChannels: 1 }));
+  await check();
+  expect(revokeObjectUrl).toHaveBeenCalledTimes(4);
+});
+
+it('verifies unrounded FLAC samples at the source rate and limits the second decode', async () => {
+  const header = await recording('chime.flac');
+  const view = new DataView(header);
+  // Adjust only STREAMINFO for the mocked media and PCM decoders.
+  const rate = (hz: number) => {
+    view.setUint32(18, (hz << 12) | (view.getUint32(18) & 0xfff));
+    decodedSeconds = 96_000 / hz + 0.005;
+  };
+  const decode = vi.fn(async () => ({ length: 96_000, sampleRate: 44_100, numberOfChannels: 1 }));
+  const context = vi.fn(
+    class {
+      decodeAudioData = decode;
+    },
+  );
+  vi.stubGlobal('OfflineAudioContext', context);
+  rate(44_100);
+  expect((await prepareStudioMedia(file(header))).durationMs).toBe(2177);
+  expect(context).toHaveBeenCalledWith(1, 1, 44_100);
+  rate(900);
+  await expect(prepareStudioMedia(file(header))).rejects.toThrow('duration does not match');
+  expect(decode).toHaveBeenCalledOnce();
+});
+
+it('avoids a second decode for ordinary padding, early ends, large errors and MP3', async () => {
+  const decode = vi.fn(async () => ({ length: 96_000, sampleRate: 48_000, numberOfChannels: 1 }));
+  stubPcmDecoder(decode);
+  const clip = file(await recording('chime-opus.ogg'));
+  decodedSeconds = 2.0065;
+  await prepareStudioMedia(clip);
+  for (const time of [1.96, 2.101]) {
+    decodedSeconds = time;
+    await expect(prepareStudioMedia(clip)).rejects.toThrow('duration does not match');
+  }
+  decodedSeconds = 2.09;
+  await expect(prepareStudioMedia(file(await recording('chime.mp3')))).rejects.toThrow(
+    'duration does not match',
+  );
+  expect(decode).not.toHaveBeenCalled();
+});
+
+it('revokes the media URL when aborted during PCM confirmation', async () => {
+  decodedSeconds = 2.04;
+  const controller = new AbortController();
+  stubPcmDecoder(async () => {
+    controller.abort(new Error('Cancelled import'));
+    return new Promise(() => {});
+  });
+  await expect(
+    prepareStudioMedia(file(await recording('chime-opus.ogg')), controller.signal),
+  ).rejects.toThrow('Cancelled import');
+  expect(revokeObjectUrl).toHaveBeenCalledOnce();
+});
+
 it('names the specific audio codec on browser rejection and releases the failed element', async () => {
   const unsupported = await recording('chime-opus.ogg');
   const support = vi.mocked(HTMLMediaElement.prototype.canPlayType);

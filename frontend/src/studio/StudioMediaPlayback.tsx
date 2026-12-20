@@ -165,12 +165,12 @@ function attachMedia(
             : clip.endTimeSeconds !== undefined
               ? 0.04
               : 0.125;
-        // After a track switch the two decoders can take several frames to
-        // settle. Correcting a small drift every tick can restart buffering
-        // continuously. Pauses, cuts, jumps and large drifts still seek now.
+        // A track switch or compressed audio seek can take several frames
+        // to settle. Re-seeking on each tick can keep WebKit silent for the
+        // whole clip. Pauses, cuts, jumps and large drifts still seek now.
         const drift = Math.abs(element.currentTime - time);
         const settling =
-          paired &&
+          (paired || streamEnd !== undefined) &&
           shouldPlay &&
           drift <= 0.25 &&
           (element.seeking || pending || Math.abs(time - lastSeekTime) < 0.4 * clip.playbackRate);

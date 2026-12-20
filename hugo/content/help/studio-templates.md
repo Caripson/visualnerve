@@ -473,7 +473,7 @@ In Score, open the **Scene settings** sliders icon beside **Add scene** to chang
 
 **Import audio.** In **Cast → Add media**, choose a WAV, MP3, Ogg Vorbis, Ogg Opus or FLAC recording. Studio checks the file contents, including single-stream Ogg files with the extensions `.ogg`, `.oga` or `.opus`. Use up to 8 MiB per original and the combined audio and video within 16 MiB. You can replace a sound with another supported audio format and keep its placements. You can add cues to any recording. Only WAV imports embedded markers.
 
-Try [Color keys](#color-keys) to hear the four compressed formats. The browser must support the recording on each device that opens the project or Player package. If a browser cannot play it, export the recording as PCM WAV and replace the sound in Cast.
+Try [Color keys](#color-keys) to hear the four compressed formats. The browser must support the recording on each device that opens the project or Player package. If the browser cannot play a file or Studio reports a duration mismatch, export the recording as PCM WAV and replace the sound in Cast. Studio uses the original stream length for compressed audio so the Score keeps the same timing when you reopen the project.
 
 A new image, audio clip or video appears in Cast after its encrypted save. During replacement, Cast and Stage continue to show the last saved original. If the save fails, choose **Retry Cast asset save** to try the same file again, or use the **Cancel Cast asset save** icon. If another tab has replaced the same original, select the replacement file again.
 
@@ -864,6 +864,8 @@ Play an A major arpeggio with four Cast sounds. A single movie script draws the 
 2. Choose **Preview Stage → Play**. Watch the colored dots as A4, C♯5, E5 and A5 play in order. The note and file format appear above the keyboard.
 3. Click a colored dot or press **Tab** until Stage has focus, then press **1–4**. Your note takes over the sound channel. The Score stays on the first frame while the sounds play.
 4. Stop the run. In `on startMovie`, swap the last two `queue sound` lines. Save, review and allow the change. Play again to hear the new order.
+
+To play it outside Studio, choose **Window → Export Player package**, review the package and download it. In Player, open **Behavior sources → Play keys · v4**, review the code and choose **Allow Play keys**. Choose **Play**. Wait for **Ready to play**, then try a colored dot or a number key.
 
 Open any of the four audio members in Cast. Its cue at zero milliseconds names the note and format. The `on cuePassed` handler uses that name to light the key. If you rename a cue, update the matching comparison in the script.
 

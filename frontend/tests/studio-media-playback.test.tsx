@@ -408,6 +408,51 @@ it('parks a finished WAV before EOF so the same decoder can start a new excerpt'
   unmount();
 });
 
+it('lets a compressed clip settle without losing exact jumps, pauses or the stop time', async () => {
+  vi.useFakeTimers();
+  try {
+    mediaBrowser();
+    const sound: StudioMediaPlayback = {
+      ...clip,
+      asset: { ...audio, kind: 'audio', mime: 'audio/ogg' },
+      playbackRate: 1,
+      timeSeconds: 0,
+      endTimeSeconds: 1.75,
+    };
+    const view = (timeSeconds: number, seekKey = 'first', playing = true) => (
+      <StudioMediaScope>
+        <StudioScoreAudio clips={[{ ...sound, timeSeconds, seekKey, playing }]} />
+      </StudioMediaScope>
+    );
+    const { container, rerender, unmount } = render(view(0));
+    const element = container.querySelector('audio')!;
+    await vi.advanceTimersByTimeAsync(0);
+    // The decoder is still at the original seek point while ticks arrive.
+    const seek = vi.spyOn(element, 'currentTime', 'set');
+    for (const time of [0.06, 0.12, 0.18, 0.24]) rerender(view(time));
+    expect(seek).not.toHaveBeenCalled();
+    rerender(view(0.35));
+    expect(seek).toHaveBeenLastCalledWith(0.35);
+    rerender(view(0.38, 'jump'));
+    expect(seek).toHaveBeenLastCalledWith(0.38);
+    rerender(view(0.39, 'jump', false));
+    expect(element.paused).toBe(true);
+    expect(seek).toHaveBeenLastCalledWith(0.39);
+    rerender(view(0.4, 'restart'));
+    await vi.advanceTimersByTimeAsync(90);
+    rerender(view(0.49, 'restart'));
+    expect(seek).toHaveBeenLastCalledWith(0.4);
+    await vi.advanceTimersByTimeAsync(1259);
+    expect(element.paused).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(element.paused).toBe(true);
+    expect(element.currentTime).toBe(1.75);
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('stops MP3 playback before native decoder padding and restarts the same Cast original', async () => {
   vi.useFakeTimers();
   try {

@@ -6,6 +6,8 @@ export type StudioAudioInfo = {
   durationMs: number;
   /** Bounds on decoder rounding and extra frames. Never part of the saved clock. */
   paddingMs: number;
+  /** Native sample clock for independently checking Ogg and FLAC. */
+  pcm?: { channels: number; samples: number; rate: number };
 };
 
 function invalid(format: string): never {
@@ -180,6 +182,7 @@ function flac(bytes: Uint8Array, view: DataView, at: number): StudioAudioInfo {
   return {
     mime: 'audio/flac',
     codec: 'FLAC',
+    pcm: { channels: 1 + ((bytes[first + 16] >> 1) & 7), samples, rate },
     durationMs: duration(samples, rate, 'FLAC'),
     paddingMs: 0,
   };
@@ -205,6 +208,7 @@ function opusSamples(toc: number, second: number, length: number) {
 
 function ogg(bytes: Uint8Array, view: DataView): StudioAudioInfo {
   let opus = false;
+  let channels = 0;
   let rate = 0;
   let skip = 0;
   let overlap = 0;
@@ -247,6 +251,7 @@ function ogg(bytes: Uint8Array, view: DataView): StudioAudioInfo {
       if (!packets) {
         if (packetBytes >= 19 && matches(bytes, packetStart, 'OpusHead')) {
           opus = true;
+          channels = bytes[packetStart + 9];
           if (bytes[packetStart + 8] > 15 || !bytes[packetStart + 9]) invalid('Ogg Opus');
           rate = 48000;
           skip = view.getUint16(packetStart + 10, true);
@@ -257,6 +262,7 @@ function ogg(bytes: Uint8Array, view: DataView): StudioAudioInfo {
             !(bytes[packetStart + 29] & 1)
           )
             invalid('Ogg Vorbis');
+          channels = bytes[packetStart + 11];
           rate = view.getUint32(packetStart + 12, true);
           const small = bytes[packetStart + 28] & 15;
           const large = bytes[packetStart + 28] >> 4;
@@ -295,10 +301,12 @@ function ogg(bytes: Uint8Array, view: DataView): StudioAudioInfo {
         throw new StorageError(422, 'Choose a single Ogg stream without trailing data.');
       if (packetBytes || packets < (opus ? 3 : 4)) invalid('Ogg');
       const codec = opus ? 'Ogg Opus' : 'Ogg Vorbis';
+      const samples = last - (firstSample ?? 0) - skip;
       return {
         mime: 'audio/ogg',
         codec,
-        durationMs: duration(last - (firstSample ?? 0) - skip, rate, codec),
+        pcm: { channels, samples, rate },
+        durationMs: duration(samples, rate, codec),
         paddingMs: Math.ceil(((skip + overlap) * 1000) / rate),
       };
     }

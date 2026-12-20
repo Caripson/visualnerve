@@ -125,7 +125,47 @@ async function mediaFormat(buffer: ArrayBuffer): Promise<MediaFormat> {
   );
 }
 
-function readMetadata(element: HTMLMediaElement, format: MediaFormat): StudioMediaMetadata {
+// Some decoders report a provisional end past the final sample, even
+// at loadeddata. Check a bounded clip independently before accepting it.
+// Limit the expected decode to 100 channel-seconds and 4.8 million samples.
+async function confirmAudioClock(format: StudioAudioInfo, reportedMs: number, buffer: ArrayBuffer) {
+  const { pcm } = format;
+  const excess = reportedMs - format.durationMs;
+  if (Math.abs(excess) <= 1 + format.paddingMs) return;
+  if (
+    excess > 0 &&
+    excess <= 100 &&
+    pcm &&
+    reportedMs * pcm.channels <= 100_000 &&
+    pcm.samples * pcm.channels <= 4_800_000 &&
+    typeof OfflineAudioContext !== 'undefined'
+  ) {
+    try {
+      // Decode at the stream rate so that no resampling or millisecond rounding is needed.
+      const ctx = new OfflineAudioContext(1, 1, pcm.rate);
+      // decodeAudioData takes ownership of its input. Preserve the original.
+      const audio = await ctx.decodeAudioData(buffer.slice(0));
+      if (
+        audio.numberOfChannels === pcm.channels &&
+        audio.sampleRate === pcm.rate &&
+        audio.length === pcm.samples
+      )
+        return;
+    } catch {
+      // The independent decoder could not confirm the sample count.
+    }
+  }
+  throw new StorageError(
+    422,
+    `The decoded ${format.codec} duration does not match the audio stream. Export the recording again as PCM WAV.`,
+  );
+}
+
+async function readMetadata(
+  element: HTMLMediaElement,
+  format: MediaFormat,
+  buffer: ArrayBuffer,
+): Promise<StudioMediaMetadata> {
   const durationMs = Math.round(element.duration * 1000);
   if (!Number.isSafeInteger(durationMs) || durationMs <= 0)
     throw new StorageError(422, 'The media file needs a finite, positive duration.');
@@ -133,12 +173,7 @@ function readMetadata(element: HTMLMediaElement, format: MediaFormat): StudioMed
     // Browsers include different amounts of encoder priming and final packet
     // padding in duration. Use the same stream clock on import and reopen.
     if ('codec' in format) {
-      const tolerance = 1 + format.paddingMs;
-      if (Math.abs(format.durationMs - durationMs) > tolerance)
-        throw new StorageError(
-          422,
-          `The decoded ${format.codec} duration does not match the audio stream. Export the recording again as WAV or FLAC.`,
-        );
+      await confirmAudioClock(format, durationMs, buffer);
       return { kind: 'audio', mime: format.mime, durationMs: format.durationMs };
     }
     return { ...format, durationMs };
@@ -184,22 +219,23 @@ async function decodeMedia(
   try {
     return await new Promise<StudioMediaMetadata>((resolve, reject) => {
       const options = { signal: events.signal };
-      const read = () => {
-        try {
-          return readMetadata(element, format);
-        } catch (error) {
-          reject(error);
-        }
-      };
       signal?.addEventListener('abort', () => reject(signal.reason), options);
-      element.addEventListener('loadedmetadata', read, options);
+      // Do not infer the final compressed audio clock from loadedmetadata.
+      // Keep the early dimension and duration guards for other media.
+      if (!('codec' in format))
+        element.addEventListener(
+          'loadedmetadata',
+          () => {
+            void readMetadata(element, format, buffer).catch(reject);
+          },
+          options,
+        );
       element.addEventListener(
         'loadeddata',
         () => {
-          const metadata = read();
-          if (metadata) resolve(metadata);
+          void readMetadata(element, format, buffer).then(resolve, reject);
         },
-        options,
+        { ...options, once: true },
       );
       element.addEventListener('error', () => reject(failed()), options);
       timer = setTimeout(

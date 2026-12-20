@@ -618,7 +618,7 @@ With `capabilities.studioTempoFps`, [save a custom Score tempo](STUDIO_DEV_MCP.m
 
 With `capabilities.studioScoreTransport`, [inspect script tempo](STUDIO_DEV_MCP.md#inspect-script-tempo) through `state.score.scriptTempoFps` and `tempo` trace rows. A captured trial can vary the live and saved frame rates without touching playback.
 
-Check `capabilities.studioAudioFormats` before [importing or replacing a Cast recording](STUDIO_DEV_MCP.md#import-and-place-cast-audio-and-video). Use `audio/wav` for WAV, `audio/mpeg` for MP3, `audio/ogg` for one Vorbis or Opus stream and `audio/flac` for native FLAC. If the list is absent, use WAV only. The browser must be able to decode the original. Validate the batch first to catch MIME mismatches or unreadable files without changing the project.
+Check `capabilities.studioAudioFormats` before [importing or replacing a Cast recording](STUDIO_DEV_MCP.md#import-and-place-cast-audio-and-video). Use `audio/wav` for WAV, `audio/mpeg` for MP3, `audio/ogg` for one Vorbis or Opus stream and `audio/flac` for native FLAC. If the list is absent, use WAV only. The browser must be able to decode the original. Validate the batch first to catch MIME mismatches or unreadable files without changing the project. For compressed audio, use the verified stream duration in `project.mediaAssets[].durationMs` to time the clip.
 
 With `capabilities.studioMediaTransport`, [inspect independent playback](STUDIO_DEV_MCP.md#inspect-scripted-media) in `state.behaviors.media`. A saved video sprite and the eight script sound channels can keep playing while Score waits. Read the queue in playback order and compare a captured handler trial with the original trace.
 
