@@ -29,7 +29,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import './dock.css';
 
 export const StudioDockPanelVisibility = createContext(true);
@@ -1825,7 +1825,13 @@ export function StudioDock({
     if (!regular) return;
     const panel = resizeOrMove(active, deltaX, deltaY);
     if (done) update(active.id, panel);
-    else setDraft(samePanel(active.source, panel) ? undefined : { id: active.id, panel });
+    else {
+      const preview = samePanel(active.source, panel) ? undefined : { id: active.id, panel };
+      // React Flow measures the remaining canvas from several resize callbacks.
+      // Finish this pointer update before WebKit starts delivering those callbacks.
+      if (active.kind === 'dock-size') flushSync(() => setDraft(preview));
+      else setDraft(preview);
+    }
   };
 
   const adjustSurfaceWithKey = (event: KeyboardEvent, id: SurfaceId, resize = false) => {

@@ -758,6 +758,46 @@ test('keeps a dismissed Score panel docked after returning from compact Studio',
   await expect(window).toBeFocused();
 });
 
+test('keeps Stage fitted during rapid Score resizes without interrupting resize observation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1540, height: 1200 });
+  await openStudio(page);
+  await windowAction(page, 'Close Charts');
+  await windowAction(page, 'Close Inspector');
+  const stage = studio(page).locator('.studio-dock-stage');
+  const score = panel(page, 'Score');
+  const handle = score.getByRole('separator', { name: 'Resize Score panel', exact: true });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const initial = (await score.boundingBox())!.height;
+  for (let i = 0; i < 6; i++) {
+    const grip = (await handle.boundingBox())!;
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    const grow = i % 2 === 0;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(x, y + (grow ? -305 : 305), { steps: 10 });
+    } finally {
+      await page.mouse.up();
+    }
+    const canvas = (await stage.boundingBox())!;
+    const timeline = (await score.boundingBox())!;
+    if (grow) expect(timeline.height).toBeGreaterThan(initial + 200);
+    else expect(timeline.height).toBeCloseTo(initial, 0);
+    expect(canvas.y + canvas.height).toBeCloseTo(timeline.y, 0);
+  }
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  expect(errors).toEqual([]);
+});
+
 test('cancels a panel resize when the workspace changes bounds and keeps the saved layout', async ({
   page,
 }) => {

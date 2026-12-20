@@ -430,6 +430,7 @@ const compiledAlphaCases = new RegExp(
     'keeps a focused (Inspector|Cast) draft visible when the Studio workspace gets shorter',
     'docks Stage and Charts by their titles and resizes and restores the split',
     'keeps Chart selection tools and pickers usable in a narrow split',
+    'keeps Stage fitted during rapid Score resizes without interrupting resize observation',
     'cancels a panel resize when the workspace changes bounds and keeps the saved layout',
     'cancels the Stage and Charts split resize when the workspace changes bounds',
     'keeps a dismissed Score panel docked after returning from compact Studio',
