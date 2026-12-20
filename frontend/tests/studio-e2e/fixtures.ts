@@ -189,3 +189,30 @@ export async function exportStudio(page: Page): Promise<StudioEnvelope> {
 export function authored(file: StudioEnvelope): StudioProjectV1 {
   return file.graph.diagram.settings.studio as StudioProjectV1;
 }
+
+export function stageCamera(stage: Locator) {
+  return stage.evaluate((element) => {
+    const surface = element.querySelector('.react-flow__viewport')!;
+    const { width, height } = element.getBoundingClientRect();
+    const corner = element.querySelector('.canvas-ruler-corner')?.getBoundingClientRect();
+    const { e: x, f: y, a: zoom } = new DOMMatrixReadOnly(getComputedStyle(surface).transform);
+    const center = [
+      Math.round(((width + (corner?.width ?? 0)) / 2 - x) / zoom),
+      Math.round(((height + (corner?.height ?? 0)) / 2 - y) / zoom),
+    ];
+    return { width, height, x, y, zoom, center };
+  });
+}
+
+export async function panStage(stage: Locator) {
+  const corner = (await stage
+    .getByRole('button', { name: 'Stage ruler origin', exact: true })
+    .boundingBox())!;
+  const x = corner.x + corner.width + 8;
+  const y = corner.y + corner.height + 8;
+  const { mouse } = stage.page();
+  await mouse.move(x, y);
+  await mouse.down();
+  await mouse.move(x + 61, y + 22, { steps: 4 });
+  await mouse.up();
+}

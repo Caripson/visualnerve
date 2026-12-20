@@ -497,6 +497,9 @@ test('fits a selected unlinked collider in Build and keeps the authored audience
   await expect(outline).toHaveCount(0);
   await expect.poll(async () => (await frame.boundingBox())!.width).toBeGreaterThan(wideFrame);
   await outlineToggle.check();
+  // Keep the camera manual when playback hides the rulers. Automatic fitting
+  // would include the collider before the explicit Fit Stage check below.
+  await action(viewport, 'Zoom In').click();
   await expect(outline).not.toBeInViewport();
 
   const play = score(page);

@@ -36,9 +36,11 @@ async function open(page: Page) {
 }
 
 async function sample(img: Locator) {
-  return img.evaluate(async (el) => {
+  return img.evaluate((el) => {
     const image = el as HTMLImageElement;
-    await image.decode();
+    // Playback can replace src during decode(). Sample a loaded frame in one
+    // browser task and let expect.poll retry while the next frame is loading.
+    if (!image.complete || !image.naturalWidth || !image.naturalHeight) return null;
     const canvas = document.createElement('canvas');
     canvas.width = image.naturalWidth;
     canvas.height = image.naturalHeight;

@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openWorkspace } from './fixtures';
+import { openWorkspace, panStage, stageCamera } from './fixtures';
 
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const title = 'Studio · Shared Cast and two sprites';
@@ -156,19 +156,9 @@ test('keeps Chart selection tools and pickers usable in a narrow split', async (
   await expect(chooseColor).toBeFocused();
 });
 
-function stageFraming(canvas: Locator) {
-  return canvas.evaluate((element) => {
-    const surface = element.querySelector('.react-flow__viewport')!;
-    const { width, height } = element.getBoundingClientRect();
-    const matrix = new DOMMatrixReadOnly(getComputedStyle(surface).transform);
-    return {
-      center: [
-        Math.round((width / 2 - matrix.e) / matrix.a),
-        Math.round((height / 2 - matrix.f) / matrix.a),
-      ],
-      zoom: matrix.a,
-    };
-  });
+async function stageFraming(canvas: Locator) {
+  const { center, zoom } = await stageCamera(canvas);
+  return { center, zoom };
 }
 
 test('docks Stage and Charts by their titles and resizes and restores the split', async ({
@@ -473,11 +463,7 @@ test('floats, moves, resizes and docks Stage and Charts without replacing their 
   await expect
     .poll(async () => (await stageFraming(stageCanvas)).zoom)
     .toBeGreaterThan(fitted.zoom);
-  const canvasArea = (await stageCanvas.boundingBox())!;
-  await page.mouse.move(canvasArea.x + 30, canvasArea.y + 24);
-  await page.mouse.down();
-  await page.mouse.move(canvasArea.x + 91, canvasArea.y + 46, { steps: 4 });
-  await page.mouse.up();
+  await panStage(stageCanvas);
   await expect
     .poll(async () => (await stageFraming(stageCanvas)).center)
     .not.toEqual(fitted.center);

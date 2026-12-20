@@ -200,6 +200,8 @@ test('rotated PNG Matte passes clicks through white and transparent pixels in St
   ).toBeVisible();
   const picker = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
   const stage = page.locator('.studio-dock-stage');
+  // Loading the ruler preference refits the frame to the remaining Stage area.
+  await expect(button(stage, 'Stage vertical ruler')).toBeVisible();
   const width = () =>
     stage.locator('[data-stage-frame]').evaluate((el) => el.getBoundingClientRect().width);
   const before = await width();

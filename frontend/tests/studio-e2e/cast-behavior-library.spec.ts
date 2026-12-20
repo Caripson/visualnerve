@@ -650,9 +650,11 @@ test('Stage Script opens Inspector and creates a disabled binding only for that 
   const script = menu.getByRole('menuitem', { name: 'Script', exact: true });
   await sprite.click({ button: 'right' });
   await expect(script).toBeFocused();
+  const origin = page.getByRole('button', { name: 'Stage ruler origin', exact: true });
+  const corner = (await origin.boundingBox())!;
   await page
     .locator('.studio-stage-viewport .react-flow__pane')
-    .click({ position: { x: 8, y: 8 } });
+    .click({ position: { x: corner.width + 8, y: corner.height + 8 } });
   await expect(menu).toBeHidden();
   await sprite.click({ button: 'right' });
   await expect(script).toBeFocused();

@@ -536,11 +536,15 @@ test('changes one animated sprite’s Cast member and preserves its authored pla
   await firstArtwork
     .getByRole('button', { name: 'Select sprite First animation', exact: true })
     .click();
-  const inspector = page.getByRole('complementary', { name: 'Sprite Inspector', exact: true });
-  if (!(await inspector.isVisible())) {
+  const inspectorPanel = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  if (!(await inspectorPanel.isVisible())) {
     await page.getByRole('button', { name: 'Window', exact: true }).click();
     await page.getByRole('button', { name: 'Open Inspector', exact: true }).click();
   }
+  const inspector = inspectorPanel.getByRole('complementary', {
+    name: 'Sprite Inspector',
+    exact: true,
+  });
   const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
   const replacementTile = cast.getByRole('button', { name: replacement.name, exact: true });
   const source = inspector.getByRole('combobox', { name: 'Cast member', exact: true });
