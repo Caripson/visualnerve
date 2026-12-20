@@ -1,0 +1,49 @@
+name: Developer site
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - pages/**
+      - frontend/src/simulation/**
+      - frontend/package-lock.json
+      - hugo/static/site/images/*-dark.webp
+      - hugo/static/site/mark.svg
+      - .github/workflows/pages.yml
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: github-pages
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+        with:
+          node-version: "22"
+      - name: Bundle the simulator demo
+        working-directory: frontend
+        run: |
+          npm ci
+          ./node_modules/.bin/vite build ../pages --base ./ --outDir ../tmp/developer-site
+      - name: Assemble static developer site
+        run: |
+          cp hugo/static/site/mark.svg tmp/developer-site/
+          cp hugo/static/site/images/{desktop,infrastructure-datacenter,visual-nerve-code}-dark.webp tmp/developer-site/
+          cp pages/{robots.txt,sitemap.xml} LICENSE NOTICE tmp/developer-site/
+          cp pages/fonts/Geist-OFL.txt tmp/developer-site/assets/
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: tmp/developer-site
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy
