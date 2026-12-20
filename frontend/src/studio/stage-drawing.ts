@@ -1,9 +1,11 @@
+import { paletteColor, type StudioPaletteMap } from './score-palettes';
 import type { StudioDrawing } from './behavior-runtime';
 
 // Both the live SVG and the SVG used for raster export use Stage coordinates.
 // The command origin is the upper left of an ellipse's bounding box.
-export function studioDrawingShape(drawing: StudioDrawing) {
-  const { x, y, width, color } = drawing;
+export function studioDrawingShape(drawing: StudioDrawing, palette?: StudioPaletteMap) {
+  const { x, y, width } = drawing;
+  const color = paletteColor(drawing.color, palette);
   switch (drawing.kind) {
     case 'drawLine':
       return {

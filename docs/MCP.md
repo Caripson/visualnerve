@@ -608,6 +608,8 @@ Check `capabilities.studioFunctions` before using typed functions, lists or maps
 
 With `capabilities.studioScoreEffects`, use `visual_nerve_request` to [switch Score effects](STUDIO_DEV_MCP.md#switch-score-effects). The `scoreEffects.set` action replaces the disabled list for the entire project. Validate the batch and read back `project.disabledScoreEffects`. An empty `disabled` list restores all channels without recreating the entries.
 
+With `capabilities.studioPalettes`, [change colors on Score](STUDIO_DEV_MCP.md#change-colors-on-score) using `cast.upsert`, `palette.set` and `palette.upsert`. The base palette matches original RGB colors by index. Read `project.palettePoints` for scene changes, fades and cycles. Disable `palette` in `scoreEffects.set` to compare the original colors.
+
 With `capabilities.studioPictureTransitions`, [combine two pictures on Score](STUDIO_DEV_MCP.md#combine-two-pictures-on-score). Send `transition.upsert` with a `point` of kind `dissolve`, `wipe` or `push`. Read the full point back in `project.transitionPoints`. Check the optional source scene and its dependencies before preparing a Player package.
 
 With `capabilities.studioScoreTransport`, [inspect script tempo](STUDIO_DEV_MCP.md#inspect-script-tempo) through `state.score.scriptTempoFps` and `tempo` trace rows. A captured trial can vary the live and saved frame rates without touching playback.

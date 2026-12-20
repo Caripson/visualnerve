@@ -44,7 +44,7 @@ test('switches Score effects independently from hiding lanes and preserves the c
   ];
   graph.diagram.settings.studio = studio;
   await open(page, { format: 'visual-nerve-studio', formatVersion: 1, graph });
-  const switches = ['Cues', 'Frame code', 'Tempo', 'Transitions', 'Audio'];
+  const switches = ['Cues', 'Frame code', 'Tempo', 'Palette', 'Transitions', 'Audio'];
   const assertOn = async (...names: string[]) => {
     for (const name of switches)
       await expect(lane(page, name)).toHaveAttribute('aria-pressed', String(names.includes(name)));
@@ -68,11 +68,11 @@ test('switches Score effects independently from hiding lanes and preserves the c
   await button(page, 'Redo').click();
   await assertOn('Tempo');
   await lane(page, 'Transitions').press('Alt+Enter');
-  await assertOn('Tempo', 'Cues', 'Frame code', 'Audio');
+  await assertOn('Tempo', 'Cues', 'Frame code', 'Palette', 'Audio');
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
   await page.reload();
   await unlockStudioWorkspace(page, password);
-  await assertOn('Tempo', 'Cues', 'Frame code', 'Audio');
+  await assertOn('Tempo', 'Cues', 'Frame code', 'Palette', 'Audio');
   expect(authored(await exportStudio(page))).toEqual({
     ...before,
     disabledScoreEffects: ['transition'],
@@ -157,7 +157,7 @@ test('plays three scenes with a shared Cast original and compares muted effects 
       await expect(lane(page, 'Audio')).toHaveAttribute('aria-pressed', 'false');
       expect(authored(await exportStudio(page))).toEqual({
         ...original,
-        disabledScoreEffects: ['frameCode', 'tempo', 'transition', 'audio'],
+        disabledScoreEffects: ['frameCode', 'tempo', 'palette', 'transition', 'audio'],
       });
     }
     if ((await button(dock, 'Preview Stage').getAttribute('aria-pressed')) === 'false')

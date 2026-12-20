@@ -4,6 +4,7 @@ import {
   Check,
   Circle,
   CodeXml,
+  Copy,
   Crosshair,
   FilePlus2,
   Film,
@@ -17,6 +18,7 @@ import {
   LocateFixed,
   MousePointerClick,
   Music2,
+  Palette,
   Pencil,
   PenTool,
   Plus,
@@ -84,6 +86,7 @@ import './cast-panel.css';
 const StudioCastMediaPreview = lazy(() => import('./StudioCastMediaPreview'));
 const StudioCastGifPreview = lazy(() => import('./StudioCastGifPreview'));
 const StudioPanoramaEditor = lazy(() => import('./StudioPanoramaEditor'));
+const StudioPaletteEditor = lazy(() => import('./StudioPaletteEditor'));
 type MediaContent = Extract<CastContent, { kind: 'media' }>;
 type LayeredContent = Extract<CastContent, { kind: 'media' | 'animatedGif' }>;
 
@@ -142,6 +145,7 @@ export type { StudioCastBehaviorTarget } from './cast-behaviors';
 export type StudioCastUsageTarget =
   | { kind: 'sprite'; spriteId: string }
   | { kind: 'span'; spanId: string }
+  | { kind: 'palette'; pointId: string }
   | { kind: 'audio'; clipId: string };
 
 const rasterImages = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
@@ -153,6 +157,7 @@ type CastFilePicker = 'image' | 'media' | 'replace';
 type CastFileRequest = { documentSession: number; castId?: string; originalKey?: string };
 
 const appearances = {
+  palette: { icon: Palette, type: 'Color palette' },
   asset: { icon: Image, type: 'Image' },
   animatedGif: { icon: Film, type: 'Animated GIF' },
   panorama: { icon: Globe, type: 'Panorama' },
@@ -177,6 +182,7 @@ const behaviorActions: Record<StudioCastBehaviorTarget['kind'], string> = {
 };
 const castTypes = {
   all: 'All types',
+  palette: 'Color palettes',
   asset: 'Images',
   animatedGif: 'Animated GIFs',
   panorama: 'Panoramas',
@@ -281,6 +287,7 @@ interface StudioCastPanelProps {
   onSaveMedia?: (id: string, original: LayeredContent, edited: LayeredContent) => Promise<void>;
   onEditFilmLoop?: (id: string) => void;
   onVector?: (id?: string) => void;
+  onSavePalette?: (member: CastMember, expected?: CastMember) => Promise<void>;
   onDropFilmLoop?: (ids: readonly string[]) => void;
   onPaint?: (id?: string) => void;
   onOpenMemberScripts?: (id: string) => void;
@@ -367,6 +374,7 @@ export function StudioCastPanel({
   onAddTracks,
   onEditFilmLoop,
   onVector,
+  onSavePalette,
   onDropFilmLoop,
   onPaint,
   onOpenMemberScripts,
@@ -416,6 +424,26 @@ export function StudioCastPanel({
   const [sort, setSort] = useState<CastSort>('project');
   const [compactRows, setCompactRows] = useState(false);
   const [previewAsset, setPreviewAsset] = useState<string>();
+  const [palette, setPalette] = useState<{
+    documentSession: number;
+    diagramId?: string;
+    member?: CastMember;
+    duplicate?: boolean;
+  }>();
+  const activePalette =
+    onSavePalette &&
+    palette?.documentSession === documentSession &&
+    palette.diagramId === graph?.diagram.id
+      ? palette
+      : undefined;
+  useEffect(() => {
+    if (palette && !activePalette) setPalette(undefined);
+  }, [palette, activePalette]);
+  function openPalette(member?: CastMember, duplicate = false) {
+    if (!onSavePalette || busy) return;
+    setRename(undefined);
+    setPalette({ documentSession, diagramId: graph?.diagram.id, member, duplicate });
+  }
   const [panorama, setPanorama] = useState<{
     documentSession: number;
     diagramId: string;
@@ -469,6 +497,11 @@ export function StudioCastPanel({
   const selectedMedia =
     selected?.content.kind === 'media' ? media.get(selected.content.assetId) : undefined;
   const isAudio = selectedMedia?.kind === 'audio';
+  const isPalette = selected?.content.kind === 'palette';
+  const basePalette = isPalette && project?.paletteCastId === selected.id;
+  const palettePoints = isPalette
+    ? project?.palettePoints?.filter(({ castId }) => castId === selected.id)
+    : undefined;
   const uses = useMemo(() => studioCastSpriteUses(project), [project]);
   const selectedUses = selected ? uses.get(selected.id) : undefined;
   const chartNodes = graph?.nodes;
@@ -494,6 +527,8 @@ export function StudioCastPanel({
   }, [members]);
   const selectedLoops = selected && loopUses.get(selected.id);
   const hasSelectedUses = !!(
+    basePalette ||
+    palettePoints?.length ||
     selectedUses?.length ||
     selectedClips?.length ||
     selectedLoops?.length
@@ -530,6 +565,9 @@ export function StudioCastPanel({
   for (const { castId } of runtimeSprites ?? [])
     occupiedChannels.set(castId, (occupiedChannels.get(castId) ?? 0) + 1);
   const usageCounts = new Map([...uses].map(([id, sprites]) => [id, sprites.length]));
+  if (project?.paletteCastId) usageCounts.set(project.paletteCastId, 1);
+  for (const { castId } of project?.palettePoints ?? [])
+    usageCounts.set(castId, (usageCounts.get(castId) ?? 0) + 1);
   for (const clip of project?.audioClips ?? [])
     usageCounts.set(clip.castId, (usageCounts.get(clip.castId) ?? 0) + 1);
   for (const [id, loops] of loopUses)
@@ -786,6 +824,18 @@ export function StudioCastPanel({
               <PenTool size={16} aria-hidden="true" />
             </button>
           )}
+          {onSavePalette && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="New color palette"
+              title="New color palette"
+              disabled={busy}
+              onClick={() => openPalette()}
+            >
+              <Palette size={16} aria-hidden="true" />
+            </button>
+          )}
           {onNewMovieScript && (
             <button
               type="button"
@@ -943,7 +993,10 @@ export function StudioCastPanel({
             const audio = original?.kind === 'audio';
             const needsNode = content.kind === 'chartNode' && !chartPlacementNode(member.id);
             const draggable =
-              !busy && !needsNode && (audio ? !!canDragAudio : !spritePlacementPending);
+              content.kind !== 'palette' &&
+              !busy &&
+              !needsNode &&
+              (audio ? !!canDragAudio : !spritePlacementPending);
             const { icon: ThumbnailIcon, type } = audio
               ? { icon: Music2, type: 'Audio' }
               : original?.kind === 'video'
@@ -975,26 +1028,30 @@ export function StudioCastPanel({
                   disabled={busy}
                   draggable={draggable}
                   title={
-                    content.kind === 'vector' && onVector
-                      ? 'Double-click to edit vector shape'
-                      : content.kind === 'filmLoop' && onEditFilmLoop
-                        ? 'Double-click to edit Film Loop'
-                        : content.kind === 'panorama' && canEditPanorama
-                          ? 'Double-click to edit panorama'
-                          : asset && onPaint
-                            ? 'Double-click to edit in Paint'
-                            : undefined
+                    content.kind === 'palette' && onSavePalette
+                      ? 'Double-click to edit color palette'
+                      : content.kind === 'vector' && onVector
+                        ? 'Double-click to edit vector shape'
+                        : content.kind === 'filmLoop' && onEditFilmLoop
+                          ? 'Double-click to edit Film Loop'
+                          : content.kind === 'panorama' && canEditPanorama
+                            ? 'Double-click to edit panorama'
+                            : asset && onPaint
+                              ? 'Double-click to edit in Paint'
+                              : undefined
                   }
                   onDoubleClick={
-                    content.kind === 'vector' && onVector
-                      ? () => onVector(member.id)
-                      : content.kind === 'filmLoop' && onEditFilmLoop
-                        ? () => onEditFilmLoop(member.id)
-                        : content.kind === 'panorama' && canEditPanorama
-                          ? () => openPanorama(member)
-                          : asset && onPaint && !fileControlsDisabled
-                            ? () => onPaint(member.id)
-                            : undefined
+                    content.kind === 'palette' && onSavePalette
+                      ? () => openPalette(member)
+                      : content.kind === 'vector' && onVector
+                        ? () => onVector(member.id)
+                        : content.kind === 'filmLoop' && onEditFilmLoop
+                          ? () => onEditFilmLoop(member.id)
+                          : content.kind === 'panorama' && canEditPanorama
+                            ? () => openPanorama(member)
+                            : asset && onPaint && !fileControlsDisabled
+                              ? () => onPaint(member.id)
+                              : undefined
                   }
                   onClick={() => {
                     setRename(undefined);
@@ -1007,7 +1064,13 @@ export function StudioCastPanel({
                 >
                   {!compactRows && (
                     <span className="studio-cast-thumbnail">
-                      {content.kind === 'vector' ? (
+                      {content.kind === 'palette' ? (
+                        <span className="studio-cast-swatches" aria-hidden="true">
+                          {content.colors.slice(0, 8).map((backgroundColor) => (
+                            <span key={backgroundColor} style={{ backgroundColor }} />
+                          ))}
+                        </span>
+                      ) : content.kind === 'vector' ? (
                         <span
                           className="cast-vector-preview"
                           style={{
@@ -1062,6 +1125,7 @@ export function StudioCastPanel({
                     <strong title={member.name}>{member.name}</strong>
                     <small id={descriptionId}>
                       {asset?.mime ?? type}
+                      {content.kind === 'palette' && ` · ${content.colors.length} colors`}
                       {content.kind === 'animatedGif' && ` · ${content.frames.length} frames`}
                       {content.kind === 'panorama' &&
                         ` · ${content.nodes.length} ${content.nodes.length === 1 ? 'view' : 'views'}`}
@@ -1097,6 +1161,33 @@ export function StudioCastPanel({
           >
             <LocateFixed size={16} aria-hidden="true" />
           </button>
+        </div>
+      )}
+      {showMembers && isPalette && (
+        <div className="studio-cast-usage">
+          <strong id={usageId}>{basePalette ? 'Movie base palette' : 'Color palette'}</strong>
+          {!!palettePoints?.length && (
+            <ul aria-label="Score points using this palette">
+              {palettePoints.map((point) => (
+                <li key={point.id}>
+                  <CastUsageReference
+                    name="Palette"
+                    context={[
+                      sceneNames.get(point.sceneId) ?? 'Unknown scene',
+                      `frame ${point.frame}`,
+                    ]}
+                    target={{ kind: 'palette', pointId: point.id }}
+                    onRevealUsage={onRevealUsage}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+          <p id={usageHelp}>
+            {hasSelectedUses
+              ? 'Remove this palette from the Palette channel in Score before deleting it.'
+              : 'Choose this palette in the Palette channel in Score.'}
+          </p>
         </div>
       )}
       {showMembers && selectedLoops && (
@@ -1378,7 +1469,31 @@ export function StudioCastPanel({
       )}
       {showMembers && members.length > 0 && (
         <footer className="studio-cast-actions">
-          {onOpenMemberScripts && selected && (
+          {onSavePalette && isPalette && (
+            <>
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="Edit color palette"
+                title="Edit color palette"
+                disabled={busy}
+                onClick={() => openPalette(selected)}
+              >
+                <Palette size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="Duplicate palette"
+                title="Duplicate palette"
+                disabled={busy}
+                onClick={() => openPalette(selected, true)}
+              >
+                <Copy size={16} aria-hidden="true" />
+              </button>
+            </>
+          )}
+          {onOpenMemberScripts && selected && !isPalette && (
             <button
               type="button"
               className="studio-action-icon"
@@ -1590,7 +1705,7 @@ export function StudioCastPanel({
               </select>
             </label>
           )}
-          {selected && scorePlacement && !isAudio && (
+          {selected && scorePlacement && !isAudio && !isPalette && (
             <CastScorePlacementControl
               sceneId={scorePlacement.sceneId}
               sceneName={scorePlacement.sceneName}
@@ -1604,7 +1719,7 @@ export function StudioCastPanel({
               }}
             />
           )}
-          {!isAudio && (
+          {!isAudio && !isPalette && (
             <button
               type="button"
               className={scorePlacement && selected ? undefined : 'primary'}
@@ -1622,6 +1737,27 @@ export function StudioCastPanel({
           )}
         </footer>
       )}
+      {activePalette &&
+        onSavePalette &&
+        createPortal(
+          <Suspense fallback={<p role="status">Loading palette…</p>}>
+            <StudioPaletteEditor
+              project={project}
+              member={activePalette.member}
+              duplicate={activePalette.duplicate}
+              close={() => setPalette(undefined)}
+              onSave={onSavePalette}
+              onSaved={(id) => {
+                setPalette(undefined);
+                revealSelection.current = id;
+                setQuery('');
+                if (castType !== 'palette') setCastType('all');
+                onSelect(id);
+              }}
+            />
+          </Suspense>,
+          document.fullscreenElement ?? document.body,
+        )}
       {activePanorama && (
         <Suspense fallback={<p role="status">Loading panorama…</p>}>
           <StudioPanoramaEditor

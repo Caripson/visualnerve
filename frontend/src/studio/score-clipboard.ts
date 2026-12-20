@@ -176,6 +176,7 @@ export function scoreClipboardDependencies(
   behaviorInstances: readonly StudioBehaviorInstance[],
   frameBehaviors: readonly StudioFrameBehaviorInstance[] = [],
   markerIds?: ReadonlySet<string>,
+  palettePoints: StudioProjectV1['palettePoints'] = [],
 ) {
   const spriteIds = new Set(sprites.map((s) => s.id));
   const ids = new Set(spans.map((s) => s.id));
@@ -193,6 +194,8 @@ export function scoreClipboardDependencies(
     }
     dependencies.set(key, { kind, id, ...(source ? { source: behaviorSourceKey(source) } : {}) });
   };
+  if (palettePoints.length && studio.paletteCastId) remember('Cast member', studio.paletteCastId);
+  for (const { castId } of palettePoints) remember('Cast member', castId);
   for (const span of spans)
     for (const key of span.castFrames ?? []) remember('Cast member', key.castId);
   for (const { castId, bodyId, nodeId, ink } of sprites) {

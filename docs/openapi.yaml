@@ -38929,7 +38929,7 @@
         "oneOf": [
           {
             "additionalProperties": false,
-            "description": "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. For videos and animated GIFs with capabilities.studioDirectToStage, set content.directToStage to choose the foreground. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.",
+            "description": "Create or replace shared Cast content by member UUID. With capabilities.studioPalettes, use kind palette and an ordered colors array to create a palette for Score. Palettes cannot be placed as sprites. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. For videos and animated GIFs with capabilities.studioDirectToStage, set content.directToStage to choose the foreground. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.",
             "properties": {
               "member": {
                 "$ref": "#/components/schemas/StudioCastMember"
@@ -40123,6 +40123,67 @@
           },
           {
             "additionalProperties": false,
+            "description": "Select the project's base Cast palette. Original RGB colors matching a base entry use the same index in the active palette. Unmatched colors and missing indices keep the original RGB. Omit castId to clear the base after removing all palette points. Clearing a required base returns 422 STUDIO_INVALID. Returns the diagram UUID.",
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "palette.set"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Create or replace a complete palette point by ID. Set a base palette first. Choose an immediate change, a fade or a cycle. A duplicate position returns 422 STUDIO_PALETTE_FRAME_IN_USE. An invalid palette reference, cycle range or fade duration returns 422 STUDIO_INVALID. Returns the point UUID.",
+            "properties": {
+              "point": {
+                "$ref": "#/components/schemas/StudioPalettePoint"
+              },
+              "type": {
+                "enum": [
+                  "palette.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "point"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Remove a palette point. The preceding point applies, or the base palette before the first point in a scene. Returns the requested UUID as id, including when the target is already absent.",
+            "properties": {
+              "pointId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "palette.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "pointId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "description": "Create or replace a complete Stage transition on the Score timeline by ID. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fades keep their final opacity until another transition or scene. Dissolve blends two pictures, wipe reveals the new picture and push slides both pictures. The model and clocks are unchanged. Existing captures retain their transition track.",
             "properties": {
               "point": {
@@ -40843,7 +40904,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID.",
+            "description": "Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. palette preserves original RGB colors. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID.",
             "properties": {
               "disabled": {
                 "description": "All Score effects to switch off across the project. Send [] to enable every effect.",
@@ -40852,12 +40913,13 @@
                     "cues",
                     "frameCode",
                     "tempo",
+                    "palette",
                     "transition",
                     "audio"
                   ],
                   "type": "string"
                 },
-                "maxItems": 5,
+                "maxItems": 6,
                 "minItems": 0,
                 "type": "array",
                 "uniqueItems": true
@@ -41136,12 +41198,13 @@
                     "cue",
                     "frameCode",
                     "tempo",
+                    "palette",
                     "transition",
                     "audio"
                   ],
                   "type": "string"
                 },
-                "maxItems": 6,
+                "maxItems": 7,
                 "minItems": 1,
                 "type": "array",
                 "uniqueItems": true
@@ -41192,12 +41255,13 @@
                     "cue",
                     "frameCode",
                     "tempo",
+                    "palette",
                     "transition",
                     "audio"
                   ],
                   "type": "string"
                 },
-                "maxItems": 6,
+                "maxItems": 7,
                 "minItems": 1,
                 "type": "array",
                 "uniqueItems": true
@@ -41290,12 +41354,13 @@
                     "cue",
                     "frameCode",
                     "tempo",
+                    "palette",
                     "transition",
                     "audio"
                   ],
                   "type": "string"
                 },
-                "maxItems": 6,
+                "maxItems": 7,
                 "minItems": 1,
                 "type": "array",
                 "uniqueItems": true
@@ -41577,6 +41642,9 @@
                 "cue.upsert",
                 "tempo.upsert",
                 "tempo.remove",
+                "palette.set",
+                "palette.upsert",
+                "palette.remove",
                 "transition.upsert",
                 "transition.remove",
                 "cue.remove",
@@ -41843,6 +41911,10 @@
             "description": "Score spans can allow direct dragging during playback. In Studio v4 read moveableSprite(event.spriteId) and spriteConstraint(event.spriteId). Use set moveableSprite of sprite to enabled or set moveableSprite of channel 2 to true.",
             "type": "boolean"
           },
+          "studioPalettes": {
+            "description": "Save Cast palettes with cast.upsert, select the base with palette.set and edit Score palette changes, fades and cycles with palette.upsert and palette.remove.",
+            "type": "boolean"
+          },
           "studioPanoramaScripts": {
             "description": "VNS 4 controls individual live panorama cameras and links. Read state.behaviors.panoramas and use stage-panorama controls for view, hover and click input.",
             "type": "boolean"
@@ -41888,7 +41960,7 @@
             "type": "boolean"
           },
           "studioScoreEffects": {
-            "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all five channels.",
+            "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all channels.",
             "type": "boolean"
           },
           "studioScorePuppets": {
@@ -49526,7 +49598,8 @@
               "filmLoop",
               "vector",
               "animatedGif",
-              "panorama"
+              "panorama",
+              "palette"
             ],
             "type": "string"
           },
@@ -50104,6 +50177,33 @@
                   "nodes"
                 ],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "colors": {
+                    "description": "Ordered #RRGGBB entries, distinct ignoring case. Use the Cast member as a base palette or Score palette target.",
+                    "items": {
+                      "pattern": "^#[0-9a-fA-F]{6}$",
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "minItems": 2,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "kind": {
+                    "enum": [
+                      "palette"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "colors"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -50251,7 +50351,7 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update and scoreEffects.set return the diagram UUID.",
+                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update, palette.set and scoreEffects.set return the diagram UUID.",
                   "maxLength": 200,
                   "minLength": 1,
                   "type": "string"
@@ -52839,6 +52939,78 @@
         ],
         "type": "object"
       },
+      "StudioPalettePoint": {
+        "additionalProperties": false,
+        "description": "Select a Cast palette at a scene frame until the next point or scene end. Omit both options to switch immediately. A fade from the previous colors must finish at frame + fadeFrames inside the scene and no later than the next point. A fade following a cycle starts with its colors at the preceding frame.",
+        "not": {
+          "required": [
+            "fadeFrames",
+            "cycle"
+          ]
+        },
+        "properties": {
+          "castId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "cycle": {
+            "additionalProperties": false,
+            "description": "Rotate colors in the inclusive zero-based range of the target palette. The first index must be smaller than the last. Every intervalFrames, each color moves one slot forward and the last wraps to the first. Set reverse to rotate backward.",
+            "properties": {
+              "first": {
+                "maximum": 254,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "intervalFrames": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "last": {
+                "maximum": 255,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "reverse": {
+                "default": false,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "first",
+              "last",
+              "intervalFrames"
+            ],
+            "type": "object"
+          },
+          "fadeFrames": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "frame": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sceneId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sceneId",
+          "frame",
+          "castId"
+        ],
+        "type": "object"
+      },
       "StudioPanoramaData": {
         "description": "Canonical padded standard base64 of a self-contained QuickTime VR panorama movie up to 8 MiB. The browser converts supported cubic nodes, view angles and links into editable Cast content and verifies the local still images. No MOV file or external references are retained.",
         "format": "byte",
@@ -54670,6 +54842,20 @@
       },
       "StudioProjectRecord": {
         "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "paletteCastId"
+            ]
+          },
+          {
+            "properties": {
+              "palettePoints": {
+                "maxItems": 0
+              }
+            }
+          }
+        ],
         "description": "Saved Studio v1 project without original image, audio or video bytes, or null until Studio is enabled on this diagram.",
         "nullable": true,
         "properties": {
@@ -54734,12 +54920,13 @@
                 "cues",
                 "frameCode",
                 "tempo",
+                "palette",
                 "transition",
                 "audio"
               ],
               "type": "string"
             },
-            "maxItems": 5,
+            "maxItems": 6,
             "minItems": 1,
             "type": "array",
             "uniqueItems": true
@@ -54779,6 +54966,16 @@
           "movieBehaviors": {
             "items": {
               "$ref": "#/components/schemas/StudioMovieBinding"
+            },
+            "type": "array"
+          },
+          "paletteCastId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "palettePoints": {
+            "items": {
+              "$ref": "#/components/schemas/StudioPalettePoint"
             },
             "type": "array"
           },

@@ -953,6 +953,46 @@ it('keeps only bindings for published sprites and validates their sources', () =
   );
 });
 
+it('publishes the base palette and reachable palette points only while their Score effect is enabled', () => {
+  const { graph, studio, opening, waitTarget, omitted } = projectedFixture();
+  const [base, night, privatePalette] = ['Movie base', 'Night', 'Private palette'].map((name) => ({
+    id: id(),
+    name,
+    content: { kind: 'palette' as const, colors: ['#aaaabb', '#ccccdd'] },
+  }));
+  studio.cast.push(base, night, privatePalette);
+  studio.paletteCastId = base.id;
+  const active = { id: id(), sceneId: waitTarget.id, frame: 2, castId: night.id, fadeFrames: 3 };
+  const excluded = { id: id(), sceneId: omitted.id, frame: 0, castId: privatePalette.id };
+  studio.palettePoints = [excluded, active];
+  const publish = () =>
+    projectStudioPlayer(
+      graph,
+      { sceneIds: [opening.id], explainStepIds: [], controlIds: [] },
+      defaultRun,
+    );
+  const { content, dependencies } = publish();
+  expect(dependencies.castIds).toEqual(expect.arrayContaining([base.id, night.id]));
+  expect(dependencies.castIds).not.toContain(privatePalette.id);
+  const portable = validateStudioPlayerContent(JSON.parse(JSON.stringify(content)));
+  const capture = createStudioPlayerCapture(portable, 'palettes');
+  expect(capture.project).toMatchObject({ paletteCastId: base.id, palettePoints: [active] });
+  expect(JSON.stringify(content)).not.toContain('Private palette');
+  getStudioProject(content.graph)!.disabledScoreEffects = ['palette'];
+  expect(() => validateStudioPlayerContent(content)).toThrow(/disabled Score effects/);
+
+  for (const disabled of ['palette', 'cues'] as const) {
+    studio.disabledScoreEffects = [disabled];
+    const muted = publish();
+    const exported = getStudioProject(validateStudioPlayerContent(muted.content).graph)!;
+    expect(exported).not.toHaveProperty('paletteCastId');
+    expect(exported).not.toHaveProperty('palettePoints');
+    expect(exported.cast.some(({ content }) => content.kind === 'palette')).toBe(false);
+    expect(studio.palettePoints).toEqual([excluded, active]);
+    expect(studio.paletteCastId).toBe(base.id);
+  }
+});
+
 it('retains only the transitions of selected and dependent Player scenes', () => {
   const { graph, studio, opening, waitTarget, omitted } = projectedFixture();
   const fadeIn = {

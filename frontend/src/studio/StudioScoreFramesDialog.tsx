@@ -18,6 +18,7 @@ const effectNames: Record<StudioFrameEffect, string> = {
   cue: 'Cues',
   frameCode: 'Frame code',
   tempo: 'Tempo',
+  palette: 'Palette',
   transition: 'Transitions',
   audio: 'Audio',
 };

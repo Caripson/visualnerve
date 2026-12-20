@@ -189,12 +189,12 @@ Both views edit the same scene. Channel visibility, solo, playback and edits app
 
 Stop playback and open **Edit Score → Edit Frames…**. You can also focus the Score ruler and press **Enter**, or open **Edit Frames…** from a sprite span's menu. The first frame is 0. Both **First frame** and **Last frame** are included. For example, 30 through 59 selects 30 frames.
 
-- **Whole frames** includes every sprite channel, even hidden ones, plus markers, cues, frame code, tempo, transitions and sound. Double-click the ruler and drag on the second click, or hold **Shift** and drag along the ruler.
+- **Whole frames** includes every sprite channel, even hidden ones, plus markers, cues, frame code, tempo, palette changes, transitions and sound. Double-click the ruler and drag on the second click, or hold **Shift** and drag along the ruler.
 - **Selected rows** limits the edit to the rows from **First row** through **Last row**. Hold **Shift** and drag from an empty Score cell across the desired rows. Release to check the frame and row counts. Press **Escape** during a drag to cancel.
 
 Choose **Insert Frames** to add time after a frame. A still sprite visible there extends through the new frames, and its later keys move with it. Audio, video and Film Loops leave a gap and resume at the next source frame.
 
-**Cut Frames** and **Delete Frames** close the gap. Turn off **Shift later frames** to clear the cells and keep later timing. **Copy Frames** and **Cut Frames** keep the selection available while this project is open. To repeat it, reopen **Edit Frames…** and choose **Paste Frames**. Select the destination frame and, for selected sprite rows, the first destination channel. Leave **Shift later frames** on to make room. Turn it off to overwrite the same number of frames, including blank cells in the copy. A transition needs at least one frame after its start.
+**Cut Frames** and **Delete Frames** close the gap. Turn off **Shift later frames** to clear the cells and keep later timing. **Copy Frames** and **Cut Frames** keep the selection available while this project is open. To repeat it, reopen **Edit Frames…** and choose **Paste Frames**. Select the destination frame and, for selected sprite rows, the first destination channel. Leave **Shift later frames** on to make room. Turn it off to overwrite the same number of frames, including blank cells in the copy. A transition or palette fade needs at least one frame after its start. If you change the movie palette, copy the palette points again before pasting.
 
 To use only a gap, turn off **Shift later frames** and check **Fit empty frames only**. All selected rows stop together before the first occupied frame or at the end of the scene. For example, if the next sprite starts at 12 and you paste at 7, only frames 7–11 are available. The original copy stays on the clipboard. If the starting frame is occupied or a copied script would lose its target, choose another position or make room by shifting.
 
@@ -260,7 +260,7 @@ Player shows the **Saved revision** of the presentation currently open in that t
 
 In **Score start**, choose a saved marker or choose a scene and enter its **Start frame**, starting at zero. The initial scene and frame appear in the review and the audience preview.
 
-Open **Included Score scenes and timing** to check each published scene's frame range, channel order and placement counts. The same list includes empty channels and scenes brought in by references.
+Open **Included Score scenes and timing** to check each published scene's frame range, channel order and placement counts. The same list includes empty channels and scenes brought in by references. If you use [palette changes](/help/studio-templates/#change-colors-on-score), check the movie palette and the name, frame and effect of each change.
 
 Use **Additional Chart content** to choose nodes and connections for a saved Explain viewport or to include them alongside the selected scenes and steps. Player includes the endpoints of selected connections. Check the final list under **Included Chart content** before downloading.
 

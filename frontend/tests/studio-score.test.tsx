@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { expect, it, vi } from 'vitest';
 import type { StudioSpanRangeEdit } from '../src/studio/authoring';
 import { StudioScore } from '../src/studio/StudioScore';
+import { StudioPlayerScoreReview } from '../src/studio/StudioPlayerPlaybackReview';
 import { emptyStudioProject } from '../src/studio/document';
 import { studioCastDragType } from '../src/studio/StudioCastPanel';
 
@@ -933,6 +934,109 @@ it('authors a tempo point at the visible cursor and retains its draft on rejecte
   expect(add).toHaveFocus();
 });
 
+it('opens Palette from the timeline and commits a valid fade or cycle with its movie palette', async () => {
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
+  const { rerender } = render(<StudioScore {...props} previewFrame={14} />);
+  const button = (name: string) => screen.getByRole('button', { name });
+  const save = () => button('Save palette point');
+  const lane = screen.getByRole('group', { name: 'Score palette' });
+  const timeline = within(lane).getByRole('button', { name: 'Add palette point on timeline' });
+  fireEvent.click(timeline);
+  expect(await screen.findByRole('dialog', { name: 'Add palette point' })).toHaveTextContent(
+    'Create a palette in Cast first',
+  );
+  expect(save()).toBeDisabled();
+  fireEvent.click(button('Cancel palette edit'));
+  expect(timeline).toHaveFocus();
+
+  const colors = ['#112233', '#667788', '#ddeeff'];
+  const palettes = [
+    { id: 'day', name: 'Day', content: { kind: 'palette', colors } },
+    { id: 'night', name: 'Night', content: { kind: 'palette', colors: [...colors].reverse() } },
+  ] as const;
+  const project = { ...props.project, cast: [...props.project.cast, ...palettes] };
+  rerender(<StudioScore {...props} project={project} previewFrame={14} />);
+  const add = button('Add palette point at playhead');
+  fireEvent.click(add);
+  const number = (name: string) => screen.getByRole('spinbutton', { name });
+  const combo = (name: string) => screen.getByRole('combobox', { name });
+  const input = (element: HTMLElement, value: string) =>
+    fireEvent.change(element, { target: { value } });
+  expect(number('Palette frame')).toHaveValue(14);
+  expect(combo('Movie palette')).toHaveValue('day');
+  expect(combo('Palette')).toHaveValue('night');
+  expect(combo('Palette effect')).toHaveValue('switch');
+  input(combo('Palette effect'), 'fade');
+  input(number('Fade duration (frames)'), '46');
+  expect(save()).toBeDisabled();
+  input(number('Fade duration (frames)'), '3');
+  fireEvent.click(save());
+  await waitFor(() => expect(add).toHaveFocus());
+  const point = props.onEditScoreEntry.mock.calls[0][0].edit.point;
+  expect(point).toEqual({
+    id: expect.any(String),
+    sceneId,
+    frame: 14,
+    castId: 'night',
+    fadeFrames: 3,
+  });
+  expect(props.onEditScoreEntry).toHaveBeenLastCalledWith({
+    kind: 'palette',
+    palettes,
+    baseCastId: 'day',
+    edit: { point },
+  });
+
+  const authored = { ...project, paletteCastId: 'day', palettePoints: [point] };
+  rerender(<StudioScore {...props} project={authored} />);
+  const saved = button('Palette Night at frame 14, fade');
+  fireEvent.click(saved);
+  expect(screen.getByRole('dialog', { name: 'Edit palette point' })).toBeVisible();
+  expect(save()).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Clear movie palette' })).toBeNull();
+  input(combo('Palette effect'), 'cycle');
+  input(number('First index'), '2');
+  expect(save()).toBeDisabled();
+  input(number('First index'), '1');
+  input(number('Interval (frames)'), '2');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Reverse' }));
+  fireEvent.click(save());
+  await waitFor(() => expect(saved).toHaveFocus());
+  const cycled = props.onEditScoreEntry.mock.calls[1][0].edit.point;
+  expect(cycled).toEqual({
+    id: point.id,
+    sceneId,
+    frame: 14,
+    castId: 'night',
+    cycle: { first: 1, last: 2, intervalFrames: 2, reverse: true },
+  });
+  fireEvent.click(saved);
+  fireEvent.click(button('Remove palette point'));
+  await waitFor(() => expect(add).toHaveFocus());
+  expect(props.onEditScoreEntry).toHaveBeenLastCalledWith({
+    kind: 'palette',
+    expectedBase: 'day',
+    palettes,
+    edit: { original: point },
+  });
+
+  rerender(<StudioScore {...props} project={{ ...project, paletteCastId: 'day' }} />);
+  fireEvent.click(add);
+  fireEvent.click(button('Clear movie palette'));
+  await waitFor(() => expect(add).toHaveFocus());
+  expect(props.onEditScoreEntry).toHaveBeenLastCalledWith({
+    kind: 'clearPalette',
+    expectedBase: 'day',
+  });
+
+  rerender(<StudioPlayerScoreReview project={{ ...authored, palettePoints: [cycled] }} />);
+  fireEvent.click(screen.getByText('Included Score scenes and timing'));
+  expect(await screen.findByRole('list', { name: 'Opening palettes' })).toHaveTextContent(
+    'Frame 14 · Night · Cycle 1–2 every 2 frames in reverse',
+  );
+  expect(screen.getByText('Movie palette · Day')).toBeVisible();
+});
+
 it('switches effect playback independently of collapsing lanes and previewing sprite channels', async () => {
   const props = {
     ...scoreProps(),
@@ -947,6 +1051,7 @@ it('switches effect playback independently of collapsing lanes and previewing sp
     'Cues playback',
     'Frame code playback',
     'Tempo playback',
+    'Palette playback',
     'Transitions playback',
     'Audio playback',
   ]);
@@ -991,10 +1096,10 @@ it('uses Alt-click and Alt+Enter to set only the other effects to the opposite o
   expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
     kind: 'effects',
     expected: [],
-    disabled: ['frameCode', 'tempo', 'transition', 'audio'],
+    disabled: ['frameCode', 'tempo', 'palette', 'transition', 'audio'],
   });
   const project = { ...props.project };
-  project.disabledScoreEffects = ['frameCode', 'tempo', 'transition', 'audio'];
+  project.disabledScoreEffects = ['frameCode', 'tempo', 'palette', 'transition', 'audio'];
   rerender(<StudioScore {...props} project={project} />);
   expect(cues).toHaveAttribute('aria-pressed', 'true');
   expect(tempo).toHaveAttribute('aria-pressed', 'false');

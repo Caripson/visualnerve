@@ -1214,10 +1214,10 @@ func TestStageSpriteArrangementRoundTrip(t *testing.T) {
 
 func TestStudioScoreEffectsRoundTrip(t *testing.T) {
 	const project = `{"schemaVersion":1,"assets":[],"cast":[],"sprites":[],"scenes":[],"channels":[],"spans":[]`
-	const effects = `["cues","frameCode","tempo","transition","audio"]`
+	const effects = `["cues","frameCode","tempo","palette","transition","audio"]`
 	var batch StudioCommandBatch
 	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"scoreEffects.set","disabled":`+effects+`},{"type":"scoreEffects.set","disabled":[]}]}`), &batch)
-	for i, expected := range [][]string{{"cues", "frameCode", "tempo", "transition", "audio"}, {}} {
+	for i, expected := range [][]string{{"cues", "frameCode", "tempo", "palette", "transition", "audio"}, {}} {
 		action, ok := batch.Actions[i].Value.(*StudioActionScoreEffectsSet)
 		if !ok || !reflect.DeepEqual(action.Disabled, expected) {
 			t.Fatalf("Expected Score switches including the empty reset list, got %#v", batch.Actions[i].Value)
@@ -1228,6 +1228,34 @@ func TestStudioScoreEffectsRoundTrip(t *testing.T) {
 		roundTrip(t, []byte(project+field+`}`), &saved)
 		if (field == "") != (saved.DisabledScoreEffects == nil) {
 			t.Fatalf("Preserve optional Score switches, got %#v", saved.DisabledScoreEffects)
+		}
+	}
+}
+
+func TestStudioPaletteRoundTrip(t *testing.T) {
+	const cast = `"142bcdd2-91d2-406a-99db-9862ef4a6cd4"`
+	const pointID = `"d625f5a1-742a-488f-90ef-d0636a853a73"`
+	const member = `{"id":` + cast + `,"name":"Lights","content":{"kind":"palette","colors":["#006688","#ffAA00"]}}`
+	const start = `{"id":` + pointID + `,"sceneId":"241baab8-d135-4329-b974-5f29a07a97f1","frame":0,"castId":` + cast
+	for _, option := range []string{"", `,"fadeFrames":4`, `,"cycle":{"first":0,"last":1,"intervalFrames":3,"reverse":false}`} {
+		point := start + option + "}"
+		var saved StudioProjectRecord
+		roundTrip(t, []byte(`{"schemaVersion":1,"assets":[],"cast":[`+member+`],"sprites":[],"scenes":[],"channels":[],"spans":[],"paletteCastId":`+cast+`,"palettePoints":[`+point+`]}`), &saved)
+		var batch StudioCommandBatch
+		roundTrip(t, []byte(`{"baseVersion":7,"actions":[
+			{"type":"cast.upsert","member":`+member+`},
+			{"type":"palette.set","castId":`+cast+`},
+			{"type":"palette.upsert","point":`+point+`},
+			{"type":"palette.remove","pointId":`+pointID+`},
+			{"type":"palette.set"}
+		]}`), &batch)
+		content := batch.Actions[0].Value.(*StudioActionCastUpsert).Member.Content.Value.(*StudioCastMemberContentPalette)
+		if !reflect.DeepEqual(content, saved.Cast[0].Content.Value) ||
+			!reflect.DeepEqual(batch.Actions[1].Value.(*StudioActionPaletteSet).CastID, saved.PaletteCastID) ||
+			!reflect.DeepEqual(batch.Actions[2].Value.(*StudioActionPaletteUpsert).Point, (*saved.PalettePoints)[0]) ||
+			batch.Actions[3].Value.(*StudioActionPaletteRemove).PointID != (*saved.PalettePoints)[0].ID ||
+			batch.Actions[4].Value.(*StudioActionPaletteSet).CastID != nil {
+			t.Fatalf("Palette commands and saved data differ for %s", point)
 		}
 	}
 }

@@ -67,7 +67,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 76 {
+	if len(actions) != 79 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -104,6 +104,8 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		"span.ranges.scale":          {"type", "sceneId", "edits"},
 		"tempo.upsert":               {"type", "point"},
 		"tempo.remove":               {"type", "pointId"},
+		"palette.upsert":             {"type", "point"},
+		"palette.remove":             {"type", "pointId"},
 		"transition.upsert":          {"type", "point"},
 		"transition.remove":          {"type", "pointId"},
 		"propertyBinding.upsert":     {"type", "binding"},
@@ -220,6 +222,10 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			!strings.Contains(action["description"].(string), "409 STUDIO_ID_CONFLICT")) {
 			t.Fatal("Physics enable must accept an optional non-null UUID and document collisions", action)
 		}
+		if name == "palette.set" && (!reflect.DeepEqual(action["required"], []any{"type"}) ||
+			len(props) != 2 || props["castId"].(object)["format"] != "uuid") {
+			t.Fatal("Set the base palette using a Cast UUID or omit it to clear", action)
+		}
 		if required, ok := addedActions[name]; ok {
 			if !reflect.DeepEqual(action["required"], required) || len(props) != len(required) {
 				t.Fatal("Studio authoring action has unexpected fields", action)
@@ -242,7 +248,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			}
 			if name == "scoreEffects.set" {
 				disabled := props["disabled"].(object)
-				choices := []any{"cues", "frameCode", "tempo", "transition", "audio"}
+				choices := []any{"cues", "frameCode", "tempo", "palette", "transition", "audio"}
 				saved := schemas["StudioProjectRecord"].(object)
 				effects := saved["properties"].(object)["disabledScoreEffects"].(object)
 				if disabled["minItems"] != float64(0) || effects["minItems"] != float64(1) ||
@@ -296,6 +302,9 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			if name == "tempo.upsert" && (props["point"].(map[string]any)["$ref"] != "#/components/schemas/StudioTempoPoint" ||
 				!strings.Contains(action["description"].(string), "STUDIO_TEMPO_FRAME_IN_USE")) {
 				t.Fatal("Score tempo must expose its strict point and collision error", action)
+			}
+			if name == "palette.upsert" && props["point"].(object)["$ref"] != "#/components/schemas/StudioPalettePoint" {
+				t.Fatal("Save the complete palette point", action)
 			}
 			if name == "transition.upsert" &&
 				(props["point"].(map[string]any)["$ref"] != "#/components/schemas/StudioTransitionPoint" ||
@@ -957,6 +966,57 @@ func TestStudioTempoPointContract(t *testing.T) {
 		points["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioTempoPoint" ||
 		slices.Contains(project["required"].([]any), "tempoPoints") {
 		t.Fatal("Score tempo points must be typed and optional in saved projects", tempo, points)
+	}
+}
+
+func TestStudioPaletteContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	project := schemas["StudioProjectRecord"].(object)
+	saved := project["properties"].(object)
+	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioPalettes"].(object)["type"] != "boolean" ||
+		saved["paletteCastId"].(object)["format"] != "uuid" ||
+		saved["palettePoints"].(object)["items"].(object)["$ref"] != "#/components/schemas/StudioPalettePoint" ||
+		slices.Contains(project["required"].([]any), "paletteCastId") || slices.Contains(project["required"].([]any), "palettePoints") {
+		t.Fatal("The palette feature must be discoverable and optional on old projects")
+	}
+	baseRule := project["anyOf"].([]any)
+	if len(baseRule) != 2 || !reflect.DeepEqual(baseRule[0].(object)["required"], []any{"paletteCastId"}) ||
+		baseRule[1].(object)["properties"].(object)["palettePoints"].(object)["maxItems"] != float64(0) {
+		t.Fatal("Palette points require a base palette", baseRule)
+	}
+	cast := schemas["StudioCastMember"].(object)["properties"].(object)["content"].(object)["oneOf"].([]any)
+	seen := false
+	for _, raw := range cast {
+		member := raw.(object)
+		props := member["properties"].(object)
+		if !reflect.DeepEqual(props["kind"].(object)["enum"], []any{"palette"}) {
+			continue
+		}
+		colors := props["colors"].(object)
+		if member["additionalProperties"] != false || !reflect.DeepEqual(member["required"], []any{"kind", "colors"}) ||
+			colors["uniqueItems"] != true || colors["minItems"] != float64(2) || colors["maxItems"] != float64(256) ||
+			colors["items"].(object)["pattern"] != "^#[0-9a-fA-F]{6}$" {
+			t.Fatal("Cast palettes need 2–256 distinct RGB entries", member)
+		}
+		seen = true
+	}
+	if !seen {
+		t.Fatal("Missing palette in Cast content")
+	}
+	point := schemas["StudioPalettePoint"].(object)
+	fields := point["properties"].(object)
+	if point["additionalProperties"] != false || !reflect.DeepEqual(point["required"], []any{"id", "sceneId", "frame", "castId"}) ||
+		!reflect.DeepEqual(point["not"].(object)["required"], []any{"fadeFrames", "cycle"}) ||
+		fields["frame"].(object)["minimum"] != float64(0) || fields["fadeFrames"].(object)["minimum"] != float64(1) {
+		t.Fatal("A palette change can have a fade or a cycle", point)
+	}
+	cycle := fields["cycle"].(object)
+	opts := cycle["properties"].(object)
+	if cycle["additionalProperties"] != false || !reflect.DeepEqual(cycle["required"], []any{"first", "last", "intervalFrames"}) ||
+		opts["first"].(object)["minimum"] != float64(0) || opts["first"].(object)["maximum"] != float64(254) ||
+		opts["last"].(object)["minimum"] != float64(1) || opts["last"].(object)["maximum"] != float64(255) ||
+		opts["intervalFrames"].(object)["minimum"] != float64(1) || opts["reverse"].(object)["default"] != false {
+		t.Fatal("Palette cycling requires an inclusive range and a positive interval", cycle)
 	}
 }
 

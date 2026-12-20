@@ -65,7 +65,7 @@ export function studioCastScriptTargets(project?: StudioProjectV1) {
   const sounds = new Set(
     project?.mediaAssets?.filter(({ kind }) => kind === 'audio').map(({ id }) => id),
   );
-  const members = project?.cast ?? [];
+  const members = project?.cast.filter(({ content }) => content.kind !== 'palette') ?? [];
   const counts = new Map<string, number>();
   for (const { name } of members) counts.set(name, (counts.get(name) ?? 0) + 1);
   return members.map(({ id, name, content }) => ({

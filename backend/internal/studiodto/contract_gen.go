@@ -740,6 +740,9 @@ func (*StudioActionExploreControlRemove) isStudioActionVariant()     {}
 func (*StudioActionCueUpsert) isStudioActionVariant()                {}
 func (*StudioActionTempoUpsert) isStudioActionVariant()              {}
 func (*StudioActionTempoRemove) isStudioActionVariant()              {}
+func (*StudioActionPaletteSet) isStudioActionVariant()               {}
+func (*StudioActionPaletteUpsert) isStudioActionVariant()            {}
+func (*StudioActionPaletteRemove) isStudioActionVariant()            {}
 func (*StudioActionTransitionUpsert) isStudioActionVariant()         {}
 func (*StudioActionTransitionRemove) isStudioActionVariant()         {}
 func (*StudioActionCueRemove) isStudioActionVariant()                {}
@@ -818,6 +821,9 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "cue"}, path: []string{"type"}, values: []string{"cue.upsert"}},
 	{token: objectToken, required: []string{"type", "point"}, path: []string{"type"}, values: []string{"tempo.upsert"}},
 	{token: objectToken, required: []string{"type", "pointId"}, path: []string{"type"}, values: []string{"tempo.remove"}},
+	{token: objectToken, required: []string{"type"}, path: []string{"type"}, values: []string{"palette.set"}},
+	{token: objectToken, required: []string{"type", "point"}, path: []string{"type"}, values: []string{"palette.upsert"}},
+	{token: objectToken, required: []string{"type", "pointId"}, path: []string{"type"}, values: []string{"palette.remove"}},
 	{token: objectToken, required: []string{"type", "point"}, path: []string{"type"}, values: []string{"transition.upsert"}},
 	{token: objectToken, required: []string{"type", "pointId"}, path: []string{"type"}, values: []string{"transition.remove"}},
 	{token: objectToken, required: []string{"type", "cueId"}, path: []string{"type"}, values: []string{"cue.remove"}},
@@ -945,74 +951,80 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 	case 40:
 		decoded = new(StudioActionTempoRemove)
 	case 41:
-		decoded = new(StudioActionTransitionUpsert)
+		decoded = new(StudioActionPaletteSet)
 	case 42:
-		decoded = new(StudioActionTransitionRemove)
+		decoded = new(StudioActionPaletteUpsert)
 	case 43:
-		decoded = new(StudioActionCueRemove)
+		decoded = new(StudioActionPaletteRemove)
 	case 44:
-		decoded = new(StudioActionKeyframeUpsert)
+		decoded = new(StudioActionTransitionUpsert)
 	case 45:
-		decoded = new(StudioActionKeyframeRemove)
+		decoded = new(StudioActionTransitionRemove)
 	case 46:
-		decoded = new(StudioActionTrackPositionTween)
+		decoded = new(StudioActionCueRemove)
 	case 47:
-		decoded = new(StudioActionBehaviorDefinitionUpsert)
+		decoded = new(StudioActionKeyframeUpsert)
 	case 48:
-		decoded = new(StudioActionBehaviorDefinitionRemove)
+		decoded = new(StudioActionKeyframeRemove)
 	case 49:
-		decoded = new(StudioActionBehaviorBindingUpsert)
+		decoded = new(StudioActionTrackPositionTween)
 	case 50:
-		decoded = new(StudioActionBehaviorBindingRemove)
+		decoded = new(StudioActionBehaviorDefinitionUpsert)
 	case 51:
-		decoded = new(StudioActionPhysicsEnable)
+		decoded = new(StudioActionBehaviorDefinitionRemove)
 	case 52:
-		decoded = new(StudioActionPhysicsLink)
+		decoded = new(StudioActionBehaviorBindingUpsert)
 	case 53:
-		decoded = new(StudioActionPhysicsBodyUpdate)
+		decoded = new(StudioActionBehaviorBindingRemove)
 	case 54:
-		decoded = new(StudioActionPhysicsBodyRemove)
+		decoded = new(StudioActionPhysicsEnable)
 	case 55:
-		decoded = new(StudioActionPhysicsWorldUpdate)
+		decoded = new(StudioActionPhysicsLink)
 	case 56:
-		decoded = new(StudioActionPhysicsScenarioUpsert)
+		decoded = new(StudioActionPhysicsBodyUpdate)
 	case 57:
-		decoded = new(StudioActionPhysicsScenarioRemove)
+		decoded = new(StudioActionPhysicsBodyRemove)
 	case 58:
-		decoded = new(StudioActionPhysicsMaterialUpdate)
+		decoded = new(StudioActionPhysicsWorldUpdate)
 	case 59:
-		decoded = new(StudioActionPhysicsGravityUpdate)
+		decoded = new(StudioActionPhysicsScenarioUpsert)
 	case 60:
-		decoded = new(StudioActionSpanCopy)
+		decoded = new(StudioActionPhysicsScenarioRemove)
 	case 61:
-		decoded = new(StudioActionSpanReverse)
+		decoded = new(StudioActionPhysicsMaterialUpdate)
 	case 62:
-		decoded = new(StudioActionSpanSpaceToTime)
+		decoded = new(StudioActionPhysicsGravityUpdate)
 	case 63:
-		decoded = new(StudioActionSpanRecordMotion)
+		decoded = new(StudioActionSpanCopy)
 	case 64:
-		decoded = new(StudioActionStageLayerOrderSet)
+		decoded = new(StudioActionSpanReverse)
 	case 65:
-		decoded = new(StudioActionScoreEffectsSet)
+		decoded = new(StudioActionSpanSpaceToTime)
 	case 66:
-		decoded = new(StudioActionChannelMove)
+		decoded = new(StudioActionSpanRecordMotion)
 	case 67:
-		decoded = new(StudioActionSpriteGroupUpdate)
+		decoded = new(StudioActionStageLayerOrderSet)
 	case 68:
-		decoded = new(StudioActionFilmLoopCapture)
+		decoded = new(StudioActionScoreEffectsSet)
 	case 69:
-		decoded = new(StudioActionFilmLoopRestore)
+		decoded = new(StudioActionChannelMove)
 	case 70:
-		decoded = new(StudioActionFilmLoopUpdate)
+		decoded = new(StudioActionSpriteGroupUpdate)
 	case 71:
-		decoded = new(StudioActionSpriteFilmLoop)
+		decoded = new(StudioActionFilmLoopCapture)
 	case 72:
-		decoded = new(StudioActionFramesInsert)
+		decoded = new(StudioActionFilmLoopRestore)
 	case 73:
-		decoded = new(StudioActionFramesDelete)
+		decoded = new(StudioActionFilmLoopUpdate)
 	case 74:
-		decoded = new(StudioActionFramesCopy)
+		decoded = new(StudioActionSpriteFilmLoop)
 	case 75:
+		decoded = new(StudioActionFramesInsert)
+	case 76:
+		decoded = new(StudioActionFramesDelete)
+	case 77:
+		decoded = new(StudioActionFramesCopy)
+	case 78:
 		decoded = new(StudioActionChartNodeCreate)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1107,76 +1119,82 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 39
 	case *StudioActionTempoRemove:
 		expected = 40
-	case *StudioActionTransitionUpsert:
+	case *StudioActionPaletteSet:
 		expected = 41
-	case *StudioActionTransitionRemove:
+	case *StudioActionPaletteUpsert:
 		expected = 42
-	case *StudioActionCueRemove:
+	case *StudioActionPaletteRemove:
 		expected = 43
-	case *StudioActionKeyframeUpsert:
+	case *StudioActionTransitionUpsert:
 		expected = 44
-	case *StudioActionKeyframeRemove:
+	case *StudioActionTransitionRemove:
 		expected = 45
-	case *StudioActionTrackPositionTween:
+	case *StudioActionCueRemove:
 		expected = 46
-	case *StudioActionBehaviorDefinitionUpsert:
+	case *StudioActionKeyframeUpsert:
 		expected = 47
-	case *StudioActionBehaviorDefinitionRemove:
+	case *StudioActionKeyframeRemove:
 		expected = 48
-	case *StudioActionBehaviorBindingUpsert:
+	case *StudioActionTrackPositionTween:
 		expected = 49
-	case *StudioActionBehaviorBindingRemove:
+	case *StudioActionBehaviorDefinitionUpsert:
 		expected = 50
-	case *StudioActionPhysicsEnable:
+	case *StudioActionBehaviorDefinitionRemove:
 		expected = 51
-	case *StudioActionPhysicsLink:
+	case *StudioActionBehaviorBindingUpsert:
 		expected = 52
-	case *StudioActionPhysicsBodyUpdate:
+	case *StudioActionBehaviorBindingRemove:
 		expected = 53
-	case *StudioActionPhysicsBodyRemove:
+	case *StudioActionPhysicsEnable:
 		expected = 54
-	case *StudioActionPhysicsWorldUpdate:
+	case *StudioActionPhysicsLink:
 		expected = 55
-	case *StudioActionPhysicsScenarioUpsert:
+	case *StudioActionPhysicsBodyUpdate:
 		expected = 56
-	case *StudioActionPhysicsScenarioRemove:
+	case *StudioActionPhysicsBodyRemove:
 		expected = 57
-	case *StudioActionPhysicsMaterialUpdate:
+	case *StudioActionPhysicsWorldUpdate:
 		expected = 58
-	case *StudioActionPhysicsGravityUpdate:
+	case *StudioActionPhysicsScenarioUpsert:
 		expected = 59
-	case *StudioActionSpanCopy:
+	case *StudioActionPhysicsScenarioRemove:
 		expected = 60
-	case *StudioActionSpanReverse:
+	case *StudioActionPhysicsMaterialUpdate:
 		expected = 61
-	case *StudioActionSpanSpaceToTime:
+	case *StudioActionPhysicsGravityUpdate:
 		expected = 62
-	case *StudioActionSpanRecordMotion:
+	case *StudioActionSpanCopy:
 		expected = 63
-	case *StudioActionStageLayerOrderSet:
+	case *StudioActionSpanReverse:
 		expected = 64
-	case *StudioActionScoreEffectsSet:
+	case *StudioActionSpanSpaceToTime:
 		expected = 65
-	case *StudioActionChannelMove:
+	case *StudioActionSpanRecordMotion:
 		expected = 66
-	case *StudioActionSpriteGroupUpdate:
+	case *StudioActionStageLayerOrderSet:
 		expected = 67
-	case *StudioActionFilmLoopCapture:
+	case *StudioActionScoreEffectsSet:
 		expected = 68
-	case *StudioActionFilmLoopRestore:
+	case *StudioActionChannelMove:
 		expected = 69
-	case *StudioActionFilmLoopUpdate:
+	case *StudioActionSpriteGroupUpdate:
 		expected = 70
-	case *StudioActionSpriteFilmLoop:
+	case *StudioActionFilmLoopCapture:
 		expected = 71
-	case *StudioActionFramesInsert:
+	case *StudioActionFilmLoopRestore:
 		expected = 72
-	case *StudioActionFramesDelete:
+	case *StudioActionFilmLoopUpdate:
 		expected = 73
-	case *StudioActionFramesCopy:
+	case *StudioActionSpriteFilmLoop:
 		expected = 74
-	case *StudioActionChartNodeCreate:
+	case *StudioActionFramesInsert:
 		expected = 75
+	case *StudioActionFramesDelete:
+		expected = 76
+	case *StudioActionFramesCopy:
+		expected = 77
+	case *StudioActionChartNodeCreate:
+		expected = 78
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -1272,6 +1290,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessagePropagation        *bool     `json:"studioMessagePropagation,omitempty"`
 	StudioMessages                  *bool     `json:"studioMessages,omitempty"`
 	StudioMoveableSprites           *bool     `json:"studioMoveableSprites,omitempty"`
+	StudioPalettes                  *bool     `json:"studioPalettes,omitempty"`
 	StudioPanoramaScripts           *bool     `json:"studioPanoramaScripts,omitempty"`
 	StudioPanoramas                 *bool     `json:"studioPanoramas,omitempty"`
 	StudioPictureTransitions        *bool     `json:"studioPictureTransitions,omitempty"`
@@ -3457,6 +3476,16 @@ type StudioMovieBinding struct {
 	Parameters   map[string]StudioMovieBindingParametersValue `json:"parameters"`
 }
 
+// StudioPalettePoint. Select a Cast palette at a scene frame until the next point or scene end. Omit both options to switch immediately. A fade from the previous colors must finish at frame + fadeFrames inside the scene and no later than the next point. A fade following a cycle starts with its colors at the preceding frame.
+type StudioPalettePoint struct {
+	CastID     string                   `json:"castId"`
+	Cycle      *StudioPalettePointCycle `json:"cycle,omitempty"`
+	FadeFrames *int64                   `json:"fadeFrames,omitempty"`
+	Frame      int64                    `json:"frame"`
+	ID         string                   `json:"id"`
+	SceneID    string                   `json:"sceneId"`
+}
+
 // StudioPanoramaData. Canonical padded standard base64 of a self-contained QuickTime VR panorama movie up to 8 MiB. The browser converts supported cubic nodes, view angles and links into editable Cast content and verifies the local still images. No MOV file or external references are retained.
 type StudioPanoramaData string
 
@@ -3828,6 +3857,8 @@ type StudioProjectRecord struct {
 	Markers              *[]StudioMarker             `json:"markers,omitempty"`
 	MediaAssets          *[]StudioMediaAssetMetadata `json:"mediaAssets,omitempty"`
 	MovieBehaviors       *[]StudioMovieBinding       `json:"movieBehaviors,omitempty"`
+	PaletteCastID        *string                     `json:"paletteCastId,omitempty"`
+	PalettePoints        *[]StudioPalettePoint       `json:"palettePoints,omitempty"`
 	Physics              *StudioPhysicsWorld         `json:"physics,omitempty"`
 	PhysicsScenarios     *[]StudioPhysicsScenario    `json:"physicsScenarios,omitempty"`
 	PropertyBindings     *[]StudioPropertyBinding    `json:"propertyBindings,omitempty"`
@@ -5124,7 +5155,7 @@ type StoryboardViewValue3d struct {
 	Mode   string        `json:"mode"`
 }
 
-// StudioActionCastUpsert. Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. For videos and animated GIFs with capabilities.studioDirectToStage, set content.directToStage to choose the foreground. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.
+// StudioActionCastUpsert. Create or replace shared Cast content by member UUID. With capabilities.studioPalettes, use kind palette and an ordered colors array to create a palette for Score. Palettes cannot be placed as sprites. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. For videos and animated GIFs with capabilities.studioDirectToStage, set content.directToStage to choose the foreground. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.
 type StudioActionCastUpsert struct {
 	Member StudioCastMember `json:"member"`
 	Type   string           `json:"type"`
@@ -5404,6 +5435,24 @@ type StudioActionTempoRemove struct {
 	Type    string `json:"type"`
 }
 
+// StudioActionPaletteSet. Select the project's base Cast palette. Original RGB colors matching a base entry use the same index in the active palette. Unmatched colors and missing indices keep the original RGB. Omit castId to clear the base after removing all palette points. Clearing a required base returns 422 STUDIO_INVALID. Returns the diagram UUID.
+type StudioActionPaletteSet struct {
+	CastID *string `json:"castId,omitempty"`
+	Type   string  `json:"type"`
+}
+
+// StudioActionPaletteUpsert. Create or replace a complete palette point by ID. Set a base palette first. Choose an immediate change, a fade or a cycle. A duplicate position returns 422 STUDIO_PALETTE_FRAME_IN_USE. An invalid palette reference, cycle range or fade duration returns 422 STUDIO_INVALID. Returns the point UUID.
+type StudioActionPaletteUpsert struct {
+	Point StudioPalettePoint `json:"point"`
+	Type  string             `json:"type"`
+}
+
+// StudioActionPaletteRemove. Remove a palette point. The preceding point applies, or the base palette before the first point in a scene. Returns the requested UUID as id, including when the target is already absent.
+type StudioActionPaletteRemove struct {
+	PointID string `json:"pointId"`
+	Type    string `json:"type"`
+}
+
 // StudioActionTransitionUpsert. Create or replace a complete Stage transition on the Score timeline by ID. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fades keep their final opacity until another transition or scene. Dissolve blends two pictures, wipe reveals the new picture and push slides both pictures. The model and clocks are unchanged. Existing captures retain their transition track.
 type StudioActionTransitionUpsert struct {
 	Point StudioTransitionPoint `json:"point"`
@@ -5560,7 +5609,7 @@ type StudioActionStageLayerOrderSet struct {
 	Type  string `json:"type"`
 }
 
-// StudioActionScoreEffectsSet. Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID.
+// StudioActionScoreEffectsSet. Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. palette preserves original RGB colors. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID.
 type StudioActionScoreEffectsSet struct {
 	Disabled []string `json:"disabled"`
 	Type     string   `json:"type"`
@@ -7047,6 +7096,7 @@ func (*StudioCastMemberContentFilmLoop) isStudioCastMemberContentVariant()    {}
 func (*StudioCastMemberContentVector) isStudioCastMemberContentVariant()      {}
 func (*StudioCastMemberContentAnimatedGif) isStudioCastMemberContentVariant() {}
 func (*StudioCastMemberContentPanorama) isStudioCastMemberContentVariant()    {}
+func (*StudioCastMemberContentPalette) isStudioCastMemberContentVariant()     {}
 
 var rulesForStudioCastMemberContent = []variantRule{
 	{token: objectToken, required: []string{"kind", "assetId"}, path: []string{"kind"}, values: []string{"asset"}},
@@ -7059,6 +7109,7 @@ var rulesForStudioCastMemberContent = []variantRule{
 	{token: objectToken, required: []string{"kind", "intrinsicSize", "paths", "fill", "stroke", "strokeWidthPx"}, path: []string{"kind"}, values: []string{"vector"}},
 	{token: objectToken, required: []string{"kind", "frames"}, path: []string{"kind"}, values: []string{"animatedGif"}},
 	{token: objectToken, required: []string{"kind", "widthPx", "heightPx", "startNodeId", "nodes"}, path: []string{"kind"}, values: []string{"panorama"}},
+	{token: objectToken, required: []string{"kind", "colors"}, path: []string{"kind"}, values: []string{"palette"}},
 }
 
 func (value *StudioCastMemberContent) UnmarshalJSON(data []byte) error {
@@ -7088,6 +7139,8 @@ func (value *StudioCastMemberContent) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioCastMemberContentAnimatedGif)
 	case 9:
 		decoded = new(StudioCastMemberContentPanorama)
+	case 10:
+		decoded = new(StudioCastMemberContentPalette)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioCastMemberContent: %w", err)
@@ -7119,6 +7172,8 @@ func (value StudioCastMemberContent) MarshalJSON() ([]byte, error) {
 		expected = 8
 	case *StudioCastMemberContentPanorama:
 		expected = 9
+	case *StudioCastMemberContentPalette:
+		expected = 10
 	default:
 		return nil, fmt.Errorf("StudioCastMemberContent needs a variant")
 	}
@@ -7489,6 +7544,14 @@ func (value StudioMovieBindingParametersValue) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("StudioMovieBindingParametersValue variant does not match its JSON discriminator")
 	}
 	return data, nil
+}
+
+// StudioPalettePointCycle. Rotate colors in the inclusive zero-based range of the target palette. The first index must be smaller than the last. Every intervalFrames, each color moves one slot forward and the last wraps to the first. Set reverse to rotate backward.
+type StudioPalettePointCycle struct {
+	First          int64 `json:"first"`
+	IntervalFrames int64 `json:"intervalFrames"`
+	Last           int64 `json:"last"`
+	Reverse        *bool `json:"reverse,omitempty"`
 }
 
 type StudioPhysicsBodyDynamic struct {
@@ -8764,6 +8827,11 @@ type StudioCastMemberContentPanorama struct {
 	Nodes       []StudioPanoramaNode `json:"nodes"`
 	StartNodeID int64                `json:"startNodeId"`
 	WidthPx     int64                `json:"widthPx"`
+}
+
+type StudioCastMemberContentPalette struct {
+	Colors []string `json:"colors"`
+	Kind   string   `json:"kind"`
 }
 
 type StudioExploreControlEdgeEnabledInput struct {

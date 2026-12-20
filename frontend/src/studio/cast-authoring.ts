@@ -69,6 +69,11 @@ function castMember(graph: Graph, id: string) {
   return { project, member };
 }
 
+function requireUnusedPalette(project: StudioProjectV1, id: string) {
+  if (project.paletteCastId === id || project.palettePoints?.some((point) => point.castId === id))
+    throw new StorageError(422, 'Remove this palette from the Palette channel in Score first.');
+}
+
 function saveCastMember(
   graph: Graph,
   project: StudioProjectV1,
@@ -81,6 +86,8 @@ function saveCastMember(
     `diagram.settings.studio.cast.${index < 0 ? project.cast.length : index}.content`,
   );
   const previous = project.cast[index];
+  if (previous?.content.kind === 'palette' && member.content.kind !== 'palette')
+    requireUnusedPalette(project, member.id);
   if (
     previous?.name === member.name &&
     JSON.stringify(previous.content) === JSON.stringify(member.content)
@@ -207,6 +214,26 @@ export function updateStudioCastContent(graph: Graph, id: string, content: CastC
   return saveCastMember(graph, project, { ...member, content });
 }
 
+export function saveStudioPalette(graph: Graph, member: CastMember, expected?: CastMember): Graph {
+  const project = Object.hasOwn(graph.diagram.settings, 'studio')
+    ? getStudioProject(graph)
+    : emptyStudioProject();
+  if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
+  if (member.content.kind !== 'palette') throw new StorageError(422, 'Choose a color palette.');
+  const current = project.cast.find(({ id }) => id === member.id);
+  if (
+    expected
+      ? current?.content.kind !== 'palette' ||
+        expected.content.kind !== 'palette' ||
+        expected.id !== member.id ||
+        expected.name !== current.name ||
+        JSON.stringify(expected.content.colors) !== JSON.stringify(current.content.colors)
+      : current
+  )
+    throw new StorageError(409, 'The saved palette changed. Reopen it before saving.');
+  return saveCastMember(graph, project, { ...member, name: member.name.trim() });
+}
+
 export function addStudioStageMember(
   graph: Graph,
   {
@@ -250,6 +277,7 @@ export function renameStudioCastMember(graph: Graph, id: string, name: string): 
 
 export function deleteStudioCastMember(graph: Graph, id: string): Graph {
   const { project, member } = castMember(graph, id);
+  if (member.content.kind === 'palette') requireUnusedPalette(project, id);
   const masked = project.sprites.find(({ ink }) => ink?.kind === 'mask' && ink.castId === id);
   if (masked)
     throw new StorageError(

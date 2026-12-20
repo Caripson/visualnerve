@@ -37,6 +37,22 @@ func studioScoreChannelNumber() object {
 	return object{"type": "integer", "minimum": 1, "maximum": 1000000, "description": "One-based position among saved Score channels in the current scene. Runtime sprites use a separate channel field numbered from 1 through 128."}
 }
 
+func studioPalettePoint() object {
+	cycle := strictObject([]string{"first", "last", "intervalFrames"}, object{
+		"first":          object{"type": "integer", "minimum": 0, "maximum": 254},
+		"last":           object{"type": "integer", "minimum": 1, "maximum": 255},
+		"intervalFrames": behaviorInteger(1), "reverse": object{"type": "boolean", "default": false},
+	})
+	cycle["description"] = "Rotate colors in the inclusive zero-based range of the target palette. The first index must be smaller than the last. Every intervalFrames, each color moves one slot forward and the last wraps to the first. Set reverse to rotate backward."
+	point := strictObject([]string{"id", "sceneId", "frame", "castId"}, object{
+		"id": studioUUID(), "sceneId": studioUUID(), "frame": behaviorInteger(0), "castId": studioUUID(),
+		"fadeFrames": behaviorInteger(1), "cycle": cycle,
+	})
+	point["not"] = object{"required": []string{"fadeFrames", "cycle"}}
+	point["description"] = "Select a Cast palette at a scene frame until the next point or scene end. Omit both options to switch immediately. A fade from the previous colors must finish at frame + fadeFrames inside the scene and no later than the next point. A fade following a cycle starts with its colors at the preceding frame."
+	return point
+}
+
 func studioTransitionPoint() object {
 	offset := object{"type": "number", "minimum": 0, "maximum": 100, "exclusiveMaximum": true}
 	size := object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 100}
@@ -305,6 +321,10 @@ func addStudioSchemas(schemas object) {
 			studioVectorContent(schemas, hexColor),
 			studioGIFContent(schemas),
 			studioPanoramaContent(schemas, name),
+			studioShape("palette", []string{"colors"}, object{
+				"colors": object{"type": "array", "minItems": 2, "maxItems": 256, "uniqueItems": true, "items": hexColor,
+					"description": "Ordered #RRGGBB entries, distinct ignoring case. Use the Cast member as a base palette or Score palette target."},
+			}),
 		}},
 	})
 	dimensions := object{"xPx": number, "yPx": number, "widthPx": positive, "heightPx": positive}
@@ -467,6 +487,7 @@ func addStudioSchemas(schemas object) {
 		"rate": object{"type": "number", "enum": []float64{0.25, 0.5, 1, 1.25, 2, 4},
 			"description": "Score rate relative to 30 frames per second. It applies to the automatic interval after this frame and continues until the next tempo point in the same scene."},
 	})
+	schemas["StudioPalettePoint"] = studioPalettePoint()
 	schemas["StudioTransitionPoint"] = studioTransitionPoint()
 	schemas["StudioChartBinding"] = strictObject([]string{"id", "nodeId", "trigger", "action"}, object{
 		"id": id, "nodeId": id, "trigger": behaviorChoice("activate"),
@@ -578,8 +599,8 @@ func addStudioSchemas(schemas object) {
 	sprites := behaviorArray(ref("StudioSprite"))
 	sprites["description"] = "Saved sprite instances in back-to-front layer order, before applying optional Score ordering to active timed sprites."
 	effects := object{
-		"type": "array", "uniqueItems": true, "minItems": 0, "maxItems": 5,
-		"items":       behaviorChoice("cues", "frameCode", "tempo", "transition", "audio"),
+		"type": "array", "uniqueItems": true, "minItems": 0, "maxItems": 6,
+		"items":       behaviorChoice("cues", "frameCode", "tempo", "palette", "transition", "audio"),
 		"description": "All Score effects to switch off across the project. Send [] to enable every effect.",
 	}
 	savedEffects := clone(effects)
@@ -594,7 +615,8 @@ func addStudioSchemas(schemas object) {
 		"stageFrame": ref("StudioStageFrame"), "stageLayerOrder": layerOrder, "disabledScoreEffects": savedEffects,
 		"mediaAssets": behaviorArray(ref("StudioMediaAssetMetadata")), "audioClips": behaviorArray(ref("StudioAudioClip")),
 		"markers": behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
-		"tempoPoints":       behaviorArray(ref("StudioTempoPoint")),
+		"tempoPoints":   behaviorArray(ref("StudioTempoPoint")),
+		"paletteCastId": id, "palettePoints": behaviorArray(ref("StudioPalettePoint")),
 		"transitionPoints":  behaviorArray(ref("StudioTransitionPoint")),
 		"chartBindings":     behaviorArray(ref("StudioChartBinding")),
 		"propertyBindings":  behaviorArray(ref("StudioPropertyBinding")),
@@ -607,6 +629,10 @@ func addStudioSchemas(schemas object) {
 		"physicsScenarios": object{"type": "array", "maxItems": 64, "items": ref("StudioPhysicsScenario")},
 	})
 	project["nullable"] = true
+	project["anyOf"] = []any{
+		object{"required": []string{"paletteCastId"}},
+		object{"properties": object{"palettePoints": object{"maxItems": 0}}},
+	}
 	project["description"] = "Saved Studio v1 project without original image, audio or video bytes, or null until Studio is enabled on this diagram."
 	schemas["StudioProjectRecord"] = project
 	schemas["StudioDocument"] = strictObject([]string{"diagramId", "baseVersion", "project", "definitions", "capabilities"}, object{
@@ -696,7 +722,7 @@ func addStudioSchemas(schemas object) {
 	})
 	scheduleAtPlayhead["description"] = "Place an existing sprite in Score with the same channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. To add a placement for a timed sprite, set allowAdditionalSpan to true. Existing spans, sprite identity, Cast and transform are preserved. An unknown sprite, a timed sprite without opt-in, or a request inside another span of that sprite in the same scene returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit range edit."
 	setEffects := behaviorAction("scoreEffects.set", []string{"disabled"}, object{"disabled": effects})
-	setEffects["description"] = "Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID."
+	setEffects["description"] = "Replace the project-wide list of disabled Score effects without deleting entries. cues bypasses saved cues. frameCode skips frame-bound scripts while other script scopes remain active. tempo bypasses tempo points. palette preserves original RGB colors. transition skips transitions. audio silences Score audio clips and bypasses media waits targeting those clips. Marker references, video sound and script sound channels are unaffected. Send [] to re-enable everything. Returns the diagram UUID."
 	setLayerOrder := behaviorAction("stageLayerOrder.set", []string{"order"}, object{"order": layerOrder})
 	setLayerOrder["description"] = "Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture."
 	moveChannel := behaviorAction("channel.move", []string{"channelId", "index"}, object{
@@ -751,6 +777,10 @@ func addStudioSchemas(schemas object) {
 	setTween["description"] = "Set position path curvature and optional segment overrides on a saved position track. Easing is independent. The result id is the track UUID."
 	setTempoPoint := behaviorAction("tempo.upsert", []string{"point"}, object{"point": ref("StudioTempoPoint")})
 	setTempoPoint["description"] = "Create or edit a Score tempo point using its saved ID. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals."
+	setPalette := behaviorAction("palette.set", nil, object{"castId": id})
+	setPalette["description"] = "Select the project's base Cast palette. Original RGB colors matching a base entry use the same index in the active palette. Unmatched colors and missing indices keep the original RGB. Omit castId to clear the base after removing all palette points. Clearing a required base returns 422 STUDIO_INVALID. Returns the diagram UUID."
+	setPalettePoint := behaviorAction("palette.upsert", []string{"point"}, object{"point": ref("StudioPalettePoint")})
+	setPalettePoint["description"] = "Create or replace a complete palette point by ID. Set a base palette first. Choose an immediate change, a fade or a cycle. A duplicate position returns 422 STUDIO_PALETTE_FRAME_IN_USE. An invalid palette reference, cycle range or fade duration returns 422 STUDIO_INVALID. Returns the point UUID."
 	setTransitionPoint := behaviorAction("transition.upsert", []string{"point"}, object{"point": ref("StudioTransitionPoint")})
 	setTransitionPoint["description"] = "Create or replace a complete Stage transition on the Score timeline by ID. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fades keep their final opacity until another transition or scene. Dissolve blends two pictures, wipe reveals the new picture and push slides both pictures. The model and clocks are unchanged. Existing captures retain their transition track."
 	setPropertyBinding := behaviorAction("propertyBinding.upsert", []string{"binding"}, object{"binding": ref("StudioPropertyBinding")})
@@ -769,7 +799,7 @@ func addStudioSchemas(schemas object) {
 	})
 	createChartNode["description"] = "Create a Chart node with editor defaults at chart coordinates x and y. The title is trimmed. An existing nodeId returns 409 STUDIO_ID_CONFLICT. Reuse this UUID as nodeId in a later sprite.placeAtPlayhead action with a chartNode Cast member and separate Stage coordinates."
 	upsertCast := behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")})
-	upsertCast["description"] = "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. For videos and animated GIFs with capabilities.studioDirectToStage, set content.directToStage to choose the foreground. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
+	upsertCast["description"] = "Create or replace shared Cast content by member UUID. With capabilities.studioPalettes, use kind palette and an ordered colors array to create a palette for Score. Palettes cannot be placed as sprites. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. For videos and animated GIFs with capabilities.studioDirectToStage, set content.directToStage to choose the foreground. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
 	updateSprite := behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")})
 	updateSprite["description"] = "Edit one saved sprite. Set changes.color to a six-digit hex value for a shape fill or image or video tint. Use null to clear the saved sprite color. Omission preserves it. A malformed color returns 422 STUDIO_INVALID_INPUT. Setting a color on unsupported Cast content returns 422 STUDIO_INVALID_ACTION. Existing runs use their capture."
 	actions := []any{
@@ -814,6 +844,8 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cue.upsert", []string{"cue"}, object{"cue": ref("StudioCue")}),
 		setTempoPoint,
 		remove("tempo.remove", "pointId", "Remove the saved Score tempo point. The preceding point applies from that frame, or the default rate applies if there is no preceding point."),
+		setPalette, setPalettePoint,
+		remove("palette.remove", "pointId", "Remove a palette point. The preceding point applies, or the base palette before the first point in a scene."),
 		setTransitionPoint,
 		remove("transition.remove", "pointId", "Remove the saved Stage transition from Score."),
 		behaviorAction("cue.remove", []string{"cueId"}, object{"cueId": id}),
@@ -930,7 +962,8 @@ func addStudioSchemas(schemas object) {
 		"studioMediaCueReads":       object{"type": "boolean", "description": "WAV import reads embedded cue points. In VNS 4, cuePointCount, cuePointNames and cuePointTimes read Cast cues by unique literal member name. Lists return up to 64 values starting at an optional one-based index. mostRecentCuePoint and isPastCuePoint read a sound channel or video sprite at handler entry. Captured trials reuse trace samples."},
 		"studioMediaWaits":          object{"type": "boolean", "description": "A waitMedia Score cue can wait for an active audio clip or video span to reach a Cast cue point or its trimmed end without a script."},
 		"studioSoundMix":            object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
-		"studioScoreEffects":        object{"type": "boolean", "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all five channels."},
+		"studioScoreEffects":        object{"type": "boolean", "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all channels."},
+		"studioPalettes":            object{"type": "boolean", "description": "Save Cast palettes with cast.upsert, select the base with palette.set and edit Score palette changes, fades and cycles with palette.upsert and palette.remove."},
 		"studioPictureTransitions":  object{"type": "boolean", "description": "Use dissolve, wipe or push in transition.upsert with an optional source frame and Stage area. Wipe and push also support a direction of travel."},
 		"studioScoreTransport":      object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
 		"studioFrameNavigation":     object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
@@ -952,7 +985,7 @@ func addStudioSchemas(schemas object) {
 	})
 	resultID, assetID := behaviorID(), studioUUID()
 	placedSpanID, placedChannelID := studioUUID(), studioUUID()
-	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update and scoreEffects.set return the diagram UUID."
+	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update, palette.set and scoreEffects.set return the diagram UUID."
 	assetID["description"] = "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset."
 	placedSpanID["description"] = "New Score span UUID returned by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."
 	placedChannelID["description"] = "Actual Score channel UUID used by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."

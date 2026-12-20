@@ -1,3 +1,5 @@
+import { studioPaletteAt } from './score-palettes';
+import { paletteFrame, paletteProject } from './stage-palette';
 import { svgPaint } from '../export/svg-native';
 import { svgColor } from '../export/vector-svg';
 import { StorageError } from '../model/errors';
@@ -169,14 +171,19 @@ export function projectStudioPictureTransition(
   const { from } = sample;
   if (!from) return { sample };
   const animation = projectStudioKeyframes(project, from, animationsEnabled);
+  const palette = studioPaletteAt(project, from);
   return {
     sample,
     outgoing: {
-      project: projectStudioStage(
-        project,
-        animation,
-        visibility?.sceneId === from.sceneId ? visibility : undefined,
-        from,
+      palette,
+      project: paletteProject(
+        projectStudioStage(
+          project,
+          animation,
+          visibility?.sceneId === from.sceneId ? visibility : undefined,
+          from,
+        ),
+        palette,
       ),
       animation,
       media: projectStudioMedia(project, { position: from, preview: true }).videos,
@@ -218,6 +225,7 @@ export function projectStudioStageEffects(
       ? projectStudioMedia(recording.project, { position: recording.position, preview: true })
           .videos
       : media.videos,
+    palette: recording ? undefined : studioPaletteAt(project, position),
     transitionOpacity: recording ? 1 : scoreTransitionOpacity(project, position),
     transition: recording
       ? undefined
@@ -271,19 +279,24 @@ export function captureStudioStageFrameExport(
 ): StudioStageFrameExportSource {
   const theme = captureStudioStageTheme(themeSource);
   const transition = effects.transition;
+  const palette = effects.palette;
   return {
-    frame,
+    palette,
+    frame: paletteFrame(frame, palette),
     chart,
     panoramaViews: effects.behavior?.panoramas?.length
       ? new Map(effects.behavior.panoramas.map((camera) => [camera.spriteId, camera]))
       : panoramaViews,
-    project: withRuntimeSprites(
-      projectStudioStage(project, animation, undefined, layerPosition),
-      effects.behavior?.runtimeSprites,
-      effects.behavior?.runtimeBitmaps,
-      effects.behavior?.runtimeVectors,
-      effects.behavior?.directToStage,
-      effects.behavior?.spriteDirectToStage,
+    project: paletteProject(
+      withRuntimeSprites(
+        projectStudioStage(project, animation, undefined, layerPosition),
+        effects.behavior?.runtimeSprites,
+        effects.behavior?.runtimeBitmaps,
+        effects.behavior?.runtimeVectors,
+        effects.behavior?.directToStage,
+        effects.behavior?.spriteDirectToStage,
+      ),
+      palette,
     ),
     animation,
     boundProperties: effects.boundProperties,
@@ -292,7 +305,12 @@ export function captureStudioStageFrameExport(
     ...(transition && {
       transition: {
         sample: transition.sample,
-        outgoing: transition.outgoing && { ...transition.outgoing, frame, chart, theme },
+        outgoing: transition.outgoing && {
+          ...transition.outgoing,
+          frame: paletteFrame(frame, transition.outgoing.palette),
+          chart,
+          theme,
+        },
       },
     }),
     trails: effects.trails,

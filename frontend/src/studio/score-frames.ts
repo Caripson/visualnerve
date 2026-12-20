@@ -33,6 +33,7 @@ export const studioFrameEffects = [
   'cue',
   'frameCode',
   'tempo',
+  'palette',
   'transition',
   'audio',
 ] as const;
@@ -183,7 +184,7 @@ function collectFrames(
   range: ReturnType<typeof readSelection>,
   budget: SampleBudget,
   source = project,
-  transitionEnd = range.endFrame,
+  effectEnd = range.endFrame,
 ) {
   const { sceneId, firstFrame, endFrame, whole, channels, firstChannel, ids, effects } = range;
   const tools = spanTools(source, budget);
@@ -215,6 +216,11 @@ function collectFrames(
   const sprites = source.sprites.filter((s) => spriteIds.has(s.id));
   const propertyBindings = (source.propertyBindings ?? []).filter((b) => spriteIds.has(b.spriteId));
   const markers = points('markers', source.markers);
+  const palettePoints = points('palette', source.palettePoints).map((point) =>
+    point.fadeFrames
+      ? { ...point, fadeFrames: Math.min(point.fadeFrames, effectEnd - firstFrame - point.frame) }
+      : point,
+  );
   const dependencies = scoreClipboardDependencies(
     graph,
     project,
@@ -225,6 +231,7 @@ function collectFrames(
     behaviorInstances,
     frameBehaviors,
     new Set(markers.map((m) => m.id)),
+    palettePoints,
   );
   const count = endFrame - firstFrame;
   const info: StudioFrameClipboardInfo = { count, channelCount: channels.length, whole };
@@ -253,10 +260,12 @@ function collectFrames(
     markers,
     cues: points('cue', source.cues),
     tempoPoints: points('tempo', source.tempoPoints),
+    palettePoints,
+    paletteBase: palettePoints.length ? project.paletteCastId : undefined,
     localSources,
     transitionPoints: transitions.map((p) => ({
       ...p,
-      durationFrames: Math.min(p.durationFrames, transitionEnd - firstFrame - p.frame),
+      durationFrames: Math.min(p.durationFrames, effectEnd - firstFrame - p.frame),
     })),
     audioClips: effects.has('audio')
       ? (source.audioClips ?? [])
@@ -435,19 +444,29 @@ function spliceEffects(project: StudioProjectV1, edit: Splice, splitSpans: Map<s
       const targetId = (action.target === 'audio' ? splitAudio : splitSpans).get(action.targetId);
       return targetId ? { ...cue, action: { ...action, targetId } } : cue;
     });
+  // Inserting time extends a fade. A paste interrupts it, whereas removing
+  // time shortens it by the intersecting duration.
+  function durationAfterSplice(p: Point, duration: number) {
+    const last = p.frame + duration;
+    if (p.sceneId !== sceneId || p.frame >= from || last < from) return duration;
+    const nextLast = edit.extend
+      ? last + edit.put
+      : edit.put
+        ? from
+        : Math.max(from, last - (to - from));
+    return nextLast - p.frame;
+  }
+  if (effects.has('palette') && project.palettePoints) {
+    const points = project.palettePoints.map((p) =>
+      p.fadeFrames ? { ...p, fadeFrames: durationAfterSplice(p, p.fadeFrames) } : p,
+    );
+    project.palettePoints = splicePoints(points, edit);
+  }
   if (effects.has('transition') && project.transitionPoints) {
-    const points = project.transitionPoints.map((p) => {
-      if (p.sceneId !== sceneId || p.frame >= from || p.frame + p.durationFrames < from) return p;
-      // A transition needs an actual final frame. A paste interrupts it,
-      // whereas removing time shortens it by the intersecting duration.
-      const last = p.frame + p.durationFrames;
-      const nextLast = edit.extend
-        ? last + edit.put
-        : edit.put
-          ? from
-          : Math.max(from, last - (to - from));
-      return { ...p, durationFrames: nextLast - p.frame };
-    });
+    const points = project.transitionPoints.map((p) => ({
+      ...p,
+      durationFrames: durationAfterSplice(p, p.durationFrames),
+    }));
     project.transitionPoints = splicePoints(points, edit).map((p) => moveTransitionSource(p, edit));
   }
 }
@@ -464,6 +483,9 @@ function emptyFrames(project: StudioProjectV1, edit: Splice, end: number) {
   if (effects.has('audio'))
     for (const clip of project.audioClips ?? [])
       if (clip.sceneId === sceneId) block(clip.firstFrame, clip.endFrame - 1);
+  if (effects.has('palette'))
+    for (const p of project.palettePoints ?? [])
+      if (p.sceneId === sceneId) block(p.frame, p.frame + (p.fadeFrames ?? 0));
   if (effects.has('transition'))
     for (const p of project.transitionPoints ?? [])
       if (p.sceneId === sceneId) block(p.frame, p.frame + p.durationFrames);
@@ -487,6 +509,7 @@ function fitFrameCopy(
 ) {
   if (
     clip.info.count <= room &&
+    clip.palettePoints.every((p) => p.frame + (p.fadeFrames ?? 0) < room) &&
     clip.transitionPoints.every((p) => p.frame + p.durationFrames < room)
   )
     return clip;
@@ -509,6 +532,8 @@ function fitFrameCopy(
     { ...project, ...clip },
     room - 1,
   );
+  if (part.palettePoints.some((p) => p.fadeFrames === 0))
+    throw new StorageError(422, 'The pasted palette fade needs another empty frame to finish.');
   if (part.transitionPoints.some((p) => p.durationFrames < 1))
     throw new StorageError(422, 'The pasted transition needs another empty frame to finish.');
   // Never redirect a copied transition, cue or script to its original target simply
@@ -679,6 +704,11 @@ function appendFrames(
   if (cues.length) project.cues = [...(project.cues ?? []), ...cues];
   if (source.tempoPoints.length)
     project.tempoPoints = [...(project.tempoPoints ?? []), ...source.tempoPoints.map(newTime)];
+  if (source.palettePoints.length)
+    project.palettePoints = [
+      ...(project.palettePoints ?? []),
+      ...source.palettePoints.map(newTime),
+    ];
   if (source.transitionPoints.length)
     project.transitionPoints = [
       ...(project.transitionPoints ?? []),
@@ -717,11 +747,19 @@ function fitScene(project: StudioProjectV1, edit: Splice) {
       project.markers,
       project.frameBehaviors,
       project.tempoPoints,
+      project.palettePoints,
       project.cues,
       project.transitionPoints,
     ])
       for (const point of points ?? [])
         if (point.sceneId === sceneId) frames = Math.max(frames, point.frame + 1);
+    for (const point of project.palettePoints ?? [])
+      if (
+        point.sceneId === sceneId &&
+        point.fadeFrames &&
+        (edit.extend || point.frame >= from + put)
+      )
+        frames = Math.max(frames, point.frame + point.fadeFrames + 1);
     for (const point of project.transitionPoints ?? [])
       if (point.sceneId === sceneId && (edit.extend || point.frame >= from + put))
         frames = Math.max(frames, point.frame + point.durationFrames + 1);
@@ -732,7 +770,22 @@ function fitScene(project: StudioProjectV1, edit: Splice) {
     project.scenes = project.scenes.map((s) =>
       s.id === sceneId ? { ...s, frameCount: frames } : s,
     );
-  // A cut at the end can take the entire tail of a transition with it.
+  // A cut at the end can take the entire tail of an effect with it.
+  if (project.palettePoints && edit.effects.has('palette'))
+    project.palettePoints = project.palettePoints.map((p) => {
+      if (p.sceneId !== sceneId || !p.fadeFrames || p.frame + p.fadeFrames < frames) return p;
+      const fadeFrames = frames - p.frame - 1;
+      if (fadeFrames > 0) return { ...p, fadeFrames };
+      if (put && !edit.extend && p.frame >= from && p.frame < from + put)
+        throw new StorageError(
+          422,
+          'A pasted palette fade needs a frame after its start. Paste earlier or add a frame at the end of the scene.',
+        );
+      // The starting frame survived, so retain its palette as a switch.
+      const point = { ...p };
+      delete point.fadeFrames;
+      return point;
+    });
   if (project.transitionPoints && edit.effects.has('transition'))
     project.transitionPoints = project.transitionPoints.flatMap((p) => {
       if (p.sceneId !== sceneId || p.frame + p.durationFrames < frames) return [p];
@@ -794,6 +847,8 @@ export function editStudioFrames(
   if (action.kind === 'paste') {
     if (!clipboard || clipboard.diagramId !== graph.diagram.id)
       throw new StorageError(422, 'Copy frames in this Studio project before pasting.');
+    if (clipboard.palettePoints.length && before.paletteCastId !== clipboard.paletteBase)
+      throw new StorageError(409, 'The movie palette changed. Copy the palette points again.');
     checkScoreClipboardDependencies(graph, before, clipboard.dependencies);
     paste = destination(before, clipboard, action);
     edit = paste.edit;

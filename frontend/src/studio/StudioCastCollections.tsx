@@ -48,6 +48,7 @@ interface StudioCastCollectionsProps {
 
 const emptySelection: StudioCastCollectionSelection = { memberIds: [], behaviorIds: [] };
 const memberKinds: Record<CastMember['content']['kind'], string> = {
+  palette: 'Color palette',
   asset: 'Image',
   animatedGif: 'Animated GIF',
   panorama: 'Panorama',
@@ -129,6 +130,22 @@ function EntryList({
 
 function MemberArtwork({ member, originals }: { member: CastMember; originals: Originals }) {
   const { content, name } = member;
+  if (content.kind === 'palette')
+    return (
+      <div
+        className="studio-cast-collection-palette"
+        role="img"
+        aria-label={`${name}, ${content.colors.length} colors`}
+      >
+        {content.colors.map((backgroundColor, index) => (
+          <span
+            key={backgroundColor}
+            style={{ backgroundColor }}
+            title={`${index} · ${backgroundColor}`}
+          />
+        ))}
+      </div>
+    );
   if (content.kind === 'panorama') {
     const first = content.nodes.find((node) => node.id === content.startNodeId);
     const image = originals.assets.find(({ id }) => id === first?.assetId);

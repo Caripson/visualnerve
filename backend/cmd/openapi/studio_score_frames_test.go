@@ -40,8 +40,8 @@ func TestStudioScoreFrameContract(t *testing.T) {
 				t.Fatal("Explicit lane selections must be nonempty and distinct", list)
 			}
 		}
-		if channels["items"].(object)["format"] != "uuid" || !reflect.DeepEqual(effects["items"].(object)["enum"],
-			[]any{"markers", "cue", "frameCode", "tempo", "transition", "audio"}) {
+		if channels["items"].(object)["format"] != "uuid" || effects["maxItems"] != float64(7) || !reflect.DeepEqual(effects["items"].(object)["enum"],
+			[]any{"markers", "cue", "frameCode", "tempo", "palette", "transition", "audio"}) {
 			t.Fatal("Unexpected Score lanes", fields)
 		}
 		optional := 2

@@ -1,3 +1,4 @@
+import { paletteColor, type StudioPaletteMap } from './score-palettes';
 import type {
   StudioSpriteColor,
   StudioSpriteOpacity,
@@ -88,6 +89,7 @@ export interface StudioRenderedSpriteProperties {
 }
 
 interface SpritePropertyInputs {
+  palette?: StudioPaletteMap;
   animation?: StudioSpriteKeyframeProjection;
   binding?: StudioBoundSpriteProperties;
   positionOverride?: StudioSpritePositionOverride;
@@ -136,6 +138,7 @@ export function resolveStudioSpriteProperties(
     positionOverride,
     opacityOverride,
     colorOverride,
+    palette,
     body,
     physics,
   }: SpritePropertyInputs = {},
@@ -176,12 +179,15 @@ export function resolveStudioSpriteProperties(
     transform:
       resize?.widthPx !== undefined ? transform : studioCastFrameTransform(transform, animation),
     scale: body ? 1 : (binding?.scale?.value ?? animation?.scale ?? 1),
+    // The fallback Cast fill is already projected. Map dynamic colors only once, after interpolation.
     color:
-      binding?.color?.value ??
-      colorEffect?.color ??
-      animation?.color ??
-      (isStudioSpriteColorEditable(content) ? sprite.color : undefined) ??
-      (content.kind === 'shape' ? content.style?.fill : undefined),
+      paletteColor(
+        binding?.color?.value ??
+          colorEffect?.color ??
+          animation?.color ??
+          (isStudioSpriteColorEditable(content) ? sprite.color : undefined),
+        palette,
+      ) ?? (content.kind === 'shape' ? content.style?.fill : undefined),
     colorFallback:
       content.kind === 'asset' ||
       content.kind === 'media' ||

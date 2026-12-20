@@ -1,3 +1,4 @@
+import type { StudioPaletteMap } from './score-palettes';
 import type { CastMember, StudioFilmLoop, StudioProjectV1 } from './document';
 import { projectStudioKeyframes } from './keyframes';
 import { projectStudioSpriteProperties } from './sprite-properties';
@@ -20,6 +21,7 @@ export function projectStudioFilmLoop(
   width: number,
   height: number,
   cast: ReadonlyMap<string, CastMember>,
+  palette?: StudioPaletteMap,
 ) {
   const { source, bounds } = loop;
   const local: StudioProjectV1 = {
@@ -39,6 +41,7 @@ export function projectStudioFilmLoop(
     const member = cast.get(sprite.castId);
     if (!member || member.content.kind === 'filmLoop') return [];
     const rendered = projectStudioSpriteProperties(sprite, member.content, {
+      palette,
       animation: pose.get(sprite.id),
     });
     if (!rendered || rendered.opacity <= 0) return [];

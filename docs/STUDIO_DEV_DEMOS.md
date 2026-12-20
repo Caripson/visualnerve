@@ -202,6 +202,16 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Neonhamnen
+
+[Neonhamnen](../frontend/tests/studio-e2e/palette-movie.ts) använder samma sprites i dagsljus, skymning och natt. Tre paletter ligger i Cast. Filmpaletten **Dag** bestämmer vilka RGB-färger som motsvarar platserna 0–8. Färger utanför paletten, till exempel bakgrunden bakom knapparna, ligger kvar.
+
+1. Öppna **Cast → Behaviors → Hamnsignaler**. Läs koden i **Code → Review saved source**. Filmens `on startMovie` placerar en sprite från Cast-originalet **Lanterna** i masttoppen. Skriptet ritar också två ljus över tornen och en våg vid båten. Välj **Allow saved source** om du vill köra koden. I Player finns samma val under **Behavior sources → Hamnsignaler → Allow Hamnsignaler**.
+2. Välj **Play**. **Skymning** tonar mellan två paletter från ruta 24 till 72. **Natt** byter palett på ruta 96 medan en Wipe rör sig över hamnen. **Neon** startar en cykel på ruta 132. Fönster, speglingar och signalljus byter färg var åttonde bildruta.
+3. Stoppa körningen och använd **Preview** på ruta 48, 108 och 140. På ruta 108 är vänster halva natt och höger halva skymning. Exportera som SVG eller PNG och jämför. Förhandsvisningen visar sparad grafik. För att få med det som koden ritade, pausa under uppspelningen och exportera därifrån.
+4. Öppna punkten på ruta 132 i **Score → Palette**. Kryssa i **Reverse**, spara och jämför ruta 140. Slå av **Palette** i spårrubriken för att se originalfärgerna. Ångra först avstängningen och sedan ändringen av riktning.
+5. Skapa en egen variant i **Cast** med **Duplicate palette**. Byt färgen på plats 6 i kopian. Välj kopian som **Palette** på ruta 132 och behåll **Dag** som **Movie palette**. Se [guiden för paletter](../hugo/content/help/studio-templates.md#change-colors-on-score) och [exemplet för REST och MCP](STUDIO_DEV_MCP.md#change-colors-on-score).
+
 ## Fjälljus
 
 [Fjälljus](../frontend/tests/studio-e2e/picture-transition-movie.ts) visar samma dal vid fyra tider på dygnet. Välj **Play**. Knapparna under landskapet går till markörer i Score. **Gryning** startar om förloppet. Filmen använder vektororiginal i Cast och behöver inga skript.
@@ -218,7 +228,7 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 1. Vid kajen ritar filmskriptet **Farled** linjen och tre punkter i `on startMovie`. Bildrutekoden **Etapp** markerar aktuell punkt. Välj **Se rutten**.
 2. Sjökortet tonas in. En positionskurva flyttar färjan medan Score spelar musik med tempo 1,25×. Bildruta 89 går till filmens markör. **Visa filmen** hoppar direkt dit.
 3. Prova **Paus**, **Spela** och **Till start**. Här styr ett skript videon och en egen ljudkanal medan Score väntar. **Till kajen** öppnar första scenen igen. Välj **Pause → Verify replay**.
-4. I Studio, stoppa körningen och Alt/Option-klicka på den aktiva omkopplaren för **Cues**. Spela igen. Rutten finns kvar, men etappmarkeringen, intoningen och musiken på sjökortet försvinner. Videon har fortfarande musik. Ångra för att återställa alla fyra spåren på en gång. Jämför med **Hide Effects Lanes**, som bara ändrar vad du ser i Score.
+4. I Studio, stoppa körningen och Alt/Option-klicka på den aktiva omkopplaren för **Cues**. Spela igen. Rutten finns kvar, men etappmarkeringen, intoningen och musiken på sjökortet försvinner. Videon har fortfarande musik. Ångra för att återställa de fem andra effektspåren på en gång. Jämför med **Hide Effects Lanes**, som bara ändrar vad du ser i Score.
 
 ## Vingparet
 

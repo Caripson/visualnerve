@@ -8,8 +8,8 @@ func studioScoreFrameActions() []any {
 		"description": "Contiguous sprite channels in source scene order. Omit both channelIds and effects to select whole frames. Supplying either list selects only the named lanes.",
 	}
 	effects := object{
-		"type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true,
-		"items":       behaviorChoice("markers", "cue", "frameCode", "tempo", "transition", "audio"),
+		"type": "array", "minItems": 1, "maxItems": 7, "uniqueItems": true,
+		"items":       behaviorChoice("markers", "cue", "frameCode", "tempo", "palette", "transition", "audio"),
 		"description": "Effect lanes in the source scene. Omit both effects and channelIds to select whole frames. Supplying either list selects only the named lanes.",
 	}
 	const duration = " Whole-frame shifts change scene length. Shifting selected lanes alone keeps the existing length unless more space is needed. Trimming complex curves can generate up to 20,000 sampled keyframes per edit. The result id is the destination scene UUID."

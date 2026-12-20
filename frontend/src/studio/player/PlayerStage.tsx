@@ -1,3 +1,5 @@
+import { studioPaletteAt } from '../score-palettes';
+import { paletteProject } from '../stage-palette';
 import { ReactFlowProvider } from '@xyflow/react';
 import { MousePointerClick } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -114,6 +116,15 @@ export function PlayerStage({
       ),
     [project, pose, placements, bitmaps, vectors, directToStage, spriteDirectToStage],
   );
+  const palette = useMemo(
+    () =>
+      studioPaletteAt(
+        project,
+        sceneId !== undefined && frame !== undefined ? { sceneId, frame } : undefined,
+      ),
+    [project, sceneId, frame],
+  );
+  const picture = useMemo(() => paletteProject(visible, palette), [visible, palette]);
   const spriteActivationIds = useMemo(
     () => studioSpriteActivationIdsAt(spriteActivationIndex, pose),
     [pose, spriteActivationIndex],
@@ -127,14 +138,15 @@ export function PlayerStage({
             pointers={pointers}
             sprites={placements ? visible.sprites : project.sprites}
             stageOnly
-            frame={project.stageFrame}
+            frame={picture.stageFrame}
             drawing={false}
             presentation
           />
         </div>
         <StudioStageSprites
           graph={graph}
-          project={visible}
+          project={picture}
+          palette={palette}
           selection=""
           choose={noEdit}
           interactive={false}

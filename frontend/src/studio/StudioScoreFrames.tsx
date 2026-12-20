@@ -40,6 +40,7 @@ const effectRows: readonly StudioFrameEffect[] = [
   'cue',
   'frameCode',
   'tempo',
+  'palette',
   'transition',
   'audio',
 ];

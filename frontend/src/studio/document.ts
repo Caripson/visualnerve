@@ -61,6 +61,8 @@ import {
 } from './physics-definition';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
 import { studioScoreEffects, type StudioScoreEffect } from './score-effects';
+import { studioPaletteLimit, type StudioPalette, type StudioPalettePoint } from './score-palettes';
+export type { StudioPalette, StudioPalettePoint } from './score-palettes';
 import { createMediaWaitResolver } from './score-media-waits';
 import { studioTempoRates, type StudioTempoPoint } from './score-tempo';
 import {
@@ -276,6 +278,7 @@ export interface StudioPanorama {
 }
 
 export type CastContent =
+  | StudioPalette
   | StudioAnimatedGif
   | StudioPanorama
   | StudioFilmLoop
@@ -649,6 +652,8 @@ export interface StudioProjectV1 {
   markers?: StudioMarker[];
   cues?: StudioScoreCue[];
   tempoPoints?: StudioTempoPoint[];
+  paletteCastId?: UUID;
+  palettePoints?: StudioPalettePoint[];
   transitionPoints?: StudioTransitionPoint[];
   chartBindings?: StudioChartBinding[];
   propertyBindings?: StudioPropertyBinding[];
@@ -725,6 +730,7 @@ const optionalCollections = [
   'markers',
   'cues',
   'tempoPoints',
+  'palettePoints',
   'transitionPoints',
   'chartBindings',
   'propertyBindings',
@@ -1565,6 +1571,25 @@ export function validateStudioCastContent(
     );
   }
   switch (content.kind) {
+    case 'palette': {
+      fields(content, path, ['kind', 'colors']);
+      const { colors } = content;
+      requireValue(
+        Array.isArray(colors) && colors.length >= 2 && colors.length <= studioPaletteLimit,
+        `${path}.colors`,
+        'Choose from 2 to 256 ordered colors.',
+      );
+      const seen = new Set<string>();
+      for (const [index, color] of colors.entries()) {
+        requireValue(
+          isHexColor(color) && !seen.has(color.toLowerCase()),
+          `${path}.colors.${index}`,
+          'Use distinct six-digit hexadecimal palette colors.',
+        );
+        seen.add(color.toLowerCase());
+      }
+      return;
+    }
     case 'panorama':
       panoramaContent(content, path, fields);
       return;
@@ -2842,6 +2867,107 @@ function validateTempoPoints(
   }
 }
 
+export function validateStudioPalettePoint(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioPalettePoint {
+  const point = fields(value, path, ['id', 'sceneId', 'frame', 'castId'], ['fadeFrames', 'cycle']);
+  identity(point.id, `${path}.id`);
+  identity(point.sceneId, `${path}.sceneId`);
+  identity(point.castId, `${path}.castId`);
+  integer(point.frame, 0, `${path}.frame`);
+  if (Object.hasOwn(point, 'fadeFrames')) integer(point.fadeFrames, 1, `${path}.fadeFrames`);
+  if (Object.hasOwn(point, 'cycle')) {
+    const scope = `${path}.cycle`;
+    requireValue(!point.fadeFrames, scope, 'Choose a fade or a cycle.');
+    const { first, last, intervalFrames, ...options } = fields(
+      point.cycle,
+      scope,
+      ['first', 'last', 'intervalFrames'],
+      ['reverse'],
+    );
+    integer(first, 0, `${scope}.first`);
+    integer(last, first + 1, `${scope}.last`);
+    requireValue(last < studioPaletteLimit, `${scope}.last`, 'Choose an index below 256.');
+    integer(intervalFrames, 1, `${scope}.intervalFrames`);
+    if (Object.hasOwn(options, 'reverse'))
+      requireValue(
+        typeof options.reverse === 'boolean',
+        `${scope}.reverse`,
+        'Choose true or false.',
+      );
+  }
+}
+
+function validatePalettePoints(
+  project: Record<string, unknown>,
+  scenes: ReadonlyMap<UUID, Scene>,
+  cast: ReadonlyMap<UUID, CastMember>,
+  fields: FieldCheck,
+) {
+  const base = project.paletteCastId;
+  if (Object.hasOwn(project, 'paletteCastId')) {
+    identity(base, `${projectPath}.paletteCastId`);
+    requireValue(
+      cast.get(base)?.content.kind === 'palette',
+      `${projectPath}.paletteCastId`,
+      'Choose a Cast palette for the movie.',
+    );
+  }
+  if (!Object.hasOwn(project, 'palettePoints')) return;
+  const points = readCollection<StudioPalettePoint>(
+    project.palettePoints,
+    'palettePoints',
+    validateStudioPalettePoint,
+    fields,
+  );
+  requireValue(
+    base || !points.size,
+    `${projectPath}.paletteCastId`,
+    'Choose a movie palette before adding palette points.',
+  );
+  const latest = new Map<string, StudioPalettePoint>();
+  const ordered = Array.from(points.values(), (point, index) => ({ point, index }));
+  ordered.sort((a, b) => a.point.frame - b.point.frame);
+  for (const { point, index } of ordered) {
+    const path = `${projectPath}.palettePoints.${index}`;
+    requireScoreFrame(point, scenes, path);
+    const target = cast.get(point.castId)?.content;
+    requireValue(
+      target?.kind === 'palette',
+      `${path}.castId`,
+      'Choose a Cast palette for this point.',
+    );
+    if (point.cycle)
+      requireValue(
+        point.cycle.last < target.colors.length,
+        `${path}.cycle.last`,
+        'Cycle within the selected palette.',
+      );
+    if (point.fadeFrames)
+      requireValue(
+        point.frame + point.fadeFrames < scenes.get(point.sceneId)!.frameCount,
+        `${path}.fadeFrames`,
+        'Finish the palette fade within this scene.',
+      );
+    const previous = latest.get(point.sceneId);
+    if (previous?.frame === point.frame)
+      throw new StudioDocumentError(
+        422,
+        'STUDIO_PALETTE_FRAME_IN_USE',
+        `${path}.frame`,
+        'This frame already has a palette point. Edit it or choose another frame.',
+      );
+    requireValue(
+      !previous?.fadeFrames || previous.frame + previous.fadeFrames <= point.frame,
+      `${path}.frame`,
+      'Let the previous palette fade finish before starting another change.',
+    );
+    latest.set(point.sceneId, point);
+  }
+}
+
 export function validateStudioTransitionPoint(
   value: unknown,
   path: string,
@@ -3250,6 +3376,11 @@ function validateBehaviorInstances(
     const path = `${projectPath}.castBehaviors.${index}`;
     const content = cast.get(instance.castId)?.content;
     requireValue(content, `${path}.castId`, 'Choose a Cast member in this project.');
+    requireValue(
+      content.kind !== 'palette',
+      `${path}.castId`,
+      'Palette members cannot receive Cast events.',
+    );
     const program = validateDefinition(instance, path, 'cast');
     if (program && content.kind === 'media' && mediaAssets?.get(content.assetId)?.kind === 'audio')
       requireValue(
@@ -3377,7 +3508,14 @@ function readStudioProject(
     value,
     projectPath,
     ['schemaVersion', ...requiredCollections],
-    [...optionalCollections, 'physics', 'stageFrame', 'stageLayerOrder', 'disabledScoreEffects'],
+    [
+      ...optionalCollections,
+      'physics',
+      'stageFrame',
+      'stageLayerOrder',
+      'disabledScoreEffects',
+      'paletteCastId',
+    ],
   );
   if (Object.hasOwn(project, 'stageFrame'))
     validateStageFrame(project.stageFrame, `${projectPath}.stageFrame`, fields);
@@ -3426,6 +3564,7 @@ function readStudioProject(
     : undefined;
   const markers = validateScoreControls(project, scenes, fields, nodeIds);
   validateTempoPoints(project, scenes, fields);
+  validatePalettePoints(project, scenes, cast, fields);
   validateTransitionPoints(project, scenes, fields);
   const exploreControls = validateExploreControls(project, fields);
   validateBehaviorInstances(
@@ -3666,6 +3805,11 @@ function readStudioProject(
       );
     }
     requireValue(member, `${path}.castId`, 'Choose a Cast member in this project.');
+    requireValue(
+      member.content.kind !== 'palette',
+      `${path}.castId`,
+      'Place palettes on the Palette channel in Score.',
+    );
     requireValue(
       item.directToStage === undefined || member.content.kind === 'vector',
       path + '.directToStage',
@@ -4049,6 +4193,7 @@ export function createStudioIdMap(): StudioIdMap {
     markers: new Map(),
     cues: new Map(),
     tempoPoints: new Map(),
+    palettePoints: new Map(),
     transitionPoints: new Map(),
     chartBindings: new Map(),
     propertyBindings: new Map(),

@@ -243,7 +243,7 @@ it('selects a cell rectangle across channels and effect lanes from either direct
       sceneId,
       firstFrame: 4,
       endFrame: 19,
-      effects: ['tempo', 'transition', 'audio'],
+      effects: ['tempo', 'palette', 'transition', 'audio'],
       channelIds: ['moon', 'star'],
     },
     shift: false,

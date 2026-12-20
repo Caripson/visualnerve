@@ -1,0 +1,94 @@
+import type { StudioProjectV1 } from './document';
+import { isStudioScoreEffectEnabled } from './score-effects';
+
+export interface StudioPalette {
+  kind: 'palette';
+  colors: string[];
+}
+
+export interface StudioPalettePoint {
+  id: string;
+  sceneId: string;
+  frame: number;
+  castId: string;
+  fadeFrames?: number;
+  cycle?: { first: number; last: number; intervalFrames: number; reverse?: boolean };
+}
+
+export const studioPaletteLimit = 256;
+export type StudioPaletteMap = ReadonlyMap<string, string>;
+
+function mix(a: string, b: string, fraction: number) {
+  let color = '#';
+  for (const i of [1, 3, 5]) {
+    const start = parseInt(a.slice(i, i + 2), 16);
+    const end = parseInt(b.slice(i, i + 2), 16);
+    color += Math.round(start + (end - start) * fraction)
+      .toString(16)
+      .padStart(2, '0');
+  }
+  return color;
+}
+
+function sampledColor(
+  colors: readonly string[],
+  index: number,
+  point: StudioPalettePoint,
+  frame: number,
+) {
+  const { cycle } = point;
+  if (cycle && index >= cycle.first && index <= cycle.last) {
+    const size = cycle.last - cycle.first + 1;
+    const step = Math.floor((frame - point.frame) / cycle.intervalFrames) % size;
+    index = cycle.first + ((index - cycle.first + (cycle.reverse ? step : -step) + size) % size);
+  }
+  return colors[index];
+}
+
+/** Match the original RGB once, before applying the new slot. Frame-based
+ * sampling is independent of requestAnimationFrame, direction and seek history. */
+export function studioPaletteAt(
+  project: StudioProjectV1 | undefined,
+  position: { sceneId: string; frame: number } | undefined,
+): StudioPaletteMap | undefined {
+  if (!project?.paletteCastId || !position || !isStudioScoreEffectEnabled(project, 'palette'))
+    return;
+  let point: StudioPalettePoint | undefined, previous: StudioPalettePoint | undefined;
+  for (const candidate of project.palettePoints ?? []) {
+    if (candidate.sceneId !== position.sceneId || candidate.frame > position.frame) continue;
+    if (!point || candidate.frame > point.frame) {
+      previous = point;
+      point = candidate;
+    } else if (!previous || candidate.frame > previous.frame) previous = candidate;
+  }
+  if (!point) return;
+  const colors = (castId: string) => {
+    const content = project.cast.find((member) => member.id === castId)?.content;
+    return content?.kind === 'palette' ? content.colors : undefined;
+  };
+  const base = colors(project.paletteCastId);
+  const current = colors(point.castId);
+  if (!base || !current) return;
+  const fraction = point.fadeFrames
+    ? Math.min(1, (position.frame - point.frame) / point.fadeFrames)
+    : 1;
+  const prior = previous && fraction < 1 ? colors(previous.castId) : undefined;
+  const map = new Map<string, string>();
+  for (const [index, color] of base.entries()) {
+    const target = sampledColor(current, index, point, position.frame) ?? color;
+    const start =
+      prior && previous ? (sampledColor(prior, index, previous, point.frame - 1) ?? color) : color;
+    const mapped = fraction < 1 ? mix(start, target, fraction) : target;
+    if (color.toLowerCase() !== mapped.toLowerCase()) map.set(color.toLowerCase(), mapped);
+  }
+  return map.size ? map : undefined;
+}
+
+export function paletteColor(rgb: string, palette?: StudioPaletteMap): string;
+export function paletteColor(
+  rgb: string | undefined,
+  palette?: StudioPaletteMap,
+): string | undefined;
+export function paletteColor(rgb: string | undefined, palette?: StudioPaletteMap) {
+  return rgb && palette ? (palette.get(rgb.toLowerCase()) ?? rgb) : rgb;
+}

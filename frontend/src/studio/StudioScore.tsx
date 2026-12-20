@@ -14,6 +14,7 @@ import {
   ListMinus,
   ListPlus,
   Move,
+  Palette,
   Pencil,
   Plus,
   SquareDashedMousePointer,
@@ -105,6 +106,7 @@ import {
 import { revealScorePlacement, revealScoreRange } from './score-scroll';
 import type { ScoreWindowDrag } from './score-window-drag';
 import type { ScoreWindowId } from './score-windows';
+import type { StudioPalettePoint } from './score-palettes';
 import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
 import {
   studioTransitionDirections,
@@ -265,7 +267,7 @@ const spanDragThresholdPx = 3;
 const extendShortcut = 'Control+B Meta+B';
 
 type ScoreEventKind = 'markers' | 'cues';
-type TrackPointEditorKind = ScoreEventKind | 'tempo';
+type TrackPointEditorKind = ScoreEventKind | 'tempo' | 'palette';
 type EditablePointKind = TrackPointEditorKind | 'transition';
 type PointKind = 'frameCode' | EditablePointKind;
 type PointEditorSelection = {
@@ -277,6 +279,12 @@ type PointEditorSelection = {
   | { kind: 'cues'; original?: StudioScoreCue; waitForMedia?: boolean }
   | { kind: 'audio'; original: StudioAudioClip }
   | { kind: 'tempo'; original?: StudioTempoPoint }
+  | {
+      kind: 'palette';
+      original?: StudioPalettePoint;
+      expectedBase?: string;
+      palettes: StudioProjectV1['cast'];
+    }
   | { kind: 'transition'; original?: StudioTransitionPoint; durationFrames?: number }
 );
 
@@ -304,6 +312,7 @@ const pointLanes = {
   cues: { name: 'Cues', icon: ArrowRight },
   frameCode: { name: 'Frame code', icon: Code2 },
   tempo: { name: 'Tempo', icon: Gauge },
+  palette: { name: 'Palette', icon: Palette },
   transition: { name: 'Transitions', icon: Blend },
 };
 
@@ -351,7 +360,7 @@ interface ScorePoint {
 }
 
 interface ScorePointActions {
-  name: 'marker' | 'cue' | 'tempo point';
+  name: 'marker' | 'cue' | 'tempo point' | 'palette point';
   frameCount: number;
   playheadFrame: number;
   onAdd: (frame: number, trigger: HTMLButtonElement, addButton: HTMLButtonElement | null) => void;
@@ -371,6 +380,11 @@ interface PointGesture {
 function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKind, ScorePoint[]> {
   const labels = scoreCueLabels(project);
   const markers = project.markers ?? [];
+  const paletteNames = new Map(
+    project.cast
+      .filter(({ content }) => content.kind === 'palette')
+      .map(({ id, name }) => [id, name]),
+  );
   const markerNames = new Map(markers.map(({ id, name }) => [id, name]));
   return {
     markers: markers
@@ -400,6 +414,13 @@ function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKin
         id,
         frame,
         label: `Tempo ${rate}× at frame ${frame}`,
+      })),
+    palette: (project.palettePoints ?? [])
+      .filter((point) => point.sceneId === sceneId)
+      .map(({ id, frame, castId, fadeFrames, cycle }) => ({
+        id,
+        frame,
+        label: `Palette ${paletteNames.get(castId)} at frame ${frame}, ${fadeFrames ? 'fade' : cycle ? 'cycle' : 'switch'}`,
       })),
     transition: (project.transitionPoints ?? [])
       .filter((point) => point.sceneId === sceneId)
@@ -1458,10 +1479,12 @@ function ScorePointEditorForm({
   onFrameChange,
   onSave,
   onRemove,
+  removeLabel,
   onClose,
   children,
 }: {
-  label: 'Tempo' | 'Transition';
+  label: 'Tempo' | 'Palette' | 'Transition';
+  removeLabel?: string;
   pointId?: string;
   frame: string;
   lastFrame: number;
@@ -1473,11 +1496,11 @@ function ScorePointEditorForm({
   children: ReactNode;
 }) {
   const name = label.toLowerCase();
-  const title = `${pointId ? 'Edit' : 'Add'} ${label === 'Tempo' ? 'tempo point' : 'transition'}`;
+  const title = `${pointId ? 'Edit' : 'Add'} ${label === 'Transition' ? name : name + ' point'}`;
   const newPointId = useRef<string>(undefined);
   const { alert, error, save, saving } = useScoreDraftSave();
 
-  const removeLabel = `Remove ${name} point`;
+  const removeAction = removeLabel ?? `Remove ${name} point`;
   return createPortal(
     <Modal
       title={title}
@@ -1524,8 +1547,8 @@ function ScorePointEditorForm({
               <button
                 type="button"
                 className="studio-action-icon"
-                aria-label={removeLabel}
-                title={removeLabel}
+                aria-label={removeAction}
+                title={removeAction}
                 onClick={() => void save(onRemove, () => onClose(true))}
               >
                 <Trash2 size={16} aria-hidden="true" />
@@ -1557,6 +1580,237 @@ interface ScorePointEditorProps<Point> {
   point?: Point;
   onEdit: (edit: ScoreEntryEdit<Point>) => Promise<void>;
   onClose: (removed?: boolean, savedPointId?: string) => void;
+}
+
+function ScorePaletteEditor({
+  selection,
+  points = [],
+  frameCount,
+  onEdit,
+  onClose,
+}: {
+  selection: Extract<PointEditorSelection, { kind: 'palette' }>;
+  points?: StudioPalettePoint[];
+  frameCount: number;
+  onEdit: (change: StudioScoreEntryChange) => Promise<void>;
+  onClose: ScorePointEditorProps<StudioPalettePoint>['onClose'];
+}) {
+  const { sceneId, initialFrame, original, expectedBase, palettes } = selection;
+  const colors = (id: string) => {
+    const content = palettes.find((palette) => palette.id === id)?.content;
+    return content?.kind === 'palette' ? content.colors : [];
+  };
+  const [frame, setFrame] = useState(String(original?.frame ?? initialFrame));
+  const [baseCastId, setBase] = useState(expectedBase ?? palettes[0]?.id ?? '');
+  const [castId, setCastId] = useState(
+    original?.castId ?? palettes.find(({ id }) => id !== baseCastId)?.id ?? baseCastId,
+  );
+  const [effect, setEffect] = useState(
+    original?.fadeFrames ? 'fade' : original?.cycle ? 'cycle' : 'switch',
+  );
+  const [duration, setDuration] = useState(String(original?.fadeFrames ?? 1));
+  const lastIndex = colors(castId).length - 1;
+  const [first, setFirst] = useState(String(original?.cycle?.first ?? 0));
+  const [last, setLast] = useState(String(original?.cycle?.last ?? lastIndex));
+  const [interval, setIntervalFrames] = useState(String(original?.cycle?.intervalFrames ?? 1));
+  const [reverse, setReverse] = useState(original?.cycle?.reverse ?? false);
+  const parsed = parsePointFrame(frame, frameCount - 1);
+  let end = frameCount - 1;
+  let error: string | undefined;
+  if (parsed !== undefined) {
+    for (const point of points) {
+      if (point.sceneId !== sceneId || point.id === original?.id) continue;
+      if (point.frame > parsed) end = Math.min(end, point.frame);
+      else if (point.frame === parsed) error = 'This frame already has a palette point.';
+      else if (point.frame + (point.fadeFrames ?? 0) > parsed)
+        error = 'A palette fade is still in progress at this frame.';
+    }
+  }
+  const maxDuration = end - (parsed ?? 0);
+  const fadeFrames = Number(duration);
+  const cycle = {
+    first: Number(first),
+    last: Number(last),
+    intervalFrames: Number(interval),
+    ...((reverse || original?.cycle?.reverse === false) && { reverse }),
+  };
+  if (
+    !error &&
+    effect === 'fade' &&
+    (!Number.isSafeInteger(fadeFrames) || fadeFrames < 1 || fadeFrames > maxDuration)
+  )
+    error =
+      maxDuration > 0
+        ? `Choose 1–${maxDuration} frames to finish the fade by frame ${end}.`
+        : 'Choose an earlier start frame for the fade.';
+  if (
+    !error &&
+    effect === 'cycle' &&
+    (parsePointFrame(first, lastIndex) === undefined ||
+      parsePointFrame(last, lastIndex) === undefined ||
+      cycle.first >= cycle.last)
+  )
+    error = `Choose at least two consecutive colors from index 0 to ${lastIndex}.`;
+  if (
+    !error &&
+    effect === 'cycle' &&
+    (!Number.isSafeInteger(cycle.intervalFrames) || cycle.intervalFrames < 1)
+  )
+    error = 'Cycle every one or more whole frames.';
+  const draft =
+    parsed === undefined || !baseCastId || !castId || error
+      ? undefined
+      : {
+          frame: parsed,
+          sceneId,
+          castId,
+          ...(effect === 'fade' && { fadeFrames }),
+          ...(effect === 'cycle' && { cycle }),
+        };
+  const palettePicker = (name: string, value: string, choose: (next: string) => void) => (
+    <label>
+      {name}
+      <select
+        aria-label={name}
+        value={value}
+        onChange={(event) => choose(event.currentTarget.value)}
+      >
+        {palettes.map(({ id, name }) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <span className="studio-score-palette-strip" aria-hidden="true">
+        {colors(value).map((color, index) => (
+          <span key={index} style={{ backgroundColor: color }} title={`${index} · ${color}`} />
+        ))}
+      </span>
+    </label>
+  );
+  return (
+    <ScorePointEditorForm
+      label="Palette"
+      pointId={original?.id}
+      frame={frame}
+      lastFrame={frameCount - 1}
+      canSave={
+        !!draft &&
+        (!original ||
+          baseCastId !== expectedBase ||
+          stableJson({ ...draft, id: original.id }) !== stableJson(original))
+      }
+      onFrameChange={setFrame}
+      onSave={async (id) => {
+        if (draft)
+          await onEdit({
+            kind: 'palette',
+            palettes,
+            expectedBase,
+            baseCastId,
+            edit: { point: { ...draft, id }, original },
+          });
+      }}
+      onRemove={
+        original
+          ? () => onEdit({ kind: 'palette', palettes, expectedBase, edit: { original } })
+          : expectedBase && !points.length
+            ? () => onEdit({ kind: 'clearPalette', expectedBase })
+            : undefined
+      }
+      removeLabel={original ? undefined : 'Clear movie palette'}
+      onClose={onClose}
+    >
+      {palettes.length ? (
+        <>
+          <label>
+            Palette effect
+            <select value={effect} onChange={(event) => setEffect(event.currentTarget.value)}>
+              <option value="switch">Switch</option>
+              <option value="fade">Fade</option>
+              <option value="cycle">Cycle</option>
+            </select>
+          </label>
+          {palettePicker('Movie palette', baseCastId, setBase)}
+          {palettePicker('Palette', castId, (id) => {
+            setCastId(id);
+            setFirst('0');
+            setLast(String(colors(id).length - 1));
+          })}
+          {effect === 'fade' && (
+            <label className="studio-score-point-wide">
+              Fade duration (frames)
+              <input
+                type="number"
+                min={1}
+                max={maxDuration}
+                value={duration}
+                required
+                onChange={(event) => setDuration(event.currentTarget.value)}
+              />
+            </label>
+          )}
+          {effect === 'cycle' && (
+            <>
+              <label>
+                First index
+                <input
+                  type="number"
+                  min={0}
+                  max={lastIndex - 1}
+                  required
+                  value={first}
+                  onChange={(event) => setFirst(event.currentTarget.value)}
+                />
+              </label>
+              <label>
+                Last index
+                <input
+                  type="number"
+                  min={1}
+                  max={lastIndex}
+                  required
+                  value={last}
+                  onChange={(event) => setLast(event.currentTarget.value)}
+                />
+              </label>
+              <label>
+                Interval (frames)
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={interval}
+                  onChange={(event) => setIntervalFrames(event.currentTarget.value)}
+                />
+              </label>
+              <label className="studio-score-palette-reverse">
+                <input
+                  type="checkbox"
+                  checked={reverse}
+                  onChange={(event) => setReverse(event.currentTarget.checked)}
+                />
+                Reverse
+              </label>
+            </>
+          )}
+          <span className="studio-score-source-hint">
+            The movie palette matches original colors in every scene. The selected palette replaces
+            matching colors by index, starting at 0.
+          </span>
+          {error && (
+            <span className="studio-score-error" role="status">
+              {error}
+            </span>
+          )}
+        </>
+      ) : (
+        <span className="studio-score-source-hint" role="status">
+          Create a palette in Cast first, then return to this frame.
+        </span>
+      )}
+    </ScorePointEditorForm>
+  );
 }
 
 function ScoreTempoEditor({
@@ -2211,6 +2465,7 @@ export function StudioScore({
       ? eventMove
       : undefined;
   const tempoDraft = currentPointEditor?.kind === 'tempo' ? currentPointEditor : undefined;
+  const paletteDraft = currentPointEditor?.kind === 'palette' ? currentPointEditor : undefined;
   const transitionDraft =
     currentPointEditor?.kind === 'transition' ? currentPointEditor : undefined;
   const effectsEditable = !!onEditScoreEntry && !effectsLanesHidden;
@@ -2973,6 +3228,7 @@ export function StudioScore({
     markers: !!onEditScoreEntry,
     cues: effectsEditable,
     tempo: effectsEditable,
+    palette: effectsEditable,
     transition: effectsEditable,
   };
   const startPointEditor = (
@@ -2986,6 +3242,14 @@ export function StudioScore({
         ...selection,
         kind,
         original: project.tempoPoints?.find(({ id }) => id === pointId),
+      });
+    else if (kind === 'palette')
+      setPointEditor({
+        ...selection,
+        kind,
+        original: project.palettePoints?.find(({ id }) => id === pointId),
+        expectedBase: project.paletteCastId,
+        palettes: project.cast.filter(({ content }) => content.kind === 'palette'),
       });
     else if (kind === 'transition')
       setPointEditor({
@@ -3053,9 +3317,9 @@ export function StudioScore({
     startPointEditor(kind, frame, pointId);
   };
   const eventActions = (kind: PointKind): ScorePointActions | undefined => {
-    if ((kind !== 'markers' && kind !== 'cues' && kind !== 'tempo') || !canEditPoints[kind]) return;
+    if (kind === 'frameCode' || kind === 'transition' || !canEditPoints[kind]) return;
     return {
-      name: kind === 'markers' ? 'marker' : kind === 'cues' ? 'cue' : 'tempo point',
+      name: kind === 'markers' ? 'marker' : kind === 'cues' ? 'cue' : `${kind} point`,
       frameCount,
       playheadFrame: displayedFrame,
       onAdd(frame, trigger, addButton) {
@@ -3064,7 +3328,7 @@ export function StudioScore({
         openEventEditor(kind, frame, trigger, addButton);
       },
       onMove:
-        kind === 'tempo'
+        kind === 'tempo' || kind === 'palette'
           ? undefined
           : (point, frame, trigger) => moveEvent(kind, point, frame, trigger),
     };
@@ -4148,10 +4412,7 @@ export function StudioScore({
                   }
                   setSelectedAudioId(undefined);
                   setSelectedPoint({ kind, id: point.id });
-                  if (
-                    (kind === 'markers' || kind === 'cues' || kind === 'tempo') &&
-                    canEditPoints[kind]
-                  )
+                  if (kind !== 'frameCode' && kind !== 'transition' && canEditPoints[kind])
                     openEventEditor(kind, point.frame, button, addButton, point.id);
                   if (kind === 'transition' && canEditPoints.transition)
                     openEventEditor(
@@ -4356,6 +4617,19 @@ export function StudioScore({
           onEdit={(edit) => onEditScoreEntry({ kind: 'tempo', edit })}
           onClose={(removed, id) => {
             if (id) setSelectedPoint({ kind: 'tempo', id });
+            closeEventEditor(removed);
+          }}
+        />
+      )}
+      {onEditScoreEntry && effectsEditable && paletteDraft && (
+        <ScorePaletteEditor
+          key={`${sceneId}/${paletteDraft.original?.id ?? 'new'}/${paletteDraft.initialFrame}`}
+          selection={paletteDraft}
+          frameCount={frameCount}
+          points={project.palettePoints}
+          onEdit={onEditScoreEntry}
+          onClose={(removed, id) => {
+            if (id) setSelectedPoint({ kind: 'palette', id });
             closeEventEditor(removed);
           }}
         />

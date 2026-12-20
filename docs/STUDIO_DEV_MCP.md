@@ -1678,6 +1678,37 @@ Use `tempo.upsert` with a `point` containing a stable `id`, `sceneId`, zero-base
 
 Use `transition.upsert` with a complete `point` containing `id`, `sceneId`, zero-based `frame`, positive integer `durationFrames` and `kind`. A `fadeIn` or `fadeOut` changes the artwork's opacity over the Stage background and keeps the final opacity until another transition or scene. The finish at `frame + durationFrames` must be a frame of the scene. A second transition can start on that finish frame. An overlap returns 422 `STUDIO_TRANSITION_OVERLAP`. Use `transition.remove` with `pointId`. Read the track under `project.transitionPoints`.
 
+### Change colors on Score
+
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioPalettes`. Try this on a scene with two shapes filled with `#006688` and `#FFAA00`. Substitute the current `baseVersion`, an existing scene UUID and fresh member and point UUIDs. The scene must include frame 24.
+
+```json
+{
+  "baseVersion": 7,
+  "actions": [
+    {"type":"cast.upsert","member":{"id":"2239dca0-2069-414e-8a12-aa0922189d50","name":"Day","content":{"kind":"palette","colors":["#006688","#FFAA00"]}}},
+    {"type":"cast.upsert","member":{"id":"81f30b82-9fb5-4148-9036-37577f361341","name":"Night","content":{"kind":"palette","colors":["#332266","#66DDFF"]}}},
+    {"type":"palette.set","castId":"2239dca0-2069-414e-8a12-aa0922189d50"},
+    {"type":"palette.upsert","point":{
+      "id":"45fcda2d-c21e-4efb-abe9-4460e005ce8f","sceneId":"142bcdd2-91d2-406a-99db-9862ef4a6cd4",
+      "frame":0,"castId":"81f30b82-9fb5-4148-9036-37577f361341","fadeFrames":12
+    }},
+    {"type":"palette.upsert","point":{
+      "id":"43006aae-43db-4a05-8b05-ca81c58f55da","sceneId":"142bcdd2-91d2-406a-99db-9862ef4a6cd4",
+      "frame":18,"castId":"81f30b82-9fb5-4148-9036-37577f361341",
+      "cycle":{"first":0,"last":1,"intervalFrames":6}
+    }}
+  ]
+}
+```
+
+Validate the batch at `POST /diagrams/{diagramId}/studio/commands/validate`, then apply it at `POST /diagrams/{diagramId}/studio/commands`. Check `project.paletteCastId` and `project.palettePoints`. The shapes start in Day colors, reach Night at frame 12 and first swap Night colors at frame 24. [Match colors by index](STUDIO_DEV_CONTRACT.md#cast-palettes).
+
+- `palette.set` selects the base for all scenes and returns the diagram UUID. Omit `castId` to clear it after removing every palette point.
+- `palette.upsert` replaces a complete point by ID. Omit both optional fields for an immediate change. A positive integer `fadeFrames` must finish inside the scene and at or before the next point. A `cycle` rotates the inclusive, zero-based range `first` through `last` in the target palette. Require `first < last` and a positive integer `intervalFrames`. Use `reverse: true` for backward rotation.
+- `palette.remove` takes `pointId`. Both point commands return the point UUID. To compare the original colors without removing points, add `palette` to the [disabled effects](#switch-score-effects).
+- A duplicate scene and frame returns 422 `STUDIO_PALETTE_FRAME_IN_USE`. An invalid palette reference, invalid index range, overlapping or overlong fade, or clearing a required base returns 422 `STUDIO_INVALID`.
+
 ### Combine two pictures on Score
 
 Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioPictureTransitions`. The following action slides a new picture in from the right within the middle half of the Stage. Substitute an existing scene ID and a new transition UUID. Include the action in a batch with the current `baseVersion`.
@@ -1712,15 +1743,15 @@ Omit all three optional fields for fades. An invalid source position or rectangl
 
 ### Switch Score effects
 
-On `GET /diagrams/{diagramId}/studio`, check `capabilities.studioScoreEffects` and `authoringActions`. Take the current `baseVersion` and the full `project.disabledScoreEffects` list, defaulting to `[]`. To play just the saved cues among the five effect channels, use this action in the command batch.
+On `GET /diagrams/{diagramId}/studio`, check `capabilities.studioScoreEffects` and `authoringActions`. Take the current `baseVersion` and the full `project.disabledScoreEffects` list, defaulting to `[]`. To play just the saved cues among the six effect channels, use this action in the command batch.
 
 ```json
-{"type":"scoreEffects.set","disabled":["frameCode","tempo","transition","audio"]}
+{"type":"scoreEffects.set","disabled":["frameCode","tempo","palette","transition","audio"]}
 ```
 
-Validate with `POST /diagrams/{diagramId}/studio/commands/validate`. Apply to `POST /diagrams/{diagramId}/studio/commands` and read the project again. The action replaces the complete list. Each of `cues`, `frameCode`, `tempo`, `transition` and `audio` may appear once. The result ID is the diagram ID. To turn everything on, send `{"type":"scoreEffects.set","disabled":[]}` with the latest version. The saved field disappears.
+Validate with `POST /diagrams/{diagramId}/studio/commands/validate`. Apply to `POST /diagrams/{diagramId}/studio/commands` and read the project again. The action replaces the complete list. Each of `cues`, `frameCode`, `tempo`, `palette`, `transition` and `audio` may appear once. The result ID is the diagram ID. To turn everything on, send `{"type":"scoreEffects.set","disabled":[]}` with the latest version. The saved field disappears.
 
-The [effect switches](STUDIO_DEV_CONTRACT.md) apply to all scenes. Start a fresh run and check a known wait or fade before and after the edit. Switching off frame code excludes those handlers from execution. Switching off audio suppresses Score clips and skips their media waits. Script sound channels and the soundtrack of a video remain independent. Hiding the effects rows in the workspace leaves these settings unchanged.
+The [effect switches](STUDIO_DEV_CONTRACT.md) apply to all scenes. Start a fresh run and check a known wait or fade before and after the edit. Switching off frame code excludes those handlers from execution. Switching off palette restores original RGB colors. Switching off audio suppresses Score clips and skips their media waits. Script sound channels and the soundtrack of a video remain independent. Hiding the effects rows in the workspace leaves these settings unchanged.
 
 ### Edit Score frames
 
@@ -1739,9 +1770,9 @@ An explicit transition source follows its frame when a whole-frame insert or del
 To edit only part of the Score, supply either or both lists below. A supplied list must contain at least one entry with no duplicates. Shifting selected lanes keeps the scene length unless the edit needs extra space.
 
 - `channelIds` selects consecutive sprite channels in source scene order. For `frames.copy` with this list, optional `targetChannelId` sets the first destination channel. The default is the corresponding channel position in the target scene.
-- `effects` selects any of `markers`, `cue`, `frameCode`, `tempo`, `transition` and `audio`. For example, `effects: ["audio"]` alone leaves every sprite in place.
+- `effects` selects any of `markers`, `cue`, `frameCode`, `tempo`, `palette`, `transition` and `audio`. For example, `effects: ["audio"]` alone leaves every sprite in place.
 
-With `truncate: true`, `frames.copy` starts at `targetFrame` and stops before the first occupied frame on **any** targeted lane or the end of the destination scene. Existing content stays in place. All lanes use the same length, including partial audio, video and animation. A transition occupies its finishing frame. Omit `shift` or set it to false. An occupied first frame, no remaining space or both options set to true returns 422. Copied references follow the retained objects. If a required reference cannot be preserved, the batch fails without saving.
+With `truncate: true`, `frames.copy` starts at `targetFrame` and stops before the first occupied frame on **any** targeted lane or the end of the destination scene. Existing content stays in place. All lanes use the same length, including partial audio, video and animation. A transition or palette fade occupies its finishing frame. Omit `shift` or set it to false. An occupied first frame, no remaining space or both options set to true returns 422. Copied references follow the retained objects. If a required reference cannot be preserved, the batch fails without saving.
 
 For example, to copy ten frames starting at frame 30 without moving later material, add `"truncate": true` to the action below. If a selected audio clip starts at frame 36 and all other targeted lanes stay free until then, only source frames 10–15 are copied into frames 30–35. The clip still starts at 36.
 

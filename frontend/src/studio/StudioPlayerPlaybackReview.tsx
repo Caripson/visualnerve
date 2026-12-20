@@ -21,6 +21,7 @@ function scorePointsByScene<T extends { sceneId: string; frame: number }>(
 
 const effectLabels: Record<StudioScoreEffect, string> = {
   tempo: 'Tempo',
+  palette: 'Palette',
   cues: 'Cues',
   frameCode: 'Frame code',
   audio: 'Score audio',
@@ -63,6 +64,12 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
   const labels = scoreCueLabels(project);
   const markersByScene = scorePointsByScene(markers);
   const tempoByScene = scorePointsByScene(tempoPoints);
+  const palettesByScene = scorePointsByScene(project.palettePoints);
+  const paletteNames = new Map(
+    project.cast
+      .filter(({ content }) => content.kind === 'palette')
+      .map(({ id, name }) => [id, name]),
+  );
   const transitionsByScene = scorePointsByScene(transitionPoints);
 
   return (
@@ -73,6 +80,7 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
           {project.disabledScoreEffects.map((effect) => effectLabels[effect]).join(', ')}
         </p>
       )}
+      {project.paletteCastId && <p>Movie palette · {paletteNames.get(project.paletteCastId)}</p>}
       {cues?.some(({ action }) => action.kind === 'wait') && (
         <p>
           In Player, a signal wait responds to a matching signal from the published model or
@@ -87,6 +95,7 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
         const sceneCues = cuesByScene.get(id);
         const sceneMarkers = markersByScene.get(id);
         const sceneTempo = tempoByScene.get(id);
+        const scenePalettes = palettesByScene.get(id);
         const sceneTransitions = transitionsByScene.get(id);
         return (
           <div key={id} role="region" aria-label={name}>
@@ -153,6 +162,20 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
                 {sceneTempo.map(({ id, frame, rate }) => (
                   <li key={id}>
                     Frame {frame} · {rate}× Score speed
+                  </li>
+                ))}
+              </ul>
+            )}
+            {scenePalettes && (
+              <ul aria-label={`${name} palettes`}>
+                {scenePalettes.map(({ id, frame, castId, fadeFrames, cycle }) => (
+                  <li key={id}>
+                    Frame {frame} · {paletteNames.get(castId)}
+                    {fadeFrames
+                      ? ` · Fade over ${fadeFrames} ${fadeFrames === 1 ? 'frame' : 'frames'}`
+                      : cycle
+                        ? ` · Cycle ${cycle.first}–${cycle.last} every ${cycle.intervalFrames} ${cycle.intervalFrames === 1 ? 'frame' : 'frames'}${cycle.reverse ? ' in reverse' : ''}`
+                        : ' · Switch'}
                   </li>
                 ))}
               </ul>

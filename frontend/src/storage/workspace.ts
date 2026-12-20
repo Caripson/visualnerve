@@ -1750,6 +1750,23 @@ export class Workspace {
       },
     );
   }
+  async saveStudioPalette(
+    destination: StudioEditDestination,
+    member: CastMember,
+    expected?: CastMember,
+  ) {
+    const workspaceIdentity = this.incarnation;
+    const { saveStudioPalette } = await import('../studio/cast-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        ...studioCastEdits.content,
+        label: expected ? 'Edit color palette' : 'Create color palette',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: saveStudioPalette(graph, member, expected), result: undefined }),
+    );
+  }
   async saveStudioVector(destination: StudioEditDestination, edit: StudioVectorEdit) {
     const workspaceIdentity = this.incarnation;
     const { applyStudioVectorEdit } = await import('../studio/vector-authoring');
@@ -1965,17 +1982,21 @@ export class Workspace {
       cue: 'cue',
       marker: 'marker',
       tempo: 'tempo point',
+      palette: 'palette point',
+      clearPalette: 'movie palette',
       transition: 'transition point',
       effects: 'effect channels',
     }[change.kind];
     const action =
-      change.kind === 'effects'
-        ? 'Set'
-        : 'move' in change && change.move
-          ? 'Move'
-          : change.edit.point
-            ? 'Save'
-            : 'Remove';
+      change.kind === 'clearPalette'
+        ? 'Clear'
+        : change.kind === 'effects'
+          ? 'Set'
+          : 'move' in change && change.move
+            ? 'Move'
+            : change.edit.point
+              ? 'Save'
+              : 'Remove';
     const label = `${action} Score ${item}`;
     await this.commitStudioGraphEdit(
       { ...destination, workspaceIdentity },

@@ -1,0 +1,142 @@
+import { expect, test, type Locator } from '@playwright/test';
+import { openWorkspace, exportFrame, exportStudio, authored } from './fixtures';
+import { button } from './player-preview-fixtures';
+import { offlinePackage } from './offline-playback';
+import { harborMovie } from './palette-movie';
+import { sample } from './frame-pixels';
+
+test.use({ viewport: { width: 1680, height: 1200 }, actionTimeout: 10000 });
+test('Palette switches, fades and cycles match Stage, exports and offline Player with movie drawings', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(155000);
+  const movie = harborMovie(true);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'harbor.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(movie)),
+  });
+  await expect(
+    page.getByRole('heading', { name: 'Neonhamnen', level: 1, exact: true }),
+  ).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  const stage = page.locator('.studio-dock-stage');
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  if (!(await cast.getByRole('list', { name: 'Behavior definitions' }).isVisible()))
+    await cast.getByText('Behaviors (1)', { exact: true }).click();
+  await button(cast, 'Open in Code · Hamnsignaler').click();
+  const code = page.getByRole('region', { name: 'Code panel', exact: true });
+  await button(code, 'Review saved source').click();
+  await button(code, 'Allow saved source').click();
+  await expect(button(code, 'Revoke execution trust')).toBeVisible();
+  await button(code, 'Close Code panel').click();
+  await button(page, 'Window').click();
+  await button(page, 'Close Charts').click();
+  if ((await button(stage, 'Preview Stage').getAttribute('aria-pressed')) === 'false')
+    await button(stage, 'Preview Stage').click();
+  const day = [115, 211, 237],
+    dusk = [247, 149, 120],
+    night = [35, 38, 87],
+    half = [181, 180, 179],
+    gold = [255, 202, 80];
+  // Sky to either side of the wipe, a vector reflection, a fixed panel and a scripted beacon and a runtime sprite.
+  const points = [
+    [70, 25],
+    [570, 25],
+    [66, 226],
+    [12, 313],
+    [151, 28],
+    [313, 94],
+  ];
+  const expected = new Map([
+    [0, [day, day, [255, 229, 140]]],
+    [48, [half, half, [255, 217, 132]]],
+    [72, [dusk, dusk, [255, 204, 123]]],
+    [108, [night, dusk, [45, 249, 231]]],
+    [132, [night, night, [45, 249, 231]]],
+    [140, [night, night, gold]],
+  ]);
+  const check = async (
+    view: Locator,
+    frame: number,
+    script = false,
+    bytes?: Buffer,
+    mime = 'png',
+  ) => {
+    const colors = expected.get(frame)!;
+    const target = [...colors, [13, 23, 43], ...(script ? [colors[2], colors[2]] : [])];
+    const matches = async () => {
+      const pixels = await sample(
+        view.page(),
+        bytes ?? (await view.locator('[data-stage-frame]').screenshot({ scale: 'css' })),
+        points.slice(0, target.length),
+        640,
+        400,
+        mime,
+      );
+      return pixels.every((pixel, i) => pixel.every((v, c) => Math.abs(v - target[i][c]) <= 2))
+        ? 'match'
+        : { pixels, target, mime, frame };
+    };
+    if (bytes) expect(await matches()).toBe('match');
+    else await expect.poll(matches, { timeout: 8500 }).toBe('match');
+  };
+  const seek = async (frame: number) => {
+    await controls.getByLabel('Preview frame', { exact: true }).fill(String(frame));
+    await button(controls, 'Preview').click();
+    await expect(
+      controls.getByText('Previewing Hamnen, frame ' + frame, { exact: true }),
+    ).toBeVisible();
+  };
+  for (const frame of [48, 72, 108, 132, 140, 48]) {
+    await seek(frame);
+    await check(stage, frame);
+    if (frame === 48 || frame === 108 || frame === 140)
+      for (const format of ['svg', 'png'] as const)
+        await check(
+          stage,
+          frame,
+          false,
+          await exportFrame(page, format),
+          format === 'svg' ? 'svg+xml' : 'png',
+        );
+  }
+  await button(score, 'Palette playback').click();
+  await seek(140);
+  await check(stage, 0);
+  await button(page, 'Undo').click();
+  expect(authored(await exportStudio(page)).palettePoints).toEqual(authored(movie).palettePoints);
+  async function exercise(view: Locator, transport: Locator, local: boolean) {
+    await button(transport, 'Play').click();
+    await check(view, 48, true);
+    // The outgoing picture is saved art. A running movie's script belongs to the incoming picture.
+    await button(view, 'Natt').click();
+    await check(view, 108, true);
+    await button(view, 'Neon').click();
+    await check(view, 140, true);
+    await button(transport, 'Pause').click();
+    if (local)
+      for (const format of ['svg', 'png'] as const)
+        await check(
+          view,
+          140,
+          true,
+          await exportFrame(page, format),
+          format === 'svg' ? 'svg+xml' : 'png',
+        );
+    await button(transport, 'Verify replay').click();
+    await expect(transport.getByText(/^Replay verified at /)).toBeVisible();
+  }
+  await button(controls, 'Return to live Score').click();
+  await exercise(stage, controls, true);
+  await button(controls, 'Stop run').click();
+  await offlinePackage(page, browser, async (player) => {
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await sources.getByText('Hamnsignaler · v4', { exact: true }).click();
+    await button(sources, 'Allow Hamnsignaler').click();
+    await exercise(player.getByRole('region', { name: 'Stage', exact: true }), player, false);
+  });
+});

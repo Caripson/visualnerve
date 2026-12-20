@@ -23,7 +23,7 @@ func addStudioCastCollectionSchemas(schemas object) {
 	schemas["StudioCastCollectionImport"] = strictObject(selection, submission)
 
 	schemas["StudioCastCollectionMember"] = strictObject([]string{"id", "name", "kind"}, object{
-		"id": id, "name": name, "kind": behaviorChoice("asset", "media", "shape", "text", "button", "chartNode", "filmLoop", "vector", "animatedGif", "panorama"),
+		"id": id, "name": name, "kind": behaviorChoice("asset", "media", "shape", "text", "button", "chartNode", "filmLoop", "vector", "animatedGif", "panorama", "palette"),
 	})
 	schemas["StudioCastCollectionBehavior"] = strictObject([]string{"id", "name", "version"}, object{
 		"id": behaviorID(), "name": name, "version": behaviorInteger(1),

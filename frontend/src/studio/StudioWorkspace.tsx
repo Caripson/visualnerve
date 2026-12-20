@@ -1,3 +1,4 @@
+import { paletteProject } from './stage-palette';
 import type { StudioFilmLoopRequest } from './film-loop-edit';
 import { ReactFlowProvider } from '@xyflow/react';
 import {
@@ -1771,6 +1772,10 @@ function StudioWorkspaceView({
       ),
     [authoredStage, livePlacements, liveBitmaps, liveVectors, liveLayers, liveSpriteLayers],
   );
+  const visibleStage = useMemo(
+    () => stageProject && paletteProject(stageProject, stageEffects.palette),
+    [stageProject, stageEffects.palette],
+  );
   const arrangementSceneId = stageEditPosition?.sceneId ?? scene?.id;
   const arrangementFrame = stageEditPosition?.frame ?? 0;
   const arrangementPosition = arrangementSceneId
@@ -2567,6 +2572,10 @@ function StudioWorkspaceView({
     const member = studio?.cast.find(({ id }) => id === castId);
     if (!studio || !member) {
       reportCastPlacementError(origin, 'Choose a member from this project’s Cast.');
+      return;
+    }
+    if (member.content.kind === 'palette') {
+      reportCastPlacementError(origin, 'Choose this palette in the Palette channel in Score.');
       return;
     }
     const frame = studio.stageFrame;
@@ -3718,6 +3727,19 @@ function StudioWorkspaceView({
     if (active?.diagram.id !== diagramId) return;
     const authored = getStudioProject(active);
     const missing = 'This Cast placement is no longer available.';
+    if (target.kind === 'palette') {
+      const point = authored?.palettePoints?.find(({ id }) => id === target.pointId);
+      if (!point) {
+        setError(missing);
+        return;
+      }
+      setError('');
+      chooseScoreScene(point.sceneId);
+      chooseScoreChannel(undefined);
+      if (!run) changeEditorPreview({ sceneId: point.sceneId, frame: point.frame });
+      revealPanel('score');
+      return;
+    }
     if (target.kind === 'sprite') {
       if (!authored?.sprites.some(({ id }) => id === target.spriteId)) {
         setError(missing);
@@ -4872,7 +4894,7 @@ function StudioWorkspaceView({
             cast={livePlacements ? stageProject?.cast : project?.cast}
             focusSprite={stageFocus?.documentSession === documentSession ? stageFocus : undefined}
             stageOnly={stageOnly}
-            frame={stageFrame}
+            frame={visibleStage?.stageFrame ?? stageFrame}
             collider={stageCollider}
             presentation={stageAudience || (!!previewPosition && !stageEditPosition && !recording)}
             drawing={!!stageTool}
@@ -4904,12 +4926,13 @@ function StudioWorkspaceView({
                 change={precisionSettings.change}
               />
             )}
-            {stageProject && (
+            {visibleStage && (
               <StudioStageSprites
                 precision={stagePrecision}
                 graph={graph}
                 chartTitles={capturedChart?.nodeTitles}
-                project={stageProject}
+                project={visibleStage}
+                palette={stageEffects.palette}
                 selection={selection.spriteId}
                 selectedSprites={
                   canArrangeStage && (activeScoreSelection || untimedStageSelection)
@@ -5136,6 +5159,12 @@ function StudioWorkspaceView({
         setCastId(id);
       }}
       onVector={editable && !run ? editVector : undefined}
+      onSavePalette={
+        editable && !run
+          ? (member, expected) =>
+              workspace.saveStudioPalette({ diagramId, documentSession }, member, expected)
+          : undefined
+      }
       onEditFilmLoop={editable && !run && !filmEditPending ? editFilm : undefined}
       onDropFilmLoop={canEditMotion && !filmEditPending ? captureFilm : undefined}
       onRevealUsage={revealCastUsage}

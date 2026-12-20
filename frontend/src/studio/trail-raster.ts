@@ -26,6 +26,7 @@ export function liveTrailRaster(source: StudioStageFrameExportSource, signal: Ab
     source.frame,
     source.origin,
     source.theme,
+    source.palette && [...source.palette],
     source.chart.diagramName,
     [...source.chart.nodeTitles],
   ]);

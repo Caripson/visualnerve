@@ -412,6 +412,15 @@ function playerFieldValidator(
     );
 }
 
+function paletteOriginals({
+  paletteCastId,
+  palettePoints,
+}: Pick<StudioProjectV1, 'paletteCastId' | 'palettePoints'>) {
+  return paletteCastId && palettePoints?.length
+    ? new Set([paletteCastId, ...palettePoints.map(({ castId }) => castId)])
+    : new Set<string>();
+}
+
 function checkStudioSources(
   project: StudioProjectV1,
   definitions: ReadonlyMap<string, BehaviorDefinition>,
@@ -465,7 +474,14 @@ function checkStudioSources(
   );
   for (const id of usedMembers)
     for (const { program } of memberBindings.get(id) ?? []) addScriptMembers(program);
-  // Masks and Film Loop originals supply artwork and samples without activating Cast scripts.
+  // Passive Cast originals supply artwork, colors and samples without activating Cast scripts.
+  for (const id of paletteOriginals(project)) {
+    requireValue(
+      usedMembers.has(id) || !memberBindings.has(id),
+      'Player includes an unused Cast Behavior on a palette.',
+    );
+    usedMembers.add(id);
+  }
   for (const { ink } of project.sprites)
     if (ink?.kind === 'mask') {
       requireValue(
@@ -870,7 +886,13 @@ export function projectStudioPlayer(
     includedSprites.has(spriteId),
   );
   const keptSprites = original.sprites.filter(({ id }) => includedSprites.has(id));
-  const passiveOriginals = new Set<string>();
+  const palettePoints = original.palettePoints?.filter(({ sceneId }) =>
+    includedScenes.has(sceneId),
+  );
+  const palettes = palettePoints?.length
+    ? { paletteCastId: original.paletteCastId, palettePoints }
+    : {};
+  const passiveOriginals = paletteOriginals(palettes);
   for (const { ink } of keptSprites) if (ink?.kind === 'mask') passiveOriginals.add(ink.castId);
   for (const id of includedCast) {
     const content = cast.get(id)?.content;
@@ -938,6 +960,7 @@ export function projectStudioPlayer(
     ...(original.tempoPoints
       ? { tempoPoints: original.tempoPoints.filter(({ sceneId }) => includedScenes.has(sceneId)) }
       : {}),
+    ...palettes,
     ...(original.transitionPoints
       ? {
           transitionPoints: original.transitionPoints.filter(({ sceneId }) =>

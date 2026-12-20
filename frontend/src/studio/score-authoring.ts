@@ -40,6 +40,7 @@ import {
 } from './document';
 import { studioMediaFrameCount } from './media-definition';
 import { studioScoreEffects, type StudioScoreEffect } from './score-effects';
+import type { StudioPalettePoint } from './score-palettes';
 import type { StudioTempoPoint } from './score-tempo';
 import type { StudioTransitionPoint } from './score-transitions';
 
@@ -50,6 +51,14 @@ export type ScoreEntryEdit<Point> =
 export type StudioScoreEntryChange =
   | { kind: 'effects'; disabled: StudioScoreEffect[]; expected: StudioScoreEffect[] }
   | { kind: 'tempo'; edit: ScoreEntryEdit<StudioTempoPoint> }
+  | { kind: 'clearPalette'; expectedBase: string }
+  | {
+      kind: 'palette';
+      edit: ScoreEntryEdit<StudioPalettePoint>;
+      expectedBase?: string;
+      baseCastId?: string;
+      palettes: StudioProjectV1['cast'];
+    }
   | { kind: 'transition'; edit: ScoreEntryEdit<StudioTransitionPoint> }
   | { kind: 'marker'; edit: ScoreEntryEdit<StudioMarker>; move?: true }
   | { kind: 'cue'; edit: ScoreEntryEdit<StudioScoreCue>; move?: true }
@@ -181,6 +190,7 @@ export function reviewStudioSceneRemoval(project: StudioProjectV1, id: string): 
     markers: project.markers?.filter(({ sceneId }) => sceneId === id) ?? [],
     cues: project.cues?.filter(({ sceneId }) => sceneId === id) ?? [],
     tempoPoints: project.tempoPoints?.filter(({ sceneId }) => sceneId === id) ?? [],
+    palettePoints: project.palettePoints?.filter(({ sceneId }) => sceneId === id) ?? [],
     transitionPoints: project.transitionPoints?.filter(({ sceneId }) => sceneId === id) ?? [],
     audioClips: project.audioClips?.filter(({ sceneId }) => sceneId === id) ?? [],
     frameBehaviors: project.frameBehaviors?.filter(({ sceneId }) => sceneId === id) ?? [],
@@ -350,6 +360,10 @@ export function upsertStudioScene(graph: Graph, scene: Scene): Graph {
         if (item.sceneId === scene.id) minimum = Math.max(minimum, item.frame + 1);
       }
     }
+    for (const point of project.palettePoints ?? []) {
+      if (point.sceneId === scene.id)
+        minimum = Math.max(minimum, point.frame + (point.fadeFrames ?? 0) + 1);
+    }
     for (const point of project.transitionPoints ?? []) {
       if (point.sceneId === scene.id)
         minimum = Math.max(minimum, point.frame + point.durationFrames + 1);
@@ -398,8 +412,10 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
   );
   const references = markerReferences(graph, withoutSpans, removedMarkers, sceneId);
 
-  const { tempoPoints, transitionPoints, audioClips, ...remainingProject } = withoutSpans;
+  const { tempoPoints, palettePoints, transitionPoints, audioClips, ...remainingProject } =
+    withoutSpans;
   const survivingTempo = tempoPoints?.filter((point) => point.sceneId !== sceneId);
+  const survivingPalettes = palettePoints?.filter((point) => point.sceneId !== sceneId);
   const survivingTransitions = transitionPoints?.filter((point) => point.sceneId !== sceneId);
   const dependent = survivingTransitions?.find((point) => point.from?.sceneId === sceneId);
   if (dependent) {
@@ -421,6 +437,7 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
       : {}),
     ...(project.cues ? { cues: project.cues.filter((cue) => cue.sceneId !== sceneId) } : {}),
     ...(survivingTempo?.length ? { tempoPoints: survivingTempo } : {}),
+    ...(survivingPalettes?.length ? { palettePoints: survivingPalettes } : {}),
     ...(survivingTransitions?.length ? { transitionPoints: survivingTransitions } : {}),
     ...(survivingAudio?.length ? { audioClips: survivingAudio } : {}),
     ...(project.frameBehaviors
@@ -614,6 +631,50 @@ export function removeStudioTempoPoint(graph: Graph, pointId: string): Graph {
   });
 }
 
+export function setStudioPaletteBase(graph: Graph, castId?: string): Graph {
+  const { paletteCastId, ...project } = Object.hasOwn(graph.diagram.settings, 'studio')
+    ? scoreProject(graph)
+    : emptyStudioProject();
+  if (castId === paletteCastId) return graph;
+  return withStudioProject(
+    graph,
+    castId === undefined ? project : { ...project, paletteCastId: castId },
+  );
+}
+
+export function upsertStudioPalettePoint(
+  graph: Graph,
+  point: StudioPalettePoint,
+  baseCastId?: string,
+): Graph {
+  const project = scoreProject(graph);
+  const paletteCastId = baseCastId ?? project.paletteCastId;
+  const points = project.palettePoints ?? [];
+  const previous = points.find(({ id }) => id === point.id);
+  if (
+    paletteCastId === project.paletteCastId &&
+    previous &&
+    stableJson(previous) === stableJson(point)
+  )
+    return graph;
+  return withStudioProject(graph, {
+    ...project,
+    ...(paletteCastId !== undefined && { paletteCastId }),
+    palettePoints: upsert(points, point),
+  });
+}
+
+export function removeStudioPalettePoint(graph: Graph, pointId: string): Graph {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
+  const { palettePoints = [], ...project } = scoreProject(graph);
+  const remaining = palettePoints.filter(({ id }) => id !== pointId);
+  if (remaining.length === palettePoints.length) return graph;
+  return withStudioProject(graph, {
+    ...project,
+    ...(remaining.length ? { palettePoints: remaining } : {}),
+  });
+}
+
 export function upsertStudioTransitionPoint(graph: Graph, point: StudioTransitionPoint): Graph {
   const project = scoreProject(graph);
   const points = project.transitionPoints ?? [];
@@ -663,6 +724,11 @@ export function applyStudioScoreEntryEdit(graph: Graph, change: StudioScoreEntry
   if (change.kind === 'effects')
     return setStudioScoreEffects(graph, change.disabled, change.expected);
   const project = scoreProject(graph);
+  if (change.kind === 'clearPalette') {
+    if (project.paletteCastId !== change.expectedBase || project.palettePoints?.length)
+      throw new StorageError(409, 'The movie palette or points changed. Review the Score again.');
+    return setStudioPaletteBase(graph);
+  }
   const { point, original } = change.edit;
   const id = original?.id ?? point?.id;
   const entries = {
@@ -670,12 +736,33 @@ export function applyStudioScoreEntryEdit(graph: Graph, change: StudioScoreEntry
     cue: project.cues,
     marker: project.markers,
     tempo: project.tempoPoints,
+    palette: project.palettePoints,
     transition: project.transitionPoints,
   };
   const saved = entries[change.kind]?.find((current) => current.id === id);
   if (stableJson(saved) !== stableJson(original)) {
     const item = change.kind === 'audio' ? 'audio clip' : 'Score point';
     throw new StorageError(409, `This ${item} changed. Reopen it before editing again.`);
+  }
+  if (change.kind === 'palette') {
+    const ids = new Set([
+      change.expectedBase,
+      change.baseCastId,
+      change.edit.point?.castId,
+      change.edit.original?.castId,
+    ]);
+    const used = (members: StudioProjectV1['cast']) => members.filter(({ id }) => ids.has(id));
+    if (
+      project.paletteCastId !== change.expectedBase ||
+      stableJson(used(project.cast)) !== stableJson(used(change.palettes))
+    )
+      throw new StorageError(
+        409,
+        'The movie palette or Cast colors changed. Reopen this point before editing again.',
+      );
+    return change.edit.point
+      ? upsertStudioPalettePoint(graph, change.edit.point, change.baseCastId)
+      : removeStudioPalettePoint(graph, change.edit.original.id);
   }
   if (point && stableJson(point) === stableJson(original)) return graph;
 

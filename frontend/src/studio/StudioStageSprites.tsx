@@ -1,3 +1,4 @@
+import type { StudioPaletteMap } from './score-palettes';
 import { isStudioDirectToStage } from './direct-to-stage';
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react';
 import {
@@ -465,7 +466,9 @@ export const FilmLoopArtwork = memo(function FilmLoopArtwork({
   heightPx,
   cast,
   assets,
+  palette,
 }: {
+  palette?: StudioPaletteMap;
   loop: StudioFilmLoop;
   frame: number;
   widthPx: number;
@@ -479,6 +482,7 @@ export const FilmLoopArtwork = memo(function FilmLoopArtwork({
     widthPx,
     heightPx,
     cast,
+    palette,
   );
   return (
     <div
@@ -566,6 +570,7 @@ export function StudioStageSprites({
   positionOverrides,
   opacityOverrides,
   colorOverrides,
+  palette,
   spriteHighlights,
   drawings,
   transitionOpacity = 1,
@@ -620,6 +625,7 @@ export function StudioStageSprites({
   positionOverrides?: readonly StudioSpritePositionOverride[];
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
+  palette?: StudioPaletteMap;
   spriteHighlights?: readonly StudioSpriteHighlight[];
   drawings?: readonly StudioDrawing[];
   transitionOpacity?: number;
@@ -1198,6 +1204,7 @@ export function StudioStageSprites({
       positionOverrides,
       opacityOverrides,
       colorOverrides,
+      palette,
       physics,
     };
   }, [
@@ -1220,6 +1227,7 @@ export function StudioStageSprites({
     positionOverrides,
     opacityOverrides,
     colorOverrides,
+    palette,
     physics,
   ]);
   const composed = useStageInkLayers(inkSource, diagramId);
@@ -1311,6 +1319,7 @@ export function StudioStageSprites({
                 : undefined,
               positionOverride: behaviorPosition.get(sprite.id),
               opacityOverride: behaviorOpacity.get(sprite.id),
+              palette,
               colorOverride: behaviorColor.get(sprite.id),
             },
           );
@@ -1607,6 +1616,7 @@ export function StudioStageSprites({
                 </Suspense>
               ) : content.kind === 'filmLoop' ? (
                 <FilmLoopArtwork
+                  palette={palette}
                   loop={content}
                   frame={filmFrame!}
                   widthPx={widthPx}
@@ -1798,7 +1808,7 @@ export function StudioStageSprites({
                 stroke,
                 strokeWidth,
                 fill,
-              } = studioDrawingShape(drawing);
+              } = studioDrawingShape(drawing, palette);
               return (
                 <Shape
                   key={drawing.name}
@@ -1830,6 +1840,7 @@ export function StudioStageSprites({
               graph={graph}
               chartTitles={chartTitles}
               project={prior.project}
+              palette={prior.palette}
               animation={prior.animation}
               media={prior.media}
               audienceFrame={project.stageFrame}
@@ -1856,6 +1867,7 @@ export function StudioStageSprites({
               boundProperties={boundProperties}
               positionOverrides={positionOverrides}
               opacityOverrides={opacityOverrides}
+              palette={palette}
               colorOverrides={colorOverrides}
               spriteHighlights={spriteHighlights}
               drawings={drawings}

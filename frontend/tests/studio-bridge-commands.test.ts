@@ -2198,6 +2198,7 @@ describe('Studio bridge edits', () => {
       studioAudioFormats: ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'],
       studioScoreEffects: true,
       studioPictureTransitions: true,
+      studioPalettes: true,
       studioScoreTransport: true,
       studioFrameNavigation: true,
       studioPlayContinuations: true,
@@ -2376,7 +2377,7 @@ describe('Studio bridge edits', () => {
     expect(capabilities.authoringActions).toContain(verb);
     expect(capabilities.studioScoreEffects).toBe(true);
     expect(project).not.toHaveProperty('disabledScoreEffects');
-    const all = ['cues', 'frameCode', 'tempo', 'transition', 'audio'];
+    const all = ['cues', 'frameCode', 'tempo', 'palette', 'transition', 'audio'];
     const muted = send(initialized, [...all].reverse());
     expect(muted.results).toEqual([{ type: verb, id: graph.diagram.id }]);
     expect(readStudioBridgeProjection(muted.graph).project).toEqual({
@@ -2607,6 +2608,7 @@ describe('Studio bridge edits', () => {
         studioAudioFormats: ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'],
         studioScoreEffects: true,
         studioPictureTransitions: true,
+        studioPalettes: true,
         studioScoreTransport: true,
         studioFrameNavigation: true,
         studioPlayContinuations: true,

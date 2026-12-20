@@ -16698,6 +16698,12 @@ test('REST and MCP switch Score effects without deleting authored cues or script
   project.transitionPoints = [
     { id: randomUUID(), sceneId, frame: 0, durationFrames: 4, kind: 'fadeIn' },
   ];
+  const day = randomUUID(),
+    night = randomUUID();
+  project.cast.push(
+    { id: day, name: 'Day', content: { kind: 'palette', colors: ['#ffffff', '#777777'] } },
+    { id: night, name: 'Night', content: { kind: 'palette', colors: ['#253342', '#eab000'] } },
+  );
   await openScriptedStage(page, fixture);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
@@ -16724,10 +16730,58 @@ test('REST and MCP switch Score effects without deleting authored cues or script
       const failed = await mcp(commands + '/validate', 'POST', bad, 422);
       expect(await rest(commands, 'POST', bad, 422)).toEqual(failed);
     }
-    const all = ['cues', 'frameCode', 'tempo', 'transition', 'audio'];
-    const mute = batch(initial.baseVersion, [...all].reverse());
+    expect(initial.capabilities.studioPalettes).toBe(true);
+    const point = {
+      id: randomUUID(),
+      sceneId,
+      frame: 2,
+      castId: night,
+      cycle: { first: 0, last: 1, intervalFrames: 2, reverse: true },
+    };
+    const colors = {
+      baseVersion: initial.baseVersion,
+      actions: [
+        { type: 'palette.set', castId: day },
+        { type: 'palette.upsert', point },
+      ],
+    };
+    const clash = {
+      ...colors,
+      actions: [
+        ...colors.actions,
+        { type: 'palette.upsert', point: { ...point, id: randomUUID() } },
+      ],
+    };
+    const error = await rest(commands + '/validate', 'POST', clash, 422);
+    expect(JSON.stringify(error)).toContain('STUDIO_PALETTE_FRAME_IN_USE');
+    expect(await mcp(commands, 'POST', clash, 422)).toEqual(error);
+    await mcp(commands + '/validate', 'POST', colors);
+    expect(await rest(studio)).toEqual(initial);
+    const colored = await rest<AuthoringResult>(commands, 'POST', colors);
+    expect(colored.results).toEqual([
+      { type: 'palette.set', id: graph.diagram.id },
+      { type: 'palette.upsert', id: point.id },
+    ]);
+    expect((await mcp<StudioDocument>(studio)).project).toEqual({
+      ...initial.project,
+      paletteCastId: day,
+      palettePoints: [point],
+    });
+    await rest(
+      commands,
+      'POST',
+      { baseVersion: colored.baseVersion, actions: [{ type: 'palette.set' }] },
+      422,
+    );
+    const clear = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: colored.baseVersion,
+      actions: [{ type: 'palette.remove', pointId: point.id }, { type: 'palette.set' }],
+    });
+    expect((await rest<StudioDocument>(studio)).project).toEqual(initial.project);
+    const all = ['cues', 'frameCode', 'tempo', 'palette', 'transition', 'audio'];
+    const mute = batch(clear.baseVersion, [...all].reverse());
     await rest(commands + '/validate', 'POST', mute);
-    expect(await mcp(studio)).toEqual(initial);
+    expect((await mcp<StudioDocument>(studio)).project).toEqual(initial.project);
     const muted = await mcp<AuthoringResult>(commands, 'POST', mute);
     expect(muted.results).toEqual([{ type, id: graph.diagram.id }]);
     expect((await rest<StudioDocument>(studio)).project).toEqual({

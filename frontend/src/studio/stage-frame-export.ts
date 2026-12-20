@@ -1,3 +1,4 @@
+import { paletteColor, type StudioPaletteMap } from './score-palettes';
 import {
   assertExportActive,
   checkExportActive,
@@ -74,6 +75,7 @@ import type { captureStudioStageTheme, StudioStageChart } from './stage-projecti
 export type { StageInkLayer } from './stage-ink-raster';
 
 export interface StudioStageFrameExportSource {
+  palette?: StudioPaletteMap;
   panoramaViews?: ReadonlyMap<string, import('./panorama').PanoramaView>;
   /** Optional top-left world coordinate of a live editing viewport. */
   origin?: { x: number; y: number };
@@ -179,6 +181,7 @@ function* visibleArtwork(
     const pose = animation?.get(sprite.id);
     const rendered = projectStudioSpriteProperties(sprite, member.content, {
       animation: pose,
+      palette: source.palette,
       binding: source.boundProperties?.get(sprite.id),
       body,
       physics: physics ? { bodyPose, pixelsPerMetre: project.physics?.pixelsPerMetre } : undefined,
@@ -582,7 +585,7 @@ function* stageFrameLayers(
       corners &&
       (perspective || content.source.sprites.some((s) => s.transform.quad))
     ) {
-      const film = projectStudioFilmLoop(content, filmFrame, w, h, casts);
+      const film = projectStudioFilmLoop(content, filmFrame, w, h, casts, source.palette);
       const { clip, place } = filmQuadPlacement(corners, w, h, film, content.bounds);
       const clipId = 'film-clip-' + shared.quadId++;
       shared.defs.add(
@@ -682,6 +685,7 @@ function* stageFrameLayers(
         w,
         h,
         casts,
+        source.palette,
       );
       art.add(
         `<g transform="translate(${x} ${y}) scale(${scaleX} ${scaleY})"><svg ${attrs({ width: content.bounds.widthPx, height: content.bounds.heightPx, overflow: 'hidden' })}>`,
@@ -806,7 +810,10 @@ function* stageFrameLayers(
   }
 
   for (const drawing of source.drawings ?? []) {
-    const { tag, geometry, fill, stroke, strokeWidth } = studioDrawingShape(drawing);
+    const { tag, geometry, fill, stroke, strokeWidth } = studioDrawingShape(
+      drawing,
+      source.palette,
+    );
     art.add(
       `<${tag} ${attrs({
         ...geometry,
@@ -1028,7 +1035,7 @@ async function composeInk(
         // Bounds only need the clip. Project the local Score when the rasterizer
         // reaches this stamp so a long trail never retains every frame's layers.
         get layers() {
-          const film = projectStudioFilmLoop(content, filmFrame, w, h, casts);
+          const film = projectStudioFilmLoop(content, filmFrame, w, h, casts, source.palette);
           return film.layers.map((layer) =>
             prepare(
               spriteArtwork(layer.sprite, layer.member.content, layer.rendered, undefined, place),
@@ -1086,7 +1093,7 @@ async function composeInk(
           spriteArtwork(
             sprite,
             runtimeSpriteContent(sprite, content),
-            { transform, scale, color, opacity },
+            { transform, scale, color: paletteColor(color, source.palette), opacity },
             { spanId: '', filmFrame },
           ),
         ),

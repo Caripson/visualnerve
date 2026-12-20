@@ -162,7 +162,8 @@ export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: 
   return project.cast.filter(({ content }) =>
     content.kind === 'media'
       ? !sprite.trails && videoIds.has(content.assetId)
-      : !hasVideoVolume &&
+      : content.kind !== 'palette' &&
+        !hasVideoVolume &&
         (!sprite.trails || content.kind !== 'animatedGif') &&
         (content.kind !== 'panorama' || (!sprite.trails && !sprite.transform.quad)) &&
         (!hasSourceOffset || content.kind === 'filmLoop' || content.kind === 'animatedGif') &&
@@ -431,6 +432,8 @@ export function placeStudioMember(
   const studio = editableProject(graph);
   const cast = studio.cast.find(({ id }) => id === castId);
   if (!cast) throw new StorageError(422, 'Choose a member from this project’s Cast.');
+  if (cast.content.kind === 'palette')
+    throw new StorageError(422, 'Choose this palette in the Palette channel in Score.');
   if (placement.gif && cast.content.kind !== 'animatedGif')
     throw new StorageError(422, 'Only animated GIF sprites have GIF playback settings.');
   if (placement.directToStage !== undefined && cast.content.kind !== 'vector')

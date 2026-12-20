@@ -228,6 +228,8 @@ If **Enable media playback** is focused when permission is confirmed, focus move
 
 Select **Verify replay** after pausing or finishing a run. Player reconstructs the current run from the exact in-memory capture and prior controls. It verifies the clocks, model, Score, physics, effects and pending work before replacing the runtime. In a paused run, **Play** continues at the verified boundary. A reset, new run or closed session releases the recorded history.
 
+For [palette changes](../hugo/content/help/studio-templates.md#change-colors-on-score), check the movie palette and each published scene's palette points under **Included Score scenes and timing**. Player uses the movie palette and targets referenced by those points. Disabling **Palette** before preparing the package preserves the original colors and omits the palette track.
+
 The package also retains Stage transitions in those scenes. Player samples fade opacity over the saved background. For a [dissolve, wipe or push](../hugo/content/help/studio-templates.md#combine-two-pictures), it combines the saved source picture with the current frame. The source picture does not run its scripts or receive input. Artwork entirely outside the Stage frame or at zero opacity is hidden from assistive technology. When a Behavior highlights visible artwork, Player also shows the sprite name below Stage and announces the change as a status update.
 
 Player also uses the saved property bindings to sample current Work and body values from its run. A binding can change a sprite's position, rotation, scale, fill or tint, or opacity. Before a source publishes a value or if its captured body is absent during the run, Player uses the sprite's authored value.

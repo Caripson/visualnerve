@@ -68,6 +68,7 @@ import {
   validateStudioSpriteFilmLoop,
   validateStudioGifPlayback,
   validateStudioTempoPoint,
+  validateStudioPalettePoint,
   validateStudioTransitionPoint,
   type CastMember,
   type Scene,
@@ -142,6 +143,9 @@ import {
   removeStudioScene,
   removeStudioSpan,
   removeStudioTempoPoint,
+  removeStudioPalettePoint,
+  setStudioPaletteBase,
+  upsertStudioPalettePoint,
   removeStudioTransitionPoint,
   setStudioScoreEffects,
   upsertStudioChannel,
@@ -225,6 +229,9 @@ const actionFields = {
   'cue.upsert': ['cue'],
   'cue.remove': ['cueId'],
   'tempo.upsert': ['point'],
+  'palette.set': [],
+  'palette.upsert': ['point'],
+  'palette.remove': ['pointId'],
   'tempo.remove': ['pointId'],
   'transition.upsert': ['point'],
   'transition.remove': ['pointId'],
@@ -276,6 +283,7 @@ const timedPlacementFields = [
 
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
   'filmLoop.capture': ['audioClipIds', 'loop', 'audio', 'framing'],
+  'palette.set': ['castId'],
   'sprite.place': spritePlacementFields,
   'sprite.placeAtPlayhead': [...spritePlacementFields, ...timedPlacementFields],
   'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
@@ -348,6 +356,7 @@ export interface StudioBridgeProjection {
     studioAudioFormats?: StudioAudioMime[];
     studioScoreEffects?: boolean;
     studioPictureTransitions?: boolean;
+    studioPalettes?: boolean;
     studioScoreTransport?: boolean;
     studioFrameNavigation?: boolean;
     studioPlayContinuations?: boolean;
@@ -678,6 +687,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioAudioFormats: [...studioAudioMimes],
       studioScoreEffects: true,
       studioPictureTransitions: true,
+      studioPalettes: true,
       studioScoreTransport: true,
       studioFrameNavigation: true,
       studioPlayContinuations: true,
@@ -772,6 +782,7 @@ function applyAction(
     !type.endsWith('.remove') &&
     type !== 'stageFrame.set' &&
     type !== 'scoreEffects.set' &&
+    type !== 'palette.set' &&
     type !== 'stageLayerOrder.set'
   )
     graph = withStudioProject(graph, project);
@@ -1587,6 +1598,21 @@ function applyAction(
     case 'cue.remove': {
       const cueId = stableId(input.cueId, `${path}.cueId`);
       return done(removeStudioCue(graph, cueId), cueId);
+    }
+    case 'palette.set': {
+      const castId = Object.hasOwn(input, 'castId')
+        ? stableId(input.castId, `${path}.castId`)
+        : undefined;
+      return done(setStudioPaletteBase(graph, castId), graph.diagram.id);
+    }
+    case 'palette.upsert': {
+      const point = input.point;
+      validateStudioPalettePoint(point, `${path}.point`, fields);
+      return done(upsertStudioPalettePoint(graph, point), point.id);
+    }
+    case 'palette.remove': {
+      const pointId = stableId(input.pointId, `${path}.pointId`);
+      return done(removeStudioPalettePoint(graph, pointId), pointId);
     }
     case 'tempo.upsert': {
       const point = input.point;
