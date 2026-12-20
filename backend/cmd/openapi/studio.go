@@ -454,6 +454,7 @@ func addStudioSchemas(schemas object) {
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		studioShape("loop", []string{"markerId"}, object{"markerId": id}),
 		studioShape("wait", []string{"signal"}, object{"signal": signal, "markerId": id}),
+		studioMediaWaitAction(),
 	}}
 	schemas["StudioCue"] = strictObject([]string{"id", "sceneId", "frame", "action"}, object{"id": id, "sceneId": id, "frame": frame, "action": ref("StudioCueAction")})
 	property := behaviorChoice("position", "scale", "rotation", "color", "opacity")
@@ -855,6 +856,7 @@ func addStudioSchemas(schemas object) {
 		"studioMediaTransport":     object{"type": "boolean", "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback."},
 		"studioMediaRanges":        object{"type": "boolean", "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds."},
 		"studioMediaCues":          object{"type": "boolean", "description": "Cast media supports cuePoints. Script-controlled sounds and video sprites emit VNS 4 cue and end events. Use signal score in a handler to release a matching Score wait."},
+		"studioMediaWaits":         object{"type": "boolean", "description": "A waitMedia Score cue can wait for an active audio clip or video span to reach a Cast cue point or its trimmed end without a script."},
 		"studioSoundMix":           object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
 		"studioScoreTransport":     object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
 		"studioFrameNavigation":    object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
@@ -1074,19 +1076,21 @@ func addStudioRunSchemas(schemas object, signal object) {
 	score["sequenceDepth"] = object{"type": "integer", "minimum": 1, "maximum": 32, "description": "Number of pending play returns. Omitted when none are pending. Reset clears them. Replay rebuilds them."}
 	score["tick"], score["arrivalOrdinal"], score["started"], score["held"] = count, count, boolean, boolean
 	score["waits"] = behaviorArray(strictObject([]string{"cueId", "signal", "arrivalOrdinal"}, object{"cueId": id, "signal": signal, "markerId": id, "arrivalOrdinal": ordinal}))
+	addStudioScoreMediaSchemas(schemas, score)
 	score["nextBoundaryTick"], score["fault"] = count, ref("StudioScoreFault")
 	schemas["StudioScoreState"] = strictObject([]string{"position", "activeSpanIds", "activeSpriteIds", "tick", "arrivalOrdinal", "started", "held", "waits"}, score)
 	schemas["StudioScoreState"].(object)["description"] = "Live Score position. activeSpanIds and activeSpriteIds reflect the effective placements, including channels pinned by puppetSprite."
 	schemas["StudioScoreTraceRow"] = strictObject([]string{"tick", "sequence", "position", "arrivalOrdinal", "kind"}, object{
 		"tick": count, "sequence": ordinal, "position": ref("StudioPosition"), "arrivalOrdinal": count,
-		"kind": behaviorChoice("arrival", "cue", "signal", "control", "tempo", "spriteActivation", "error"),
+		"kind": behaviorChoice("arrival", "cue", "signal", "control", "tempo", "spriteActivation", "error", "mediaReady"),
 		"fps":  studioPuppetTempo(),
-		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal", "step-forward", "step-backward", "range-loop", "play", "return", "frame", "marker-loop"), "markerId": id, "cueId": id,
+		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal", "step-forward", "step-backward", "range-loop", "play", "return", "frame", "marker-loop", "media"), "markerId": id, "cueId": id,
 		"enteredSpanIds": behaviorArray(id), "exitedSpanIds": behaviorArray(id), "action": ref("StudioCueAction"),
 		"signal": signal, "outcome": behaviorChoice("matched", "ignored", "handled", "inactive"), "control": behaviorChoice("hold", "resume"), "fault": ref("StudioScoreFault"),
 		"spriteId": id, "input": activationInput,
 		"chartActivation": strictObject([]string{"nodeId", "bindingId"}, object{"nodeId": id, "bindingId": id}),
 	})
+	addStudioScoreMediaTraceFields(schemas["StudioScoreTraceRow"].(object))
 	schemas["StudioBehaviorEvent"] = withStudioEventFields(withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
 		"kind":    studioBehaviorEventKinds(),
 		"sceneId": id, "frame": count, "tick": count, "arrivalOrdinal": count, "spriteId": spriteReference, "castId": spriteReference, "spanId": spriteReference,

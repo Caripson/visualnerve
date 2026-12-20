@@ -907,6 +907,52 @@ Read `capabilities.studioMediaRanges`. Use the [two-second video and sound examp
 2. At 4,500 ticks the same WAV restarts from zero. The channel revision changes, the queue empties and `queueRanges` disappears. The current `endTimeMs` is now 500. At 6,000 ticks both entries report `ended`. The video reads `timeSeconds` of 3 and the sound reads 0.5. Both positions refer to the original recording.
 3. Pause and try the captured `movieStarted` handler. Check the `time` values on `setMovieStartTime` and `setMovieStopTime` and the millisecond endpoints on `playSound` and `queueSound`. Compare the [source ranges](STUDIO_DEV_CONTRACT.md#media-source-ranges) before and after replay.
 
+### Wait for Score media
+
+Use `capabilities.studioMediaWaits` for a Score cue that holds the playhead while one placed sound or video continues at normal speed. It works without a script. For a sound played by a VNS command or custom handler effects, see [Inspect media cue points](#inspect-media-cue-points).
+
+1. [Import and place a WAV](#import-and-place-cast-audio-and-video) in a scene of at least 90 frames. For this example use a four-second recording, `firstFrame: 0`, `endFrame: 90` and `offsetFrames: 15`. The placement starts 500 ms into the recording.
+2. Use [`cast.upsert`](#inspect-media-cue-points) to save a cue point at 1200 ms in the original WAV. Read the updated `baseVersion` and the clip's `id` and `sceneId` from `GET /studio`.
+3. Supply the actual revision and IDs in this batch. Use a fresh UUID for the new Score cue. Validate at `POST /studio/commands/validate` and commit to `POST /studio/commands` with a reserved operation ID.
+
+```json
+{
+  "baseVersion": 8,
+  "actions": [
+    {
+      "type": "cue.upsert",
+      "cue": {
+        "id": "72764516-f76e-42d7-81ca-ec6af39d0236",
+        "sceneId": "254178ca-7c27-4403-a151-3a7be7459b0a",
+        "frame": 0,
+        "action": {
+          "kind": "waitMedia",
+          "target": "audio",
+          "targetId": "9e41b120-1832-4414-9a5d-fad0392e844e",
+          "cuePointMs": 1200
+        }
+      }
+    }
+  ]
+}
+```
+
+For `target: "audio"`, choose the UUID of an entry in `project.audioClips`. For `target: "video"`, choose a video span's UUID in `project.spans`. The placement must be playing in the same scene at the cue frame. The first frame is inclusive and the end frame is exclusive. A frame accepts one media wait. Edit or remove the wait before removing its placement.
+
+| Fields on the saved action | When Score continues |
+| --- | --- |
+| `cuePointMs` | At this saved Cast point, given in whole milliseconds from the start of the original recording. Choose a point at or after the frame's source position and before the trimmed end. |
+| `nextCue: true` | At the first Cast point at or after the current source position, falling back to the trimmed end when none remains. |
+| Neither field | At the trimmed end, limited by the duration of the original. |
+
+Choose only one of `cuePointMs` and `nextCue` on a saved action. Omit `nextCue` when unused. Add a `markerId` for a jump when the media reaches its target. A separate [signal wait](#send-a-score-signal) on the same frame lets a viewer continue earlier. Whichever releases first clears the other waits for that visit.
+
+Start a fresh run and inspect `state.score.mediaWait`. Identify this visit by `cueId` and `arrivalOrdinal`. The snapshot includes `target`, `targetId`, `castId` and any destination `markerId`. A resolved `nextCue: true` can appear alongside the chosen `cuePointMs`.
+
+- `fromTick` and `untilTick` are the start and deadline on the run clock. `sourceTick` and `targetTick` are positions in the original recording. Both clocks count 3,000 ticks per second. In the example the source advances from 1,500 to 3,600 ticks. Score waits 2,100 ticks (700 ms). A point already reached releases on the next tick.
+- At completion, `state.trace` records `kind: "mediaReady"` with `cueId`, `target`, `targetId`, `castId` and `timeMs` rounded to the nearest source millisecond. A cue point also supplies `cuePointMs`. A marker jump adds an arrival with `via: "media"`, `cueId` and `markerId`.
+- During ordinary continuation, `state.score.mediaOffsets` records the accumulated `extraTicks` for each `target` and `targetId` so playback resumes without rewinding. Direct jumps clear the offsets. A VNS video command aimed at a span reserved for a Score media wait reports a conflict in the Behavior trace. Other spans and sound channels operate independently.
+
 ### Inspect media cue points
 
 Read `GET /studio` and check `capabilities.studioMediaCues`. Start with a scene that lasts several seconds and [import a WAV](#import-and-place-cast-audio-and-video) longer than 1.2 seconds. Give it the unique Cast name **Theme**. Find the member in `project.cast` and its original in `project.mediaAssets` by `content.assetId`.

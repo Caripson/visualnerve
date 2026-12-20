@@ -3,6 +3,7 @@ import type { SimulationModel } from '../simulation/types';
 import type { ScoreChannel, StudioExplainStep, StudioProjectV1 } from './document';
 import { studioPlayerStartPosition, type StudioPlayerRunOptions } from './player/document';
 import { studioTransitionLabels } from './score-transitions';
+import { scoreCueLabels } from './score-cue-labels';
 
 function scorePointsByScene<T extends { sceneId: string; frame: number }>(
   points: readonly T[] = [],
@@ -50,6 +51,7 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
     ]),
   );
   const cuesByScene = scorePointsByScene(cues);
+  const labels = scoreCueLabels(project);
   const markersByScene = scorePointsByScene(markers);
   const tempoByScene = scorePointsByScene(tempoPoints);
   const transitionsByScene = scorePointsByScene(transitionPoints);
@@ -58,8 +60,12 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
     <>
       {cues?.some(({ action }) => action.kind === 'wait') && (
         <p>
-          In Player, a wait responds to a matching signal from the published model or Behaviors.
+          In Player, a signal wait responds to a matching signal from the published model or
+          Behaviors.
         </p>
+      )}
+      {cues?.some(({ action }) => action.kind === 'waitMedia') && (
+        <p>During a media wait, the selected clip keeps playing until its cue point or end.</p>
       )}
       {scenes.map(({ id, name, frameCount }) => {
         const sceneChannels = channelsByScene.get(id);
@@ -96,7 +102,8 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
             )}
             {sceneCues && (
               <ul aria-label={`${name} cues`}>
-                {sceneCues.map(({ id, frame, action }) => {
+                {sceneCues.map((point) => {
+                  const { id, frame, action } = point;
                   const destination =
                     action.markerId === undefined
                       ? undefined
@@ -104,10 +111,16 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
                   return (
                     <li key={id}>
                       Frame {frame} ·{' '}
-                      {action.kind === 'wait' ? (
+                      {action.kind === 'wait' || action.kind === 'waitMedia' ? (
                         <>
-                          Wait for signal{' '}
-                          <code style={{ whiteSpace: 'pre-wrap' }}>{action.signal}</code>
+                          {action.kind === 'wait' ? (
+                            <>
+                              Wait for signal{' '}
+                              <code style={{ whiteSpace: 'pre-wrap' }}>{action.signal}</code>
+                            </>
+                          ) : (
+                            <>Wait for {labels.media(point, action)}</>
+                          )}
                           {destination ? ` · Then go to marker ${destination}` : ' · Then continue'}
                         </>
                       ) : (

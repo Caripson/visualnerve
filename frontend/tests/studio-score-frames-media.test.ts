@@ -2,11 +2,19 @@ import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { applyStudioBridgeCommands } from '../src/studio/bridge-commands';
 import { blankGraph } from '../src/model/types';
-import { withStudioProject } from '../src/studio/authoring';
+import { removeStudioSprite, updateStudioSpan, withStudioProject } from '../src/studio/authoring';
+import { updateStudioCastContent } from '../src/studio/cast-authoring';
 import { emptyStudioProject, getStudioProject, type StudioProjectV1 } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import { projectStudioKeyframes } from '../src/studio/keyframes';
 import { projectStudioMedia } from '../src/studio/media-projection';
 import { copyStudioFrames, editStudioFrames } from '../src/studio/score-frames';
+import { mediaWaitChoices } from '../src/studio/score-media-waits';
+import {
+  removeStudioAudioClip,
+  removeStudioSpan,
+  upsertStudioAudioClip,
+} from '../src/studio/score-authoring';
 import { StudioScoreRuntime } from '../src/studio/score-runtime';
 import { stageFrameExportAt } from '../src/studio/stage-projection';
 
@@ -118,6 +126,146 @@ function fixture(loop = true) {
   const graph = withStudioProject(blankGraph('Preview'), project);
   return { graph, project, sceneId, selection: { sceneId, firstFrame: 9, endFrame: 16 } };
 }
+
+function mediaWaitFixture() {
+  const { graph, project, sceneId, selection } = fixture();
+  for (const { content } of project.cast)
+    if (content.kind === 'media')
+      content.cuePoints = [266, 267, 300, 400, 733, 734].map((timeMs) => ({ timeMs, name: '' }));
+  const sound = project.audioClips![0];
+  const span = project.spans[0];
+  const marker = { id: id(), name: 'Exit', sceneId, frame: 13 };
+  project.markers = [marker];
+  const audio = {
+    kind: 'waitMedia',
+    target: 'audio',
+    targetId: sound.id,
+    cuePointMs: 300,
+    markerId: marker.id,
+  } as const;
+  const video = { kind: 'waitMedia', target: 'video', targetId: span.id, cuePointMs: 400 } as const;
+  project.cues = [
+    { id: id(), sceneId, frame: 10, action: audio },
+    { id: id(), sceneId, frame: 11, action: video },
+    { id: id(), sceneId, frame: 10, action: { kind: 'wait', signal: 'skip' } },
+  ];
+  return {
+    graph: withStudioProject(graph, project),
+    project,
+    sceneId,
+    selection,
+    audio,
+    video,
+    sound,
+    span,
+  };
+}
+
+it('offers only active original media, using exact source ticks through a fractional frame edge', () => {
+  const { project, sceneId } = mediaWaitFixture();
+  const choices = (frame: number) => mediaWaitChoices(project, { sceneId, frame });
+  expect(choices(3)).toEqual([]);
+  expect(choices(24)).toEqual([]);
+  expect(mediaWaitChoices(project, { sceneId: id(), frame: 10 })).toEqual([]);
+  expect(choices(10)).toMatchObject([
+    { target: 'audio', name: 'Soundtrack', sourceTick: 800, endTick: 2200 },
+    { target: 'video', name: 'Video', sourceTick: 800, endTick: 2200 },
+  ]);
+  for (const { cuePoints } of choices(10))
+    expect(cuePoints.map((p) => p.timeMs)).toEqual([267, 300, 400, 733]);
+  // The cut ends at exactly 400 ms and excludes that point.
+  project.audioClips![0].endFrame = 14;
+  expect(choices(11)[0].cuePoints.map((p) => p.timeMs)).toEqual([300]);
+  project.mediaAssets![0].durationMs = 301;
+  expect(choices(11)[0].endTick).toBe(903);
+  expect(choices(12).map((choice) => choice.target)).toEqual(['video']);
+});
+
+it('accepts end and next waits beside a signal and rejects impossible or ambiguous media waits', () => {
+  const { project, graph, audio, video } = mediaWaitFixture();
+  const { cuePointMs: _, ...end } = audio;
+  function check(action: unknown, frame = 10) {
+    const [first, ...others] = project.cues!;
+    return () =>
+      withStudioProject(graph, {
+        ...project,
+        cues: [{ ...first, frame, action: action as typeof audio }, ...others],
+      });
+  }
+  expect(check(end)).not.toThrow();
+  expect(check({ ...end, nextCue: true })).not.toThrow();
+  expect(check({ ...end, nextCue: false })).toThrow(/nextCue/);
+  expect(check({ ...audio, nextCue: true })).toThrow(/nextCue/);
+  expect(check(audio, 11)).toThrow(/only one media wait/);
+  for (const cuePointMs of [266, 268, 734, 300.2, -1, 604800001, null, '300'])
+    expect(check({ ...audio, cuePointMs })).toThrow();
+  expect(check({ ...audio, markerId: id() })).toThrow(/marker in this project/);
+  expect(check({ ...audio, target: 'sprite' })).toThrow(/audio clip or a video/);
+  for (const targetId of [id(), video.targetId, project.cast[0].id])
+    expect(check({ ...audio, targetId })).toThrow(/Media wait at frame 10/);
+  expect(check(end, 24)).toThrow(/Media wait at frame 24/);
+});
+
+it('preserves media waits across a diagram copy, a frame paste and a split of both placements', () => {
+  const { graph, selection, sceneId, project } = mediaWaitFixture();
+  const cloned = getStudioProject(remapStudioGraph(graph, new Map(), { clone: true }))!;
+  expect(cloned.cues![0].action).toMatchObject({
+    targetId: cloned.audioClips![0].id,
+    markerId: cloned.markers![0].id,
+  });
+  expect(cloned.cues![1].action).toMatchObject({ targetId: cloned.spans[0].id });
+  const copy = copyStudioFrames(graph, selection);
+  const paste = editStudioFrames(graph, { kind: 'paste', sceneId, frame: 26, shift: false }, copy);
+  const after = getStudioProject(paste.graph)!;
+  expect(after.cues!.find((c) => c.frame === 27)?.action).toMatchObject({
+    targetId: after.audioClips![1].id,
+    markerId: after.markers![1].id,
+    cuePointMs: 300,
+  });
+  expect(after.cues!.find((c) => c.frame === 28)?.action).toMatchObject({
+    targetId: after.spans.find((s) => s.firstFrame === 26)!.id,
+    cuePointMs: 400,
+  });
+  const split = getStudioProject(
+    editStudioFrames(graph, { kind: 'insert', selection, count: 3 }).graph,
+  )!;
+  expect(split.cues![0]).toMatchObject({
+    frame: 13,
+    action: { targetId: split.audioClips![1].id },
+  });
+  expect(split.cues![1]).toMatchObject({ frame: 14, action: { targetId: split.spans[1].id } });
+  expect(getStudioProject(graph)).toEqual(project);
+});
+
+it('keeps waits on moved clips and cue points, and blocks edits that would orphan a wait', () => {
+  const { graph, project, sound, span, audio, video } = mediaWaitFixture();
+  expect(() => removeStudioAudioClip(graph, sound.id)).toThrow(/Media wait at frame 10/);
+  expect(() => removeStudioSpan(graph, span.id)).toThrow(/Media wait at frame 11/);
+  expect(() => removeStudioSprite(graph, span.spriteId)).toThrow(/Media wait at frame 11/);
+  expect(() => upsertStudioAudioClip(graph, { ...sound, endFrame: 11 })).toThrow(
+    /cannot reach 300 ms/,
+  );
+  expect(() => updateStudioSpan(graph, span.id, { ...span, endFrame: 14 })).toThrow(
+    /cannot reach 400 ms/,
+  );
+  const moved = upsertStudioAudioClip(graph, { ...sound, firstFrame: 8, endFrame: 28 });
+  const both = updateStudioSpan(moved, span.id, { ...span, firstFrame: 8, endFrame: 28 });
+  expect(getStudioProject(both)!.cues?.map((c) => c.frame)).toEqual([14, 15, 10]);
+  const { content, id: castId } = project.cast[0];
+  if (content.kind !== 'media') throw new Error('Expected audio');
+  const without = content.cuePoints!.filter((point) => point.timeMs !== 300);
+  const edit = (cuePoints: typeof without) =>
+    updateStudioCastContent(graph, castId, { ...content, cuePoints });
+  expect(() => edit(without)).toThrow(/cannot reach 300 ms/);
+  expect(() => edit([{ timeMs: 1, name: '' }, ...without])).toThrow(/cannot reach 1 ms/);
+  const retimed = edit([...without, { timeMs: 450, name: '' }].sort((a, b) => a.timeMs - b.timeMs));
+  expect(getStudioProject(retimed)!.cues?.map((c) => c.action)).toEqual([
+    { ...audio, cuePointMs: 450 },
+    video,
+    { kind: 'wait', signal: 'skip' },
+  ]);
+  expect(getStudioProject(graph)!.cues![0].action).toEqual(audio);
+});
 
 it('updates, retains and clears a video source offset through span.upsert', () => {
   const { graph, project } = fixture();

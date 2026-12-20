@@ -736,6 +736,64 @@ func TestStudioMediaCueContract(t *testing.T) {
 	}
 }
 
+func TestStudioScoreMediaWaitContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(schema any) object { return schema.(object)["properties"].(object) }
+	if properties(schemas["StudioAuthoringCapabilities"])["studioMediaWaits"].(object)["type"] != "boolean" {
+		t.Fatal("Score media waits must be discoverable independently of scripted playback")
+	}
+	var action object
+	for _, raw := range schemas["StudioCueAction"].(object)["oneOf"].([]any) {
+		if reflect.DeepEqual(properties(raw)["kind"].(object)["enum"], []any{"waitMedia"}) {
+			action = raw.(object)
+		}
+	}
+	if action["additionalProperties"] != false || !reflect.DeepEqual(action["required"], []any{"kind", "target", "targetId"}) {
+		t.Fatal("A media wait needs a target and can omit the cue point and marker")
+	}
+	point := properties(action)["cuePointMs"].(object)
+	if point["type"] != "integer" || point["minimum"] != float64(0) || point["maximum"] != float64(604800000) ||
+		properties(action)["markerId"].(object)["format"] != "uuid" {
+		t.Fatal("Expected a Cast cue point in source milliseconds and a marker UUID")
+	}
+	state := schemas["StudioScoreState"].(object)
+	wait, offset := schemas["StudioScoreMediaWait"].(object), schemas["StudioScoreMediaOffset"].(object)
+	if !reflect.DeepEqual(properties(action)["nextCue"].(object)["enum"], []any{true}) ||
+		!reflect.DeepEqual(properties(action)["nextCue"], properties(wait)["nextCue"]) ||
+		!reflect.DeepEqual(action["not"].(object)["required"], []any{"cuePointMs", "nextCue"}) || wait["not"] != nil {
+		t.Fatal("Only a resolved next-cue wait may include both nextCue and cuePointMs")
+	}
+	if slices.Contains(state["required"].([]any), "mediaWait") || slices.Contains(state["required"].([]any), "mediaOffsets") ||
+		properties(state)["mediaWait"].(object)["$ref"] != "#/components/schemas/StudioScoreMediaWait" ||
+		properties(state)["mediaOffsets"].(object)["items"].(object)["$ref"] != "#/components/schemas/StudioScoreMediaOffset" ||
+		wait["additionalProperties"] != false || offset["additionalProperties"] != false ||
+		!reflect.DeepEqual(wait["required"], []any{"cueId", "arrivalOrdinal", "target", "targetId", "castId", "fromTick", "untilTick", "sourceTick", "targetTick"}) ||
+		!reflect.DeepEqual(offset["required"], []any{"target", "targetId", "extraTicks"}) {
+		t.Fatal("Score media waits and released offsets must be separate optional projections")
+	}
+	for _, key := range []string{"fromTick", "untilTick", "sourceTick", "targetTick"} {
+		if !reflect.DeepEqual(properties(wait)[key], properties(state)["tick"]) {
+			t.Errorf("%s must use nonnegative Score ticks", key)
+		}
+	}
+	trace := schemas["StudioScoreTraceRow"].(object)
+	if !reflect.DeepEqual(properties(offset)["extraTicks"], properties(state)["tick"]) ||
+		!reflect.DeepEqual(properties(trace)["cuePointMs"], point) || !reflect.DeepEqual(properties(wait)["cuePointMs"], point) ||
+		!slices.Contains(properties(trace)["kind"].(object)["enum"].([]any), "mediaReady") ||
+		!slices.Contains(properties(trace)["via"].(object)["enum"].([]any), "media") ||
+		!reflect.DeepEqual(trace["oneOf"].([]any)[0].(object)["required"], []any{"cueId", "target", "targetId", "castId", "timeMs"}) ||
+		!reflect.DeepEqual(trace["anyOf"].([]any)[1].(object)["required"], []any{"cueId", "markerId"}) {
+		t.Fatal("Media completion must identify the placement, source position and any subsequent marker jump")
+	}
+	for _, schema := range []object{action, wait, offset, trace} {
+		fields := properties(schema)
+		if !reflect.DeepEqual(fields["target"].(object)["enum"], []any{"audio", "video"}) ||
+			fields["targetId"].(object)["format"] != "uuid" {
+			t.Error("All media wait targets must identify an audio clip or a video span")
+		}
+	}
+}
+
 func TestStudioSoundMixContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(schema any) object { return schema.(object)["properties"].(object) }

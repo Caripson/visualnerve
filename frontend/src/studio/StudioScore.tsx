@@ -58,6 +58,7 @@ import {
 } from './document';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioMediaFrameCount } from './media-definition';
+import { scoreCueLabels } from './score-cue-labels';
 import { studioCastAudioDragType, studioCastDragType, studioLoopDragType } from './StudioCastPanel';
 import { StudioDockPanelVisibility } from './StudioDock';
 import type {
@@ -261,7 +262,7 @@ type PointEditorSelection = {
   pointId?: string;
 } & (
   | { kind: 'markers'; original?: StudioMarker }
-  | { kind: 'cues'; original?: StudioScoreCue }
+  | { kind: 'cues'; original?: StudioScoreCue; waitForMedia?: boolean }
   | { kind: 'audio'; original: StudioAudioClip }
   | { kind: 'tempo'; original?: StudioTempoPoint }
   | { kind: 'transition'; original?: StudioTransitionPoint; durationFrames?: number }
@@ -319,6 +320,7 @@ interface PointGesture {
 }
 
 function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKind, ScorePoint[]> {
+  const labels = scoreCueLabels(project);
   const markers = project.markers ?? [];
   const markerNames = new Map(markers.map(({ id, name }) => [id, name]));
   return {
@@ -327,12 +329,9 @@ function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKin
       .map(({ id, frame, name }) => ({ id, frame, label: `Marker ${name} at frame ${frame}` })),
     cues: (project.cues ?? [])
       .filter((cue) => cue.sceneId === sceneId)
-      .map(({ id, frame, action }) => {
-        const marker = markerNames.get(action.markerId ?? '');
-        const description =
-          action.kind === 'wait'
-            ? `Wait for ${action.signal}${marker ? `, then go to ${marker}` : ''}`
-            : `${action.kind === 'loop' ? 'Loop to' : 'Go to'} ${marker ?? 'marker'}`;
+      .map((point) => {
+        const { id, frame, action } = point;
+        const description = labels.cue(point, markerNames.get(action.markerId ?? ''));
         return { id, frame, label: `Cue at frame ${frame}, ${description}` };
       }),
     frameCode: [
@@ -1510,8 +1509,9 @@ function ScoreTempoEditor({
   frameCount,
   point,
   onEdit,
+  onWaitForMedia,
   onClose,
-}: ScorePointEditorProps<StudioTempoPoint>) {
+}: ScorePointEditorProps<StudioTempoPoint> & { onWaitForMedia: (frame: number) => void }) {
   const [frame, setFrame] = useState(String(point?.frame ?? initialFrame));
   const [rate, setRate] = useState<StudioTempoRate>(point?.rate ?? 1);
   const parsedFrame = parsePointFrame(frame, frameCount - 1);
@@ -1547,6 +1547,15 @@ function ScoreTempoEditor({
           ))}
         </select>
       </label>
+      <button
+        type="button"
+        className="studio-score-wait-media"
+        title="Open a media cue at this frame without changing the tempo"
+        disabled={parsedFrame === undefined || rate !== (point?.rate ?? 1)}
+        onClick={() => parsedFrame !== undefined && onWaitForMedia(parsedFrame)}
+      >
+        <Film size={15} aria-hidden="true" /> Wait for media
+      </button>
     </ScorePointEditorForm>
   );
 }
@@ -4033,6 +4042,8 @@ export function StudioScore({
         createPortal(
           <ScoreCueForm
             key={`${sceneId}/${cueDraft.pointId ?? 'new'}/${cueDraft.initialFrame}`}
+            project={project}
+            waitForMedia={cueDraft.waitForMedia}
             scene={scene}
             scenes={new Map(scenes.map((item) => [item.id, item]))}
             markers={project.markers ?? []}
@@ -4053,6 +4064,20 @@ export function StudioScore({
           initialFrame={tempoDraft.initialFrame}
           frameCount={frameCount}
           point={tempoDraft.original}
+          onWaitForMedia={(frame) => {
+            const original = project.cues?.find(
+              (cue) =>
+                cue.sceneId === sceneId && cue.frame === frame && cue.action.kind === 'waitMedia',
+            );
+            setPointEditor({
+              kind: 'cues',
+              sceneId,
+              initialFrame: frame,
+              original,
+              pointId: original?.id,
+              waitForMedia: true,
+            });
+          }}
           onEdit={(edit) => onEditScoreEntry({ kind: 'tempo', edit })}
           onClose={(removed, id) => {
             if (id) setSelectedPoint({ kind: 'tempo', id });

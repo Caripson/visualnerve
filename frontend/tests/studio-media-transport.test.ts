@@ -4,6 +4,7 @@ import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { StudioBehaviorRuntime } from '../src/studio/behavior-runtime';
+import { suggestedStudioPlaybackSeconds } from '../src/studio/score-duration';
 import { StudioScoreRuntime } from '../src/studio/score-runtime';
 import { emptyStudioProject } from '../src/studio/document';
 import { projectStudioMedia } from '../src/studio/media-projection';
@@ -762,4 +763,274 @@ it('removes pending video crossings with their physics body and rejects playback
   runtime.bodyAdded('body');
   runtime.activate('button', 'api', 31, score.snapshot());
   expect(runtime.nextMediaTick()).toBe(61);
+});
+function waitFilm() {
+  const capture = film('');
+  const { project } = capture;
+  delete project.movieBehaviors;
+  delete project.behaviorInstances;
+  delete capture.behaviorSources;
+  project.audioClips = [
+    {
+      id: 'tune',
+      castId: 'music',
+      name: 'Theme',
+      sceneId: 'a',
+      firstFrame: 0,
+      endFrame: 30,
+      offsetFrames: 3,
+      volume: 0.5,
+    },
+    {
+      id: 'other',
+      castId: 'music',
+      name: 'Other',
+      sceneId: 'a',
+      firstFrame: 0,
+      endFrame: 30,
+      volume: 0.7,
+    },
+  ];
+  mark(capture, 'music', 50, 400, 500, 800, 1100);
+  mark(capture, 'video', 0, 500, 700, 4000);
+  project.cues = [
+    {
+      id: 'intro',
+      sceneId: 'a',
+      frame: 0,
+      action: { kind: 'waitMedia', target: 'audio', targetId: 'tune', nextCue: true },
+    },
+    {
+      id: 'again',
+      sceneId: 'a',
+      frame: 4,
+      action: { kind: 'waitMedia', target: 'audio', targetId: 'tune', nextCue: true },
+    },
+    {
+      id: 'outro',
+      sceneId: 'a',
+      frame: 6,
+      action: { kind: 'waitMedia', target: 'audio', targetId: 'tune', markerId: 'end' },
+    },
+  ];
+  return capture;
+}
+
+it('waits for the next remaining Cast point, preserving native clip progress until end and replaying without scripts', () => {
+  const { advance, run, view, verify } = play(waitFilm());
+  expect(run.state().behaviors).toBeUndefined();
+  expect(run.state().score.mediaWait).toEqual({
+    cueId: 'intro',
+    target: 'audio',
+    targetId: 'tune',
+    castId: 'music',
+    arrivalOrdinal: 1,
+    sourceTick: 300,
+    fromTick: 0,
+    untilTick: 900,
+    targetTick: 1200,
+    nextCue: true,
+    cuePointMs: 400,
+  });
+  advance(450);
+  expect(view().audio).toMatchObject([
+    {
+      id: 'tune',
+      playing: true,
+      timeSeconds: 0.25,
+      playbackRate: 1,
+      volume: 0.5,
+      endTimeSeconds: 0.4,
+    },
+    { id: 'other', playing: false, timeSeconds: 0 },
+  ]);
+  expect(view().videos.get(screen)).toMatchObject({ playing: false, timeSeconds: 0 });
+  expect(view(true).audio).toEqual([]);
+  advance(899);
+  expect(run.state().score.position.frame).toBe(0);
+  advance(900);
+  expect(run.state().score.mediaWait).toBeUndefined();
+  expect(run.state().score.mediaOffsets).toEqual([
+    { target: 'audio', targetId: 'tune', extraTicks: 900 },
+  ]);
+  expect(view().audio[0]).toMatchObject({ playing: true, timeSeconds: 0.4, endTimeSeconds: 1.1 });
+  advance(1300);
+  expect(run.state().score.mediaWait).toMatchObject({
+    sourceTick: 1600,
+    targetTick: 2400,
+    cuePointMs: 800,
+    fromTick: 1300,
+    untilTick: 2100,
+  });
+  advance(2300);
+  expect(run.state().score.mediaWait).toMatchObject({ targetTick: 3300, untilTick: 3000 });
+  advance(2999);
+  expect(run.state().score.position).toEqual({ sceneId: 'a', frame: 6 });
+  advance(3000);
+  expect(run.state().score.position).toEqual({ sceneId: 'b', frame: 0 });
+  expect(run.state().score.mediaOffsets).toBeUndefined();
+  expect(view().audio).toEqual([]);
+  expect(run.state().trace.filter((e) => e.kind === 'mediaReady')).toMatchObject([
+    { cueId: 'intro', timeMs: 400, tick: 900 },
+    { cueId: 'again', timeMs: 800, tick: 2100 },
+    { cueId: 'outro', timeMs: 1100, tick: 3000 },
+  ]);
+  expect(run.state().trace.at(-1)).toMatchObject({
+    kind: 'arrival',
+    via: 'media',
+    markerId: 'end',
+    cueId: 'outro',
+  });
+  verify();
+});
+
+it('keeps only the selected video running, freezes with global pause and rejoins a faster Score at the trimmed end', () => {
+  const capture = waitFilm();
+  const project = capture.project;
+  project.tempoPoints = [{ id: 'fast', sceneId: 'a', frame: 0, rate: 2 }];
+  project.spans[0].endFrame = 24;
+  project.cues = [
+    {
+      id: 'middle',
+      sceneId: 'a',
+      frame: 3,
+      action: { kind: 'waitMedia', target: 'video', targetId: 'span', cuePointMs: 500 },
+    },
+    {
+      id: 'finish',
+      sceneId: 'a',
+      frame: 10,
+      action: { kind: 'waitMedia', target: 'video', targetId: 'span', nextCue: true },
+    },
+  ];
+  const { advance, run, view, input } = play(capture);
+  advance(149);
+  expect(view().videos.get(screen)).toMatchObject({ playing: true, playbackRate: 2 });
+  advance(750);
+  expect(run.state().score.mediaWait).toMatchObject({
+    fromTick: 150,
+    sourceTick: 300,
+    targetTick: 1500,
+    untilTick: 1350,
+  });
+  expect(view().videos.get(screen)).toMatchObject({
+    playing: true,
+    playbackRate: 1,
+    timeSeconds: 0.3,
+    endTimeSeconds: 0.5,
+  });
+  expect(view().audio[1]).toMatchObject({ playing: false, timeSeconds: 0.1 });
+  run.pause();
+  expect(view().videos.get(screen)).toMatchObject({ playing: false, timeSeconds: 0.3 });
+  run.play();
+  advance(1350);
+  expect(view().videos.get(screen)).toMatchObject({
+    playing: true,
+    playbackRate: 2,
+    timeSeconds: 0.5,
+  });
+  advance(1700);
+  // Both remaining points are outside the remaining section. Next means end.
+  expect(run.state().score.mediaWait).toMatchObject({
+    nextCue: true,
+    sourceTick: 2200,
+    targetTick: 2400,
+    untilTick: 1900,
+  });
+  expect(run.state().score.mediaWait).not.toHaveProperty('cuePointMs');
+  advance(1900);
+  expect(view().videos.get(screen)).toMatchObject({ playing: false, timeSeconds: 0.799 });
+  advance(2010);
+  expect(view().videos.get(screen)).toMatchObject({ playing: false, timeSeconds: 0.799 });
+  input({ kind: 'goto', markerId: 'again' });
+  expect(run.state().score.mediaOffsets).toBeUndefined();
+  expect(view().videos.get(screen)).toMatchObject({ timeSeconds: 0, playing: true });
+});
+
+it('lets the first matching signal win, preserves partial progress and cancels abandoned deadlines', () => {
+  const capture = waitFilm();
+  capture.project.cues = [
+    capture.project.cues![0],
+    { id: 'skip', sceneId: 'a', frame: 0, action: { kind: 'wait', signal: 'skip' } },
+  ];
+  const score = new StudioScoreRuntime(capture.project);
+  score.step(0);
+  expect(score.nextBoundaryTick()).toBe(900);
+  score.deferForPausedExplore(150, 250);
+  expect(score.nextBoundaryTick()).toBe(1000);
+  const first = score.step(400, [{ kind: 'signal', signal: 'skip' }]).snapshot;
+  expect(first.mediaWait).toBeUndefined();
+  expect(first.mediaOffsets).toEqual([{ target: 'audio', targetId: 'tune', extraTicks: 300 }]);
+  score.step(500, [{ kind: 'goto', markerId: 'again' }]);
+  expect(score.snapshot().mediaOffsets).toBeUndefined();
+  expect(score.nextBoundaryTick()).toBe(1400);
+  score.step(1000);
+  expect(score.trace().some((item) => item.kind === 'mediaReady')).toBe(false);
+  const result = score.step(1400).snapshot;
+  expect(result.waits).toEqual([]);
+  expect(result.mediaWait).toBeUndefined();
+  expect(score.reset().mediaOffsets).toBeUndefined();
+});
+
+it('holds the Score independently of media, and handles a point exactly at the source in point', () => {
+  const capture = waitFilm();
+  capture.project.cues = [
+    {
+      id: 'zero',
+      sceneId: 'a',
+      frame: 0,
+      action: { kind: 'waitMedia', target: 'video', targetId: 'span', cuePointMs: 0 },
+    },
+  ];
+  const score = new StudioScoreRuntime(capture.project, { held: true });
+  expect(score.step(0).snapshot.nextBoundaryTick).toBe(1);
+  expect(score.step(1).events).toMatchObject([{ kind: 'mediaReady', cueId: 'zero', timeMs: 0 }]);
+  expect(score.snapshot().held).toBe(true);
+  expect(score.nextBoundaryTick()).toBeUndefined();
+  expect(score.step(500, [{ kind: 'resume' }]).snapshot.nextBoundaryTick).toBe(600);
+});
+
+it('does not let a scripted video clock override the same span as a media wait', () => {
+  const capture = film('set movieRate of sprite screen to 0');
+  mark(capture, 'video', 100);
+  capture.project.cues = [
+    {
+      id: 'intro',
+      sceneId: 'a',
+      frame: 0,
+      action: { kind: 'waitMedia', target: 'video', targetId: 'span', nextCue: true },
+    },
+  ];
+  const { advance, run, verify, view } = play(capture);
+  advance(150);
+  expect(view().videos.get(screen)).toMatchObject({ playing: true, timeSeconds: 0.05 });
+  expect(run.state().behaviors!.trace.at(-1)).toMatchObject({ outcome: 'conflict' });
+  advance(400);
+  expect(run.state().score.position.frame).toBe(1);
+  verify();
+});
+it('reserves playback time for media waits even on a short, fast Score', () => {
+  const { project } = waitFilm();
+  project.scenes = [{ id: 'a', name: 'Film', frameCount: 30 }];
+  project.spans[0].endFrame = 30;
+  project.cues = [
+    {
+      id: 'one',
+      sceneId: 'a',
+      frame: 0,
+      action: { kind: 'waitMedia', target: 'audio', targetId: 'tune', cuePointMs: 800 },
+    },
+  ];
+  expect(suggestedStudioPlaybackSeconds(project)).toBeCloseTo(1.7);
+  project.cues = [
+    {
+      id: 'first',
+      sceneId: 'a',
+      frame: 0,
+      action: { kind: 'waitMedia', target: 'audio', targetId: 'tune', nextCue: true },
+    },
+  ];
+  expect(suggestedStudioPlaybackSeconds(project)).toBeGreaterThanOrEqual(1.3);
+  delete project.cues;
+  expect(suggestedStudioPlaybackSeconds(project)).toBe(1);
 });

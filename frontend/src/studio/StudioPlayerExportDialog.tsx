@@ -36,7 +36,7 @@ import {
 } from './player/preparations';
 import { openStudioPlayerPreview } from './player/preview';
 import { reviewStudioPlayerPackage, type ReviewedStudioPlayerPackage } from './player/review';
-import { suggestedStudioScoreDurationSeconds } from './score-tempo';
+import { suggestedStudioPlaybackSeconds } from './score-duration';
 import { StudioPlayerBehaviorReview } from './StudioPlayerBehaviorReview';
 import { StudioPlayerCapacityReview } from './StudioPlayerCapacityReview';
 import { StudioPlayerEconomicsReview } from './StudioPlayerEconomicsReview';
@@ -719,7 +719,7 @@ export function StudioPlayerExportDialog({
     String(
       initial.durationSeconds ??
         graph.simulation?.defaults.durationSeconds ??
-        suggestedStudioScoreDurationSeconds(project.scenes, project.tempoPoints),
+        suggestedStudioPlaybackSeconds(project),
     ),
   );
   const [reviewed, setReviewed] = useState<ReviewedStudioPlayerPackage>();

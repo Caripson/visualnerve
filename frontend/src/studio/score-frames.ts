@@ -275,7 +275,7 @@ function deltaOf(edit: Splice) {
   return edit.put - (edit.to - edit.from);
 }
 
-function spliceAudio(clips: StudioAudioClip[], edit: Splice) {
+function spliceAudio(clips: StudioAudioClip[], edit: Splice, splitIds: Map<string, string>) {
   const { sceneId, from, to } = edit;
   const delta = deltaOf(edit);
   return clips.flatMap((c) => {
@@ -283,7 +283,11 @@ function spliceAudio(clips: StudioAudioClip[], edit: Splice) {
     if (c.firstFrame >= to) return [shiftItem(c, delta)];
     const parts: StudioAudioClip[] = [];
     if (c.firstFrame < from) parts.push(audioSegment(c, c.firstFrame, from, 0));
-    if (c.endFrame > to) parts.push(audioSegment(c, to, c.endFrame, delta, !!parts.length));
+    if (c.endFrame > to) {
+      const after = audioSegment(c, to, c.endFrame, delta, !!parts.length);
+      if (parts.length) splitIds.set(c.id, after.id);
+      parts.push(after);
+    }
     return parts;
   });
 }
@@ -366,7 +370,12 @@ function spliceSprites(graph: Graph, project: StudioProjectV1, edit: Splice, bud
     if (project.propertyBindings)
       result.propertyBindings = project.propertyBindings.filter((b) => !unplaced.has(b.spriteId));
   }
-  return { project: result, graph: copied.graph, rewritten: copied.rewrittenBehaviorCount };
+  return {
+    project: result,
+    graph: copied.graph,
+    rewritten: copied.rewrittenBehaviorCount,
+    splitIds,
+  };
 }
 
 function splicePoints<T extends Point>(items: T[], edit: Splice): T[] {
@@ -379,7 +388,7 @@ function splicePoints<T extends Point>(items: T[], edit: Splice): T[] {
     );
 }
 
-function spliceEffects(project: StudioProjectV1, edit: Splice) {
+function spliceEffects(project: StudioProjectV1, edit: Splice, splitSpans: Map<string, string>) {
   const { effects, sceneId, from, to } = edit;
   if (effects.has('markers') && project.markers)
     project.markers = splicePoints(project.markers, edit);
@@ -388,8 +397,18 @@ function spliceEffects(project: StudioProjectV1, edit: Splice) {
     project.tempoPoints = splicePoints(project.tempoPoints, edit);
   if (effects.has('frameCode') && project.frameBehaviors)
     project.frameBehaviors = splicePoints(project.frameBehaviors, edit);
+  const splitAudio = new Map<string, string>();
   if (effects.has('audio') && project.audioClips)
-    project.audioClips = spliceAudio(project.audioClips, edit);
+    project.audioClips = spliceAudio(project.audioClips, edit, splitAudio);
+  // Splitting a recording keeps the original ID on the left. Waits on
+  // the right still address the same absolute time in the same original.
+  if (project.cues && (splitSpans.size || splitAudio.size))
+    project.cues = project.cues.map((cue) => {
+      const { action } = cue;
+      if (action.kind !== 'waitMedia' || cue.frame < from + edit.put) return cue;
+      const targetId = (action.target === 'audio' ? splitAudio : splitSpans).get(action.targetId);
+      return targetId ? { ...cue, action: { ...action, targetId } } : cue;
+    });
   if (effects.has('transition') && project.transitionPoints) {
     const points = project.transitionPoints.map((p) => {
       if (p.sceneId !== sceneId || p.frame >= from || p.frame + p.durationFrames < from) return p;
@@ -552,6 +571,7 @@ function appendFrames(
   const markers = freshIds(source.markers);
   const sprites = freshIds(source.sprites);
   const spans = freshIds(source.spans);
+  const audio = freshIds(source.audioClips);
   const newTime = <T extends Point & { id: string }>(point: T): T => ({
     ...point,
     id: crypto.randomUUID(),
@@ -568,9 +588,13 @@ function appendFrames(
     return { ...p, id: markers.get(p.id)!, sceneId, frame: p.frame + from, name };
   });
   const cues = source.cues.map((p): StudioScoreCue => {
-    const action = p.action;
-    const id = action.markerId && markers.get(action.markerId);
-    return { ...newTime(p), action: id ? { ...action, markerId: id } : action };
+    const action = { ...p.action };
+    if (action.markerId) action.markerId = markers.get(action.markerId) ?? action.markerId;
+    if (action.kind === 'waitMedia') {
+      const targets = action.target === 'audio' ? audio : spans;
+      action.targetId = targets.get(action.targetId) ?? action.targetId;
+    }
+    return { ...newTime(p), action };
   });
   const behaviorCopies = remapCopiedBehaviors(
     graph,
@@ -638,7 +662,7 @@ function appendFrames(
       ...(project.audioClips ?? []),
       ...source.audioClips.map((c) => ({
         ...shiftItem(c, from),
-        id: crypto.randomUUID(),
+        id: audio.get(c.id)!,
         sceneId,
       })),
     ];
@@ -767,7 +791,7 @@ export function editStudioFrames(
     throw new StorageError(422, 'The edited Score would exceed its frame limit.');
   const result = spliceSprites(graph, before, edit, budget);
   const project = result.project;
-  spliceEffects(project, edit);
+  spliceEffects(project, edit, result.splitIds);
   if (paste && clipboard) {
     project.channels = [...project.channels, ...paste.added];
     const appended = appendFrames(result.graph, project, clipboard, edit, paste.channelMap);

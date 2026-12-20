@@ -1,7 +1,13 @@
 import { Trash2 } from 'lucide-react';
-import { useId, useRef, useState, type ReactNode } from 'react';
-import { isBehaviorMessageName } from '../behaviors/language';
-import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import {
+  lazy,
+  Suspense,
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { Modal } from '../components/Modal';
 import type { Scene, StudioAudioClip } from './document';
 import type { ScoreEntryEdit } from './score-authoring';
@@ -80,7 +86,7 @@ function ScoreEventActions({
   );
 }
 
-interface ScoreEntryFormOptions<Entry> {
+export interface ScoreEntryFormOptions<Entry> {
   dialog?: boolean;
   dialogTitle?: string;
   onEdit: (edit: ScoreEntryEdit<Entry>) => Promise<void>;
@@ -89,7 +95,7 @@ interface ScoreEntryFormOptions<Entry> {
   onRemoved?: () => void;
 }
 
-function ScoreEntryForm<Entry extends StudioMarker | StudioScoreCue>({
+export function ScoreEntryForm<Entry extends StudioMarker | StudioScoreCue>({
   kind,
   original,
   dialog,
@@ -218,113 +224,13 @@ export function ScoreMarkerForm({
   );
 }
 
-export function ScoreCueForm({
-  scene,
-  scenes,
-  markers,
-  cue,
-  initialFrame,
-  ...options
-}: {
-  scene: Scene;
-  scenes: ReadonlyMap<string, Scene>;
-  markers: readonly StudioMarker[];
-  cue?: StudioScoreCue;
-  initialFrame?: number;
-} & ScoreEntryFormOptions<StudioScoreCue>) {
-  const [kind, setKind] = useState<StudioScoreCue['action']['kind']>(cue?.action.kind ?? 'wait');
-  const [signal, setSignal] = useState(cue?.action.kind === 'wait' ? cue.action.signal : '');
-  const [markerId, setMarkerId] = useState(cue?.action.markerId ?? '');
-  const [cueError, setCueError] = useState('');
-  const missingMarker = !!markerId && !markers.some(({ id }) => id === markerId);
+const LazyScoreCueForm = lazy(() => import('./StudioScoreCueForm'));
+
+export function ScoreCueForm(props: ComponentProps<typeof LazyScoreCueForm>) {
   return (
-    <ScoreEntryForm
-      {...options}
-      kind="cue"
-      original={cue}
-      validationError={cueError}
-      submitDisabled={kind !== 'wait' && !markers.length}
-      prepare={(values, id) => {
-        const frame = parseScoreFrame(values.get('frame'), scene.frameCount);
-        if (frame === undefined) return;
-        if (missingMarker || (kind !== 'wait' && !markerId)) {
-          setCueError('Choose a saved destination marker.');
-          return;
-        }
-        if (kind === 'wait' && !isBehaviorMessageName(signal)) {
-          setCueError('Enter a valid signal name.');
-          return;
-        }
-        const action =
-          kind === 'wait'
-            ? { kind, signal, ...(markerId ? { markerId } : {}) }
-            : { kind, markerId };
-        return { id, sceneId: scene.id, frame, action };
-      }}
-    >
-      <label>
-        Cue frame
-        <input
-          name="frame"
-          type="number"
-          min={0}
-          max={scene.frameCount - 1}
-          defaultValue={initialFrame ?? cue?.frame ?? 0}
-          required
-          autoFocus={!!cue && !options.dialog}
-          data-modal-initial-focus={options.dialog ? '' : undefined}
-        />
-      </label>
-      <label>
-        Cue action
-        <select
-          value={kind}
-          onChange={(event) => {
-            setCueError('');
-            setKind(event.target.value as StudioScoreCue['action']['kind']);
-          }}
-        >
-          <option value="goto">Go to marker</option>
-          <option value="loop">Loop to marker</option>
-          <option value="wait">Wait for signal</option>
-        </select>
-      </label>
-      {kind === 'wait' && (
-        <label>
-          Signal name
-          <input
-            name="signal"
-            maxLength={BEHAVIOR_LIMITS.messageLength}
-            value={signal}
-            onChange={(event) => {
-              setCueError('');
-              setSignal(event.target.value);
-            }}
-            required
-          />
-        </label>
-      )}
-      <label>
-        Cue destination
-        <select
-          name="marker"
-          value={markerId}
-          required={kind !== 'wait'}
-          onChange={(event) => {
-            setCueError('');
-            setMarkerId(event.currentTarget.value);
-          }}
-        >
-          <option value="">{kind === 'wait' ? 'Continue in this scene' : 'Choose marker'}</option>
-          {missingMarker && <option value={markerId}>Missing marker</option>}
-          {markers.map((marker) => (
-            <option key={marker.id} value={marker.id}>
-              {scoreMarkerLabel(marker, scenes, scene.id)}
-            </option>
-          ))}
-        </select>
-      </label>
-    </ScoreEntryForm>
+    <Suspense fallback={<small role="status">Loading cue editor…</small>}>
+      <LazyScoreCueForm {...props} />
+    </Suspense>
   );
 }
 

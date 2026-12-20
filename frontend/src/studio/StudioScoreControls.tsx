@@ -14,10 +14,12 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { StudioReplayVerification } from '../simulation/protocol';
 import type { Scene, StudioProjectV1 } from './document';
 import type { StudioScoreEntryChange } from './score-authoring';
+import { scoreCueLabels } from './score-cue-labels';
+import type { StudioMediaWaitProject } from './score-media-waits';
 import {
   resolveStudioScoreStartPosition,
   sameStudioScoreStart,
@@ -64,7 +66,7 @@ interface StudioScoreControlsProps {
     id: string;
     resetRevision: number;
     start?: StudioScoreStart;
-    project: Pick<StudioProjectV1, 'scenes' | 'markers'>;
+    project: Pick<StudioProjectV1, 'scenes' | 'markers'> & StudioMediaWaitProject;
   };
   modelTick?: number;
   pendingInputs?: number;
@@ -123,23 +125,19 @@ function ScoreScenarioSelect({
   );
 }
 
-function cueLabel(action: StudioScoreCue['action'], markerName?: string) {
-  if (action.kind === 'wait')
-    return `Wait for ${action.signal}${markerName ? `, then go to ${markerName}` : ''}`;
-  return `${action.kind === 'loop' ? 'Loop to' : 'Go to'} ${markerName ?? 'missing marker'}`;
-}
-
 type ScoreAuthoringEntry =
   | { kind: 'marker'; item: StudioMarker }
   | { kind: 'cue'; item: StudioScoreCue };
 
 function ScoreAuthoring({
+  project,
   scene,
   scenes,
   markers,
   cues,
   onEditScoreEntry,
 }: {
+  project: StudioProjectV1;
   scene: Scene;
   scenes: Map<string, Scene>;
   markers: StudioMarker[];
@@ -147,6 +145,8 @@ function ScoreAuthoring({
   onEditScoreEntry: (change: StudioScoreEntryChange) => Promise<void>;
 }) {
   const [editing, setEditing] = useState<ScoreAuthoringEntry>();
+  const [opened, setOpened] = useState(false);
+  const labels = useMemo(() => scoreCueLabels(project), [project]);
   const summary = useRef<HTMLElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const removal = useScoreDraftSave();
@@ -184,7 +184,12 @@ function ScoreAuthoring({
   }
 
   return (
-    <details className="studio-score-authoring">
+    <details
+      className="studio-score-authoring"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setOpened(true);
+      }}
+    >
       <summary ref={summary}>Markers and cues</summary>
       <ScoreMarkerForm
         key={editedMarker ? JSON.stringify(editedMarker) : 'new-marker'}
@@ -200,20 +205,25 @@ function ScoreAuthoring({
         }
         onClose={editedMarker ? closeEditor : undefined}
       />
-      <ScoreCueForm
-        key={editedCue ? JSON.stringify(editedCue) : 'new-cue'}
-        scene={scene}
-        scenes={scenes}
-        markers={markers}
-        cue={editedCue}
-        onEdit={(edit) => onEditScoreEntry({ kind: 'cue', edit })}
-        onSaved={(item) =>
-          setEditing((current) =>
-            current?.kind === 'cue' && current.item === editedCue ? { kind: 'cue', item } : current,
-          )
-        }
-        onClose={editedCue ? closeEditor : undefined}
-      />
+      {(opened || editedCue) && (
+        <ScoreCueForm
+          key={editedCue ? JSON.stringify(editedCue) : 'new-cue'}
+          project={project}
+          scene={scene}
+          scenes={scenes}
+          markers={markers}
+          cue={editedCue}
+          onEdit={(edit) => onEditScoreEntry({ kind: 'cue', edit })}
+          onSaved={(item) =>
+            setEditing((current) =>
+              current?.kind === 'cue' && current.item === editedCue
+                ? { kind: 'cue', item }
+                : current,
+            )
+          }
+          onClose={editedCue ? closeEditor : undefined}
+        />
+      )}
       {removal.error && (
         <p className="studio-score-control-error" role="alert" tabIndex={-1} ref={removal.alert}>
           {removal.error}
@@ -226,7 +236,7 @@ function ScoreAuthoring({
             const description =
               kind === 'marker'
                 ? `Marker ${item.name}`
-                : cueLabel(item.action, markerNames.get(item.action.markerId ?? ''));
+                : labels.cue(item, markerNames.get(item.action.markerId ?? ''));
             const label =
               kind === 'marker'
                 ? `marker ${item.name}`
@@ -303,6 +313,8 @@ export function StudioScoreControls({
   const [localChoice, setLocalChoice] = useState<ScoreMarkerChoice>({ selectedMarker: '' });
   const { selectedMarker, startChoice } = markerChoice ?? localChoice;
   const [draft, setDraft] = useState<{ sceneId: string; frame: string }>();
+  const mediaProject = capture?.project ?? project;
+  const labels = useMemo(() => scoreCueLabels(mediaProject), [mediaProject]);
   const scenes = new Map(project.scenes.map((scene) => [scene.id, scene]));
   const scene = scenes.get(sceneId);
   if (!scene) return null;
@@ -720,6 +732,11 @@ export function StudioScoreControls({
         )}
       </div>
       {!resetting && !preview && scriptChannels}
+      {!resetting && !preview && snapshot?.mediaWait && (
+        <p className="studio-score-preview-status" role="status">
+          Waiting for {labels.media(snapshot.position, snapshot.mediaWait)}
+        </p>
+      )}
       {!resetting && !preview && waits.length > 0 && (
         <ul className="studio-score-signal-waits" aria-label="Score signal waits">
           {waits.map((wait) => (
@@ -753,6 +770,7 @@ export function StudioScoreControls({
       {!playbackOnly && onEditScoreEntry && (
         <ScoreAuthoring
           key={sceneId}
+          project={project}
           scene={scene}
           scenes={scenes}
           markers={markers}

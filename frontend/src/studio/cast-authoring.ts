@@ -16,6 +16,7 @@ import {
 } from './document';
 import { removeStudioCastMatte, removeUnusedStudioAsset } from './images';
 import { removeUnusedStudioMediaAsset } from './media-assets';
+import { createMediaWaitResolver } from './score-media-waits';
 import { alignRegisteredBodies } from './sprite-registration';
 
 type StudioCastOriginalReference = Extract<CastContent, { kind: 'asset' | 'media' }>;
@@ -80,6 +81,34 @@ function saveCastMember(
   else cast[index] = structuredClone(member);
   const next = alignRegisteredBodies(project, { ...project, cast }, member.id);
   const original = previous?.content;
+  // The cue editor moves one point at a time, possibly across other points.
+  // Match by source time since names can be empty or repeated.
+  if (
+    project.cues?.length &&
+    original?.kind === 'media' &&
+    member.content.kind === 'media' &&
+    original.assetId === member.content.assetId &&
+    original.cuePoints?.length &&
+    original.cuePoints.length === member.content.cuePoints?.length
+  ) {
+    const before = new Set(original.cuePoints.map((p) => p.timeMs));
+    const after = new Set(member.content.cuePoints.map((p) => p.timeMs));
+    const removed = [...before].filter((ms) => !after.has(ms));
+    if (removed.length === 1) {
+      const cuePointMs = [...after].find((ms) => !before.has(ms))!;
+      const resolve = createMediaWaitResolver(project);
+      next.cues = project.cues.map((cue) => {
+        const { action } = cue;
+        if (
+          action.kind !== 'waitMedia' ||
+          action.cuePointMs !== removed[0] ||
+          resolve(cue, action)?.castId !== member.id
+        )
+          return cue;
+        return { ...cue, action: { ...action, cuePointMs } };
+      });
+    }
+  }
   if (original && isStudioCastFrameContent(original)) {
     const content = member.content;
     const asset =

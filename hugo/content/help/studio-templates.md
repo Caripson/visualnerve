@@ -390,7 +390,17 @@ A new image, audio clip or video appears in Cast after its encrypted save. Durin
 
 **Add a cue point.** Select an audio or video original in **Cast** and expand **Preview media**. Play the recording or drag the cue playhead to the sound or image you want. Choose **Add cue at playhead**, adjust **Cue time (ms)** and enter an optional **Cue name**. Choose **Save cue point**. Click a saved cue to return to it. The pencil opens its time and name, along with **Delete cue point**.
 
-Cue times belong to the Cast member. Starting a clip partway through the original keeps those times and cue numbers. To change a caption or continue a waiting Score, [start playback from a script and handle the cue](/help/visual-nerve-script/#wait-for-a-cue-point-and-the-end-of-a-sound). Media following the Score alone will pause with it.
+Cue times belong to the Cast member. Starting a clip partway through the original keeps those times and cue numbers. To continue a waiting Score, choose **Wait for media** in the timeline. For custom actions such as changing the text of a sprite, [use a script to play the recording and handle the cue](/help/visual-nerve-script/#wait-for-a-cue-point-and-the-end-of-a-sound).
+
+**Wait for media without a script**
+
+1. Place an audio clip or a video sprite in Score. Choose a frame inside that placement. For a first test, put a three-second recording on frames 0 through 89 and add a Cast point at 1000 ms.
+2. Open that frame on the **Tempo** row and choose **Wait for media**. You can also use the **Cues** row and set **Cue action** to **Wait for media**.
+3. In **Media source**, choose the placement that should keep playing. In **Wait until**, choose the point at 1000 ms. **Next cue point** finds the first remaining point during playback and uses the clip end if none remain. **End of clip** respects the out point even when the file is longer.
+4. Choose **Continue in this scene** or select a marker under **Cue destination**, then click **Add cue**. In the example, use frame 0 and continue in this scene. Put a second wait at frame 1 on the same recording and choose **End of clip**.
+5. Choose **Preview Stage → Play**. The first frame stays on screen for the opening second. The second frame stays until the recording ends. The sound carries on from its current position at each change. Pause and resume to check that the sound and the wait pause together.
+
+One placement per frame can play through a media wait. It runs at normal speed while other Score clips stay still. Moving that placement with its full length moves the wait too. To remove its target or trim past the selected point, edit or remove the wait first. To use script control of video playback, choose a span without a media wait.
 
 **Choose which part plays.** In either editor, **Source in (frames)** skips part of the recording while keeping the same length on Score. **Source out (exclusive)** sets the first source frame to leave out and moves the end on Score. Changing the length on Score also updates the out point.
 

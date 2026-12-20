@@ -637,6 +637,7 @@ function replaceStudioSpanRanges(
   ranges: ReadonlyMap<string, ScoreRange>,
 ): Graph {
   let changed = false;
+  const shifts = new Map<string, number>();
   const spans = studio.spans.map((span) => {
     const range = ranges.get(span.id);
     if (!range) return span;
@@ -661,9 +662,37 @@ function replaceStudioSpanRanges(
     };
     if (sourceOffsetFrames === 0) delete updated.sourceOffsetFrames;
     else if (sourceOffsetFrames !== undefined) updated.sourceOffsetFrames = sourceOffsetFrames;
+    const delta = firstFrame - span.firstFrame;
+    if (
+      delta &&
+      delta === endFrame - span.endFrame &&
+      (span.sourceOffsetFrames ?? 0) === (updated.sourceOffsetFrames ?? 0)
+    )
+      shifts.set(span.id, delta);
     return updated;
   });
-  return changed ? withStudioProject(graph, { ...studio, spans }) : graph;
+  return changed
+    ? withStudioProject(graph, shiftMediaWaits({ ...studio, spans }, 'video', shifts))
+    : graph;
+}
+
+/** A straight placement move preserves the wait's source position. A trim
+ * leaves its Score frame fixed and validation checks the new source range. */
+export function shiftMediaWaits(
+  studio: StudioProjectV1,
+  target: 'audio' | 'video',
+  shifts: ReadonlyMap<string, number>,
+): StudioProjectV1 {
+  if (!shifts.size || !studio.cues) return studio;
+  return {
+    ...studio,
+    cues: studio.cues.map((cue) => {
+      const { action } = cue;
+      if (action.kind !== 'waitMedia' || action.target !== target) return cue;
+      const delta = shifts.get(action.targetId);
+      return delta ? { ...cue, frame: cue.frame + delta } : cue;
+    }),
+  };
 }
 
 export function updateStudioSpanRanges(

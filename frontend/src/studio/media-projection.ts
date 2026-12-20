@@ -89,6 +89,7 @@ export function projectStudioMedia(
   const hasMovingScore =
     !!score?.started &&
     !score.held &&
+    !score.mediaWait &&
     score.waits.length === 0 &&
     !score.fault &&
     !state?.behaviorFault;
@@ -169,6 +170,36 @@ export function projectStudioMedia(
       seekKey: pinnedFrame === undefined ? seekKey : `${seekKey}:pinned:${pinnedFrame}`,
     };
   };
+  const running = state?.status === 'running' && !state.behaviorFault && !score?.fault;
+  const offsets =
+    score?.mediaOffsets &&
+    new Map(
+      score.mediaOffsets.map(({ target, targetId, extraTicks }) => [
+        target + ':' + targetId,
+        extraTicks,
+      ]),
+    );
+  // Only the chosen Score placement advances during a media wait. After
+  // release it rejoins the timeline at the source time already reached.
+  function followWait(clip: StudioMediaPlayback, target: 'audio' | 'video') {
+    const wait = score?.mediaWait;
+    const extra = offsets?.get(target + ':' + clip.id);
+    const end = clip.endTimeSeconds ?? clip.asset.durationMs / 1000;
+    if (wait && wait.target === target && wait.targetId === clip.id) {
+      const elapsed = Math.max(0, tick - wait.fromTick);
+      const stopTick = Math.max(wait.sourceTick, wait.targetTick);
+      clip.timeSeconds = Math.min(wait.sourceTick + elapsed, stopTick) / studioScoreTicksPerSecond;
+      clip.playbackRate = 1;
+      clip.playing = running && tick < wait.untilTick && wait.sourceTick < wait.targetTick;
+      if (stopTick > 0) clip.endTimeSeconds = stopTick / studioScoreTicksPerSecond;
+      clip.seekKey += ':wait:' + wait.arrivalOrdinal;
+    } else if (extra) {
+      clip.timeSeconds = Math.min(end, clip.timeSeconds + extra / studioScoreTicksPerSecond);
+      clip.playing &&= clip.timeSeconds < end;
+      if (target === 'video' && clip.timeSeconds >= end)
+        clip.timeSeconds = Math.max(0, end - 0.001);
+    }
+  }
   const audio: StudioMediaPlayback[] = [];
   function addAudio(
     clip: StudioAudioClip,
@@ -191,6 +222,7 @@ export function projectStudioMedia(
     // Keep the element mounted, but force a seek even when a short loop
     // rewinds by less than the media player's normal drift allowance.
     if (film) sound.seekKey += `:cycle:${film.cycle}`;
+    else followWait(sound, 'audio');
     audio.push(sound);
   }
   const films = score?.started ? studioFilmIndex(project) : undefined;
@@ -198,7 +230,6 @@ export function projectStudioMedia(
     for (const clip of project.audioClips ?? [])
       if (clip.sceneId === position.sceneId) addAudio(clip, position.frame);
   const script = score?.started ? state?.behaviors?.media : undefined;
-  const running = state?.status === 'running' && !state.behaviorFault && !score?.fault;
   for (const sound of script?.sounds ?? []) {
     const entry = sound.castId && castMedia.get(sound.castId);
     if (!entry || entry.asset.kind !== 'audio') continue;
@@ -270,6 +301,7 @@ export function projectStudioMedia(
       const end =
         ((span.sourceOffsetFrames ?? 0) + (span.endFrame - span.firstFrame)) / framesPerSecond;
       if (end < entry.asset.durationMs / 1000) clip.endTimeSeconds = end;
+      followWait(clip, 'video');
     }
     videos.set(sprite.id, clip);
   }

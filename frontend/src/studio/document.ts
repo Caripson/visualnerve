@@ -56,6 +56,7 @@ import {
   type StudioPhysicsSettings,
 } from './physics-definition';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
+import { createMediaWaitResolver } from './score-media-waits';
 import { studioTempoRates, type StudioTempoPoint } from './score-tempo';
 import { studioTransitionKinds, type StudioTransitionPoint } from './score-transitions';
 import {
@@ -2043,6 +2044,35 @@ function cue(value: unknown, path: string, fields: FieldCheck): asserts value is
       );
       if (Object.hasOwn(action, 'markerId')) identity(action.markerId, `${actionPath}.markerId`);
       return;
+    case 'waitMedia':
+      fields(
+        action,
+        actionPath,
+        ['kind', 'target', 'targetId'],
+        ['cuePointMs', 'nextCue', 'markerId'],
+      );
+      requireValue(
+        action.target === 'audio' || action.target === 'video',
+        `${actionPath}.target`,
+        'Choose an audio clip or a video span.',
+      );
+      identity(action.targetId, `${actionPath}.targetId`);
+      if (Object.hasOwn(action, 'markerId')) identity(action.markerId, `${actionPath}.markerId`);
+      if (Object.hasOwn(action, 'nextCue'))
+        requireValue(
+          action.nextCue === true && !Object.hasOwn(action, 'cuePointMs'),
+          `${actionPath}.nextCue`,
+          'Set nextCue to true on its own or select a specific cue point.',
+        );
+      if (Object.hasOwn(action, 'cuePointMs')) {
+        integer(action.cuePointMs, 0, `${actionPath}.cuePointMs`);
+        requireValue(
+          action.cuePointMs <= studioMediaLimits.cueTimeMs,
+          `${actionPath}.cuePointMs`,
+          `Choose a cue time up to ${studioMediaLimits.cueTimeMs} ms.`,
+        );
+      }
+      return;
     default:
       requireValue(false, `${actionPath}.kind`, 'Unknown Score cue action.');
   }
@@ -2549,6 +2579,8 @@ function validateScoreControls(
   const cues = Object.hasOwn(project, 'cues')
     ? readCollection(project.cues, 'cues', cue, fields)
     : undefined;
+  const mediaWaits = new Set<string>();
+  let resolve: ReturnType<typeof createMediaWaitResolver> | undefined;
   for (const [index, item] of [...(cues?.values() ?? [])].entries()) {
     const path = `${projectPath}.cues.${index}`;
     requireScoreFrame(item, scenes, path);
@@ -2557,6 +2589,25 @@ function validateScoreControls(
       `${path}.action.markerId`,
       'Choose a marker in this project.',
     );
+    const { action, sceneId, frame } = item;
+    if (action.kind !== 'waitMedia') continue;
+    const key = `${sceneId}:${frame}`;
+    requireValue(!mediaWaits.has(key), `${path}.frame`, 'Use only one media wait per frame.');
+    mediaWaits.add(key);
+    resolve ??= createMediaWaitResolver(project as unknown as StudioProjectV1);
+    const placement = resolve(item, action);
+    const location = `Media wait at frame ${frame} in “${scenes.get(sceneId)!.name}”`;
+    requireValue(
+      placement,
+      `${path}.action.targetId`,
+      `${location} needs its original placement. Choose an audio clip or video span playing at this frame. Edit or remove the wait before removing its target.`,
+    );
+    if (action.cuePointMs !== undefined)
+      requireValue(
+        placement.cuePoints.some(({ timeMs }) => timeMs === action.cuePointMs),
+        `${path}.action.cuePointMs`,
+        `${location} cannot reach ${action.cuePointMs} ms in “${placement.name}”. Choose a cue point at or after this frame and before the clip ends.`,
+      );
   }
   return markers;
 }

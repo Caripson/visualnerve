@@ -12,6 +12,7 @@ import { StudioExploreControls } from '../StudioExploreControls';
 import { StudioExploreReadout, studioExploreReadout } from '../StudioExploreReadout';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from '../StudioMediaPlayback';
 import { studioScoreTicksPerSecond } from '../score-runtime';
+import { scoreCueLabels } from '../score-cue-labels';
 import { studioKeyWarning, studioPointerWarning } from '../../simulation/studio-input-limits';
 import { useStageKeyboard } from '../stage-keyboard';
 import { useStageFields } from '../stage-fields';
@@ -160,9 +161,13 @@ function PlayerSession({
     !!live?.behaviors?.pointerTargets?.length ||
     !!live?.behaviors?.keyTargets?.length;
   const score = live?.score;
+  const cueLabels = useMemo(() => scoreCueLabels(project), [project]);
   const waitSignals = [...new Set(score?.waits.map(({ signal }) => signal))];
   const scoreAdvancing =
-    live?.status === 'running' && score?.started && score.nextBoundaryTick !== undefined;
+    live?.status === 'running' &&
+    score?.started &&
+    !score.mediaWait &&
+    score.nextBoundaryTick !== undefined;
   const behaviorFault = live?.behaviorFault;
   const explain = panel === 'explain';
   const replaying = !!state.replaying;
@@ -680,8 +685,8 @@ function PlayerSession({
           aria-atomic="true"
         >
           {score?.held && <span>Score held</span>}
-          {score?.held && waitSignals.length > 0 && ' · '}
-          {waitSignals.length > 0 ? (
+          {score?.held && (waitSignals.length > 0 || score.mediaWait) && ' · '}
+          {waitSignals.length > 0 && (
             <>
               <span>Score waiting</span> ·{' '}
               {waitSignals.map((signal, index) => (
@@ -691,9 +696,14 @@ function PlayerSession({
                 </span>
               ))}
             </>
-          ) : (
-            !score?.held && scoreAdvancing && 'Score advancing'
           )}
+          {score?.mediaWait && (
+            <>
+              {waitSignals.length > 0 && ' · '}
+              <span>Score waiting for {cueLabels.media(score.position, score.mediaWait)}</span>
+            </>
+          )}
+          {!score?.held && !waitSignals.length && scoreAdvancing && 'Score advancing'}
         </span>
         {state.lastReplay && (
           <span role="status">

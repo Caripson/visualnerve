@@ -580,6 +580,8 @@ Send `hold`, `resume`, `next`, `goto` or `signal` to the run's `/controls` endpo
 
 To release one observed Score wait when `capabilities.scoreSignalResetRevision` is true, send `data: {kind: "signal", signal, arrivalOrdinal, resetRevision}` to the run's `/controls` path with **Read + write**. Read the wait from `state.score.waits` and the run's `resetRevision` from the same response. A changed generation returns 409 before the signal is queued. The worker reports `ignored` if the occurrence has ended within that generation. Clients may omit the revision for the original ordinal-only behavior or omit both to match by signal name. [Send a Score signal](STUDIO_DEV_MCP.md#send-a-score-signal)
 
+With `capabilities.studioMediaWaits`, [wait for Score media](STUDIO_DEV_MCP.md#wait-for-score-media) without a script. Use `cue.upsert` with `action.kind: "waitMedia"` and the active audio clip or video span UUID. Choose `nextCue: true` or a specific `cuePointMs`. Omit both to wait for the trimmed end. Inspect `state.score.mediaWait`, then `state.trace` for `mediaReady` and `state.score.mediaOffsets` for any retained playback progress.
+
 Send `goto` with a `markerId` from the run's captured revision. A marker absent from the capture returns 422 before queuing. Start a new run to use updated marker positions.
 
 Send `sprite-activate` with a saved `spriteId` to the existing Studio run's `/controls` endpoint. The worker returns `acceptedActivationTick` and records API activation in the input journal when executed. The capture still requires the source review performed in the browser. [Stage activation and source review](STUDIO_DEV_MCP.md#activate-a-stage-sprite)

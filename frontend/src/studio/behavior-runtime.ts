@@ -728,6 +728,7 @@ export class StudioBehaviorRuntime {
   private observeMedia = false;
   private readonly castMedia = new Map<string, ActiveBinding[]>();
   private readonly frameMedia = new Map<string, ActiveBinding[]>();
+  private readonly scoreWaitSpans = new Set<string>();
   private readonly mediaChannels = new Map<string, number>();
   private readonly highlights = new Map<string, StudioSpriteHighlight>();
   // Map keeps painting order stable when a handler redraws a named object.
@@ -769,6 +770,10 @@ export class StudioBehaviorRuntime {
     this.runtimeSprites = new RuntimeSprites(project, this.runtimeVectors.empty);
     this.runtimeBitmaps = new RuntimeBitmaps(project);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
+    for (const { action } of project.cues ?? []) {
+      if (action.kind === 'waitMedia' && action.target === 'video')
+        this.scoreWaitSpans.add(action.targetId);
+    }
     this.puppets = new ScorePuppets(project, this.spans);
     for (const span of project.spans) if (span.moveable) this.moveableTargets.add(span.spriteId);
     for (const { id, castId, bodyId, transform, pivot } of project.sprites) {
@@ -2918,6 +2923,11 @@ export class StudioBehaviorRuntime {
               record('applied', effect, media.sound(effect, event.tick));
             } else {
               const { spriteId } = effect;
+              const activeSpan = this.activeSpans.get(spriteId);
+              if (activeSpan && this.scoreWaitSpans.has(activeSpan)) {
+                record('conflict', effect, 'A media wait in Score controls this video span.');
+                continue;
+              }
               if (this.spriteBodyAbsent(spriteId)) {
                 record('conflict', effect, 'The video sprite has no active body.');
                 continue;

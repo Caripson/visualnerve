@@ -352,6 +352,34 @@ func TestStudioScoreLoopRangeRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"position":{`+scene+`,"frame":0},"activeSpanIds":[],"activeSpriteIds":[],"tick":0,"arrivalOrdinal":1,"started":true,"held":false,"waits":[],"loopRange":{`+frames+`}}`), &StudioScoreState{})
 }
 
+func TestStudioScoreMediaWaitRoundTrip(t *testing.T) {
+	const scene = `"sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0`
+	const cue = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const marker = `"markerId":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	const target = `"targetId":"9e41b120-1832-4414-9a5d-fad0392e844e"`
+	const audio = `"target":"audio",` + target
+	const video = `"target":"video",` + target
+	const source = `"cueId":` + cue + `,"castId":"5046e1bf-19d1-457f-8224-23a5e2896cb0"`
+	for _, fields := range []string{audio, audio + `,"nextCue":true`, video + `,"cuePointMs":0,` + marker} {
+		action := `{"kind":"waitMedia",` + fields + `}`
+		roundTrip(t, []byte(`{"type":"cue.upsert","cue":{"id":`+cue+`,`+scene+`,"action":`+action+`}}`), &StudioAction{})
+	}
+	for _, partial := range []string{target, `"target":"audio"`} {
+		if err := json.Unmarshal([]byte(`{"kind":"waitMedia",`+partial+`}`), &StudioCueAction{}); err == nil {
+			t.Errorf("Accepted a media wait with an incomplete target %s", partial)
+		}
+	}
+	const position = `"position":{` + scene + `},"arrivalOrdinal":1`
+	const state = position + `,"activeSpanIds":[],"activeSpriteIds":[],"started":true,"held":false,"waits":[]`
+	const pending = source + `,` + audio + `,"arrivalOrdinal":1,"fromTick":0,"untilTick":1200,"sourceTick":300,"targetTick":1500,"nextCue":true,"cuePointMs":500`
+	roundTrip(t, []byte(`{`+state+`,"tick":0,"mediaWait":{`+pending+`}}`), &StudioScoreState{})
+	roundTrip(t, []byte(`{`+state+`,"tick":1200,"mediaOffsets":[{`+audio+`,"extraTicks":1200}]}`), &StudioScoreState{})
+	const ready = position + `,"kind":"mediaReady","sequence":3,"tick":1200,` + source
+	roundTrip(t, []byte(`{`+ready+`,`+audio+`,"timeMs":500,"cuePointMs":500}`), &StudioScoreTraceRow{})
+	roundTrip(t, []byte(`{`+ready+`,`+video+`,"timeMs":400}`), &StudioScoreTraceRow{})
+	roundTrip(t, []byte(`{`+position+`,"kind":"arrival","via":"media","sequence":4,"tick":1200,"cueId":`+cue+`,`+marker+`,"enteredSpanIds":[],"exitedSpanIds":[]}`), &StudioScoreTraceRow{})
+}
+
 func TestStudioSpriteHitsRoundTrip(t *testing.T) {
 	const first = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const second = `"9e41b120-1832-4414-9a5d-fad0392e844e"`

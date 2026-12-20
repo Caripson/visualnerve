@@ -1305,7 +1305,7 @@ export class StudioWorkerRun {
       ),
       (tick) => this.flushInputEvents(tick),
       () => this.score.tempo,
-      () => this.score.nextBoundaryTick(),
+      () => this.score.nextFrameTick(),
     );
   }
 

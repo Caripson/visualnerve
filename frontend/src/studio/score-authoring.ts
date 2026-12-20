@@ -7,6 +7,7 @@ import {
   addStudioScene,
   filterStudioSpans,
   scaleStudioSpanRanges,
+  shiftMediaWaits,
   updateStudioSpanRanges,
   updateStudioSpanVolume,
   withStudioProject,
@@ -486,7 +487,18 @@ export function upsertStudioAudioClip(graph: Graph, clip: StudioAudioClip): Grap
   const clips = project.audioClips ?? [];
   const previous = clips.find(({ id }) => id === clip.id);
   if (previous && JSON.stringify(previous) === JSON.stringify(clip)) return graph;
-  return withStudioProject(graph, { ...project, audioClips: upsert(clips, structuredClone(clip)) });
+  const next = { ...project, audioClips: upsert(clips, structuredClone(clip)) };
+  if (
+    previous &&
+    previous.sceneId === clip.sceneId &&
+    previous.castId === clip.castId &&
+    (previous.offsetFrames ?? 0) === (clip.offsetFrames ?? 0)
+  ) {
+    const delta = clip.firstFrame - previous.firstFrame;
+    if (delta && delta === clip.endFrame - previous.endFrame)
+      return withStudioProject(graph, shiftMediaWaits(next, 'audio', new Map([[clip.id, delta]])));
+  }
+  return withStudioProject(graph, next);
 }
 
 export function placeStudioAudioClip(

@@ -227,6 +227,11 @@ export function remapStudioGraph(
     item.sceneId = remap('scenes', item.sceneId);
     if (item.action.markerId !== undefined)
       item.action.markerId = remap('markers', item.action.markerId);
+    if (item.action.kind === 'waitMedia')
+      item.action.targetId = remap(
+        item.action.target === 'audio' ? 'audioClips' : 'spans',
+        item.action.targetId,
+      );
   }
   for (const binding of studio.chartBindings ?? []) {
     binding.nodeId = nodeIds.get(binding.nodeId) ?? binding.nodeId;

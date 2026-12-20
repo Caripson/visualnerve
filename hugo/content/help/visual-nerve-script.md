@@ -1138,6 +1138,8 @@ Measure both points from the beginning of the original. Playback starts at the i
 
 ### Wait for a cue point and the end of a sound
 
+For a clip already placed on the timeline you can [wait directly in Score](/help/studio-templates/#edit-on-score-stage-and-cast) with **Tempo → Wait for media**. The example below uses an independent sound channel. A video span with a saved media wait remains under Score control. A script trying to change its movie clock records a conflict in Trace.
+
 Time a title change to the soundtrack, then keep the title visible until the music ends. Use a scene with at least three frames and a WAV about three seconds long.
 
 1. Import the WAV into **Cast**, name it **Theme** and select it. Open **Preview media** and choose **Add cue at playhead**. Set **Cue time (ms)** to `1000`, enter `Intro` as the **Cue name**, then choose **Save cue point**.

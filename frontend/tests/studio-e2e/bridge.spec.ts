@@ -653,6 +653,7 @@ end`;
       studioSoundMix: true,
       studioMediaRanges: true,
       studioMediaCues: true,
+      studioMediaWaits: true,
     });
     expect((await mcp<StudioDocument>(path)).capabilities).toEqual(capabilities);
     const { id } = await mcp<Run>(
@@ -881,6 +882,146 @@ end`;
     expect(await rest<Run>(run)).toMatchObject({ snapshotId, state });
     const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
     expect(replay.state?.behaviors?.trace).toEqual(trace);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP wait for the next Score audio cue and trimmed end without scripts', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { sceneId, markerId } = fixture;
+  const project = getStudioProject(graph)!;
+  delete graph.diagram.settings.behaviors;
+  delete project.behaviorInstances;
+  const wave = mediaAsset(toneWav().buffer, { kind: 'audio', mime: 'audio/wav', durationMs: 1000 });
+  project.mediaAssets = [wave];
+  const castId = randomUUID();
+  const targetId = randomUUID();
+  const cuePoints = [
+    { name: 'Before trim', timeMs: 0 },
+    { name: 'Release', timeMs: 800 },
+  ];
+  project.cast.push({
+    id: castId,
+    name: 'Theme',
+    content: { kind: 'media', assetId: wave.id, cuePoints },
+  });
+  project.audioClips = [
+    {
+      id: targetId,
+      sceneId,
+      castId,
+      name: 'Excerpt',
+      firstFrame: 0,
+      endFrame: 28,
+      offsetFrames: 1,
+      volume: 0,
+    },
+  ];
+  // Keep the frame after the first wait observable until the client requests the end.
+  project.cues!.push({
+    id: randomUUID(),
+    sceneId,
+    frame: 1,
+    action: { kind: 'wait', signal: 'continue' },
+  });
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioMediaWaits).toBe(true);
+    const target = { target: 'audio', targetId };
+    const wait = { kind: 'waitMedia', ...target };
+    const next = { id: randomUUID(), sceneId, frame: 0, action: { ...wait, nextCue: true } };
+    const end = { id: randomUUID(), sceneId, frame: 2, action: { ...wait, markerId } };
+    const commands = path + '/commands';
+    const invalid = { ...next, action: { ...next.action, cuePointMs: 800 } };
+    await rest(
+      commands + '/validate',
+      'POST',
+      {
+        baseVersion: initial.baseVersion,
+        actions: [{ type: 'cue.upsert', cue: invalid }],
+      },
+      422,
+    );
+    const batch = {
+      baseVersion: initial.baseVersion,
+      actions: [next, end].map((cue) => ({ type: 'cue.upsert', cue })),
+    };
+    await mcp(commands + '/validate', 'POST', batch);
+    const { baseVersion } = await rest<AuthoringResult>(commands, 'POST', batch);
+    expect((await mcp<StudioDocument>(path)).project!.cues).toEqual(
+      expect.arrayContaining([next, end]),
+    );
+    const { id } = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion, durationSeconds: 30 },
+      201,
+    );
+    const run = path + '/runs/' + id;
+    const controls = run + '/controls';
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(async () => (await mcp<Run>(run)).state?.score.mediaWait)
+      .toEqual({
+        cueId: next.id,
+        arrivalOrdinal: 1,
+        ...target,
+        castId,
+        fromTick: 0,
+        untilTick: 2300,
+        sourceTick: 100,
+        targetTick: 2400,
+        nextCue: true,
+        cuePointMs: 800,
+      });
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.score)
+      .toMatchObject({
+        position: { sceneId, frame: 1 },
+        waits: [{ signal: 'continue' }],
+        mediaOffsets: [{ ...target, extraTicks: 2300 }],
+      });
+    await mcp(controls, 'POST', { kind: 'signal', signal: 'continue' });
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.score.waits[0]?.signal)
+      .toBe('detail');
+    await rest(controls, 'POST', { kind: 'pause' });
+    const { state } = await mcp<Run>(run);
+    expect(state!.score).not.toHaveProperty('mediaWait');
+    expect(state!.score).not.toHaveProperty('mediaOffsets');
+    const ready = state!.trace.filter((row) => row.kind === 'mediaReady');
+    expect(ready).toMatchObject([
+      { ...target, castId, cueId: next.id, timeMs: 800, cuePointMs: 800, tick: 2300 },
+      { ...target, castId, cueId: end.id, timeMs: 967 },
+    ]);
+    expect(ready[1]).not.toHaveProperty('cuePointMs');
+    expect(state!.trace.find((row) => row.kind === 'arrival' && row.via === 'media')).toMatchObject(
+      {
+        cueId: end.id,
+        markerId,
+        position: { sceneId, frame: 30 },
+        tick: ready[1].tick,
+      },
+    );
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.state?.trace).toEqual(state!.trace);
+    expect(replay.state?.score).toEqual(state!.score);
   } finally {
     await request.dispose();
   }
@@ -20409,6 +20550,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
           studioSoundMix: true,
           studioMediaRanges: true,
           studioMediaCues: true,
+          studioMediaWaits: true,
         });
         const { cast, sprites, mediaAssets, movieBehaviors, behaviorInstances } = document.project!;
         const tape = document.definitions.find(({ name }) => name === 'Tape start')!;

@@ -1,3 +1,4 @@
+import { createMediaWaitResolver, type StudioMediaWaitProject } from './score-media-waits';
 import type { ScorePuppets } from './score-puppets';
 import { BoundedRing } from '../simulation/ring';
 import type { StudioSpriteActivationInput } from '../behaviors/language';
@@ -68,10 +69,36 @@ export interface StudioScoreCue extends StudioScorePosition {
   id: string;
   action:
     | { kind: 'goto' | 'loop'; markerId: string }
-    | { kind: 'wait'; signal: string; markerId?: string };
+    | { kind: 'wait'; signal: string; markerId?: string }
+    | StudioScoreMediaWaitAction;
 }
 
-export interface StudioScoreProgram {
+export interface StudioScoreMediaWaitAction {
+  kind: 'waitMedia';
+  target: 'audio' | 'video';
+  targetId: string;
+  cuePointMs?: number;
+  nextCue?: true;
+  markerId?: string;
+}
+
+export interface StudioScoreMediaWait extends Omit<StudioScoreMediaWaitAction, 'kind'> {
+  cueId: string;
+  arrivalOrdinal: number;
+  castId: string;
+  fromTick: number;
+  untilTick: number;
+  sourceTick: number;
+  targetTick: number;
+}
+
+export interface StudioScoreMediaOffset {
+  target: 'audio' | 'video';
+  targetId: string;
+  extraTicks: number;
+}
+
+export interface StudioScoreProgram extends StudioMediaWaitProject {
   scenes: readonly Scene[];
   channels?: readonly ScoreChannel[];
   spans?: readonly ScoreSpan[];
@@ -177,6 +204,8 @@ export interface StudioScoreSnapshot extends StudioScoreProjection {
   started: boolean;
   held: boolean;
   waits: StudioScoreWait[];
+  mediaWait?: StudioScoreMediaWait;
+  mediaOffsets?: StudioScoreMediaOffset[];
   loopRange?: StudioScoreLoopRange;
   nextBoundaryTick?: number;
   sequenceDepth?: number;
@@ -192,11 +221,20 @@ type ArrivalCause =
   | { via: 'return' | 'frame' }
   | { via: 'marker-loop'; markerId?: string }
   | { via: 'goto'; markerId: string; cueId?: string; chartActivation?: StudioChartActivation }
-  | { via: 'loop' | 'signal'; markerId: string; cueId: string };
+  | { via: 'loop' | 'signal' | 'media'; markerId: string; cueId: string };
 
 type TraceDetail =
   | ({ kind: 'arrival'; enteredSpanIds: string[]; exitedSpanIds: string[] } & ArrivalCause)
   | { kind: 'cue'; cueId: string; action: StudioScoreCue['action'] }
+  | {
+      kind: 'mediaReady';
+      cueId: string;
+      target: 'audio' | 'video';
+      targetId: string;
+      castId: string;
+      timeMs: number;
+      cuePointMs?: number;
+    }
   | { kind: 'signal'; signal: string; outcome: 'matched' | 'ignored'; cueId?: string }
   | { kind: 'control'; control: 'hold' | 'resume' }
   | { kind: 'tempo'; fps: number }
@@ -302,6 +340,10 @@ export class StudioScoreRuntime {
   private projection: StudioScoreProjection;
   private log = new BoundedRing<StudioScoreTraceRow>(studioScoreLimits.traceRows);
   private liveWaits: StudioScoreWait[] = [];
+  private mediaWait?: StudioScoreMediaWait;
+  private readonly mediaOffsets = new Map<string, StudioScoreMediaOffset>();
+  private readonly mediaEnds = new Map<string, number>();
+  private readonly resolveMedia?: ReturnType<typeof createMediaWaitResolver>;
   private readonly returns: SequenceReturn[] = [];
   private tick = 0;
   private openingTick = 0;
@@ -356,6 +398,12 @@ export class StudioScoreRuntime {
       if (this.markers.has(marker.id)) throw new Error(`Duplicate Score marker "${marker.id}".`);
       this.markers.set(marker.id, this.checkedPosition(marker));
     }
+    if (program.cues?.some(({ action }) => action.kind === 'waitMedia')) {
+      this.resolveMedia = createMediaWaitResolver(program);
+      for (const clip of program.audioClips ?? [])
+        this.mediaEnds.set('audio:' + clip.id, clip.endFrame);
+      for (const span of program.spans ?? []) this.mediaEnds.set('video:' + span.id, span.endFrame);
+    }
     for (const cue of program.cues ?? []) {
       this.checkedPosition(cue);
       if (cue.action.markerId !== undefined && !this.markers.has(cue.action.markerId)) {
@@ -363,6 +411,18 @@ export class StudioScoreRuntime {
       }
       const sceneCues = this.cues.get(cue.sceneId) ?? new Map<number, StudioScoreCue[]>();
       const frameCues = sceneCues.get(cue.frame) ?? [];
+      if (cue.action.kind === 'waitMedia') {
+        const { cuePointMs } = cue.action;
+        const choice = this.resolveMedia!(cue, cue.action);
+        if (
+          !choice ||
+          (cuePointMs !== undefined &&
+            !choice.cuePoints.some((point) => point.timeMs === cuePointMs))
+        )
+          throw new Error('Choose a media clip and cue point available at this Score frame.');
+        if (frameCues.some(({ action }) => action.kind === 'waitMedia'))
+          throw new Error('A Score frame can wait for one media clip.');
+      }
       frameCues.push({ ...cue, action: { ...cue.action } });
       sceneCues.set(cue.frame, frameCues);
       this.cues.set(cue.sceneId, sceneCues);
@@ -398,7 +458,13 @@ export class StudioScoreRuntime {
 
   nextBoundaryTick(): number | undefined {
     if (this.fault) return undefined;
-    return this.started ? this.automaticTick : this.openingTick;
+    return this.started ? (this.mediaWait?.untilTick ?? this.automaticTick) : this.openingTick;
+  }
+
+  // The due media boundary is not a moving Score frame. A script taking
+  // over another video must sample the stationary frame with zero rate.
+  nextFrameTick(): number | undefined {
+    return this.mediaWait ? undefined : this.nextBoundaryTick();
   }
 
   get started(): boolean {
@@ -407,7 +473,10 @@ export class StudioScoreRuntime {
 
   deferForPausedExplore(fromTick: number, throughTick: number) {
     if (!this.started) this.openingTick = throughTick + 1;
-    else if (this.automaticTick !== undefined) this.automaticTick += throughTick - fromTick;
+    else if (this.mediaWait) {
+      this.mediaWait.fromTick += throughTick - fromTick;
+      this.mediaWait.untilTick += throughTick - fromTick;
+    } else if (this.automaticTick !== undefined) this.automaticTick += throughTick - fromTick;
   }
 
   get pendingAutomaticBehaviorCause() {
@@ -458,6 +527,10 @@ export class StudioScoreRuntime {
       held: this.held,
       ...(this.scriptTempoFps !== undefined && { scriptTempoFps: this.scriptTempoFps }),
       waits: structuredClone(this.liveWaits),
+      ...(this.mediaWait && { mediaWait: { ...this.mediaWait } }),
+      ...(this.mediaOffsets.size && {
+        mediaOffsets: Array.from(this.mediaOffsets.values(), (offset) => ({ ...offset })),
+      }),
       ...(this.returns.length && { sequenceDepth: this.returns.length }),
       ...(this.loopRange && { loopRange: { ...this.loopRange } }),
       ...(nextBoundaryTick === undefined ? {} : { nextBoundaryTick }),
@@ -484,6 +557,8 @@ export class StudioScoreRuntime {
     this.loopRange = undefined;
     this.log = new BoundedRing(studioScoreLimits.traceRows);
     this.liveWaits = [];
+    this.mediaWait = undefined;
+    this.mediaOffsets.clear();
     this.returns.length = 0;
     this.pendingExit = undefined;
     this.scriptTempoFps = undefined;
@@ -558,7 +633,8 @@ export class StudioScoreRuntime {
       if (cursor < boundary.work.length) {
         const input = boundary.work[cursor++];
         if (input !== openingLoop) this.apply(boundary, input);
-      } else if (this.automaticTick === tick) this.advance(boundary, 'automatic');
+      } else if (this.mediaWait?.untilTick === tick) this.finishMediaWait(boundary, this.mediaWait);
+      else if (this.automaticTick === tick) this.advance(boundary, 'automatic');
       else break;
     }
     const snapshot = this.snapshot();
@@ -652,6 +728,7 @@ export class StudioScoreRuntime {
     this.automaticTick = undefined;
     if (
       this.held ||
+      this.mediaWait ||
       this.liveWaits.length ||
       (!this.loopRange &&
         !this.returns.length &&
@@ -731,6 +808,14 @@ export class StudioScoreRuntime {
       this.tempoRemainder = 0;
     }
     if (this.automaticTick !== this.tick) this.tempoRemainder = 0;
+    this.mediaWait = undefined;
+    // Keep source progress only during continuous forward playback. A jump,
+    // a range wrap or a manual step samples the authored placement afresh.
+    if (cause.via !== 'automatic') this.mediaOffsets.clear();
+    else
+      for (const key of this.mediaOffsets.keys()) {
+        if (position.frame >= this.mediaEnds.get(key)!) this.mediaOffsets.delete(key);
+      }
     this.projection = this.project(position);
     this.arrivalOrdinal++;
     this.liveWaits = [];
@@ -771,7 +856,10 @@ export class StudioScoreRuntime {
     for (const cue of this.cues.get(position.sceneId)?.get(position.frame) ?? []) {
       const { action } = cue;
       this.record(boundary, { kind: 'cue', cueId: cue.id, action });
-      if (action.kind === 'wait') {
+      if (action.kind === 'waitMedia') {
+        this.startMediaWait(boundary, cue.id, action);
+        if (this.fault) return;
+      } else if (action.kind === 'wait') {
         this.liveWaits.push({
           cueId: cue.id,
           signal: action.signal,
@@ -826,6 +914,75 @@ export class StudioScoreRuntime {
       );
     }
     this.schedule(boundary);
+  }
+
+  private startMediaWait(boundary: Boundary, cueId: string, action: StudioScoreMediaWaitAction) {
+    const { target, targetId, nextCue, markerId } = action;
+    const {
+      castId,
+      sourceTick: base,
+      endTick,
+      cuePoints,
+    } = this.resolveMedia!(this.projection.position, action)!;
+    const offset = this.mediaOffsets.get(target + ':' + targetId)?.extraTicks ?? 0;
+    const sourceTick = Math.min(endTick, base + offset);
+    const ticksPerMs = studioScoreTicksPerSecond / 1000;
+    const cuePointMs = nextCue
+      ? cuePoints.find((point) => point.timeMs * ticksPerMs >= sourceTick)?.timeMs
+      : action.cuePointMs;
+    const targetTick = cuePointMs === undefined ? endTick : cuePointMs * ticksPerMs;
+    // Already reached and in-point markers take one tick. This also keeps
+    // a marker jump back to this same cue from re-entering the current tick.
+    const untilTick = this.tick + Math.max(1, targetTick - sourceTick);
+    if (!Number.isSafeInteger(untilTick)) {
+      this.fail(boundary, {
+        code: 'tick-overflow',
+        cueId,
+        message: 'The media wait exceeds the Score clock.',
+      });
+      return;
+    }
+    this.mediaWait = {
+      cueId,
+      arrivalOrdinal: this.arrivalOrdinal,
+      target,
+      targetId,
+      castId,
+      fromTick: this.tick,
+      untilTick,
+      sourceTick,
+      targetTick,
+      ...(cuePointMs !== undefined && { cuePointMs }),
+      ...(nextCue && { nextCue }),
+      ...(markerId !== undefined && { markerId }),
+    };
+  }
+
+  private keepMediaProgress(wait: StudioScoreMediaWait) {
+    this.mediaWait = undefined;
+    const { target, targetId, fromTick, sourceTick, targetTick } = wait;
+    const elapsed = Math.min(this.tick - fromTick, targetTick - sourceTick);
+    if (elapsed <= 0) return;
+    const key = target + ':' + targetId;
+    const extraTicks = elapsed + (this.mediaOffsets.get(key)?.extraTicks ?? 0);
+    this.mediaOffsets.set(key, { target, targetId, extraTicks });
+  }
+
+  private finishMediaWait(boundary: Boundary, wait: StudioScoreMediaWait) {
+    const { cueId, target, targetId, castId, markerId, cuePointMs, targetTick } = wait;
+    this.record(boundary, {
+      kind: 'mediaReady',
+      cueId,
+      target,
+      targetId,
+      castId,
+      timeMs: Math.round((targetTick * 1000) / studioScoreTicksPerSecond),
+      ...(cuePointMs !== undefined && { cuePointMs }),
+    });
+    this.liveWaits = [];
+    this.keepMediaProgress(wait);
+    if (markerId !== undefined) this.jump(boundary, { via: 'media', markerId, cueId });
+    else this.schedule(boundary);
   }
 
   private advance(
@@ -951,7 +1108,7 @@ export class StudioScoreRuntime {
 
   private jump(
     boundary: Boundary,
-    cause: Extract<ArrivalCause, { via: 'goto' | 'loop' | 'signal' | 'play' }>,
+    cause: Extract<ArrivalCause, { via: 'goto' | 'loop' | 'signal' | 'media' | 'play' }>,
     depth = 0,
     behaviorCause?: ScoreBehaviorCause,
   ) {
@@ -1068,6 +1225,7 @@ export class StudioScoreRuntime {
           cueId: wait.cueId,
         });
         this.liveWaits = [];
+        if (this.mediaWait) this.keepMediaProgress(this.mediaWait);
         const behaviorCause = intent.kind === 'behavior-signal' ? intent.behaviorCause : undefined;
         const depth = intent.kind === 'behavior-signal' ? intent.depth : 0;
         if (wait.markerId !== undefined) {

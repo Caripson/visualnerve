@@ -218,7 +218,7 @@ it('authors a marker and typed wait, loop and goto cues', async () => {
   });
   props.onEditScoreEntry.mockClear();
 
-  const cues = within(screen.getByRole('form', { name: 'Add Score cue' }));
+  const cues = within(await screen.findByRole('form', { name: 'Add Score cue' }));
   const save = cues.getByRole('button', { name: 'Add cue' });
   fireEvent.change(cues.getByRole('spinbutton', { name: 'Cue frame' }), {
     target: { value: '23' },
@@ -291,7 +291,7 @@ it('edits saved marker and cue IDs and routes removal through accessible control
   });
 
   fireEvent.click(screen.getByRole('button', { name: /Edit cue at frame 11/ }));
-  const cue = within(screen.getByRole('form', { name: 'Edit Score cue' }));
+  const cue = within(await screen.findByRole('form', { name: 'Edit Score cue' }));
   expect(cue.getByRole('spinbutton', { name: 'Cue frame' })).toHaveValue(11);
   expect(cue.getByRole('textbox', { name: 'Signal name' })).toHaveValue('queue.rush');
   expect(cue.getByRole('combobox', { name: 'Cue destination' })).toHaveValue('rush');
@@ -323,6 +323,7 @@ it('preserves exact wait names when editing the cue frame or signal', async () =
   render(<StudioScoreControls {...props} />);
   fireEvent.click(screen.getByText('Markers and cues'));
   fireEvent.click(screen.getByRole('button', { name: /Edit cue at frame 11/ }));
+  await screen.findByRole('form', { name: 'Edit Score cue' });
   const form = () => within(screen.getByRole('form', { name: 'Edit Score cue' }));
   fireEvent.change(form().getByRole('spinbutton', { name: 'Cue frame' }), {
     target: { value: '12' },

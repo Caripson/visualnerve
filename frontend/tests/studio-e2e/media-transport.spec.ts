@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
-import { openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace } from './fixtures';
 import { ferryCues, mediaTransport } from './media-transport-fixtures';
 import { offlinePackage } from './offline-playback';
 import { button } from './player-preview-fixtures';
@@ -238,3 +238,101 @@ for (const [title, fixture, exerciseFilm] of [
       await exerciseFilm(player.getByRole('region', { name: 'Stage', exact: true }), player);
     });
   });
+
+test('waits for Score audio and video from Tempo without scripts in Studio and the offline Player', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  await openWorkspace(page);
+  const { envelope } = await ferryCues(page, true);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'turlistan.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, level: 1, exact: true }),
+  ).toBeVisible();
+  const project = authored(envelope);
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const scenes = score.getByRole('combobox', { name: 'Scene to edit', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Add cue', exact: true });
+  async function add(frame: number, source: string, until: string, markerId?: string) {
+    if (!frame) {
+      await button(score, 'Add tempo point at playhead').click();
+      const tempo = page.getByRole('dialog', { name: 'Add tempo point', exact: true });
+      await button(tempo, 'Wait for media').click();
+      await expect(dialog.getByRole('combobox', { name: 'Cue action', exact: true })).toHaveValue(
+        'waitMedia',
+      );
+    } else {
+      const row = button(score, 'Add cue on timeline');
+      await row.press('Home');
+      for (let f = 0; f < frame; f++) await row.press('ArrowRight');
+      await row.press('Enter');
+      await dialog
+        .getByRole('combobox', { name: 'Cue action', exact: true })
+        .selectOption('waitMedia');
+    }
+    await expect(dialog.getByLabel('Cue frame', { exact: true })).toHaveValue(String(frame));
+    await dialog
+      .getByRole('combobox', { name: 'Media source', exact: true })
+      .selectOption({ label: source });
+    await dialog.getByRole('combobox', { name: 'Wait until', exact: true }).selectOption(until);
+    if (markerId)
+      await dialog
+        .getByRole('combobox', { name: 'Cue destination', exact: true })
+        .selectOption(markerId);
+    await button(dialog, 'Add cue').click();
+    await expect(dialog).toBeHidden();
+  }
+  const [, crossing, arrival] = project.markers!;
+  await add(0, 'Audio · Avgångssignal', '2000', crossing.id);
+  await scenes.selectOption({ label: 'Över sundet' });
+  await add(0, 'Video · Över sundet', 'next');
+  await add(1, 'Video · Över sundet', '4100');
+  await add(2, 'Video · Över sundet', 'end', arrival.id);
+  await scenes.selectOption({ label: 'Framme' });
+  await add(0, 'Audio · Vid bryggan', 'end');
+  await scenes.selectOption({ label: 'Follow playhead' });
+  const saved = await exportStudio(page);
+  expect(saved.graph.diagram.settings.behaviors).toBeUndefined();
+  const result = authored(saved);
+  expect(result.cues?.map((cue) => cue.action)).toMatchObject([
+    { kind: 'waitMedia', target: 'audio', cuePointMs: 2000, markerId: crossing.id },
+    { kind: 'waitMedia', target: 'video', nextCue: true },
+    { kind: 'waitMedia', target: 'video', cuePointMs: 4100 },
+    { kind: 'waitMedia', target: 'video', markerId: arrival.id },
+    { kind: 'waitMedia', target: 'audio' },
+  ]);
+  const exercise = async (stage: Locator, controls: Locator) => {
+    const video = stage.locator('video');
+    const sound = stage.page().locator('audio');
+    const waiting = (name: string) =>
+      expect(controls.getByText(name, { exact: false }).first()).toBeVisible();
+    await button(controls, 'Play').click();
+    await waiting('audio Avgångssignal · Avgång (2000 ms)');
+    await expect.poll(() => time(sound)).toBeGreaterThan(0.25);
+    await expect(video).toHaveJSProperty('paused', true);
+    await waiting('video Över sundet · Solen står lågt över sundet. (1800 ms)');
+    await expect(sound).toHaveCount(0);
+    await expect.poll(() => time(video)).toBeGreaterThan(0.4);
+    await waiting('video Över sundet · Fyren visar vägen hem. (4100 ms)');
+    await expect.poll(() => hullCenter(video)).toBeGreaterThan(237);
+    await waiting('video Över sundet · end of clip');
+    await expect.poll(() => time(video)).toBeGreaterThan(4.2);
+    await waiting('audio Vid bryggan · end of clip');
+    await expect(stage.getByText('Välkommen i land.', { exact: true }).first()).toBeVisible();
+    await expect.poll(() => time(sound)).toBeGreaterThan(2.2);
+    await expect.poll(() => time(video)).toBeCloseTo(5.9, 1);
+  };
+  const stage = page.locator('.studio-dock-stage');
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await button(stage, 'Preview Stage').click();
+  await exercise(stage, controls);
+  await button(controls, 'Stop run').click();
+  await offlinePackage(page, browser, async (player) => {
+    await exercise(player.getByRole('region', { name: 'Stage', exact: true }), player);
+  });
+});

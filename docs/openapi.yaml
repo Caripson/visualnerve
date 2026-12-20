@@ -41663,6 +41663,10 @@
             "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback.",
             "type": "boolean"
           },
+          "studioMediaWaits": {
+            "description": "A waitMedia Score cue can wait for an active audio clip or video span to reach a Cast cue point or its trimmed end without a script.",
+            "type": "boolean"
+          },
           "studioMessageArguments": {
             "description": "Sprite messages can carry 2–16 typed scalar arguments instead of one payload. Argument indices start at 1.",
             "type": "boolean"
@@ -49176,6 +49180,58 @@
               "signal"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "With capabilities.studioMediaWaits, save at most one media wait per scene frame. Choose an active audio clip or video span. Set cuePointMs for a specific Cast cue or nextCue to true for the first cue at or after the current source position. Playback continues at 1× to the trimmed end if neither is supplied or no next cue remains. A signal wait at the same frame can release first. On release continue playback or jump to markerId.",
+            "not": {
+              "required": [
+                "cuePointMs",
+                "nextCue"
+              ]
+            },
+            "properties": {
+              "cuePointMs": {
+                "description": "Absolute source time of a saved Cast cue point in milliseconds. The point must be at or after the current source position and before the trimmed end.",
+                "maximum": 604800000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "waitMedia"
+                ],
+                "type": "string"
+              },
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "nextCue": {
+                "enum": [
+                  true
+                ],
+                "type": "boolean"
+              },
+              "target": {
+                "description": "For audio, targetId is the Score audio clip UUID. For video, targetId is the Score span UUID.",
+                "enum": [
+                  "audio",
+                  "video"
+                ],
+                "type": "string"
+              },
+              "targetId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "target",
+              "targetId"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -55957,6 +56013,113 @@
         ],
         "type": "object"
       },
+      "StudioScoreMediaOffset": {
+        "additionalProperties": false,
+        "properties": {
+          "extraTicks": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "target": {
+            "description": "For audio, targetId is the Score audio clip UUID. For video, targetId is the Score span UUID.",
+            "enum": [
+              "audio",
+              "video"
+            ],
+            "type": "string"
+          },
+          "targetId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "targetId",
+          "extraTicks"
+        ],
+        "type": "object"
+      },
+      "StudioScoreMediaWait": {
+        "additionalProperties": false,
+        "description": "Media currently advancing at 1× while Score waits. At 3,000 ticks per second, fromTick and untilTick are the start and deadline on the run clock. sourceTick and targetTick are absolute positions in the original recording. A resolved nextCue can also include cuePointMs.",
+        "properties": {
+          "arrivalOrdinal": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "castId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "cueId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "cuePointMs": {
+            "description": "Absolute source time of a saved Cast cue point in milliseconds. The point must be at or after the current source position and before the trimmed end.",
+            "maximum": 604800000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fromTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "markerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nextCue": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "sourceTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "target": {
+            "description": "For audio, targetId is the Score audio clip UUID. For video, targetId is the Score span UUID.",
+            "enum": [
+              "audio",
+              "video"
+            ],
+            "type": "string"
+          },
+          "targetId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "targetTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "untilTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cueId",
+          "arrivalOrdinal",
+          "target",
+          "targetId",
+          "castId",
+          "fromTick",
+          "untilTick",
+          "sourceTick",
+          "targetTick"
+        ],
+        "type": "object"
+      },
       "StudioScoreProjection": {
         "additionalProperties": false,
         "description": "Scrubbing previews the authored placements at the requested position, independently of live Score channel pins.",
@@ -56041,6 +56204,16 @@
             ],
             "type": "object"
           },
+          "mediaOffsets": {
+            "description": "Additional playback accrued by each Score clip or span during a released media wait, at 3,000 ticks per second. Direct jumps clear these offsets.",
+            "items": {
+              "$ref": "#/components/schemas/StudioScoreMediaOffset"
+            },
+            "type": "array"
+          },
+          "mediaWait": {
+            "$ref": "#/components/schemas/StudioScoreMediaWait"
+          },
           "nextBoundaryTick": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -56117,6 +56290,99 @@
       },
       "StudioScoreTraceRow": {
         "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "via": {
+                "not": {
+                  "enum": [
+                    "media"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "arrival"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "cueId",
+              "markerId"
+            ]
+          }
+        ],
+        "oneOf": [
+          {
+            "not": {
+              "required": [
+                "via"
+              ]
+            },
+            "properties": {
+              "kind": {
+                "enum": [
+                  "mediaReady"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "cueId",
+              "target",
+              "targetId",
+              "castId",
+              "timeMs"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "target"
+                  ]
+                },
+                {
+                  "required": [
+                    "targetId"
+                  ]
+                },
+                {
+                  "required": [
+                    "castId"
+                  ]
+                },
+                {
+                  "required": [
+                    "timeMs"
+                  ]
+                },
+                {
+                  "required": [
+                    "cuePointMs"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "mediaReady"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ],
         "properties": {
           "action": {
             "$ref": "#/components/schemas/StudioCueAction"
@@ -56125,6 +56391,10 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "castId": {
+            "format": "uuid",
+            "type": "string"
           },
           "chartActivation": {
             "additionalProperties": false,
@@ -56154,6 +56424,12 @@
           "cueId": {
             "format": "uuid",
             "type": "string"
+          },
+          "cuePointMs": {
+            "description": "Absolute source time of a saved Cast cue point in milliseconds. The point must be at or after the current source position and before the trimmed end.",
+            "maximum": 604800000,
+            "minimum": 0,
+            "type": "integer"
           },
           "enteredSpanIds": {
             "items": {
@@ -56196,7 +56472,8 @@
               "control",
               "tempo",
               "spriteActivation",
-              "error"
+              "error",
+              "mediaReady"
             ],
             "type": "string"
           },
@@ -56231,7 +56508,25 @@
             "format": "uuid",
             "type": "string"
           },
+          "target": {
+            "description": "For audio, targetId is the Score audio clip UUID. For video, targetId is the Score span UUID.",
+            "enum": [
+              "audio",
+              "video"
+            ],
+            "type": "string"
+          },
+          "targetId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "tick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timeMs": {
+            "description": "Source position at mediaReady, rounded to the nearest millisecond.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -56250,7 +56545,8 @@
               "play",
               "return",
               "frame",
-              "marker-loop"
+              "marker-loop",
+              "media"
             ],
             "type": "string"
           }

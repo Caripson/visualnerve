@@ -1242,6 +1242,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMediaCues                 *bool    `json:"studioMediaCues,omitempty"`
 	StudioMediaRanges               *bool    `json:"studioMediaRanges,omitempty"`
 	StudioMediaTransport            *bool    `json:"studioMediaTransport,omitempty"`
+	StudioMediaWaits                *bool    `json:"studioMediaWaits,omitempty"`
 	StudioMessageArguments          *bool    `json:"studioMessageArguments,omitempty"`
 	StudioMessageBroadcast          *bool    `json:"studioMessageBroadcast,omitempty"`
 	StudioMessageGroups             *bool    `json:"studioMessageGroups,omitempty"`
@@ -2553,14 +2554,16 @@ type StudioCueAction struct{ Value StudioCueActionVariant }
 
 type StudioCueActionVariant interface{ isStudioCueActionVariant() }
 
-func (*StudioCueActionGoto) isStudioCueActionVariant() {}
-func (*StudioCueActionLoop) isStudioCueActionVariant() {}
-func (*StudioCueActionWait) isStudioCueActionVariant() {}
+func (*StudioCueActionGoto) isStudioCueActionVariant()      {}
+func (*StudioCueActionLoop) isStudioCueActionVariant()      {}
+func (*StudioCueActionWait) isStudioCueActionVariant()      {}
+func (*StudioCueActionWaitMedia) isStudioCueActionVariant() {}
 
 var rulesForStudioCueAction = []variantRule{
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"goto"}},
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"loop"}},
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"wait"}},
+	{token: objectToken, required: []string{"kind", "target", "targetId"}, path: []string{"kind"}, values: []string{"waitMedia"}},
 }
 
 func (value *StudioCueAction) UnmarshalJSON(data []byte) error {
@@ -2576,6 +2579,8 @@ func (value *StudioCueAction) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioCueActionLoop)
 	case 2:
 		decoded = new(StudioCueActionWait)
+	case 3:
+		decoded = new(StudioCueActionWaitMedia)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioCueAction: %w", err)
@@ -2593,6 +2598,8 @@ func (value StudioCueAction) MarshalJSON() ([]byte, error) {
 		expected = 1
 	case *StudioCueActionWait:
 		expected = 2
+	case *StudioCueActionWaitMedia:
+		expected = 3
 	default:
 		return nil, fmt.Errorf("StudioCueAction needs a variant")
 	}
@@ -4089,6 +4096,28 @@ type StudioScoreFault struct {
 	Message  string               `json:"message"`
 }
 
+type StudioScoreMediaOffset struct {
+	ExtraTicks int64  `json:"extraTicks"`
+	Target     string `json:"target"`
+	TargetID   string `json:"targetId"`
+}
+
+// StudioScoreMediaWait. Media currently advancing at 1× while Score waits. At 3,000 ticks per second, fromTick and untilTick are the start and deadline on the run clock. sourceTick and targetTick are absolute positions in the original recording. A resolved nextCue can also include cuePointMs.
+type StudioScoreMediaWait struct {
+	ArrivalOrdinal int64   `json:"arrivalOrdinal"`
+	CastID         string  `json:"castId"`
+	CueID          string  `json:"cueId"`
+	CuePointMs     *int64  `json:"cuePointMs,omitempty"`
+	FromTick       int64   `json:"fromTick"`
+	MarkerID       *string `json:"markerId,omitempty"`
+	NextCue        *bool   `json:"nextCue,omitempty"`
+	SourceTick     int64   `json:"sourceTick"`
+	Target         string  `json:"target"`
+	TargetID       string  `json:"targetId"`
+	TargetTick     int64   `json:"targetTick"`
+	UntilTick      int64   `json:"untilTick"`
+}
+
 // StudioScoreProjection. Scrubbing previews the authored placements at the requested position, independently of live Score channel pins.
 type StudioScoreProjection struct {
 	ActiveSpanIDs   []string       `json:"activeSpanIds"`
@@ -4104,6 +4133,8 @@ type StudioScoreState struct {
 	Fault            *StudioScoreFault           `json:"fault,omitempty"`
 	Held             bool                        `json:"held"`
 	LoopRange        *StudioScoreStateLoopRange  `json:"loopRange,omitempty"`
+	MediaOffsets     *[]StudioScoreMediaOffset   `json:"mediaOffsets,omitempty"`
+	MediaWait        *StudioScoreMediaWait       `json:"mediaWait,omitempty"`
 	NextBoundaryTick *int64                      `json:"nextBoundaryTick,omitempty"`
 	Position         StudioPosition              `json:"position"`
 	ScriptTempoFps   *float64                    `json:"scriptTempoFps,omitempty"`
@@ -4116,9 +4147,11 @@ type StudioScoreState struct {
 type StudioScoreTraceRow struct {
 	Action          *StudioCueAction                    `json:"action,omitempty"`
 	ArrivalOrdinal  int64                               `json:"arrivalOrdinal"`
+	CastID          *string                             `json:"castId,omitempty"`
 	ChartActivation *StudioScoreTraceRowChartActivation `json:"chartActivation,omitempty"`
 	Control         *string                             `json:"control,omitempty"`
 	CueID           *string                             `json:"cueId,omitempty"`
+	CuePointMs      *int64                              `json:"cuePointMs,omitempty"`
 	EnteredSpanIDs  *[]string                           `json:"enteredSpanIds,omitempty"`
 	ExitedSpanIDs   *[]string                           `json:"exitedSpanIds,omitempty"`
 	Fault           *StudioScoreFault                   `json:"fault,omitempty"`
@@ -4131,7 +4164,10 @@ type StudioScoreTraceRow struct {
 	Sequence        int64                               `json:"sequence"`
 	Signal          *string                             `json:"signal,omitempty"`
 	SpriteID        *string                             `json:"spriteId,omitempty"`
+	Target          *string                             `json:"target,omitempty"`
+	TargetID        *string                             `json:"targetId,omitempty"`
 	Tick            int64                               `json:"tick"`
+	TimeMs          *int64                              `json:"timeMs,omitempty"`
 	Via             *string                             `json:"via,omitempty"`
 }
 
@@ -6654,6 +6690,16 @@ type StudioCueActionWait struct {
 	Kind     string  `json:"kind"`
 	MarkerID *string `json:"markerId,omitempty"`
 	Signal   string  `json:"signal"`
+}
+
+// StudioCueActionWaitMedia. With capabilities.studioMediaWaits, save at most one media wait per scene frame. Choose an active audio clip or video span. Set cuePointMs for a specific Cast cue or nextCue to true for the first cue at or after the current source position. Playback continues at 1× to the trimmed end if neither is supplied or no next cue remains. A signal wait at the same frame can release first. On release continue playback or jump to markerId.
+type StudioCueActionWaitMedia struct {
+	CuePointMs *int64  `json:"cuePointMs,omitempty"`
+	Kind       string  `json:"kind"`
+	MarkerID   *string `json:"markerId,omitempty"`
+	NextCue    *bool   `json:"nextCue,omitempty"`
+	Target     string  `json:"target"`
+	TargetID   string  `json:"targetId"`
 }
 
 type StudioDrawingDrawRectangle StudioDrawRectangle

@@ -77,7 +77,7 @@ import {
   resolveStudioPhysicsScenario,
   validateStudioPhysicsCommand,
 } from '../studio/physics-definition';
-import { suggestedStudioScoreDurationSeconds } from '../studio/score-tempo';
+import { suggestedStudioPlaybackSeconds } from '../studio/score-duration';
 import { resolveStudioScoreStartPosition, type StudioScorePosition } from '../studio/score-runtime';
 import {
   captureStudioStageChart,
@@ -673,7 +673,7 @@ export class SimulationService {
     const durationSeconds =
       input.durationSeconds ??
       graph.simulation?.defaults.durationSeconds ??
-      suggestedStudioScoreDurationSeconds(project.scenes, project.tempoPoints);
+      suggestedStudioPlaybackSeconds(project);
     const seed = input.seed ?? model.defaults.seed;
     if (
       !Number.isSafeInteger(seed) ||

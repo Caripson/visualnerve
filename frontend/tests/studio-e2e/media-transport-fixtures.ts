@@ -384,7 +384,7 @@ export async function mediaTransport(page: Page) {
 }
 
 /** A Cast sound, a video sprite and a movie script share three waiting scenes. */
-export async function ferryCues(page: Page) {
+export async function ferryCues(page: Page, scoreOnly = false) {
   const film = mediaAsset(await ferry(page), {
     kind: 'video',
     mime: 'video/webm',
@@ -394,7 +394,7 @@ export async function ferryCues(page: Page) {
   });
   const theme = mediaAsset(wave(false), { kind: 'audio', mime: 'audio/wav', durationMs: 6000 });
   const { graph, studio, add, block, place } = interactiveExample(
-    'Sista färjan · Tre scener',
+    scoreOnly ? 'Sista färjan · Turlistan' : 'Sista färjan · Tre scener',
     'Vid kajen',
     { widthPx: 624, heightPx: 394, background: '#112437' },
   );
@@ -414,7 +414,7 @@ export async function ferryCues(page: Page) {
         kind: 'media',
         assetId: film.id,
         cuePoints: [
-          { timeMs: 0, name: 'Vi lämnar kajen.' },
+          ...(scoreOnly ? [] : [{ timeMs: 0, name: 'Vi lämnar kajen.' }]),
           { timeMs: 1800, name: 'Solen står lågt över sundet.' },
           { timeMs: 4100, name: 'Fyren visar vägen hem.' },
         ],
@@ -506,10 +506,49 @@ export async function ferryCues(page: Page) {
     );
     screens.push(place(scene.name, picture, 24, 65, 576, 240));
     block('Färdlinje', '#39556b', 24, 323, 576, 3);
-    block('Etapp', '#fb916c', 24, 323, (index + 1) * 192, 3);
+    if (scoreOnly && index === 1) {
+      for (const [step, text] of ['Båthuset', 'Sundet', 'Fyren'].entries()) {
+        const x = 24 + step * 192;
+        label(text, text, '#fff1d2', 18, x - 10, 332, 184, 47);
+        const light = block('Nu vid ' + text, '#fb916c', x, 321, 180, 7);
+        const segment = studio.spans.find((span) => span.spriteId === light)!;
+        segment.firstFrame = step;
+        if (step < 2) segment.endFrame = step + 1;
+      }
+    } else block('Etapp', '#fb916c', 24, 323, (index + 1) * 192, 3);
     const caption = ['Snart går sista färjan.', 'Överfart', 'Välkommen i land.'][index];
     if (index !== 1) label('Bildtext ' + (index + 1), caption, '#fff1d2', 19, 14, 331, 595, 49);
     for (const channel of studio.channels.slice(first)) channel.sceneId = scene.id;
+  }
+  if (scoreOnly) {
+    studio.cast = studio.cast.filter((member) => member.name !== 'Textremsa');
+    studio.cues = [];
+    studio.audioClips = [
+      {
+        id: randomUUID(),
+        castId: sound,
+        name: 'Avgångssignal',
+        sceneId: departure.id,
+        firstFrame: 0,
+        endFrame: 90,
+        volume: 0.6,
+      },
+      {
+        id: randomUUID(),
+        castId: sound,
+        name: 'Vid bryggan',
+        sceneId: island.id,
+        firstFrame: 0,
+        endFrame: 120,
+        offsetFrames: 60,
+        volume: 0.6,
+      },
+    ];
+    studio.spans.find((span) => span.spriteId === screens[2])!.sourceOffsetFrames = 177;
+    studio.spans.find((span) => span.spriteId === screens[1])!.endFrame = 180;
+    graph.diagram.settings.studio = studio;
+    const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+    return { envelope, definitions: [] };
   }
   const opening = {
     id: randomUUID(),
