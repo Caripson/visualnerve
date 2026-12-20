@@ -450,6 +450,10 @@ export type BehaviorActionKind =
   | 'stepScoreForward'
   | 'stepScoreBackward'
   | 'setMovieRate'
+  | 'pauseGif'
+  | 'resumeGif'
+  | 'rewindGif'
+  | 'setGifFrame'
   | 'setMovieTime'
   | 'setMovieStartTime'
   | 'setMovieStopTime'
@@ -581,6 +585,10 @@ interface ActionArguments {
   signalScore: 'name';
   puppetTempo: 'fps';
   setMovieRate: 'target' | 'rate';
+  pauseGif: 'target';
+  resumeGif: 'target';
+  rewindGif: 'target';
+  setGifFrame: 'target' | 'frame';
   setMovieTime: 'target' | 'time';
   setMovieStartTime: ActionArguments['setMovieTime'];
   setMovieStopTime: ActionArguments['setMovieTime'];
@@ -991,7 +999,8 @@ const bitmapBoxArguments = { ...bitmapSizeArguments, x: 'number', y: 'number' } 
 const soundChannel = { channel: 'number' } as const;
 const soundMember = { ...soundChannel, memberName: 'text' } as const;
 const soundRange = { startTimeMs: 'number', endTimeMs: 'number' } as const;
-const videoTime = { target: 'text', time: 'number' } as const;
+const mediaTarget = { target: 'text' } as const;
+const videoTime = { ...mediaTarget, time: 'number' } as const;
 const soundSwitch = { ...soundChannel, enabled: 'boolean' } as const;
 const soundLevel = { ...soundChannel, volume: 'number' } as const;
 const fadeDuration = { duration: 'number' } as const;
@@ -1641,6 +1650,13 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       arguments: {},
       unavailable: stepUnavailable,
     },
+    pauseGif: mediaAction('pause gif sprite target', mediaTarget),
+    resumeGif: mediaAction('resume gif sprite target', mediaTarget),
+    rewindGif: mediaAction('rewind gif sprite target', mediaTarget),
+    setGifFrame: mediaAction('set gifFrame of sprite target to frame', {
+      ...mediaTarget,
+      frame: 'number',
+    }),
     setMovieRate: mediaAction(
       'set movieRate of sprite target to rate',
       { target: 'text', rate: 'number' },

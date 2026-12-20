@@ -288,6 +288,7 @@ export class StudioWorkerRun {
       state: this.state(),
       checkpoint: this.replayCheckpoint(),
       sequenceReturns: this.score.replayReturns(),
+      ...(this.score.gifs && { gifClocks: this.score.gifs.replay() }),
       ...(this.trails && { trails: this.trails.replayProjection() }),
       pending: this.pending,
       ...(this.behaviors?.fields.size && {
@@ -324,7 +325,7 @@ export class StudioWorkerRun {
   state(): StudioRunState {
     if (!this.canPublish) throw new Error('Studio is still finishing its current boundary.');
     const layers = this.preview ? undefined : this.trails?.layers();
-    const score = this.score.snapshot();
+    const score = this.score.snapshot(this.tick);
     const behaviors = this.behaviors?.snapshot(this.tick, score.started ? undefined : score);
     if (behaviors?.pointerPhases) {
       const used = this.inputs.length;
@@ -1226,7 +1227,7 @@ export class StudioWorkerRun {
       !project.scenes.length && this.exploreControls.size
         ? { ...project, scenes: [exploreScene] }
         : project;
-    return new StudioScoreRuntime(program, {
+    const score = new StudioScoreRuntime(program, {
       start: this.capture.start,
       puppets: behaviors?.puppets,
       frameNavigation: behaviors,
@@ -1239,6 +1240,8 @@ export class StudioWorkerRun {
       },
       onSpriteActivation: (intent, score) => this.activateSprite(behaviors, intent, score),
     });
+    if (behaviors) behaviors.gifs = score.gifs;
+    return score;
   }
 
   private activateSprite(

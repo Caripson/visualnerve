@@ -259,3 +259,92 @@ test('an aborted encrypted sequence import leaves no partial sprites and retry i
     spans: [],
   });
 });
+
+test('plays one animated GIF member through Inspector, scrub, frame export, reload and offline Player', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(110_000);
+  const { password, title, cast, input, sequence, controls, stage } = await open(page);
+  await input.setInputFiles(gif);
+  await sequence
+    .getByRole('combobox', { name: 'Import as', exact: true })
+    .selectOption('animatedGif');
+  await sequence.getByLabel('Sequence name').fill('Beacon');
+  await sequence.getByLabel('GIF span (frames)').fill('90');
+  await button(sequence, 'Import animated GIF').click();
+  await expect(sequence).toBeHidden();
+  const project = authored(await exportStudio(page));
+  expect(project.cast).toHaveLength(1);
+  expect(project.sprites).toHaveLength(1);
+  expect(project.assets).toHaveLength(3);
+  const { id } = project.sprites[0];
+  const content = project.cast[0].content;
+  if (content.kind !== 'animatedGif') throw new Error('Expected an animated GIF.');
+  expect(content.frames.map((f) => f.delayMs)).toEqual([500, 500, 500]);
+  const image = (view: Locator) => view.locator('[data-sprite-id="' + id + '"] img');
+  await expect.poll(() => sample(image(stage))).toEqual([red, 0]);
+  await cast.getByText('Preview GIF', { exact: true }).click();
+  const castImage = cast.getByAltText('GIF preview');
+  await cast.getByRole('slider', { name: 'GIF preview frame' }).press('End');
+  await expect.poll(() => sample(castImage)).toEqual([blue, 0]);
+  await expect.poll(() => sample(image(stage))).toEqual([red, 0]);
+  await button(cast, 'Rewind GIF preview').click();
+  await expect.poll(() => sample(castImage)).toEqual([red, 0]);
+  await cast.getByText('Preview GIF', { exact: true }).click();
+  const inspector = page.getByRole('region', { name: 'GIF playback', exact: true });
+  await inspector.getByLabel('GIF timing').selectOption('fixed');
+  await inspector.getByLabel('GIF frame rate').fill('2');
+  await inspector.getByLabel('First GIF frame').fill('2');
+  await inspector.getByLabel('GIF play count').selectOption('custom');
+  await inspector.getByLabel('Total plays').fill('2');
+  await button(inspector, 'Apply GIF playback').click();
+  await expect.poll(() => sample(image(stage))).toEqual([green, 0]);
+  const saved = authored(await exportStudio(page));
+  expect(saved.sprites[0].gif).toMatchObject({
+    mode: 'fixed',
+    fixedRate: 2,
+    startFrame: 1,
+    loopCount: 2,
+  });
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(title).toBeVisible();
+  await expect(cast.getByText('Beacon', { exact: true }).first()).toBeVisible();
+  for (const [frame, color] of [
+    [15, blue],
+    [30, red],
+    [75, blue],
+    [14, green],
+    [16, blue],
+  ] as const) {
+    await controls.getByLabel('Preview frame', { exact: true }).fill(String(frame));
+    await button(controls, 'Preview').click();
+    await expect.poll(() => sample(image(stage))).toEqual([color, 0]);
+  }
+  const svg = (await exportFrame(page, 'svg')).toString('utf8');
+  for (const asset of project.assets)
+    expect(svg.includes(asset.data)).toBe(asset.id === content.frames[2].assetId);
+  const png = await exportFrame(page, 'png');
+  const center = await page.evaluate(async (data) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + data;
+    await img.decode();
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.drawImage(img, Math.floor(img.width / 2), Math.floor(img.height / 2), 1, 1, 0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data];
+  }, png.toString('base64'));
+  expect(center).toEqual(blue);
+  await button(controls, 'Return to live Score').click();
+  await button(stage, 'Preview Stage').click();
+  await button(controls, 'Play').click();
+  await expect.poll(() => sample(image(stage)), { intervals: [40] }).toEqual([blue, 0]);
+  await button(controls, 'Pause').click();
+  await button(controls, 'Verify replay').click();
+  await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  await button(controls, 'Stop run').click();
+  await offlinePlayback(page, browser, async (view) => {
+    for (const color of [green, blue, red, green, blue])
+      await expect.poll(() => sample(image(view)), { intervals: [40] }).toEqual([color, 0]);
+  });
+});

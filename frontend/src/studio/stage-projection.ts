@@ -300,6 +300,7 @@ export function stageFrameExportAt(
         animationsEnabled,
         live?.preview ? undefined : live?.behaviors?.puppetChannels,
         !!live?.score.started && !live.preview,
+        live?.preview ? undefined : live?.score.gifFrames,
       ),
     effects: projectStudioStageEffects(project, {
       position,

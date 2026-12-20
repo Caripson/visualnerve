@@ -393,7 +393,7 @@ on spriteActivated
     const body = 'parameter increment as number\non frameEntered\n  ';
     const choices = (command: string) => suggestions(body + command, 4);
     expect(choices('step score ')).toEqual(['forward', 'backward']);
-    expect(choices('resume ')).toEqual(['sound', 'score']);
+    expect(choices('resume ')).toEqual(['gif', 'sound', 'score']);
     expect(choices('hold ')).toEqual(['score']);
     expect(suggestions('on exitFrame\n  step ', 4)).toEqual([]);
     expect(choices('puppetTempo ')).toEqual(

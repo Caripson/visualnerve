@@ -39028,6 +39028,35 @@
                 "type": "string"
               },
               "data": {
+                "$ref": "#/components/schemas/StudioGifData"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "cast.gif.import"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "castId",
+              "name",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "data": {
                 "$ref": "#/components/schemas/StudioMediaData"
               },
               "mime": {
@@ -39121,6 +39150,9 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "gif": {
+                "$ref": "#/components/schemas/StudioGifPlayback"
+              },
               "ink": {
                 "$ref": "#/components/schemas/StudioSpriteInk"
               },
@@ -39151,7 +39183,7 @@
               },
               "trails": {
                 "default": false,
-                "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for media such as video. Requires capabilities.studioSpriteTrails.",
+                "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video and animated GIFs. Requires capabilities.studioSpriteTrails.",
                 "type": "boolean"
               },
               "type": {
@@ -39171,7 +39203,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Place a new visual Cast sprite at a frame in an existing Score scene with the same automatic channel, timing, and saved layer order as drawing or dropping artwork on Stage. Save the sprite and span together using the supplied fresh UUIDs. Use the preferred channel when available, otherwise the first available channel, otherwise create a channel. End at the next placement or scene end, capped by the requested still duration or the source video duration. Return the sprite id, spanId and actual channelId. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT.",
+            "description": "Place a new visual Cast sprite at a frame in an existing Score scene with the same automatic channel, timing, and saved layer order as drawing or dropping artwork on Stage. Save the sprite and span together using the supplied fresh UUIDs. Use the preferred channel when available, otherwise the first available channel, otherwise create a channel. End at the next placement or scene end, capped by the requested still duration or the source's playback duration. Return the sprite id, spanId and actual channelId. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT.",
             "not": {
               "properties": {
                 "ink": {
@@ -39198,6 +39230,9 @@
                 "maximum": 9007199254740991,
                 "minimum": 0,
                 "type": "integer"
+              },
+              "gif": {
+                "$ref": "#/components/schemas/StudioGifPlayback"
               },
               "ink": {
                 "$ref": "#/components/schemas/StudioSpriteInk"
@@ -39251,14 +39286,14 @@
                 "type": "string"
               },
               "stillDurationFrames": {
-                "description": "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video and Film Loop placements use their source duration.",
+                "description": "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video and Film Loop placements use their source duration. Animated GIFs use their own playback settings.",
                 "maximum": 9007199254740991,
                 "minimum": 1,
                 "type": "integer"
               },
               "trails": {
                 "default": false,
-                "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for media such as video. Requires capabilities.studioSpriteTrails.",
+                "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video and animated GIFs. Requires capabilities.studioSpriteTrails.",
                 "type": "boolean"
               },
               "type": {
@@ -39321,7 +39356,7 @@
                 "type": "string"
               },
               "stillDurationFrames": {
-                "description": "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video and Film Loop placements use their source duration.",
+                "description": "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video and Film Loop placements use their source duration. Animated GIFs use their own playback settings.",
                 "maximum": 9007199254740991,
                 "minimum": 1,
                 "type": "integer"
@@ -40353,7 +40388,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Enable physics on a saved shape or image sprite and return its body UUID. With capabilities.physicsEnableBodyId, supply an optional bodyId to reference the body in later actions in the same batch. Omitting the ID or supplying the matching linked ID preserves an existing link. A different existing link or a body ID already in the project returns 409 STUDIO_ID_CONFLICT. Use physics.link to share a saved body explicitly.",
+            "description": "Enable physics on a saved shape, image or animated GIF sprite and return its body UUID. GIFs use a rectangular image collider. With capabilities.physicsEnableBodyId, supply an optional bodyId to reference the body in later actions in the same batch. Omitting the ID or supplying the matching linked ID preserves an existing link. A different existing link or a body ID already in the project returns 409 STUDIO_ID_CONFLICT. Use physics.link to share a saved body explicitly.",
             "properties": {
               "bodyId": {
                 "format": "uuid",
@@ -41003,7 +41038,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Insert count frames immediately after the zero-based frame. Extend still sprites and their tweens on selected channels. Move later material right. Audio, video and Film Loop spans crossing the insertion split around a gap and resume at the next source frame. Whole-frame shifts change scene length. Shifting selected lanes alone keeps the existing length unless more space is needed. Trimming complex curves can generate up to 20,000 sampled keyframes per edit. The result id is the destination scene UUID.",
+            "description": "Insert count frames immediately after the zero-based frame. Extend still sprites and their tweens on selected channels. Move later material right. Audio, video, Film Loop and animated GIF spans crossing the insertion split around a gap and resume at the next source frame. Whole-frame shifts change scene length. Shifting selected lanes alone keeps the existing length unless more space is needed. Trimming complex curves can generate up to 20,000 sampled keyframes per edit. The result id is the destination scene UUID.",
             "properties": {
               "channelIds": {
                 "description": "Contiguous sprite channels in source scene order. Omit both channelIds and effects to select whole frames. Supplying either list selects only the named lanes.",
@@ -41432,6 +41467,7 @@
                 "cast.remove",
                 "cast.image.import",
                 "cast.image.replace",
+                "cast.gif.import",
                 "cast.media.import",
                 "cast.media.replace",
                 "sprite.place",
@@ -41598,6 +41634,10 @@
           },
           "stageFrameExportAnimationToggle": {
             "description": "The connected browser accepts animationsEnabled on Studio Stage frame export jobs.",
+            "type": "boolean"
+          },
+          "studioAnimatedGifs": {
+            "description": "Use cast.gif.import to save an animatedGif Cast member and reuse it across sprites. Set gif on sprite.place or sprite.placeAtPlayhead, or replace changes.gif on sprite.update. Live state.score.gifFrames lists active sprite IDs, zero-based image indices and playback status. VNS 4 supports pause gif sprite, resume gif sprite, rewind gif sprite and set gifFrame of sprite.",
             "type": "boolean"
           },
           "studioAudioFormats": {
@@ -47091,6 +47131,149 @@
               "time"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "pauseGif"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "resumeGif"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "rewindGif"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "frame": {
+                "description": "Zero-based index into the shared Cast member's frames.",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setGifFrame"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "frame"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -48437,7 +48620,8 @@
               "button",
               "chartNode",
               "filmLoop",
-              "vector"
+              "vector",
+              "animatedGif"
             ],
             "type": "string"
           },
@@ -48897,6 +49081,37 @@
                   "fill",
                   "stroke",
                   "strokeWidthPx"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "frames": {
+                    "description": "Ordered composed frames. Each assetId must identify a PNG in the project. Every frame has the same width and height. The total is limited to 16 million pixels including repeated frames.",
+                    "items": {
+                      "$ref": "#/components/schemas/StudioGifFrame"
+                    },
+                    "maxItems": 256,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "kind": {
+                    "enum": [
+                      "animatedGif"
+                    ],
+                    "type": "string"
+                  },
+                  "loopCount": {
+                    "description": "File loop extension. Omission plays once, zero repeats indefinitely and a positive value counts repeats after the initial play.",
+                    "maximum": 65535,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "frames"
                 ],
                 "type": "object"
               }
@@ -50519,7 +50734,7 @@
       },
       "StudioFilmLoopSource": {
         "additionalProperties": false,
-        "description": "A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, vectors, images, static text or audio originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, chart links, physics and moveable spans are unsupported.",
+        "description": "A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, vectors, images, static text or audio originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, animated GIFs, chart links, physics and moveable spans are unsupported.",
         "properties": {
           "audioClips": {
             "items": {
@@ -50651,6 +50866,78 @@
         ],
         "type": "object"
       },
+      "StudioGifData": {
+        "description": "Canonical padded standard base64 of one GIF87a or GIF89a file, up to 8,388,608 bytes before encoding. The browser decodes the complete file into composed PNG frames. Each saved PNG must fit 2 MiB, and unique images in the project must fit 8 MiB.",
+        "format": "byte",
+        "maxLength": 11184812,
+        "minLength": 4,
+        "not": {
+          "pattern": "[^A-Za-z0-9+/=]"
+        },
+        "pattern": "^([A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+        "type": "string"
+      },
+      "StudioGifFrame": {
+        "additionalProperties": false,
+        "properties": {
+          "assetId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "delayMs": {
+            "description": "GIF frame delay converted from hundredths of a second to milliseconds. Zero uses 100 ms in normal mode.",
+            "maximum": 655350,
+            "minimum": 0,
+            "multipleOf": 10,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetId",
+          "delayMs"
+        ],
+        "type": "object"
+      },
+      "StudioGifPlayback": {
+        "additionalProperties": false,
+        "description": "Optional per-sprite settings for animatedGif Cast members. Playback starts at frame zero unless startFrame selects another frame in the member.",
+        "properties": {
+          "fixedRate": {
+            "default": 12,
+            "description": "Images per second in fixed mode.",
+            "maximum": 120,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "loopCount": {
+            "description": "Total plays for this sprite. Zero repeats indefinitely. Omit to use the file's loop extension.",
+            "maximum": 65536,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "description": "normal uses the file's frame delays. fixed uses fixedRate. Both advance during Score holds and waits. lockStep advances one image per Score frame. Defaults to normal.",
+            "enum": [
+              "normal",
+              "fixed",
+              "lockStep"
+            ],
+            "type": "string"
+          },
+          "paused": {
+            "default": false,
+            "description": "Keep this placement on its startFrame.",
+            "type": "boolean"
+          },
+          "startFrame": {
+            "description": "Zero-based index into the shared Cast member's frames.",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "StudioImageData": {
         "description": "Canonical padded RFC 4648 standard base64 of the original PNG, JPEG or WebP bytes. Supply 1 to 2,097,152 decoded bytes without a data URL or whitespace. The browser detects MIME from the bytes, verifies PNG chunk checksums and decodes the raster before storing it. The entire batch must also fit the separate 32 MiB transport envelope.",
         "format": "byte",
@@ -50659,7 +50946,7 @@
         "not": {
           "pattern": "[^A-Za-z0-9+/=]"
         },
-        "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+        "pattern": "^([A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
         "type": "string"
       },
       "StudioInactivitySnapshot": {
@@ -51237,7 +51524,7 @@
         "not": {
           "pattern": "[^A-Za-z0-9+/=]"
         },
-        "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+        "pattern": "^([A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
         "type": "string"
       },
       "StudioMessageArguments": {
@@ -52424,7 +52711,7 @@
       },
       "StudioPlacement": {
         "additionalProperties": false,
-        "description": "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds.",
+        "description": "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds. A GIF defaults to the dimensions of its frames.",
         "properties": {
           "heightPx": {
             "exclusiveMinimum": true,
@@ -55561,7 +55848,7 @@
             "not": {
               "pattern": "[^A-Za-z0-9+/=]"
             },
-            "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+            "pattern": "^([A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
             "type": "string"
           },
           "width": {
@@ -56255,6 +56542,39 @@
           "fault": {
             "$ref": "#/components/schemas/StudioScoreFault"
           },
+          "gifFrames": {
+            "description": "Current image for each active animated GIF sprite. Each placement can show a different frame of the same Cast member.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "frame": {
+                  "description": "Zero-based index into the shared Cast member's frames.",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "spriteId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "playing",
+                    "paused",
+                    "ended"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "spriteId",
+                "frame",
+                "status"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "held": {
             "type": "boolean"
           },
@@ -56723,7 +57043,7 @@
             "type": "boolean"
           },
           "sourceOffsetFrames": {
-            "description": "Source time skipped before a video or Film Loop span starts, in Score frames. A new span starts at zero by default. Omit on span.upsert to keep an existing offset or send zero to clear it. Frame edits use this offset to preserve playback when splitting a span.",
+            "description": "Source time skipped before a video, Film Loop or animated GIF span starts, in Score frames. For GIFs this counts 30 frames per second in normal and fixed modes and one source image per frame in lockStep mode. A new span starts at zero by default. Omit on span.upsert to keep an existing offset or send zero to clear it. Frame edits use this offset to preserve playback when splitting a span.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -56812,6 +57132,9 @@
           "filmLoop": {
             "$ref": "#/components/schemas/StudioSpriteFilmLoop"
           },
+          "gif": {
+            "$ref": "#/components/schemas/StudioGifPlayback"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -56847,7 +57170,7 @@
           },
           "trails": {
             "default": false,
-            "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for media such as video. Requires capabilities.studioSpriteTrails.",
+            "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video and animated GIFs. Requires capabilities.studioSpriteTrails.",
             "type": "boolean"
           },
           "transform": {
@@ -57016,6 +57339,47 @@
             "description": "Set true for an editable text field or false for a read-only field. Null restores the Cast default. Omitting editable preserves the override unless castId changes.",
             "nullable": true,
             "type": "boolean"
+          },
+          "gif": {
+            "additionalProperties": false,
+            "description": "Replace the GIF playback settings for this sprite. Null removes all overrides. Omit gif to retain the current settings.",
+            "nullable": true,
+            "properties": {
+              "fixedRate": {
+                "default": 12,
+                "description": "Images per second in fixed mode.",
+                "maximum": 120,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "loopCount": {
+                "description": "Total plays for this sprite. Zero repeats indefinitely. Omit to use the file's loop extension.",
+                "maximum": 65536,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "mode": {
+                "description": "normal uses the file's frame delays. fixed uses fixedRate. Both advance during Score holds and waits. lockStep advances one image per Score frame. Defaults to normal.",
+                "enum": [
+                  "normal",
+                  "fixed",
+                  "lockStep"
+                ],
+                "type": "string"
+              },
+              "paused": {
+                "default": false,
+                "description": "Keep this placement on its startFrame.",
+                "type": "boolean"
+              },
+              "startFrame": {
+                "description": "Zero-based index into the shared Cast member's frames.",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "type": "object"
           },
           "ink": {
             "description": "Replace the complete sprite ink, clearing active Matte. Omit ink to keep it. Null clears ink only. Enabling Matte clears ink.",
@@ -57391,7 +57755,7 @@
             "type": "object"
           },
           "trails": {
-            "description": "True enables Trails for this sprite, except on media such as video. False clears the flag. Omit to keep the current setting. Ink and Matte are independent.",
+            "description": "True enables Trails for this sprite, except on video and animated GIFs. False clears the flag. Omit to keep the current setting. Ink and Matte are independent.",
             "type": "boolean"
           },
           "transform": {
@@ -88239,7 +88603,7 @@
     },
     "/diagrams/{diagramId}/studio/commands": {
       "post": {
-        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. Use cast.gif.import with castId, name and GIF data to save a single member referencing shared PNG frames. Its result id identifies the member. Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
         "operationId": "post_diagrams_diagramId_studio_commands",
         "parameters": [
           {

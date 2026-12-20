@@ -1623,7 +1623,7 @@ Read `GET /diagrams/{diagramId}/studio` and check `capabilities.authoringActions
 
 | Action | Required fields besides `sceneId` | Effect |
 |---|---|---|
-| `frames.insert` | `frame`, `count` | Add a positive number of frames **after** the selected frame. Extend still sprites and their tweens. Move later material right. Audio, video and Film Loop spans crossing the insertion split around a gap and resume at the next source frame. |
+| `frames.insert` | `frame`, `count` | Add a positive number of frames **after** the selected frame. Extend still sprites and their tweens. Move later material right. Audio, video, Film Loop and animated GIF spans crossing the insertion split around a gap and resume at the next source frame. |
 | `frames.delete` | `firstFrame`, `endFrame` | Delete the interval and close the gap. Send `shift: false` to clear the interval and leave later content in place. |
 | `frames.copy` | `firstFrame`, `endFrame`, `targetSceneId`, `targetFrame` | Copy the interval, including portions of spans, and insert it starting **at** the destination frame. Set `targetFrame` to the destination frame count to append. Use `shift: false` to overwrite an interval that fits the current scene or `truncate: true` to fill only the available gap. |
 
@@ -1658,7 +1658,7 @@ To repeat frames 10–19 at frame 30, substitute the saved scene ID and revision
 
 In this example, the old frame 30 moves to 40. The action result returns the destination scene UUID as `id`. Read the saved project again before addressing new spans or attachments. Invalid ranges and unresolved references reject the entire batch. An edit that trims complex curves can create up to 20,000 sampled keyframes.
 
-When a cut splits a video or Film Loop span, `span.sourceOffsetFrames` records how many Score frames of source time to skip. For example, starting a copy ten frames into a span with an offset of five gives the copy an offset of fifteen. This optional nonnegative integer defaults to zero. On `span.upsert`, omit it to keep a saved offset or send zero to clear it. Audio clips use `clip.offsetFrames`.
+When a cut splits a video, Film Loop or animated GIF span, `span.sourceOffsetFrames` records how many Score frames of source time to skip. For example, starting a copy ten frames into a span with an offset of five gives the copy an offset of fifteen. This optional nonnegative integer defaults to zero. On `span.upsert`, omit it to keep a saved offset or send zero to clear it. Audio clips use `clip.offsetFrames`.
 
 ### Import and place Cast audio and video
 
@@ -1889,7 +1889,7 @@ Validate the batch with `POST /diagrams/{diagramId}/studio/commands/validate` wi
 
 ### Switch Cast images on Score
 
-Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioCastFrames`. Choose a shape or image sprite. You can mix shapes and images within one sequence. Use [individual image imports](#import-and-replace-cast-images) for any missing PNG, JPEG or WebP originals. Use **Import image sequence** in the encrypted Studio workspace to select several still images or split an animated GIF into PNG frames. You can edit them in **Paint** and assign them with **Cast to Time**. The bridge does not accept a GIF upload.
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioCastFrames`. Choose a shape or image sprite. You can mix shapes and images within one sequence. Use [individual image imports](#import-and-replace-cast-images) for any missing PNG, JPEG or WebP originals. Use **Import image sequence** in the encrypted Studio workspace to select several still images or split an animated GIF into PNG frames. You can edit them in **Paint** and assign them with **Cast to Time**. To keep one reusable animation, use [cast.gif.import](#play-one-gif-on-two-sprites).
 
 Suppose the base image is blue. Use this action inside a Studio command batch, replacing the example UUIDs with the saved span, channel, sprite and image member IDs. The first `castId` is amber and the second is the original blue. Copy each member ID from `project.cast`.
 
@@ -1972,7 +1972,7 @@ An existing node UUID returns `409 STUDIO_ID_CONFLICT`. To animate a saved node,
 
 Use `sprite.placeAtPlayhead` with fresh `spriteId` and `spanId`, an existing `castId`, a Stage `position`, and the saved `sceneId` and zero-based `frame` where the sprite should start. An earlier action in the same batch can create the Cast member or scene. `position` takes `xPx`, `yPx` and optional `widthPx` and `heightPx`. `name` and `nodeId` are optional sprite fields.
 
-Studio uses `preferredChannelId` if that channel belongs to the scene and is free at the frame. An occupied channel falls back to the first free channel in the scene. When none are free, Studio creates a channel. Provide an optional fresh `newChannelId` to reference that channel deterministically when it is needed. The span ends before the next occupied range or at the scene end. `stillDurationFrames` optionally caps still artwork with a positive whole number. Video and Film Loop placements use their source duration. Audio stays on the named audio track through `audioClip.upsert`.
+Studio uses `preferredChannelId` if that channel belongs to the scene and is free at the frame. An occupied channel falls back to the first free channel in the scene. When none are free, Studio creates a channel. Provide an optional fresh `newChannelId` to reference that channel deterministically when it is needed. The span ends before the next occupied range or at the scene end. `stillDurationFrames` optionally caps still artwork with a positive whole number. Video and Film Loop placements use their source duration. Animated GIFs use their own playback settings. Audio stays on the named audio track through `audioClip.upsert`.
 
 The new sprite fits behind higher active Score channels in the saved back-to-front order, keeping the relative order of existing sprites. The result `id` is the sprite UUID and includes `spanId` and the actual `channelId`. A fresh ID conflict returns `409 STUDIO_ID_CONFLICT`. The command, any new channel and other actions in the batch save as one undoable edit. Preflight uses the same placement rules. Discover support in `capabilities.authoringActions`.
 
@@ -2048,6 +2048,55 @@ Validate through `/studio/commands/validate` and commit through `/studio/command
 In Inspector, the editor applies the same binding validation and updates the list after the local save succeeds. If the reviewed binding changes while an edit or removal is pending, reopen it to review the saved values. For REST and MCP revision conflicts, read the current projection and review it before resubmitting.
 
 Saved changes apply to the next run. While a run exists, Stage, Stage frame export and Inspector use the captured binding and published source value. Score preview uses the same paused source snapshot. Missing source values fall back to the authored sprite value. The run projection continues to report its original source data under `state.model` and `state.physics`. A binding projects presentation artwork through those snapshots without creating a runtime input. [Property ownership](STUDIO_DEV_CONTRACT.md#presentation-property-bindings) · [Player dependencies](STUDIO_PLAYER_PACKAGE.md#review-and-download)
+
+## Play one GIF on two sprites
+
+Start with an unlocked Studio project and **Read + write**. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioAnimatedGifs`. Set `STUDIO_BASE_VERSION` to its `baseVersion`. This example imports the three-color test file once, then places two copies on Stage. Save the generated batch so validation and commit use the same UUIDs.
+
+```bash
+node --input-type=module - "$STUDIO_BASE_VERSION" frontend/tests/fixtures/studio/three-colors.gif <<'JS'
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+const [version, path] = process.argv.slice(2);
+const castId = randomUUID();
+const actions = [
+  { type: 'cast.gif.import', castId, name: 'Lights', data: readFileSync(path).toString('base64') },
+  {
+    type: 'sprite.place', spriteId: randomUUID(), castId, name: 'Left',
+    position: { xPx: 40, yPx: 60, widthPx: 144, heightPx: 96 },
+    gif: { mode: 'normal', loopCount: 0 },
+  },
+  {
+    type: 'sprite.place', spriteId: randomUUID(), castId, name: 'Right',
+    position: { xPx: 220, yPx: 60, widthPx: 144, heightPx: 96 },
+    gif: { mode: 'fixed', fixedRate: 1, startFrame: 1, loopCount: 0 },
+  },
+];
+console.log(JSON.stringify({ baseVersion: Number(version), actions }));
+JS
+```
+
+Send the JSON as `data` to `visual_nerve_request` with method `POST`. Validate at `/diagrams/{diagramId}/studio/commands/validate` and commit at `/diagrams/{diagramId}/studio/commands`. Use an operation receipt for the commit. The import returns the member UUID in `id`. Refresh the project before [starting a run](#start-a-studio-run). The left copy starts red and changes every half second. The right starts green and changes once a second.
+
+**Inspect playback.** Each entry in `state.score.gifFrames` contains `spriteId`, zero-based `frame` and `status` (`playing`, `paused` or `ended`). Match the frame index to `member.content.frames`. Each frame has a PNG `assetId` and `delayMs`. The browser stores composed PNGs and shares identical assets. The compressed GIF is only used during import.
+
+| Placement setting | Effect |
+| --- | --- |
+| `mode: "normal"` | Use the file delays. This is the default. Zero delay uses 100 ms. |
+| `mode: "fixed"` | Use `fixedRate`, an integer from 1 through 120 fps. Default 12. |
+| `mode: "lockStep"` | Advance one image per Score frame. Only this mode stops during Score Hold or Wait. |
+| `startFrame` | Start at a zero-based index in this member. Inspector displays the same index plus one. |
+| `paused: true` | Hold the starting image until a script resumes playback. |
+| `loopCount` | Override the file with 1 through 65,536 total plays, or 0 for continuous playback. A finite animation holds its last frame. |
+
+Use `sprite.update` with `changes.gif` to replace the settings. Send `gif: null` to restore the member defaults. At the member level `content.loopCount` follows the source file. Omission plays once, zero repeats indefinitely and a positive value counts extra repeats after the initial play.
+
+For scheduled sprites, supply `gif` on `sprite.placeAtPlayhead`. The playback settings determine initial span length. Continuous playback requests at least 90 frames. The next span and scene end can shorten the placement. In `lockStep`, `span.sourceOffsetFrames` skips that many source images. The other modes interpret the offset at 30 frames per second. A direct seek samples elapsed time from the start of the span, including authored tempo changes. Pausing the entire run freezes all three modes.
+
+**Control a single placement in VNS 4.** Select **Left** in **GIF sprite · light** to bind the required text parameter `light`. Use `pause gif sprite light`, `set gifFrame of sprite light to 1`, `rewind gif sprite light` or `resume gif sprite light`. A trial shows `pauseGif`, `setGifFrame`, `rewindGif` or `resumeGif` with the resolved `spriteId`. [Try all four controls](../hugo/content/help/visual-nerve-script.md#control-two-copies-of-an-animated-gif).
+
+**Limits.** Supply bare, padded standard base64 for one GIF87a or GIF89a of at most 8 MiB. The decoder accepts 1–256 frames with up to 4,096 pixels per side and a combined 16 million pixels. Each stored PNG must fit 2 MiB and the project's unique images must fit 8 MiB. With `cast.upsert`, `content.kind: "animatedGif"` accepts existing equal-size PNG references. Each `delayMs` must be a multiple of 10 in the range 0–655,350. Each GIF sprite supports its own pivot, opacity, transform and rectangular image collider. The member has no shared registration point. For Paint, per-image color changes, Matte, Trails or inclusion in a Film Loop, split the GIF into separate PNG members using **Import image sequence**.
 
 ## Import and replace Cast images
 

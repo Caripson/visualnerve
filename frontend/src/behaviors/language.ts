@@ -780,6 +780,14 @@ type SoundCommand<N, B, Source = unknown> = { channel: N } & (
   | { kind: 'setSoundLoop'; enabled: B }
   | { kind: 'setSoundMute'; enabled: B }
 );
+type GifCommand<N> =
+  | { kind: 'pauseGif' }
+  | { kind: 'resumeGif' }
+  | { kind: 'rewindGif' }
+  | { kind: 'setGifFrame'; frame: N };
+
+export type StudioGifAction = BehaviorLocation & GifCommand<number> & { spriteId: string };
+
 export type StudioMediaAction = BehaviorLocation &
   (
     | { kind: 'setMovieRate'; spriteId: string; rate: number }
@@ -792,6 +800,7 @@ export type StudioMediaAction = BehaviorLocation &
 export type BehaviorStudioAction = BehaviorLocation &
   (
     | StudioTimerAction
+    | StudioGifAction
     | StudioMediaAction
     | { kind: 'setPrimaryScript'; slot: StudioPrimarySlot; handler: string }
     | { kind: 'flushInputEvents' }
@@ -1063,6 +1072,7 @@ type Statement = BehaviorLocation &
         width: Expression;
       }
     | StudioPlacement<Expression, Expression, Expression>
+    | (GifCommand<Expression> & { target: MovieTarget })
     | { kind: 'setMovieRate'; target: MovieTarget; rate: Expression }
     | { kind: 'setMovieTime'; target: MovieTarget; time: Expression }
     | { kind: 'setMovieStartTime'; target: MovieTarget; time: Expression }
@@ -1704,6 +1714,10 @@ function soundRange(
     }
   }
   return range;
+}
+
+function gifFrame(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, 255, where, 'GIF frame');
 }
 
 function movieRate(value: BehaviorValue, where: BehaviorLocation) {
@@ -2876,12 +2890,26 @@ class Parser {
         }
         return { ...where, kind, channel, durationMs: this.parseFadeDuration(line, event) };
       }
+      case 'rewind':
       case 'resume':
       case 'play':
       case 'queue':
       case 'pause':
       case 'stop': {
         if (!this.studio) break;
+        if (
+          start.text === 'rewind' ||
+          ((start.text === 'pause' || start.text === 'resume') && line.peek().text === 'gif')
+        ) {
+          const kind = ({ rewind: 'rewindGif', pause: 'pauseGif', resume: 'resumeGif' } as const)[
+            start.text
+          ];
+          const args = this.actionArguments(kind, event, start);
+          line.expect('gif');
+          const target = this.parseMediaTarget(line, event, args.target);
+          line.finish();
+          return { ...where, kind, target };
+        }
         if ((start.text === 'play' || start.text === 'resume') && line.peek().text !== 'sound')
           return this.parseScoreNavigation(line, start, event);
         const kind = (
@@ -3668,6 +3696,18 @@ class Parser {
     return bodyId;
   }
 
+  private parseMediaTarget(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    type: BehaviorParameterType,
+  ): MovieTarget {
+    line.expect('sprite');
+    const sprite = this.parseExpression(line, event, type);
+    return sprite.kind === 'field' && sprite.name === 'event.spriteId'
+      ? { ...location(sprite), kind: 'field', type: 'text', name: 'event.spriteId' }
+      : this.geometryTarget(sprite, 'Stage sprite');
+  }
+
   private parseAssignment(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
     const opacityLimit = this.contract.studioOpacityPercent;
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
@@ -3675,7 +3715,8 @@ class Parser {
       if (property === 'pixel' && line.peek(1).text === 'of')
         return this.parseBitmapWrite(line, event, start);
       if (
-        (property === 'movieRate' ||
+        (property === 'gifFrame' ||
+          property === 'movieRate' ||
           property === 'movieTime' ||
           property === 'startTime' ||
           property === 'stopTime') &&
@@ -3683,6 +3724,7 @@ class Parser {
       ) {
         const kind = (
           {
+            gifFrame: 'setGifFrame',
             movieRate: 'setMovieRate',
             movieTime: 'setMovieTime',
             startTime: 'setMovieStartTime',
@@ -3692,13 +3734,13 @@ class Parser {
         const args = this.actionArguments(kind, event, start);
         line.take();
         line.take();
-        line.expect('sprite');
-        const sprite = this.parseExpression(line, event, args.target);
-        const target: MovieTarget =
-          sprite.kind === 'field' && sprite.name === 'event.spriteId'
-            ? { ...location(sprite), kind: 'field', type: 'text', name: 'event.spriteId' }
-            : this.geometryTarget(sprite, 'Stage sprite');
+        const target = this.parseMediaTarget(line, event, args.target);
         line.expect('to');
+        if (kind === 'setGifFrame') {
+          const frame = this.stageArgument(line, event, args.frame, gifFrame);
+          line.finish();
+          return { ...location(start), kind, target, frame };
+        }
         if (kind === 'setMovieRate') {
           const rate = this.parseAdjustment(line, event, args.rate);
           if (rate.kind === 'literal') movieRate(rate.value, rate);
@@ -6391,6 +6433,10 @@ export function runBehavior(
           }
           break;
         }
+        case 'pauseGif':
+        case 'resumeGif':
+        case 'rewindGif':
+        case 'setGifFrame':
         case 'setMovieRate':
         case 'setMovieStartTime':
         case 'setMovieStopTime':
@@ -6400,8 +6446,21 @@ export function runBehavior(
             target.kind === 'field'
               ? 'spriteId' in event && event.spriteId
               : studioBindingId(read(target), target, 'Choose a saved Stage sprite UUID.');
-          if (!spriteId) fail('binding', target, 'Choose a video sprite for playback.');
-          if (statement.kind === 'setMovieRate')
+          if (!spriteId) fail('binding', target, 'Choose a Stage sprite for playback.');
+          if (statement.kind === 'setGifFrame')
+            actions.push({
+              ...where,
+              kind: statement.kind,
+              spriteId,
+              frame: gifFrame(read(statement.frame), statement.frame),
+            });
+          else if (
+            statement.kind === 'pauseGif' ||
+            statement.kind === 'resumeGif' ||
+            statement.kind === 'rewindGif'
+          )
+            actions.push({ ...where, kind: statement.kind, spriteId });
+          else if (statement.kind === 'setMovieRate')
             actions.push({
               ...where,
               kind: statement.kind,

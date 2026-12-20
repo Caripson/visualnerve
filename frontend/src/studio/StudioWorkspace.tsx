@@ -1566,6 +1566,7 @@ function StudioWorkspaceView({
   const frameScene = renderedStagePosition?.sceneId;
   const puppetChannels = previewPosition ? undefined : live?.behaviors?.puppetChannels;
   const advanceFilmLoops = !!live?.score.started && !previewPosition;
+  const gifFrames = advanceFilmLoops ? live.score.gifFrames : undefined;
   const pose = useMemo(
     () =>
       capture && frameScene !== undefined && frame !== undefined
@@ -1575,9 +1576,10 @@ function StudioWorkspaceView({
             animationsEnabled,
             puppetChannels,
             advanceFilmLoops,
+            gifFrames,
           )
         : undefined,
-    [capture, frameScene, frame, animationsEnabled, puppetChannels, advanceFilmLoops],
+    [capture, frameScene, frame, animationsEnabled, puppetChannels, advanceFilmLoops, gifFrames],
   );
   const selectedSpans = project?.spans.filter((span) => span.spriteId === selected?.id) ?? [];
   const visibleSpan = selected ? pose?.get(selected.id)?.spanId : undefined;
@@ -3041,6 +3043,9 @@ function StudioWorkspaceView({
           selectedMember?.content.kind === 'text' ? selectedMember.content.editable : undefined,
         sprite: sprite.editable,
         matte: sprite.matte,
+        gif: sprite.gif,
+        gifSource:
+          selectedMember?.content.kind === 'animatedGif' ? selectedMember.content : undefined,
         ink: sprite.ink,
         maskSource: property === 'ink' ? studioInkMaskSource(project, value) : undefined,
         assetId: selectedAssetId,
@@ -3053,6 +3058,7 @@ function StudioWorkspaceView({
     await (property === 'nodeId' ||
     property === 'editable' ||
     property === 'matte' ||
+    property === 'gif' ||
     property === 'ink' ||
     property === 'pivot'
       ? trackPlaybackAuthoringWrite(write)

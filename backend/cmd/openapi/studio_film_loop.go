@@ -35,7 +35,7 @@ func studioFilmLoopActions(schemas object, dimensions, layerOrder object) []any 
 		"scene": scene, "channels": items("StudioChannel", 1), "sprites": items("StudioSprite", 1),
 		"spans": items("StudioSpan", 1), "tracks": tracks, "audioClips": items("StudioAudioClip", 0), "stageLayerOrder": layerOrder,
 	})
-	source["description"] = "A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, vectors, images, static text or audio originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, chart links, physics and moveable spans are unsupported."
+	source["description"] = "A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, vectors, images, static text or audio originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, animated GIFs, chart links, physics and moveable spans are unsupported."
 	schemas["StudioFilmLoopSource"] = source
 
 	playback := strictObject(nil, object{

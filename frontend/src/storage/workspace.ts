@@ -2097,6 +2097,8 @@ export class Workspace {
       sprite?: boolean;
       matte?: boolean;
       ink?: SpriteInstance['ink'];
+      gif?: SpriteInstance['gif'];
+      gifSource?: import('../studio/document').StudioAnimatedGif;
       maskSource?: import('../studio/document').CastContent;
       assetId?: string;
       regPoint?: StudioRegistrationPoint;
@@ -2138,11 +2140,13 @@ export class Workspace {
           matte: !!matte,
           trails: !!sprite.trails,
           ink: ink ?? null,
+          gif: sprite.gif ?? null,
           pivot: pivot ?? null,
         };
         const content =
           property === 'editable' ||
           property === 'matte' ||
+          property === 'gif' ||
           property === 'ink' ||
           property === 'pivot'
             ? project?.cast.find(({ id }) => id === sprite.castId)?.content
@@ -2154,20 +2158,26 @@ export class Workspace {
           ((property === 'matte' || property === 'castId') &&
             stableJson(ink) !== stableJson(expectedEditing.ink)) ||
           (property === 'ink' && matte !== expectedEditing.matte) ||
-          (property === 'pivot' || property === 'ink' || property === 'quad'
+          (property === 'pivot' || property === 'ink' || property === 'quad' || property === 'gif'
             ? stableJson(values[property]) !== stableJson(expected)
             : values[property] !== expected) ||
           ((property === 'color' ||
             property === 'quad' ||
             property === 'nodeId' ||
             property === 'editable' ||
+            property === 'gif' ||
             property === 'pivot' ||
             property === 'matte' ||
             property === 'trails' ||
             property === 'ink') &&
             sprite.castId !== expectedCastId) ||
           (property === 'castId' &&
-            (editable !== expectedEditing.sprite || matte !== expectedEditing.matte)) ||
+            (editable !== expectedEditing.sprite ||
+              matte !== expectedEditing.matte ||
+              stableJson(sprite.gif) !== stableJson(expectedEditing.gif))) ||
+          (property === 'gif' &&
+            (content?.kind !== 'animatedGif' ||
+              stableJson(content) !== stableJson(expectedEditing.gifSource))) ||
           ((property === 'matte' || property === 'ink' || property === 'pivot') &&
             (content?.kind === 'asset' ? content.assetId : undefined) !==
               expectedEditing.assetId) ||

@@ -195,9 +195,11 @@ func addStudioSchemas(schemas object) {
 		"encoding": behaviorChoice("base64"), "byteLength": behaviorInteger(1), "widthPx": behaviorInteger(1), "heightPx": behaviorInteger(1),
 		"sha256": object{"type": "string", "pattern": "^[0-9a-f]{64}$"},
 	})
+	// Spell out the four symbols. Repeating a group with {4} overflows
+	// V8's regexp stack on 8 MiB GIF and media uploads.
 	schemas["StudioImageData"] = object{
 		"type": "string", "format": "byte", "minLength": 4, "maxLength": studioImageEncodedLimit,
-		"pattern":     `^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$`,
+		"pattern":     `^([A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$`,
 		"not":         object{"pattern": `[^A-Za-z0-9+/=]`},
 		"description": "Canonical padded RFC 4648 standard base64 of the original PNG, JPEG or WebP bytes. Supply 1 to 2,097,152 decoded bytes without a data URL or whitespace. The browser detects MIME from the bytes, verifies PNG chunk checksums and decodes the raster before storing it. The entire batch must also fit the separate 32 MiB transport envelope.",
 	}
@@ -266,11 +268,12 @@ func addStudioSchemas(schemas object) {
 			studioShape("chartNode", nil, object{}),
 			studioFilmLoopContent(),
 			studioVectorContent(schemas, hexColor),
+			studioGIFContent(schemas),
 		}},
 	})
 	dimensions := object{"xPx": number, "yPx": number, "widthPx": positive, "heightPx": positive}
 	schemas["StudioPlacement"] = strictObject([]string{"xPx", "yPx"}, dimensions)
-	schemas["StudioPlacement"].(object)["description"] = "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds."
+	schemas["StudioPlacement"].(object)["description"] = "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds. A GIF defaults to the dimensions of its frames."
 	transform := clone(dimensions)
 	transform["rotationRad"] = number
 	transform["flipH"] = object{"type": "boolean", "description": "Reflect the artwork horizontally in local coordinates."}
@@ -343,12 +346,13 @@ func addStudioSchemas(schemas object) {
 			"ink":   object{"type": "object"},
 		},
 	}
-	trails := object{"type": "boolean", "default": false, "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for media such as video. Requires capabilities.studioSpriteTrails."}
+	trails := object{"type": "boolean", "default": false, "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video and animated GIFs. Requires capabilities.studioSpriteTrails."}
 	matte := object{"type": "boolean", "default": false, "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites use Matte, Mask or Background Transparent, intersects and within use the visible contours. Otherwise they compare transformed boxes."}
 	schemas["StudioSprite"] = strictObject([]string{"id", "castId", "name", "transform", "opacity"}, object{
 		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean, "trails": trails, "matte": matte, "ink": ref("StudioSpriteInk"),
 		"pivot":     ref("StudioRegistrationPoint"),
 		"filmLoop":  ref("StudioSpriteFilmLoop"),
+		"gif":       ref("StudioGifPlayback"),
 		"editable":  object{"type": "boolean", "description": "Text sprites only. Override the Cast default for field entry during playback. False keeps a read-only field. Omission inherits the Cast setting. This is independent of the geometry lock."},
 		"color":     savedSpriteColor,
 		"transform": savedTransform, "opacity": studioNumber(0, 1),
@@ -373,8 +377,9 @@ func addStudioSchemas(schemas object) {
 	spriteChanges := strictObject(nil, object{
 		"name": name, "locked": boolean, "opacity": studioNumber(0, 1), "transform": transformChanges,
 		"pivot":    pivotChange,
+		"gif":      studioGIFPlaybackChange(schemas),
 		"ink":      ink(true),
-		"trails":   object{"type": "boolean", "description": "True enables Trails for this sprite, except on media such as video. False clears the flag. Omit to keep the current setting. Ink and Matte are independent."},
+		"trails":   object{"type": "boolean", "description": "True enables Trails for this sprite, except on video and animated GIFs. False clears the flag. Omit to keep the current setting. Ink and Matte are independent."},
 		"matte":    object{"type": "boolean", "description": "Enable or disable Matte on a shape or PNG placement. True clears Ink. Omission preserves the setting unless the edit selects Ink or unsupported Cast content."},
 		"editable": object{"type": "boolean", "nullable": true, "description": "Set true for an editable text field or false for a read-only field. Null restores the Cast default. Omitting editable preserves the override unless castId changes."},
 		"color":    spriteColorChange, "castId": spriteCastChange, "nodeId": spriteNodeChange,
@@ -389,7 +394,7 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioChannel"] = strictObject([]string{"id", "sceneId", "name"}, object{"id": id, "sceneId": id, "name": name})
 	spanEndFrame := behaviorInteger(1)
 	sourceOffset := behaviorInteger(0)
-	sourceOffset["description"] = "Source time skipped before a video or Film Loop span starts, in Score frames. A new span starts at zero by default. Omit on span.upsert to keep an existing offset or send zero to clear it. Frame edits use this offset to preserve playback when splitting a span."
+	sourceOffset["description"] = "Source time skipped before a video, Film Loop or animated GIF span starts, in Score frames. For GIFs this counts 30 frames per second in normal and fixed modes and one source image per frame in lockStep mode. A new span starts at zero by default. Omit on span.upsert to keep an existing offset or send zero to clear it. Frame edits use this offset to preserve playback when splitting a span."
 	moveable := object{"type": "boolean", "default": false, "description": "Allow direct Stage dragging during playback of this span. New spans default to false. An existing span keeps its setting when span.upsert omits moveable."}
 	frameScale := object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "default": 1}
 	schemas["StudioCastFrame"] = strictObject([]string{"frame", "castId"}, object{
@@ -621,19 +626,21 @@ func addStudioSchemas(schemas object) {
 	preferredChannelID["description"] = "An existing channel in sceneId. If occupied at frame, use the first free channel in that scene."
 	newChannelID["description"] = "An optional fresh UUID for the new channel if all existing channels are occupied."
 	stillDuration := behaviorInteger(1)
-	stillDuration["description"] = "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video and Film Loop placements use their source duration."
+	stillDuration["description"] = "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video and Film Loop placements use their source duration. Animated GIFs use their own playback settings."
 	place := behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{
 		"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID(),
+		"gif":    ref("StudioGifPlayback"),
 		"trails": trails, "matte": matte, "ink": ref("StudioSpriteInk"), "pivot": ref("StudioRegistrationPoint"),
 	})
 	place["not"] = inkConflict
 	placeAtPlayhead := behaviorAction("sprite.placeAtPlayhead", []string{"spriteId", "castId", "position", "sceneId", "frame", "spanId"}, object{
 		"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "sceneId": id,
+		"gif":   ref("StudioGifPlayback"),
 		"frame": frame, "spanId": id, "preferredChannelId": preferredChannelID, "newChannelId": newChannelID,
 		"stillDurationFrames": stillDuration, "name": name, "nodeId": behaviorID(), "moveable": moveable, "trails": trails, "matte": matte, "ink": ref("StudioSpriteInk"), "pivot": ref("StudioRegistrationPoint"),
 	})
 	placeAtPlayhead["not"] = inkConflict
-	placeAtPlayhead["description"] = "Place a new visual Cast sprite at a frame in an existing Score scene with the same automatic channel, timing, and saved layer order as drawing or dropping artwork on Stage. Save the sprite and span together using the supplied fresh UUIDs. Use the preferred channel when available, otherwise the first available channel, otherwise create a channel. End at the next placement or scene end, capped by the requested still duration or the source video duration. Return the sprite id, spanId and actual channelId. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT."
+	placeAtPlayhead["description"] = "Place a new visual Cast sprite at a frame in an existing Score scene with the same automatic channel, timing, and saved layer order as drawing or dropping artwork on Stage. Save the sprite and span together using the supplied fresh UUIDs. Use the preferred channel when available, otherwise the first available channel, otherwise create a channel. End at the next placement or scene end, capped by the requested still duration or the source's playback duration. Return the sprite id, spanId and actual channelId. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT."
 	scheduleAtPlayhead := behaviorAction("sprite.scheduleAtPlayhead", []string{"spriteId", "sceneId", "frame", "spanId"}, object{
 		"spriteId": id, "sceneId": id, "frame": frame, "spanId": id,
 		"preferredChannelId": preferredChannelID, "newChannelId": newChannelID, "stillDurationFrames": stillDuration,
@@ -700,7 +707,7 @@ func addStudioSchemas(schemas object) {
 	setPropertyBinding := behaviorAction("propertyBinding.upsert", []string{"binding"}, object{"binding": ref("StudioPropertyBinding")})
 	setPropertyBinding["description"] = "Create or edit a read-only sprite property binding by UUID. An unknown Work node or physics body returns 422 STUDIO_INVALID. Duplicate targets and overlap with physics transform ownership or an animation track return 422 STUDIO_PROPERTY_BINDING_CONFLICT. Reusing an ID on a different sprite returns 409 STUDIO_ID_CONFLICT. The result id is the binding UUID. Existing run captures keep their saved bindings."
 	enablePhysics := behaviorAction("physics.enable", []string{"spriteId"}, object{"spriteId": id, "bodyId": id})
-	enablePhysics["description"] = "Enable physics on a saved shape or image sprite and return its body UUID. With capabilities.physicsEnableBodyId, supply an optional bodyId to reference the body in later actions in the same batch. Omitting the ID or supplying the matching linked ID preserves an existing link. A different existing link or a body ID already in the project returns 409 STUDIO_ID_CONFLICT. Use physics.link to share a saved body explicitly."
+	enablePhysics["description"] = "Enable physics on a saved shape, image or animated GIF sprite and return its body UUID. GIFs use a rectangular image collider. With capabilities.physicsEnableBodyId, supply an optional bodyId to reference the body in later actions in the same batch. Omitting the ID or supplying the matching linked ID preserves an existing link. A different existing link or a body ID already in the project returns 409 STUDIO_ID_CONFLICT. Use physics.link to share a saved body explicitly."
 	linkedBodyID := studioUUID()
 	linkedBodyID["nullable"] = true
 	setPhysicsLink := behaviorAction("physics.link", []string{"spriteId", "bodyId"}, object{"spriteId": id, "bodyId": linkedBodyID})
@@ -721,6 +728,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
 		behaviorAction("cast.image.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioImageData")}),
 		behaviorAction("cast.image.replace", []string{"castId", "data"}, object{"castId": id, "data": ref("StudioImageData")}),
+		behaviorAction("cast.gif.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioGifData")}),
 		behaviorAction("cast.media.import", []string{"castId", "name", "mime", "data"}, object{"castId": id, "name": name, "mime": mediaMime, "data": ref("StudioMediaData")}),
 		behaviorAction("cast.media.replace", []string{"castId", "mime", "data"}, object{"castId": id, "mime": mediaMime, "data": ref("StudioMediaData")}),
 		place,
@@ -855,6 +863,7 @@ func addStudioSchemas(schemas object) {
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
 		"studioPrimaryScripts":     object{"type": "boolean", "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback."},
 		"studioInputState":         object{"type": "boolean", "description": "Studio v4 can read the last Stage hit, pointer position, held button, press origin and elapsed input ticks from other scripts. Inspect state.behaviors.inputState, observePointer and observeKeyActivity. Captured trials can reuse an inputState snapshot."},
+		"studioAnimatedGifs":       object{"type": "boolean", "description": "Use cast.gif.import to save an animatedGif Cast member and reuse it across sprites. Set gif on sprite.place or sprite.placeAtPlayhead, or replace changes.gif on sprite.update. Live state.score.gifFrames lists active sprite IDs, zero-based image indices and playback status. VNS 4 supports pause gif sprite, resume gif sprite, rewind gif sprite and set gifFrame of sprite."},
 		"studioAudioFormats": object{
 			"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": len(audioFormats), "items": behaviorChoice(audioFormats...),
 			"description": "Canonical audio MIME types recognized for Cast import and replacement. If absent, use audio/wav only. Use audio/mpeg for MP3, audio/ogg for one Vorbis or Opus stream and audio/flac for native FLAC. Playback also depends on the local browser decoder. Try studio-keyboard (Color keys) to hear MP3, Ogg Vorbis, Ogg Opus and FLAC on Stage.",
@@ -1074,6 +1083,10 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"behavior": ref("StudioBehaviorFault"),
 	})
 	score := clone(projection)
+	score["gifFrames"] = object{
+		"type": "array", "items": strictObject([]string{"spriteId", "frame", "status"}, object{"spriteId": id, "frame": studioGIFIndex(), "status": behaviorChoice("playing", "paused", "ended")}),
+		"description": "Current image for each active animated GIF sprite. Each placement can show a different frame of the same Cast member.",
+	}
 	rangeFields := object{"sceneId": id, "firstFrame": count, "endFrame": ordinal}
 	rangeRequired := []string{"sceneId", "firstFrame", "endFrame"}
 	loopRange := strictObject(rangeRequired, rangeFields)
@@ -1418,7 +1431,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	for path, policy := range map[string]string{
 		studioBehaviorTrialPath:         "Read only or Read + write. Discover with capabilities.behaviorTrials. Choose a saved definition and baseVersion or the zero-based traceIndex from an exact published run snapshot. The evaluator starts with fresh properties and returns the selected source, handler location and proposed effects or a language diagnostic. The trial uses the same isolated evaluator as Studio Behavior diagnostics. Omit the operation ID. A stale saved revision returns 409 VERSION_CONFLICT. A stale run snapshot returns 409 STUDIO_TRIAL_SNAPSHOT_CONFLICT. A missing saved revision returns 428 VERSION_REQUIRED. Execution in a live run requires separate explicit approval.",
 		studioPath:                      "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export and its animation choice, Explain playback, Stage sprite and Chart activation, Explore input admission, exact Score preview and Ready replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
-		commands:                        "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+		commands:                        "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. Use cast.gif.import with castId, name and GIF data to save a single member referencing shared PNG frames. Its result id identifies the member. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
 		validation:                      "Read + write. Validate the ordered batch, including any original image, audio or video bytes, against the current saved baseVersion using the commit rules. " + imageErrors + " Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
 		studioDuplicatePath:             "Read + write. When capabilities.duplicateProject is true, create a private diagram copy from a saved baseVersion and the supplied name. The browser verifies original media and remaps internal references with the same import transaction as Studio's Duplicate diagram action. The response identifies the newly saved diagram and version. A missing baseVersion returns 428 VERSION_REQUIRED. A stale baseVersion, including during original verification, returns 409 VERSION_CONFLICT. An identical retry with the same retained operation ID returns the same copy.",
 		studioCastCollectionsPath:       "When capabilities.castCollections is true, GET with either read grant lists workspace-local collections and their saved member and Behavior IDs. The catalog response contains metadata. POST with Read + write saves a named selection from the source diagram at baseVersion into the encrypted workspace. Choose at least one entry across memberIds and behaviorIds. A duplicate name returns 409. An identical retry with the retained operation ID returns the original collection.",

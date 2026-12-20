@@ -185,7 +185,12 @@ function* visibleArtwork(
     }
     if (opacity <= 0 || !stageSpriteIntersectsFrame(source.frame, bounds, scale)) continue;
 
-    yield spriteArtwork(sprite, runtimeSpriteContent(sprite, member.content), rendered, pose);
+    yield spriteArtwork(
+      sprite,
+      runtimeSpriteContent(sprite, member.content, pose?.gifFrame),
+      rendered,
+      pose,
+    );
   }
 }
 

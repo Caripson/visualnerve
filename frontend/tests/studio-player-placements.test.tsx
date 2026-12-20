@@ -247,6 +247,58 @@ it('shows script-only text, artwork, image bytes, Cast assignments and imported 
   expect(screen.queryByText(/Private/)).not.toBeInTheDocument();
 });
 
+it('reviews GIF timing for each sprite and shows a shared image once with every frame label', async () => {
+  const { image } = fixture();
+  const project = emptyStudioProject();
+  project.assets.push(image);
+  const castId = id();
+  project.cast.push({
+    id: castId,
+    name: 'Pulse',
+    content: {
+      kind: 'animatedGif',
+      frames: [
+        { assetId: image.id, delayMs: 100 },
+        { assetId: image.id, delayMs: 150 },
+      ],
+      loopCount: 1,
+    },
+  });
+  const sprite = {
+    id: id(),
+    name: 'Original',
+    castId,
+    opacity: 1,
+    transform: { xPx: 0, yPx: 0, widthPx: 40, heightPx: 40, rotationRad: 0 },
+  };
+  project.sprites.push(sprite, {
+    ...sprite,
+    id: id(),
+    name: 'Other',
+    gif: { mode: 'fixed', fixedRate: 6, startFrame: 1, loopCount: 0, paused: true },
+  });
+  render(
+    <>
+      <StudioPlayerStageReview project={project} nodes={[]} />
+      <StudioPlayerImageReview project={project} />
+    </>,
+  );
+  const expand = async (label: string) => fireEvent.click(await screen.findByText(label));
+  await expand('Included Stage artwork (1)');
+  await expand('Animated GIF · Pulse');
+  expect(
+    await screen.findByText('GIF delays · Start at image 1 of 2 · Play 2 times'),
+  ).toBeVisible();
+  expect(
+    screen.getByText('6 fps · Start at image 2 of 2 · Loop forever · Starts paused'),
+  ).toBeVisible();
+  await expand('Included image originals (1)');
+  await expand('Pulse · frame 1, Pulse · frame 2 · image/png · 1 × 1 px');
+  expect(
+    await screen.findByAltText('Included original · Pulse · frame 1, Pulse · frame 2'),
+  ).toHaveAttribute('src', `data:image/png;base64,${image.data}`);
+});
+
 it('renders two bitmap copies in the packaged movie and changes only one source', () => {
   const { movie, publish, image, project, icon, badge } = fixture();
   const original = structuredClone(project.cast);

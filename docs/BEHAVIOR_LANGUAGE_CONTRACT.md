@@ -222,6 +222,19 @@ All Studio handlers accept Hold, Play and tempo. Use steps in activation, pointe
 
 `frameTempo()` and `the frameTempo` return the effective rate in frames per second as a decimal. The interpreter sees earlier tempo statements in the same handler. For example, `puppetTempo the frameTempo + 10` changes 7.5 to 17.5. After `puppetTempo 0` it reads the underlying saved rate. A trial can use the live and saved rates recorded at handler entry. See [the timing rules](STUDIO_DEV_CONTRACT.md#scripted-score-playback).
 
+### Animated GIF sprites
+
+In VNS 4, every Studio handler can address one saved GIF sprite through a required text parameter without a default, or its own `event.spriteId` when available. Two sprites sharing one Cast member keep separate playback states. See [the four-button example](../hugo/content/help/visual-nerve-script.md#control-two-copies-of-an-animated-gif).
+
+| Command | Proposed effect | Playback |
+| --- | --- | --- |
+| `pause gif sprite light` | `pauseGif` with `spriteId` | Hold the current GIF image. |
+| `resume gif sprite light` | `resumeGif` with `spriteId` | Continue a paused sprite at the following image. Running sprites continue unchanged. |
+| `rewind gif sprite light` | `rewindGif` with `spriteId` | Return to index zero and preserve pause. |
+| `set gifFrame of sprite light to 1` | `setGifFrame` with `spriteId` and `frame` | Choose an image by zero-based index and preserve pause. |
+
+The frame expression is a whole number from 0 to 255. Playback checks the actual frame count. A handler trial reports the requested effects without advancing an animation. Read the current frame and status by sprite ID in `state.score.gifFrames`.
+
 ### Video sprites and sound channels
 
 [VNS 4 example with five Stage buttons](../hugo/content/help/visual-nerve-script.md#play-a-video-and-queue-a-soundtrack). These commands work in Studio handlers, including `on startMovie`, frame scripts and sprite activations. Trials return the effects below without playing media.

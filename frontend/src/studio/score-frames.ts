@@ -142,7 +142,10 @@ function audioSegment(
 function spanTools(project: StudioProjectV1, budget: SampleBudget) {
   const media = new Set(
     project.cast
-      .filter(({ content }) => content.kind === 'filmLoop' || content.kind === 'media')
+      .filter(
+        ({ content }) =>
+          content.kind === 'filmLoop' || content.kind === 'media' || content.kind === 'animatedGif',
+      )
       .map((c) => c.id),
   );
   const timed = new Set(project.sprites.filter((s) => media.has(s.castId)).map((s) => s.id));

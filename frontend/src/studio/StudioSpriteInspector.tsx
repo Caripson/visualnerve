@@ -49,6 +49,7 @@ import {
 } from './document';
 import type { StudioRenderedSpriteProperties } from './sprite-properties';
 import { StudioChartNodeOptions } from './StudioChartNodeOptions';
+import { StudioGifPlaybackEditor } from './StudioGifPlaybackEditor';
 import { StudioPointEditor } from './StudioPointEditor';
 import './sprite-inspector.css';
 
@@ -767,6 +768,15 @@ export function StudioSpriteInspector({
           </button>
         )}
       </section>
+      {member.content.kind === 'animatedGif' && (
+        <StudioGifPlaybackEditor
+          key={member.id}
+          content={member.content}
+          value={sprite.gif}
+          disabled={disabled || isSaving('castId')}
+          onSave={(value) => onUpdate('gif', value, sprite.gif ?? null)}
+        />
+      )}
       <section>
         <h3>Sprite appearance</h3>
         {castChoices ? (
@@ -963,7 +973,7 @@ export function StudioSpriteInspector({
         )}
         {propertySaveError('ink')}
         {propertySaveError('matte')}
-        {member.content.kind !== 'media' && (
+        {member.content.kind !== 'media' && member.content.kind !== 'animatedGif' && (
           <>
             <label className="studio-appearance-toggle">
               <input
@@ -1153,7 +1163,7 @@ export function StudioSpriteInspector({
           bitmapId={
             member.content.kind === 'asset'
               ? member.content.assetId
-              : member.content.kind === 'vector'
+              : member.content.kind === 'vector' || member.content.kind === 'animatedGif'
                 ? member.id
                 : undefined
           }

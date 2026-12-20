@@ -73,6 +73,7 @@ const exampleVersions = {
   'turn-card': 4,
   'opening-tempo': 4,
   'transport-buttons': 4,
+  'gif-buttons': 4,
   'opening-media': 4,
   'media-buttons': 4,
   'media-ranges': 4,
@@ -1172,6 +1173,19 @@ describe('published Visual Nerve Script reference', () => {
     expect(press('Next')).toMatchObject([{ kind: 'holdScore' }, { kind: 'stepScoreForward' }]);
     expect(press('Faster')).toMatchObject([{ kind: 'puppetTempo', fps: 18 }]);
     expect(press('Score')).toMatchObject([{ kind: 'puppetTempo', fps: 0 }]);
+  });
+
+  it('controls one GIF placement with the four documented buttons', () => {
+    const light = '00000000-0000-4000-8000-000000000034';
+    const button = defaultStudioBehaviorTrialEvent('spriteActivated');
+    const press = (choice: string) => execute('gif-buttons', { light, choice }, button).actions;
+    expect(press('Pause')).toMatchObject([{ kind: 'pauseGif', spriteId: light }]);
+    expect(press('Second')).toMatchObject([
+      { kind: 'pauseGif', spriteId: light },
+      { kind: 'setGifFrame', spriteId: light, frame: 1 },
+    ]);
+    expect(press('Resume')).toMatchObject([{ kind: 'resumeGif', spriteId: light }]);
+    expect(press('Rewind')).toMatchObject([{ kind: 'rewindGif', spriteId: light }]);
   });
 
   it('starts the video at three seconds and controls playback from all five media buttons', () => {

@@ -67,7 +67,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 73 {
+	if len(actions) != 74 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -107,6 +107,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		"transition.remove":          {"type", "pointId"},
 		"propertyBinding.upsert":     {"type", "binding"},
 		"propertyBinding.remove":     {"type", "bindingId"},
+		"cast.gif.import":            {"type", "castId", "name", "data"},
 		"cast.media.import":          {"type", "castId", "name", "mime", "data"},
 		"cast.media.replace":         {"type", "castId", "mime", "data"},
 		"audioClip.upsert":           {"type", "clip"},
@@ -149,7 +150,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			if !reflect.DeepEqual(action["not"], schemas["StudioSprite"].(object)["not"]) {
 				t.Errorf("%s must enforce the same Ink and Matte exclusion as a saved sprite", name)
 			}
-			for _, field := range []string{"matte", "ink", "trails", "pivot"} {
+			for _, field := range []string{"matte", "ink", "trails", "pivot", "gif"} {
 				saved := schemas["StudioSprite"].(object)["properties"].(object)[field]
 				if !reflect.DeepEqual(props[field], saved) || slices.Contains(action["required"].([]any), any(field)) {
 					t.Errorf("%s must accept the same optional %s as a saved sprite", name, field)
@@ -168,7 +169,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		if name == "sprite.placeAtPlayhead" {
 			foundTimedPlacement = true
 			duration := props["stillDurationFrames"].(map[string]any)
-			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 17 ||
+			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 18 ||
 				props["position"].(map[string]any)["$ref"] != "#/components/schemas/StudioPlacement" ||
 				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
 				duration["type"] != "integer" || duration["minimum"] != float64(1) {
@@ -282,6 +283,9 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 					!strings.Contains(action["description"].(string), "STUDIO_TRANSITION_OVERLAP")) {
 				t.Fatal("Score transitions must expose their strict point and overlap error", action)
 			}
+			if name == "cast.gif.import" && props["data"].(object)["$ref"] != "#/components/schemas/StudioGifData" {
+				t.Error("GIF import must use the dedicated original byte limit")
+			}
 			if (name == "cast.media.import" || name == "cast.media.replace") &&
 				(props["data"].(map[string]any)["$ref"] != "#/components/schemas/StudioMediaData" ||
 					!reflect.DeepEqual(props["mime"].(map[string]any)["enum"], []any{"audio/wav", "audio/mpeg", "audio/ogg", "audio/flac", "video/mp4", "video/webm"})) {
@@ -379,7 +383,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
 	transformChanges := spriteFields["transform"].(map[string]any)
-	if len(spriteFields) != 12 || len(transformChanges["properties"].(map[string]any)) != 9 ||
+	if len(spriteFields) != 13 || len(transformChanges["properties"].(map[string]any)) != 9 ||
 		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
 		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
 		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)

@@ -1,3 +1,5 @@
+import { createScoreGifs } from './score-gifs';
+import type { StudioGifFrame } from './gif-time';
 import { createMediaWaitResolver, type StudioMediaWaitProject } from './score-media-waits';
 import type { ScorePuppets } from './score-puppets';
 import { BoundedRing } from '../simulation/ring';
@@ -206,6 +208,7 @@ export interface StudioScoreSnapshot extends StudioScoreProjection {
   waits: StudioScoreWait[];
   mediaWait?: StudioScoreMediaWait;
   mediaOffsets?: StudioScoreMediaOffset[];
+  gifFrames?: StudioGifFrame[];
   loopRange?: StudioScoreLoopRange;
   nextBoundaryTick?: number;
   sequenceDepth?: number;
@@ -341,6 +344,7 @@ export class StudioScoreRuntime {
   private log = new BoundedRing<StudioScoreTraceRow>(studioScoreLimits.traceRows);
   private liveWaits: StudioScoreWait[] = [];
   private mediaWait?: StudioScoreMediaWait;
+  readonly gifs?: ReturnType<typeof createScoreGifs>;
   private readonly mediaOffsets = new Map<string, StudioScoreMediaOffset>();
   private readonly mediaEnds = new Map<string, number>();
   private readonly resolveMedia?: ReturnType<typeof createMediaWaitResolver>;
@@ -383,6 +387,7 @@ export class StudioScoreRuntime {
       this.scenes.set(scene.id, scene.frameCount);
     }
     this.tempoPoints = indexStudioTempoPoints(program.tempoPoints);
+    this.gifs = createScoreGifs(program, this.tempoPoints, this.puppets);
     for (const points of this.tempoPoints.values()) {
       for (const [index, point] of points.entries()) {
         this.checkedPosition(point);
@@ -517,7 +522,7 @@ export class StudioScoreRuntime {
     return this.puppets?.project(this.projection) ?? this.projection;
   }
 
-  snapshot(): StudioScoreSnapshot {
+  snapshot(sampleTick = this.tick): StudioScoreSnapshot {
     const nextBoundaryTick = this.nextBoundaryTick();
     return {
       ...structuredClone(this.liveProjection()),
@@ -528,6 +533,10 @@ export class StudioScoreRuntime {
       ...(this.scriptTempoFps !== undefined && { scriptTempoFps: this.scriptTempoFps }),
       waits: structuredClone(this.liveWaits),
       ...(this.mediaWait && { mediaWait: { ...this.mediaWait } }),
+      ...(this.gifs &&
+        this.started && {
+          gifFrames: this.gifs.sample(sampleTick, this.projection.position.frame),
+        }),
       ...(this.mediaOffsets.size && {
         mediaOffsets: Array.from(this.mediaOffsets.values(), (offset) => ({ ...offset })),
       }),
@@ -553,6 +562,7 @@ export class StudioScoreRuntime {
 
   reset(): StudioScoreSnapshot {
     this.puppets?.clear();
+    this.gifs?.reset();
     this.projection = this.initial;
     this.loopRange = undefined;
     this.log = new BoundedRing(studioScoreLimits.traceRows);
@@ -817,6 +827,7 @@ export class StudioScoreRuntime {
         if (position.frame >= this.mediaEnds.get(key)!) this.mediaOffsets.delete(key);
       }
     this.projection = this.project(position);
+    this.gifs?.arrive(this.liveProjection(), this.tick, cause.via === 'automatic');
     this.arrivalOrdinal++;
     this.liveWaits = [];
     const active = this.liveProjection().activeSpanIds;

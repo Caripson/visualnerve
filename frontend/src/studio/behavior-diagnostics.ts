@@ -58,6 +58,7 @@ import {
 import { isMediaAction, StudioMediaTransport } from './media-transport';
 import { RuntimeBitmaps } from './runtime-bitmaps';
 import {
+  isStudioGifCommand,
   studioBehaviorMediaCatalog,
   studioBehaviorMediaReferences,
   validateStudioBehaviorMedia,
@@ -1149,8 +1150,15 @@ export function evaluateStudioBehaviorTrial(
     const transport = input.project && new StudioMediaTransport(input.project);
     const members = new Map(input.project?.sprites.map(({ id, castId }) => [id, castId]));
     for (const action of result.actions) {
-      if (!isMediaAction(action)) continue;
       try {
+        if (isStudioGifCommand(action)) {
+          const count = catalog.gifSprites.get(action.spriteId);
+          if (!count) throw new Error('Choose an animated GIF sprite for “event.spriteId”.');
+          if (action.kind === 'setGifFrame' && action.frame >= count)
+            throw new Error(`Choose a GIF frame from 0 to ${count - 1}.`);
+          continue;
+        }
+        if (!isMediaAction(action)) continue;
         if ('spriteId' in action) {
           if (!catalog.videoSprites.has(action.spriteId))
             throw new Error('Choose a video sprite for “event.spriteId”.');

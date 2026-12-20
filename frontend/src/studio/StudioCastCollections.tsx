@@ -48,6 +48,7 @@ interface StudioCastCollectionsProps {
 const emptySelection: StudioCastCollectionSelection = { memberIds: [], behaviorIds: [] };
 const memberKinds: Record<CastMember['content']['kind'], string> = {
   asset: 'Image',
+  animatedGif: 'Animated GIF',
   media: 'Audio or video',
   filmLoop: 'Film Loop',
   vector: 'Vector shape',
@@ -126,13 +127,15 @@ function EntryList({
 
 function MemberArtwork({ member, originals }: { member: CastMember; originals: Originals }) {
   const { content, name } = member;
-  if (content.kind === 'asset') {
-    const asset = originals.assets.find(({ id }) => id === content.assetId);
+  if (content.kind === 'asset' || content.kind === 'animatedGif') {
+    const assetId = content.kind === 'asset' ? content.assetId : content.frames[0].assetId;
+    const asset = originals.assets.find(({ id }) => id === assetId);
     return asset ? (
       <div className="studio-cast-collection-artwork">
         <img src={`data:${asset.mime};base64,${asset.data}`} alt={name} />
         <small>
           {asset.widthPx} × {asset.heightPx} px
+          {content.kind === 'animatedGif' && ' · ' + content.frames.length + ' GIF frames'}
         </small>
       </div>
     ) : (

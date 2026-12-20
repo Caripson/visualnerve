@@ -6,6 +6,7 @@ import { studioImageOrientation } from './image-orientation';
 import {
   getStudioProject,
   studioAssetLimits,
+  studioCastImageIds,
   validateStudioGraph,
   type CastMember,
   type SpriteInstance,
@@ -228,9 +229,21 @@ export function removeUnusedStudioAsset(
   cast: CastMember[],
   assetId: string,
 ): StudioAssetV1[] {
-  return cast.some(({ content }) => content.kind === 'asset' && content.assetId === assetId)
-    ? assets
-    : assets.filter(({ id }) => id !== assetId);
+  return removeUnusedStudioAssets(assets, cast, [assetId]);
+}
+
+/** Reclaim a set of released frames without scanning every Cast member per frame. */
+export function removeUnusedStudioAssets(
+  assets: StudioAssetV1[],
+  cast: CastMember[],
+  assetIds: Iterable<string>,
+): StudioAssetV1[] {
+  const released = new Set(assetIds);
+  if (!released.size) return assets;
+  for (const { content } of cast) for (const id of studioCastImageIds(content)) released.delete(id);
+  if (!released.size) return assets;
+  const retained = assets.filter(({ id }) => !released.has(id));
+  return retained.length === assets.length ? assets : retained;
 }
 
 export function studioPlacementTransform(

@@ -12,6 +12,7 @@ import {
   type StudioTextStyle,
   type StudioTrack,
 } from './document';
+import { studioGifPlays } from './gif-time';
 import { isSpriteEdgeOn, registeredTransform, spriteRegistration } from './sprite-registration';
 import { stageSpriteIntersectsFrame } from './stage-sprite-rendering';
 import { studioKeyframeEasingLabels, studioKeyframePropertyLabels } from './StudioKeyframesPanel';
@@ -96,7 +97,15 @@ function stagePlacements(project: StudioProjectV1, nodes: readonly ChartNodeTitl
   }
   const savedMembers = new Map(project.sprites.map(({ id, castId }) => [id, castId]));
   const positions = new Map<string, Map<string, Placement[]>>();
-  for (const { id, channelId, spriteId, firstFrame, endFrame, castFrames } of project.spans) {
+  for (const {
+    id,
+    channelId,
+    spriteId,
+    firstFrame,
+    endFrame,
+    castFrames,
+    sourceOffsetFrames,
+  } of project.spans) {
     const channel = channels.get(channelId);
     const saved = savedMembers.get(spriteId);
     if (!channel || !saved) continue;
@@ -126,7 +135,9 @@ function stagePlacements(project: StudioProjectV1, nodes: readonly ChartNodeTitl
       const entries = members.get(castId) ?? [];
       entries.push({
         id,
-        label: `${scenes.get(channel.sceneId) ?? channel.sceneId} · ${channel.name} · ${when}`,
+        label:
+          `${scenes.get(channel.sceneId) ?? channel.sceneId} · ${channel.name} · ${when}` +
+          (sourceOffsetFrames ? ` · Source offset ${sourceOffsetFrames} frames` : ''),
         firstFrame,
         channelRow: rows.get(channelId),
         tracks: tracksBySpan.get(id),
@@ -259,11 +270,26 @@ function StagePlacement({
   const shape = artwork?.kind === 'shape' ? artwork : undefined;
   const color = sprite.color ?? shape?.style?.fill;
   const { stroke, strokeWidthPx } = shape?.style ?? {};
+  const plays = artwork?.kind === 'animatedGif' ? studioGifPlays(artwork, sprite.gif) : undefined;
   return (
     <li>
       <strong>{sprite.name}</strong>
       {sprite.editable !== undefined && (
         <p>Playback editing override · {sprite.editable ? 'Editable' : 'Read-only'}</p>
+      )}
+      {artwork?.kind === 'animatedGif' && (
+        <p>
+          {sprite.gif?.mode === 'lockStep'
+            ? 'One per Score frame'
+            : sprite.gif?.mode === 'fixed'
+              ? `${sprite.gif.fixedRate ?? 12} fps`
+              : 'GIF delays'}
+          {' · Start at image '}
+          {(sprite.gif?.startFrame ?? 0) + 1} of {artwork.frames.length}
+          {' · '}
+          {plays === Infinity ? 'Loop forever' : plays === 1 ? 'Play once' : `Play ${plays} times`}
+          {sprite.gif?.paused && ' · Starts paused'}
+        </p>
       )}
       {sprite.nodeId && (
         <p>
@@ -369,6 +395,8 @@ function SavedTextStyle({ content }: { content: Extract<CastContent, { kind: 'te
 
 function artworkKind(content: ArtworkMember['content']) {
   switch (content.kind) {
+    case 'animatedGif':
+      return 'Animated GIF';
     case 'vector':
       return 'Vector shape';
     case 'filmLoop':

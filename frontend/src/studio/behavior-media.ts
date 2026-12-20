@@ -3,6 +3,7 @@ import type {
   BehaviorDiagnostic,
   BehaviorProgram,
   BehaviorStudioScope,
+  StudioGifAction,
 } from '../behaviors/language';
 import { studioBehaviorStatements } from './behavior-references';
 import type { CastMember, SpriteInstance, StudioProjectV1 } from './document';
@@ -15,6 +16,7 @@ type MediaReference =
       Statement,
       {
         kind:
+          | StudioGifAction['kind']
           | 'setMovieRate'
           | 'setMovieTime'
           | 'setMovieStartTime'
@@ -28,6 +30,17 @@ export interface StudioMediaBindingTarget {
   scope: BehaviorStudioScope;
   spriteId?: string;
   castId?: string;
+}
+
+export function isStudioGifCommand<T extends { kind: string }>(
+  command: T,
+): command is Extract<T, { kind: StudioGifAction['kind'] }> {
+  return (
+    command.kind === 'pauseGif' ||
+    command.kind === 'resumeGif' ||
+    command.kind === 'rewindGif' ||
+    command.kind === 'setGifFrame'
+  );
 }
 
 export function isAudioCastEvent(kind: string) {
@@ -50,18 +63,26 @@ export function studioBehaviorMediaCatalog(
   const members = new Map<string, CastMember | undefined>();
   const byId = new Map<string, CastMember>();
   const sounds = new Map<string, CastMember | undefined>();
+  // Include frame counts so trials can check seeks without decoding the images.
+  const gifMembers = new Map<string, number>();
   const videoMembers = new Set<string>();
   for (const member of cast) {
     const { name, content } = member;
     const kind = content.kind === 'media' && kinds.get(content.assetId);
+    if (content.kind === 'animatedGif') gifMembers.set(member.id, content.frames.length);
     if (kind === 'video') videoMembers.add(member.id);
     members.set(name, kind && !members.has(name) ? member : undefined);
     if (kind) byId.set(member.id, member);
     sounds.set(name, kind === 'audio' && !sounds.has(name) ? member : undefined);
   }
   const videoSprites = new Set<string>();
-  for (const { id, castId } of sprites) if (videoMembers.has(castId)) videoSprites.add(id);
-  return { members, byId, sounds, videoMembers, videoSprites };
+  const gifSprites = new Map<string, number>();
+  for (const { id, castId } of sprites) {
+    if (videoMembers.has(castId)) videoSprites.add(id);
+    const frameCount = gifMembers.get(castId);
+    if (frameCount) gifSprites.set(id, frameCount);
+  }
+  return { members, byId, sounds, videoMembers, videoSprites, gifMembers, gifSprites };
 }
 
 export function resolveStudioSound(
@@ -76,6 +97,7 @@ export function studioBehaviorMediaReferences(program: BehaviorProgram): MediaRe
   for (const { body } of program.handlers)
     for (const statement of studioBehaviorStatements(body))
       if (
+        isStudioGifCommand(statement) ||
         statement.kind === 'playSound' ||
         statement.kind === 'queueSound' ||
         statement.kind === 'setMovieRate' ||
@@ -107,18 +129,18 @@ export function validateStudioBehaviorMedia(
         },
       };
     }
+    const gif = isStudioGifCommand(statement);
+    const sprites = gif ? catalog.gifSprites : catalog.videoSprites;
+    const members = gif ? catalog.gifMembers : catalog.videoMembers;
     const target = statement.target;
     if (target.kind === 'parameter') {
       const id = Object.hasOwn(parameters, target.name) ? parameters[target.name] : undefined;
-      if (
-        (allowUnbound && id === undefined) ||
-        (typeof id === 'string' && catalog.videoSprites.has(id))
-      )
+      if ((allowUnbound && id === undefined) || (typeof id === 'string' && sprites.has(id)))
         continue;
     } else if (owner?.scope === 'sprite') {
-      if (owner.spriteId && catalog.videoSprites.has(owner.spriteId)) continue;
+      if (owner.spriteId && sprites.has(owner.spriteId)) continue;
     } else if (owner?.scope === 'cast') {
-      if (owner.castId && catalog.videoMembers.has(owner.castId)) continue;
+      if (owner.castId && members.has(owner.castId)) continue;
     } else {
       // Movie and frame handlers can receive a different sprite on every input.
       continue;
@@ -129,7 +151,7 @@ export function validateStudioBehaviorMedia(
         code: 'binding',
         line: target.line,
         column: target.column,
-        message: `Choose a video sprite for “${target.name}”.`,
+        message: `Choose ${gif ? 'an animated GIF' : 'a video'} sprite for “${target.name}”.`,
       },
     };
   }

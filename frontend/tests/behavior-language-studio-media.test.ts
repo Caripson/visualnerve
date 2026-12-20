@@ -129,6 +129,49 @@ const commands = `set movieTime of sprite screen to 180
   set mute of sound 1 to false
   stop sound 1`;
 
+const gifCommands = `pause gif sprite screen
+  set gifFrame of sprite screen to 1 + 1
+  rewind gif sprite screen
+  resume gif sprite screen`;
+
+it('resolves parameter and event GIF targets while keeping contextual names assignable', () => {
+  const code = program(movie(gifCommands));
+  expect(code.spriteGeometryParameters).toEqual(['screen']);
+  expect(runBehavior(code, { screen }, start)).toMatchObject({
+    ok: true,
+    actions: [
+      { kind: 'pauseGif', spriteId: screen, line: 3, column: 3 },
+      { kind: 'setGifFrame', spriteId: screen, frame: 2, line: 4, column: 3 },
+      { kind: 'rewindGif', spriteId: screen },
+      { kind: 'resumeGif', spriteId: screen },
+    ],
+  });
+  const click = program(`on spriteActivated
+  local gifFrame as number = 1
+  set gifFrame to gifFrame - 1
+  set gifFrame of sprite event.spriteId to gifFrame
+  pause gif sprite event.spriteId
+end`);
+  expect(click.spriteGeometryParameters).toBeUndefined();
+  expect(
+    runBehavior(
+      click,
+      {},
+      { ...start, kind: 'spriteActivated', spriteId: screen, spanId: 'clip', input: 'pointer' },
+    ),
+  ).toMatchObject({
+    ok: true,
+    actions: [
+      { kind: 'setGifFrame', spriteId: screen, frame: 0 },
+      { kind: 'pauseGif', spriteId: screen },
+    ],
+  });
+  expect(runBehavior(code, { screen: 'not-a-uuid' }, start).ok).toBe(false);
+  expect(
+    compileStudioBehavior(movie(gifCommands).replace('as text', 'as text = "screen"')).ok,
+  ).toBe(false);
+});
+
 it('retains the saved video and literal Cast references and separates sound from Score playback', () => {
   const code = program(movie(commands + '\n  play score\n  resume score'));
   expect(code.spriteGeometryParameters).toEqual(['screen']);
@@ -275,6 +318,7 @@ it('evaluates per-channel pan, fade level and duration expressions and applies t
 
 it('validates media literals and computed controls without returning partial actions', () => {
   for (const [command, type, valid, invalid] of [
+    ['set gifFrame of sprite screen to', 'number', [0, 1, 255], [-1, 256]],
     ['set movieRate of sprite screen to', 'decimal', [0, 0.0625, 1, 16], [-1, 0.0624, 16.001]],
     ['set movieTime of sprite screen to', 'number', [0, 36_288_000], [-1, 36_288_001]],
     ['set startTime of sprite screen to', 'number', [0, 36_288_000], [-1, 36_288_001]],
@@ -306,6 +350,13 @@ it('validates media literals and computed controls without returning partial act
 it('rejects indirect members and sprites, fractional channels and invalid media assignments', () => {
   for (const body of [
     'play sound 1 member screen',
+    'pause gif sprite "screen"',
+    'resume gif screen',
+    'rewind sound 1',
+    'play gif sprite screen',
+    'local alias as text = screen\nrewind gif sprite alias',
+    'set gifFrame of sprite screen to 1.5',
+    'set gifFrame of sprite screen to true',
     'queue sound 1 member " "',
     'play sound 1.0 member "Theme"',
     'pause sound 1 member "Theme"',
@@ -345,7 +396,7 @@ it('rejects indirect members and sprites, fractional channels and invalid media 
 });
 
 it('offers all media actions to Studio handlers alone', () => {
-  const all = commands + '\n  ' + ranges;
+  const all = commands + '\n  ' + ranges + '\n  ' + gifCommands;
   for (const event of Object.keys(studioBehaviorLanguageContract().events)) {
     const source = `parameter screen as text\non ${event}\n  ${all}\nend`;
     expect(compileStudioBehavior(source).ok, event).toBe(true);
@@ -364,6 +415,15 @@ it('suggests only legal movie targets and highlights sound commands without rese
   const body = 'parameter screen as text\nparameter extra as text = "x"\non spriteActivated\n  ';
   const choices = (command: string) =>
     behaviorCompletions(body + command, 4, body.length + command.length).map(({ label }) => label);
+  for (const command of ['set gifFrame of', 'pause gif', 'resume gif', 'rewind gif'])
+    expect(choices(command + ' sprite ')).toEqual(['event.spriteId', 'screen']);
+  expect(choices('set gifFrame of sprite screen to ')).toContain('0');
+  expect(choices('pause ')).toContain('gif');
+  expect(choices('resume ')).toContain('gif');
+  const gif = highlightBehaviorSource(body + gifCommands + '\nend', 4);
+  expect(gif[3]).toContainEqual({ kind: 'keyword', text: 'gif' });
+  expect(gif[4]).toContainEqual({ kind: 'keyword', text: 'gifFrame' });
+  expect(gif[4]).toContainEqual({ kind: 'keyword', text: 'to' });
   expect(choices('set movieTime of sprite ')).toEqual(['event.spriteId', 'screen']);
   expect(choices('set startTime of sprite ')).toEqual(['event.spriteId', 'screen']);
   expect(choices('set stopTime of sprite ')).toEqual(['event.spriteId', 'screen']);

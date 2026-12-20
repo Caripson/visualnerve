@@ -1,0 +1,23 @@
+.studio-cast-gif img {
+  display: block;
+  width: 100%;
+  height: 7rem;
+  object-fit: contain;
+  margin-block: 0.4rem;
+  border-radius: 0.25rem;
+  background: repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0 / 18px 18px;
+}
+.studio-cast-gif > div {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.studio-cast-gif input[type='range'] {
+  min-width: 0;
+  flex: 1;
+  accent-color: var(--accent);
+}
+.studio-cast-gif p {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}

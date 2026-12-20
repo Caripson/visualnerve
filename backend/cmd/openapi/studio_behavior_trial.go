@@ -581,6 +581,10 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("fadeSoundTo", []string{"channel", "volume", "durationMs"}, object{"channel": studioSoundChannel(), "volume": studioNumber(0, 1), "durationMs": fadeDuration}),
 		effect("setMovieStartTime", []string{"spriteId", "time"}, object{"spriteId": explicitID, "time": startTime}),
 		effect("setMovieStopTime", []string{"spriteId", "time"}, object{"spriteId": explicitID, "time": stopTime}),
+		effect("pauseGif", []string{"spriteId"}, object{"spriteId": explicitID}),
+		effect("resumeGif", []string{"spriteId"}, object{"spriteId": explicitID}),
+		effect("rewindGif", []string{"spriteId"}, object{"spriteId": explicitID}),
+		effect("setGifFrame", []string{"spriteId", "frame"}, object{"spriteId": explicitID, "frame": studioGIFIndex()}),
 	)
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": effects}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{

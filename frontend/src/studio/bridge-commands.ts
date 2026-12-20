@@ -65,6 +65,7 @@ import {
   validateStudioRegistrationPoint,
   validateStudioSkew,
   validateStudioSpriteFilmLoop,
+  validateStudioGifPlayback,
   validateStudioTempoPoint,
   validateStudioTransitionPoint,
   type CastMember,
@@ -177,6 +178,7 @@ import {
 const actionFields = {
   'cast.upsert': ['member'],
   'cast.remove': ['castId'],
+  'cast.gif.import': ['castId', 'name', 'data'],
   'cast.image.import': ['castId', 'name', 'data'],
   'cast.image.replace': ['castId', 'data'],
   'cast.media.import': ['castId', 'name', 'mime', 'data'],
@@ -250,7 +252,7 @@ const actionFields = {
   'chartNode.create': ['nodeId', 'nodeType', 'title', 'x', 'y'],
 } as const;
 
-const spritePlacementFields = ['name', 'nodeId', 'matte', 'ink', 'trails', 'pivot'];
+const spritePlacementFields = ['gif', 'name', 'nodeId', 'matte', 'ink', 'trails', 'pivot'];
 
 const timedPlacementFields = [
   'preferredChannelId',
@@ -324,6 +326,7 @@ export interface StudioBridgeProjection {
     studioMediaCues?: boolean;
     studioMediaWaits?: boolean;
     studioMediaCueReads?: boolean;
+    studioAnimatedGifs?: boolean;
     studioAudioFormats?: StudioAudioMime[];
     studioScoreTransport?: boolean;
     studioFrameNavigation?: boolean;
@@ -646,6 +649,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMediaCues: true,
       studioMediaWaits: true,
       studioMediaCueReads: true,
+      studioAnimatedGifs: true,
       studioAudioFormats: [...studioAudioMimes],
       studioScoreTransport: true,
       studioFrameNavigation: true,
@@ -713,7 +717,9 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
   });
 }
 
+type OriginalMime = StudioMediaMime | 'image/gif';
 type PreparedStudioOriginal =
+  | { kind: 'gif'; data: string; apply: (graph: Graph, name: string, castId: string) => Graph }
   | { kind: 'image'; asset: PreparedStudioImage }
   | { kind: 'media'; asset: PreparedStudioMedia };
 
@@ -846,6 +852,19 @@ function applyAction(
       if (settings !== null) validateStudioSpriteFilmLoop(settings, `${path}.settings`, fields);
       return done(setStudioSpriteFilmLoop(graph, id, settings, path), id);
     }
+    case 'cast.gif.import': {
+      const id = stableId(input.castId, path + '.castId');
+      if (original?.kind !== 'gif' || original.data !== input.data)
+        invalid(path + '.data', 'Read and verify a local GIF before applying this action.');
+      if (project.cast.some((member) => member.id === id))
+        throw new StudioBridgeCommandError(
+          409,
+          'STUDIO_ID_CONFLICT',
+          path + '.castId',
+          'This Cast member ID already exists.',
+        );
+      return done(original.apply(graph, text(input.name, path + '.name'), id), id);
+    }
     case 'cast.image.import':
     case 'cast.image.replace':
     case 'cast.media.import':
@@ -855,6 +874,7 @@ function applyAction(
       const isMedia = type.startsWith('cast.media.');
       if (
         !original ||
+        original.kind === 'gif' ||
         original.asset.data !== input.data ||
         (isMedia
           ? original.kind !== 'media' || original.asset.mime !== input.mime
@@ -906,6 +926,11 @@ function applyAction(
           if (Object.hasOwn(input, key) && typeof input[key] !== 'boolean')
             invalid(`${path}.${key}`, 'Choose on or off.');
         }
+        let gif: StudioSpriteChanges['gif'];
+        if (Object.hasOwn(input, 'gif')) {
+          validateStudioGifPlayback(input.gif, path + '.gif', fields);
+          gif = input.gif;
+        }
         const next = placeStudioMember(
           graph,
           stableId(input.castId, `${path}.castId`),
@@ -922,6 +947,7 @@ function applyAction(
           {
             id,
             ...(Object.hasOwn(input, 'name') ? { name: text(input.name, `${path}.name`) } : {}),
+            ...(gif && { gif }),
             ...(typeof input.matte === 'boolean' && { matte: input.matte }),
             ...(typeof input.trails === 'boolean' && { trails: input.trails }),
             ...(Object.hasOwn(input, 'ink') && { ink: spriteInk(input, path) }),
@@ -1013,6 +1039,7 @@ function applyAction(
           'locked',
           'editable',
           'matte',
+          'gif',
           'ink',
           'trails',
           'pivot',
@@ -1046,6 +1073,11 @@ function applyAction(
         const value = raw[key];
         if (typeof value !== 'boolean') invalid(`${changesPath}.${key}`, 'Choose on or off.');
         changes[key] = value;
+      }
+      if (Object.hasOwn(raw, 'gif')) {
+        const gif = raw.gif;
+        if (gif !== null) validateStudioGifPlayback(gif, changesPath + '.gif', fields);
+        changes.gif = gif;
       }
       if (Object.hasOwn(raw, 'ink'))
         changes.ink = raw.ink === null ? null : spriteInk(raw, changesPath);
@@ -1811,11 +1843,12 @@ export function assertStudioBridgeVersion(graph: Graph, version: number) {
 }
 
 export function studioBridgeOriginalRequests(actions: readonly unknown[]) {
-  const requests: { index: number; data: string; mime?: StudioMediaMime }[] = [];
+  const requests: { index: number; data: string; mime?: OriginalMime }[] = [];
   for (const [index, raw] of actions.entries()) {
     const type: unknown =
       raw && typeof raw === 'object' && Object.getOwnPropertyDescriptor(raw, 'type')?.value;
     if (
+      type !== 'cast.gif.import' &&
       type !== 'cast.image.import' &&
       type !== 'cast.image.replace' &&
       type !== 'cast.media.import' &&
@@ -1828,7 +1861,10 @@ export function studioBridgeOriginalRequests(actions: readonly unknown[]) {
     if (type.endsWith('.import')) text(input.name, `${path}.name`);
     if (typeof input.data !== 'string')
       invalid(`${path}.data`, 'Provide original bytes as base64.');
-    const mime = studioMediaMimes.find((value) => value === input.mime);
+    const mime =
+      type === 'cast.gif.import'
+        ? 'image/gif'
+        : studioMediaMimes.find((value) => value === input.mime);
     if (type.startsWith('cast.media.') && !mime)
       invalid(
         `${path}.mime`,
@@ -1839,16 +1875,23 @@ export function studioBridgeOriginalRequests(actions: readonly unknown[]) {
   return requests;
 }
 
-function readOriginalBase64(data: string, path: string, mime?: StudioMediaMime) {
-  const maxBytes = mime ? studioMediaLimits.assetBytes : studioAssetLimits.assetBytes;
+function readOriginalBase64(data: string, path: string, mime?: OriginalMime) {
+  const maxBytes =
+    mime === 'image/gif'
+      ? studioAssetLimits.projectBytes
+      : mime
+        ? studioMediaLimits.assetBytes
+        : studioAssetLimits.assetBytes;
   const tooLarge = () =>
     new StudioBridgeCommandError(
       413,
-      mime ? 'STUDIO_MEDIA_TOO_LARGE' : 'STUDIO_IMAGE_TOO_LARGE',
+      mime && mime !== 'image/gif' ? 'STUDIO_MEDIA_TOO_LARGE' : 'STUDIO_IMAGE_TOO_LARGE',
       path,
-      mime
-        ? 'A Studio audio or video original can be at most 8 MiB.'
-        : 'A Studio image can be at most 2 MiB.',
+      mime === 'image/gif'
+        ? 'A GIF file can be at most 8 MiB.'
+        : mime
+          ? 'A Studio audio or video original can be at most 8 MiB.'
+          : 'A Studio image can be at most 2 MiB.',
     );
   if (data.length > 4 * Math.ceil(maxBytes / 3)) throw tooLarge();
   const invalidBase64 = () =>
@@ -1876,7 +1919,7 @@ export async function prepareStudioBridgeOriginals(
   signal: AbortSignal,
 ) {
   const prepared = new Map<number, PreparedStudioOriginal>();
-  const byMime = new Map<StudioMediaMime | undefined, Map<string, PreparedStudioOriginal>>();
+  const byMime = new Map<OriginalMime | undefined, Map<string, PreparedStudioOriginal>>();
   for (const { index, data, mime } of requests) {
     signal.throwIfAborted();
     const path = `actions.${index}.data`;
@@ -1886,18 +1929,32 @@ export async function prepareStudioBridgeOriginals(
     if (!original) {
       try {
         const bytes = readOriginalBase64(data, path, mime);
-        original = mime
-          ? {
-              kind: 'media',
-              asset: await prepareStudioMedia(
-                new File([bytes], 'Studio media', { type: mime }),
-                signal,
-              ),
-            }
-          : {
-              kind: 'image',
-              asset: await prepareStudioImage(new File([bytes], 'Studio image'), signal),
-            };
+        if (mime === 'image/gif') {
+          const { prepareStudioAnimatedGif, applyStudioAnimatedGif } =
+            await import('./image-sequence');
+          const animation = await prepareStudioAnimatedGif(
+            new File([bytes], 'Animation.gif', { type: mime }),
+            signal,
+          );
+          original = {
+            kind: 'gif',
+            data,
+            apply: (graph, name, castId) =>
+              applyStudioAnimatedGif(graph, animation, name, castId).graph,
+          };
+        } else
+          original = mime
+            ? {
+                kind: 'media',
+                asset: await prepareStudioMedia(
+                  new File([bytes], 'Studio media', { type: mime }),
+                  signal,
+                ),
+              }
+            : {
+                kind: 'image',
+                asset: await prepareStudioImage(new File([bytes], 'Studio image'), signal),
+              };
         if (mime && original.kind === 'media' && original.asset.mime !== mime)
           invalid(
             `actions.${index}.mime`,

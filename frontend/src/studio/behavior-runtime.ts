@@ -4,6 +4,7 @@ import {
   type StudioInputState,
   type StudioPointerHit,
 } from '../behaviors/input-state';
+import { isStudioGifCommand } from './behavior-media';
 import { studioCueReader, type StudioMediaCueSample } from './media-cue-readers';
 import { isMediaAction, StudioMediaTransport, type StudioMediaSnapshot } from './media-transport';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
@@ -726,6 +727,7 @@ export class StudioBehaviorRuntime {
   private readonly transforms = new Map<string, StudioSpriteLayout['transform']>();
   private readonly edgeOnSprites = new Set<string>();
   private liveFrame = 0;
+  gifs?: ReturnType<typeof import('./score-gifs').createScoreGifs>;
   private media?: StudioMediaTransport;
   private observeMedia = false;
   private readonly castMedia = new Map<string, ActiveBinding[]>();
@@ -1703,7 +1705,9 @@ export class StudioBehaviorRuntime {
     );
     if (released) {
       this.restoreSpan(released.spriteId);
-      this.liveSpanIds = this.puppets.project(this.authored).activeSpanIds;
+      const releasedPose = this.puppets.project(this.authored);
+      this.gifs?.arrive(releasedPose, event.tick, true);
+      this.liveSpanIds = releasedPose.activeSpanIds;
       this.activeKeyPlacements = undefined;
       this.activeSpans.delete(released.spriteId);
       for (const id of this.liveSpanIds) {
@@ -2954,6 +2958,27 @@ export class StudioBehaviorRuntime {
         } else if (effect.kind === 'flushInputEvents') {
           const count = this.flushInputEvents?.(event.tick) ?? 0;
           record('applied', effect, `Flushed ${count} waiting Stage inputs.`);
+        } else if (isStudioGifCommand(effect)) {
+          if (
+            event.sceneId !== this.liveSceneId ||
+            ('spriteId' in event && event.spriteId === effect.spriteId && leftSpan())
+          ) {
+            record('conflict', effect, 'The previous GIF placement has already closed.');
+            continue;
+          }
+          try {
+            if (this.spriteBodyAbsent(effect.spriteId)) {
+              record('conflict', effect, 'The GIF sprite has no active body.');
+              continue;
+            }
+            if (!this.gifs) return fail(effect, 'Choose an animated GIF sprite.');
+            const result = this.gifs.control(effect, event.tick, this.liveFrame);
+            if (result === undefined)
+              record('conflict', effect, 'The GIF sprite is outside its Score span.');
+            else record('applied', effect, result);
+          } catch (error) {
+            return fail(effect, error instanceof Error ? error.message : String(error));
+          }
         } else if (isMediaAction(effect)) {
           if (
             event.sceneId !== this.liveSceneId ||

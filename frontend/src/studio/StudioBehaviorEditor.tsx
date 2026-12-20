@@ -39,6 +39,7 @@ import { StudioScriptImports } from './StudioScriptImports';
 import {
   handlesAudioCastEvent,
   isAudioCastEvent,
+  isStudioGifCommand,
   studioBehaviorMediaCatalog,
   studioBehaviorMediaReferences,
 } from './behavior-media';
@@ -100,7 +101,7 @@ function ReferencePicker({
   onChange,
 }: {
   label: string;
-  subject: 'Explore control' | 'Score marker' | 'video sprite';
+  subject: 'Explore control' | 'Score marker' | 'video sprite' | 'GIF sprite';
   options: ReadonlyMap<string, string>;
   value: string | number | boolean | undefined;
   usesDefault?: boolean;
@@ -427,19 +428,22 @@ export function StudioBehaviorEditor({
   }, [project]);
   const spriteNames = new Map<string, number>();
   for (const { name } of sprites) spriteNames.set(name, (spriteNames.get(name) ?? 0) + 1);
-  const videoIds = useMemo(
+  const mediaTargets = useMemo(
     () =>
-      project?.mediaAssets?.length
+      project &&
+      (project.mediaAssets?.length ||
+        project.cast.some(({ content }) => content.kind === 'animatedGif'))
         ? studioBehaviorMediaCatalog(project.cast, project.mediaAssets, project.sprites)
-            .videoSprites
         : undefined,
     [project],
   );
-  const videoOptions = new Map<string, string>();
-  if (videoIds?.size)
-    for (const { id, name } of sprites)
-      if (videoIds.has(id))
-        videoOptions.set(id, (spriteNames.get(name) ?? 0) > 1 ? `${name} · ${id}` : name);
+  const mediaOptions = { video: new Map<string, string>(), gif: new Map<string, string>() };
+  if (mediaTargets)
+    for (const { id, name } of sprites) {
+      const label = (spriteNames.get(name) ?? 0) > 1 ? `${name} · ${id}` : name;
+      if (mediaTargets.videoSprites.has(id)) mediaOptions.video.set(id, label);
+      if (mediaTargets.gifSprites.has(id)) mediaOptions.gif.set(id, label);
+    }
   const grants = useStore(behaviorTrust, ({ grants }) => grants);
   const scriptApproved = (script: BehaviorDefinition) => {
     if (!canRunBehavior(diagramId, script)) return false;
@@ -470,11 +474,16 @@ export function StudioBehaviorEditor({
                 compiled,
                 markerTargets: compiled.ok ? studioMarkerParameters(compiled.program) : undefined,
                 fieldTargets: compiled.ok ? studioFieldParameterRoles(compiled.program) : undefined,
-                videoTargets: compiled.ok
-                  ? new Set(
+                mediaTargets: compiled.ok
+                  ? new Map(
                       studioBehaviorMediaReferences(compiled.program).flatMap((statement) =>
                         'target' in statement && statement.target.kind === 'parameter'
-                          ? [statement.target.name]
+                          ? [
+                              [
+                                statement.target.name,
+                                isStudioGifCommand(statement) ? 'gif' : 'video',
+                              ] as const,
+                            ]
                           : [],
                       ),
                     )
@@ -1192,12 +1201,12 @@ export function StudioBehaviorEditor({
             const value = configured.bindings[name];
             return typeof value !== 'string' || !fieldOptions[fieldChoiceRole(name)].has(value);
           });
-        const missingVideo =
+        const missingMedia =
           configured &&
           configured.ok &&
-          [...(definition?.videoTargets ?? [])].some((name) => {
+          [...(definition?.mediaTargets ?? [])].some(([name, type]) => {
             const value = configured.bindings[name];
-            return typeof value !== 'string' || !videoOptions.has(value);
+            return typeof value !== 'string' || !mediaOptions[type].has(value);
           });
         const reviewed = !!definition && scriptApproved(definition.definition);
         const changeParameter = (name: string, value: BehaviorParameters[string] | undefined) =>
@@ -1225,7 +1234,7 @@ export function StudioBehaviorEditor({
                 checked={binding.enabled}
                 disabled={
                   !binding.enabled &&
-                  (!configured || !configured.ok || !reviewed || missingField || missingVideo)
+                  (!configured || !configured.ok || !reviewed || missingField || missingMedia)
                 }
                 onChange={(event) =>
                   saveBindingEdit({
@@ -1246,13 +1255,14 @@ export function StudioBehaviorEditor({
                 const spriteRole = spriteTargets?.get(parameter.name);
                 const fieldRole = definition.fieldTargets?.get(parameter.name);
                 const hasValue = Object.hasOwn(binding.parameters, parameter.name);
-                if (definition.videoTargets?.has(parameter.name))
+                const media = definition.mediaTargets?.get(parameter.name);
+                if (media)
                   return (
                     <ReferencePicker
                       key={parameter.name}
-                      label={`Video sprite · ${parameter.name}`}
-                      subject="video sprite"
-                      options={videoOptions}
+                      label={`${media === 'gif' ? 'GIF' : 'Video'} sprite · ${parameter.name}`}
+                      subject={media === 'gif' ? 'GIF sprite' : 'video sprite'}
+                      options={mediaOptions[media]}
                       value={hasValue ? binding.parameters[parameter.name] : undefined}
                       onChange={(id) => changeParameter(parameter.name, id)}
                     />

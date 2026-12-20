@@ -13,12 +13,14 @@ import {
   validateStudioMediaVolume,
   type ScoreSpan,
   type SpriteInstance,
+  type StudioGifPlayback,
   type StudioProjectV1,
   type StudioRegistrationPoint,
   type StudioSpriteInk,
   type StudioTrack,
   validateStudioGraph,
 } from './document';
+import { studioGifFrameCount } from './gif-time';
 import { placeStudioImage, studioPlacementTransform, type StudioImagePosition } from './images';
 import { readStudioStillSpanDuration } from './placement-preferences';
 import type { StudioKeyframeInput } from './keyframes';
@@ -109,6 +111,7 @@ export type StudioSpriteChanges = Partial<
   editable?: boolean | null;
   pivot?: StudioRegistrationPoint | null;
   ink?: StudioSpriteInk | null;
+  gif?: StudioGifPlayback | null;
 };
 
 export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' | 'opacity'> &
@@ -118,6 +121,7 @@ export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' 
     matte: boolean;
     trails: boolean;
     ink: StudioSpriteInk | null;
+    gif: StudioGifPlayback | null;
     color: string | null;
     nodeId: string | null;
     editable: boolean | null;
@@ -155,7 +159,8 @@ export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: 
     content.kind === 'media'
       ? !sprite.trails && videoIds.has(content.assetId)
       : !hasVideoVolume &&
-        (!hasSourceOffset || content.kind === 'filmLoop') &&
+        (!sprite.trails || content.kind !== 'animatedGif') &&
+        (!hasSourceOffset || content.kind === 'filmLoop' || content.kind === 'animatedGif') &&
         (content.kind !== 'chartNode' || !!sprite.nodeId) &&
         (!hasColor || isStudioSpriteColorEditable(content)),
   );
@@ -165,7 +170,7 @@ export function applyStudioSpriteChanges(
   graph: Graph,
   project: StudioProjectV1,
   current: SpriteInstance,
-  { color, nodeId, editable, pivot, ink, ...changes }: StudioSpriteChanges,
+  { color, nodeId, editable, pivot, ink, gif, ...changes }: StudioSpriteChanges,
 ): SpriteInstance {
   if (current.locked && (changes.transform || pivot !== undefined) && changes.locked !== false)
     throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
@@ -193,6 +198,8 @@ export function applyStudioSpriteChanges(
     if (!content || !supportsStudioMatte(content, asset)) delete updated.matte;
   }
   if (updated.castId !== current.castId) delete updated.filmLoop;
+  if (updated.castId !== current.castId || gif === null) delete updated.gif;
+  if (gif != null) updated.gif = { ...gif };
   if (updated.castId !== current.castId || editable === null) delete updated.editable;
   if (editable !== undefined && editable !== null) {
     if (project.cast.find(({ id }) => id === updated.castId)?.content.kind !== 'text')
@@ -402,12 +409,14 @@ export function placeStudioMember(
   castId: string,
   position: StudioImagePosition,
   placement: Partial<
-    Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'ink' | 'trails' | 'pivot'>
+    Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'ink' | 'trails' | 'pivot' | 'gif'>
   > = {},
 ) {
   const studio = editableProject(graph);
   const cast = studio.cast.find(({ id }) => id === castId);
   if (!cast) throw new StorageError(422, 'Choose a member from this project’s Cast.');
+  if (placement.gif && cast.content.kind !== 'animatedGif')
+    throw new StorageError(422, 'Only animated GIF sprites have GIF playback settings.');
   if (cast.content.kind === 'asset') return placeStudioImage(graph, castId, position, placement);
   const mediaId = cast.content.kind === 'media' ? cast.content.assetId : undefined;
   const media = studio.mediaAssets?.find(({ id }) => id === mediaId);
@@ -418,6 +427,10 @@ export function placeStudioMember(
     cast.content.kind === 'filmLoop'
       ? cast.content.bounds
       : (intrinsicSize ?? reference?.transform);
+  if (cast.content.kind === 'animatedGif') {
+    const first = cast.content.frames[0].assetId;
+    size = studio.assets.find(({ id }) => id === first);
+  }
   if (media) {
     const scale = Math.min(1, 480 / Math.max(media.widthPx, media.heightPx));
     size = { widthPx: media.widthPx * scale, heightPx: media.heightPx * scale };
@@ -433,6 +446,7 @@ export function placeStudioMember(
     ...(placement.matte === undefined ? {} : { matte: placement.matte }),
     ...(placement.trails && { trails: true }),
     ...(placement.ink && { ink: { ...placement.ink } }),
+    ...(placement.gif && { gif: { ...placement.gif } }),
     ...(placement.pivot === undefined ? {} : { pivot: { ...placement.pivot } }),
     ...(nodeId === undefined ? {} : { nodeId }),
     transform: studioPlacementTransform(
@@ -512,6 +526,8 @@ function spriteSpanDuration(
 ) {
   const member = studio.cast.find(({ id }) => id === sprite?.castId);
   if (member?.content.kind === 'filmLoop') return member.content.source.scene.frameCount;
+  if (member?.content.kind === 'animatedGif')
+    return studioGifFrameCount(member.content, sprite?.gif);
   const assetId = member?.content.kind === 'media' ? member.content.assetId : undefined;
   const media = studio.mediaAssets?.find(({ id }) => id === assetId);
   return media?.kind === 'video'

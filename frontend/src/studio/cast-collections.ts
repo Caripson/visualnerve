@@ -33,6 +33,7 @@ import { remapFilmLoopCast } from './cast-reference-remap';
 import {
   emptyStudioProject,
   getStudioProject,
+  studioCastImageIds,
   studioFilmLoopCastIds,
   studioBehaviorInstances,
   type CastMember,
@@ -230,7 +231,7 @@ function readDependencyIds(members: readonly CastMember[]) {
   const mediaAssets = new Set<string>();
   const markers = new Set<string>();
   for (const { content } of members) {
-    if (content.kind === 'asset') assets.add(content.assetId);
+    for (const id of studioCastImageIds(content)) assets.add(id);
     if (content.kind === 'media') mediaAssets.add(content.assetId);
     if (content.kind === 'button' && content.action) markers.add(content.action.markerId);
   }
@@ -676,6 +677,8 @@ export function importStudioCastCollection(
   const cast = preview.members.map(({ source, name }): CastMember => {
     const content = structuredClone(source.content);
     if (content.kind === 'asset') content.assetId = images.get(content.assetId)!;
+    if (content.kind === 'animatedGif')
+      for (const frame of content.frames) frame.assetId = images.get(frame.assetId)!;
     if (content.kind === 'media') content.assetId = media.get(content.assetId)!;
     if (content.kind === 'button' && content.action)
       content.action.markerId = assignedMarkers.get(source.id)!;

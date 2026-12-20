@@ -31,7 +31,7 @@ import {
 import {
   lazy,
   Suspense,
-  useCallback,
+  type ComponentProps,
   useContext,
   useEffect,
   useId,
@@ -72,16 +72,15 @@ import {
   studioFilmLoopCastIds,
   type StudioProjectV1,
 } from './document';
-import type { StudioMediaAssetV1 } from './media-definition';
 import { StudioBehaviorRemovalImpact } from './StudioBehaviorRemovalImpact';
 import { isEditableStudioCastContent } from './StudioCastContentEditor';
 import { StudioDockPanelVisibility } from './StudioDock';
-import { useStudioMediaUrl } from './StudioMediaPlayback';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import { StudioVectorArtwork } from './StudioVectorArtwork';
 import './cast-panel.css';
 
-const StudioCastCuePoints = lazy(() => import('./StudioCastCuePoints'));
+const StudioCastMediaPreview = lazy(() => import('./StudioCastMediaPreview'));
+const StudioCastGifPreview = lazy(() => import('./StudioCastGifPreview'));
 type MediaContent = Extract<CastContent, { kind: 'media' }>;
 
 export const studioLoopDragType = 'application/x-visual-nerve-film-loop-selection';
@@ -103,6 +102,7 @@ type CastFileRequest = { documentSession: number; castId?: string; originalKey?:
 
 const appearances = {
   asset: { icon: Image, type: 'Image' },
+  animatedGif: { icon: Film, type: 'Animated GIF' },
   filmLoop: { icon: Film, type: 'Film Loop' },
   vector: { icon: PenTool, type: 'Vector shape' },
   media: { icon: Video, type: 'Media' },
@@ -125,6 +125,7 @@ const behaviorActions: Record<StudioCastBehaviorTarget['kind'], string> = {
 const castTypes = {
   all: 'All types',
   asset: 'Images',
+  animatedGif: 'Animated GIFs',
   media: 'Audio and video',
   filmLoop: 'Film Loops',
   vector: 'Vector shapes',
@@ -829,6 +830,8 @@ export function StudioCastPanel({
           {visibleMembers.map((member) => {
             const { content } = member;
             const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
+            const poster =
+              content.kind === 'animatedGif' ? assets.get(content.frames[0].assetId) : asset;
             const original = content.kind === 'media' ? media.get(content.assetId) : undefined;
             const audio = original?.kind === 'audio';
             const needsNode = content.kind === 'chartNode' && !chartPlacementNode(member.id);
@@ -904,14 +907,14 @@ export function StudioCastPanel({
                         >
                           <StudioVectorArtwork content={content} />
                         </span>
-                      ) : asset ? (
+                      ) : poster ? (
                         <img
                           alt=""
                           className="studio-cast-image"
                           decoding="async"
                           draggable={false}
                           loading="lazy"
-                          src={`data:${asset.mime};base64,${asset.data}`}
+                          src={`data:${poster.mime};base64,${poster.data}`}
                         />
                       ) : (content.kind === 'text' || content.kind === 'button') &&
                         content.text.trim() ? (
@@ -948,6 +951,7 @@ export function StudioCastPanel({
                     <strong title={member.name}>{member.name}</strong>
                     <small id={descriptionId}>
                       {asset?.mime ?? type}
+                      {content.kind === 'animatedGif' && ` · ${content.frames.length} frames`}
                       {(count > 0 || !occupied) && ` · ${count} ${count === 1 ? 'use' : 'uses'}`}
                       {occupied > 0 &&
                         ` · ${occupied} script ${occupied === 1 ? 'channel' : 'channels'}`}
@@ -1102,6 +1106,22 @@ export function StudioCastPanel({
         <small role="status" className="studio-cast-status">
           {cueNotice}
         </small>
+      )}
+      {showMembers && selected?.content.kind === 'animatedGif' && (
+        <details
+          className="studio-cast-usage"
+          key={`${documentSession}/${selected.id}`}
+          onToggle={(event) => {
+            setPreviewAsset(event.currentTarget.open ? selected.id : undefined);
+          }}
+        >
+          <summary>Preview GIF</summary>
+          {visible && previewAsset === selected.id && (
+            <Suspense fallback={<p role="status">Loading GIF preview…</p>}>
+              <StudioCastGifPreview content={selected.content} assets={assets} />
+            </Suspense>
+          )}
+        </details>
       )}
       {showMembers && selectedMedia && selected?.content.kind === 'media' && (
         <details
@@ -1618,60 +1638,11 @@ function CastScorePlacementControl({
   );
 }
 
-export function CastMediaPreview({
-  asset,
-  content,
-  disabled,
-  onSave,
-}: {
-  asset: StudioMediaAssetV1;
-  content: MediaContent;
-  disabled?: boolean;
-  onSave?: (original: MediaContent, edited: MediaContent) => Promise<void>;
-}) {
-  // Keep the playhead in place across content saves and Undo with unchanged bytes.
-  const original = useMemo(() => asset, [asset.id, asset.sha256, asset.mime]);
-  const url = useStudioMediaUrl(original);
-  const player = useRef<HTMLMediaElement | null>(null);
-  const visible = useContext(StudioDockPanelVisibility);
-  const media = useCallback(
-    (element: HTMLMediaElement | null) => {
-      if (!element) return;
-      player.current = element;
-      if (!visible) element.pause();
-      return () => {
-        player.current = null;
-        element.pause();
-      };
-    },
-    [visible],
-  );
+export function CastMediaPreview(props: ComponentProps<typeof StudioCastMediaPreview>) {
   return (
-    <>
-      {asset.kind === 'audio' ? (
-        <audio ref={media} aria-label="Cast audio preview" controls src={url} preload="metadata" />
-      ) : (
-        <video
-          ref={media}
-          aria-label="Cast video preview"
-          controls
-          src={url}
-          preload="auto"
-          playsInline
-        />
-      )}
-      {(onSave || !!content.cuePoints?.length) && (
-        <Suspense fallback={<small role="status">Loading cue points…</small>}>
-          <StudioCastCuePoints
-            content={content}
-            durationMs={asset.durationMs}
-            player={player}
-            disabled={disabled}
-            onSave={onSave}
-          />
-        </Suspense>
-      )}
-    </>
+    <Suspense fallback={<small role="status">Loading media preview…</small>}>
+      <StudioCastMediaPreview {...props} />
+    </Suspense>
   );
 }
 

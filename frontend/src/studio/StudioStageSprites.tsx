@@ -1250,12 +1250,12 @@ export function StudioStageSprites({
         {(orderedFields?.sprites ?? project.sprites).map((sprite) => {
           const member = cast.get(sprite.castId);
           if (!member) return null;
-          const content = runtimeSpriteContent(sprite, member.content);
+          const pose = animation?.get(sprite.id);
+          const content = runtimeSpriteContent(sprite, member.content, pose?.gifFrame);
           const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
           const video = content.kind === 'media' ? media?.get(sprite.id) : undefined;
           const nodeTitle = sprite.nodeId ? nodeTitles.get(sprite.nodeId) : undefined;
           const dragging = interactive && !sprite.locked && preview?.spriteId === sprite.id;
-          const pose = animation?.get(sprite.id);
           const filmFrame =
             content.kind === 'filmLoop'
               ? (pose?.filmFrame ?? sprite.filmLoop?.startFrame ?? 0)
@@ -1469,6 +1469,11 @@ export function StudioStageSprites({
               data-runtime-channel={'runtimeChannel' in sprite ? sprite.runtimeChannel : undefined}
               data-span-id={pose?.spanId || undefined}
               data-film-frame={filmFrame}
+              data-gif-frame={
+                member.content.kind === 'animatedGif'
+                  ? (pose?.gifFrame ?? sprite.gif?.startFrame ?? 0)
+                  : undefined
+              }
               data-body-id={body?.id}
               data-locked={sprite.locked === true}
               data-position-controlled={interactive && !canMovePosition(sprite) ? true : undefined}

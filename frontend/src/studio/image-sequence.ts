@@ -7,6 +7,7 @@ import {
   getStudioProject,
   studioAssetLimits,
   studioCastFrameLimit,
+  type StudioAnimatedGif,
   type StudioProjectV1,
 } from './document';
 import { decodeStudioGif } from './gif';
@@ -44,6 +45,42 @@ function checkCount(count: number) {
     throw new StorageError(413, `Choose between 1 and ${studioCastFrameLimit} images.`);
 }
 
+export interface PreparedStudioAnimatedGif {
+  name: string;
+  frames: { original: PreparedStudioImage; delayMs: number }[];
+  loopCount?: number;
+}
+
+/** Fully compose each frame before storing it as a verified, reusable PNG. */
+export async function prepareStudioAnimatedGif(
+  file: File,
+  signal?: AbortSignal,
+): Promise<PreparedStudioAnimatedGif> {
+  signal?.throwIfAborted();
+  if (file.size > studioAssetLimits.projectBytes)
+    throw new StorageError(413, 'Choose a GIF of at most 8 MiB.');
+  const buffer = await file.arrayBuffer();
+  signal?.throwIfAborted();
+  if (buffer.byteLength !== file.size)
+    throw new StorageError(422, 'The browser could not read the complete GIF.');
+  const gif = await decodeStudioGif(new Uint8Array(buffer), signal).catch((issue) => {
+    signal?.throwIfAborted();
+    throw new StorageError(422, issue instanceof Error ? issue.message : 'Invalid GIF data.');
+  });
+  const name = file.name.replace(/\.gif$/i, '').trim() || 'GIF';
+  const frames: PreparedStudioAnimatedGif['frames'] = [];
+  for (const [index, frame] of gif.frames.entries()) {
+    signal?.throwIfAborted();
+    const png = new File(
+      [encodeBitmapPng(frame.image)],
+      name + ' ' + String(index + 1).padStart(3, '0') + '.png',
+      { type: 'image/png' },
+    );
+    frames.push({ original: await prepareStudioImage(png, signal), delayMs: frame.delayMs });
+  }
+  return { name, frames, loopCount: gif.loopCount };
+}
+
 /** Read the entire selection before opening the dialog. No partially imported members. */
 export async function readStudioSequence(files: readonly File[], signal?: AbortSignal) {
   checkCount(files.length);
@@ -51,8 +88,7 @@ export async function readStudioSequence(files: readonly File[], signal?: AbortS
   let pixels = 0;
   if (files.reduce((sum, file) => sum + file.size, 0) > studioAssetLimits.projectBytes)
     throw new StorageError(413, 'Select at most 8 MiB of image files at a time.');
-  async function add(file: File, delayMs?: number) {
-    const original = await prepareStudioImage(file, signal);
+  function add(original: PreparedStudioImage, delayMs?: number, gif?: SequenceItem['gif']) {
     pixels += original.widthPx * original.heightPx;
     if (pixels > studioAssetLimits.decodedPixels)
       throw new StorageError(
@@ -66,26 +102,20 @@ export async function readStudioSequence(files: readonly File[], signal?: AbortS
       width: original.widthPx,
       height: original.heightPx,
       delayMs,
+      ...(gif && { gif }),
     });
   }
   const byName = new Intl.Collator(undefined, { numeric: true });
   for (const file of [...files].sort((a, b) => byName.compare(a.name, b.name))) {
     signal?.throwIfAborted();
     if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) {
-      const gif = await decodeStudioGif(new Uint8Array(await file.arrayBuffer()), signal);
-      checkCount(items.length + gif.frames.length);
-      const stem = file.name.replace(/\.gif$/i, '').trim() || 'GIF';
-      for (const [index, frame] of gif.frames.entries()) {
-        signal?.throwIfAborted();
-        const name = stem + ' ' + String(index + 1).padStart(3, '0') + '.png';
-        await add(
-          new File([encodeBitmapPng(frame.image)], name, { type: 'image/png' }),
-          frame.delayMs,
-        );
-      }
+      const { name, loopCount, frames } = await prepareStudioAnimatedGif(file, signal);
+      checkCount(items.length + frames.length);
+      const source = files.length === 1 ? { name, loopCount } : undefined;
+      for (const { original, delayMs } of frames) add(original, delayMs, source);
     } else {
       checkCount(items.length + 1);
-      await add(file);
+      add(await prepareStudioImage(file, signal));
     }
   }
   return items;
@@ -99,17 +129,69 @@ export interface SequenceResult {
   spriteId?: string;
 }
 
-export function applyStudioSequence(
-  graph: Graph,
-  items: readonly SequenceSource[],
-  { indices, placement }: SequenceSelection,
-): { graph: Graph; result: SequenceResult } {
+function attachGif(
+  project: StudioProjectV1,
+  { frames, loopCount }: PreparedStudioAnimatedGif,
+  name: string,
+  castId: string,
+) {
+  checkCount(frames.length);
+  let assets = project.assets;
+  const content: StudioAnimatedGif = {
+    kind: 'animatedGif',
+    frames: frames.map(({ original, delayMs }) => {
+      const attached = attachAsset(assets, original);
+      assets = attached.assets;
+      return { assetId: attached.asset.id, delayMs };
+    }),
+    ...(loopCount !== undefined && { loopCount }),
+  };
+  return { ...project, assets, cast: [...project.cast, { id: castId, name, content }] };
+}
+
+function sequenceProject(graph: Graph) {
   const project =
     graph.diagram.settings.studio === undefined ? emptyStudioProject() : getStudioProject(graph);
   if (!project) throw new StorageError(409, 'Open an editable Studio project.');
+  return project;
+}
+
+export function applyStudioAnimatedGif(
+  graph: Graph,
+  prepared: PreparedStudioAnimatedGif,
+  name: string,
+  castId: string = crypto.randomUUID(),
+) {
+  const next = attachGif(sequenceProject(graph), prepared, name, castId);
+  return { graph: withStudioProject(graph, next), castId };
+}
+
+export function applyStudioSequence(
+  graph: Graph,
+  items: readonly SequenceSource[],
+  { indices, placement, animatedGif }: SequenceSelection,
+): { graph: Graph; result: SequenceResult } {
+  const project = sequenceProject(graph);
   checkCount(indices.length);
   if (new Set(indices).size !== indices.length)
     throw new StorageError(422, 'Choose each frame once.');
+  if (animatedGif !== undefined) {
+    const frames = indices.map((index) => {
+      const item = items[index];
+      if (
+        !Number.isInteger(index) ||
+        !item?.gif ||
+        !('original' in item) ||
+        item.delayMs === undefined
+      )
+        throw new StorageError(422, 'Choose frames from one GIF file.');
+      return { original: item.original, delayMs: item.delayMs };
+    });
+    const castId = crypto.randomUUID();
+    const prepared = { name: animatedGif, frames, loopCount: items[indices[0]].gif?.loopCount };
+    const next = attachGif(project, prepared, animatedGif, castId);
+    return placeSequence(graph, next, [castId], items[indices[0]], placement);
+  }
   let assets = project.assets;
   const cast = [...project.cast];
   const ids = indices.map((index) => {
@@ -138,10 +220,19 @@ export function applyStudioSequence(
     });
     return id;
   });
-  const castId = ids[0];
   const next = { ...project, cast, assets };
-  if (!placement) return { graph: withStudioProject(graph, next), result: { castId } };
+  return placeSequence(graph, next, ids, items[indices[0]], placement);
+}
 
+function placeSequence(
+  graph: Graph,
+  project: StudioProjectV1,
+  ids: string[],
+  { width, height }: SequenceItem,
+  placement?: SequenceSelection['placement'],
+) {
+  const castId = ids[0];
+  if (!placement) return { graph: withStudioProject(graph, project), result: { castId } };
   const { firstFrame, durations, name } = placement;
   if (durations.length !== ids.length || durations.some((n) => !Number.isSafeInteger(n) || n < 1))
     throw new StorageError(422, 'Each image needs at least one Score frame.');
@@ -159,7 +250,6 @@ export function applyStudioSequence(
   const channelId = crypto.randomUUID(),
     spriteId = crypto.randomUUID(),
     spanId = crypto.randomUUID();
-  const { width, height } = items[indices[0]];
   const stage = project.stageFrame;
   const scale = stage ? Math.min(1, stage.widthPx / width, stage.heightPx / height) : 1;
   const transform = studioPlacementTransform(
@@ -172,7 +262,7 @@ export function applyStudioSequence(
     height * scale,
   );
   const studio: StudioProjectV1 = {
-    ...next,
+    ...project,
     scenes: existing
       ? project.scenes.map((s) =>
           s.id === sceneId && s.frameCount < endFrame ? { ...s, frameCount: endFrame } : s,

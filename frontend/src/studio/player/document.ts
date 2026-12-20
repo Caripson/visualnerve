@@ -36,6 +36,7 @@ import {
 import { captureStudioBehaviorSources, compileStudioBehaviorBindings } from '../behavior-runtime';
 import {
   getStudioProject,
+  studioCastImageIds,
   studioFilmLoopCastIds,
   studioBehaviorInstances,
   validateStudioGraph,
@@ -892,9 +893,7 @@ export function projectStudioPlayer(
       }
       return member;
     });
-  const assetIds = new Set(
-    members.flatMap(({ content }) => (content.kind === 'asset' ? [content.assetId] : [])),
-  );
+  const assetIds = new Set(members.flatMap(({ content }) => studioCastImageIds(content)));
   const mediaIds = new Set(
     members.flatMap(({ content }) => (content.kind === 'media' ? [content.assetId] : [])),
   );
@@ -1280,9 +1279,7 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
         ),
       'Player simulation contains unpublished scenarios or metadata.',
     );
-  const usedAssets = new Set(
-    project.cast.flatMap(({ content }) => (content.kind === 'asset' ? [content.assetId] : [])),
-  );
+  const usedAssets = new Set(project.cast.flatMap(({ content }) => studioCastImageIds(content)));
   const usedMedia = new Set(
     project.cast.flatMap(({ content }) => (content.kind === 'media' ? [content.assetId] : [])),
   );

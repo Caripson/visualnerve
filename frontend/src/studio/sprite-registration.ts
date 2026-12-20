@@ -16,8 +16,9 @@ export function spriteRegistration(
   sprite: Pick<SpriteInstance, 'pivot'>,
   content?: CastContent,
 ): SpriteRegistration | undefined {
-  const bitmap = content?.kind === 'asset' || content?.kind === 'vector';
-  const point = sprite.pivot ?? (bitmap ? content.regPoint : undefined);
+  const bitmap =
+    content?.kind === 'asset' || content?.kind === 'vector' || content?.kind === 'animatedGif';
+  const point = sprite.pivot ?? (content && 'regPoint' in content ? content.regPoint : undefined);
   return point && { point, bitmap };
 }
 

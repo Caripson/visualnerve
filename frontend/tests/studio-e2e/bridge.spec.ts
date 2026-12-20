@@ -22006,3 +22006,118 @@ end`,
     await request.dispose();
   }
 });
+
+test('REST and MCP share one animated GIF between timed and untimed sprites', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { sceneId } = fixture;
+  const project = emptyStudioProject();
+  project.scenes.push({ id: sceneId, name: 'Dials', frameCount: 300 });
+  project.cues = [
+    { id: randomUUID(), sceneId, frame: 0, action: { kind: 'wait', signal: 'continue' } },
+  ];
+  graph.diagram.settings.studio = project;
+  delete graph.diagram.settings.behaviors;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest'),
+      mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio',
+      commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioAnimatedGifs).toBe(true);
+    expect(initial.capabilities.authoringActions).toContain('cast.gif.import');
+    const data = (
+      await readFile(new URL('../fixtures/studio/three-colors.gif', import.meta.url))
+    ).toString('base64');
+    const castId = randomUUID(),
+      left = randomUUID(),
+      right = randomUUID(),
+      spanId = randomUUID();
+    const add = { type: 'cast.gif.import', castId, name: 'Beacon', data };
+    const place = { type: 'sprite.place', spriteId: left, castId, position: { xPx: 10, yPx: 10 } };
+    const timed = {
+      ...place,
+      type: 'sprite.placeAtPlayhead',
+      spriteId: right,
+      position: { xPx: 140, yPx: 10 },
+      sceneId,
+      frame: 0,
+      spanId,
+      gif: { mode: 'lockStep', startFrame: 2, loopCount: 0 },
+    };
+    for (const actions of [
+      [{ ...add, data: data.slice(0, 128) }],
+      [add, { ...place, gif: { mode: 'fixed', fixedRate: 0 } }],
+      [add, { ...place, gif: { startFrame: 3 } }],
+    ]) {
+      const batch = { baseVersion: initial.baseVersion, actions };
+      const issue = await mcp(commands + '/validate', 'POST', batch, 422);
+      expect(await rest(commands, 'POST', batch, 422)).toEqual(issue);
+    }
+    expect(await mcp(path)).toEqual(initial);
+    const batch = { baseVersion: initial.baseVersion, actions: [add, place, timed] };
+    await rest(commands + '/validate', 'POST', batch);
+    const receipt = await mcp<AuthoringResult>(commands, 'POST', batch);
+    expect(receipt.results[0]).toMatchObject({ id: castId });
+    const saved = await rest<StudioDocument>(path);
+    expect(saved.project!.cast).toMatchObject([
+      {
+        id: castId,
+        content: {
+          kind: 'animatedGif',
+          frames: [{ delayMs: 500 }, { delayMs: 500 }, { delayMs: 500 }],
+        },
+      },
+    ]);
+    expect(saved.project!.assets).toHaveLength(3);
+    for (const asset of saved.project!.assets) expect(asset).not.toHaveProperty('data');
+    const updated = await rest<AuthoringResult>(commands, 'POST', {
+      baseVersion: receipt.baseVersion,
+      actions: [
+        {
+          type: 'sprite.update',
+          spriteId: left,
+          changes: { gif: { mode: 'fixed', fixedRate: 2, loopCount: 1 } },
+        },
+      ],
+    });
+    const run = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: updated.baseVersion, durationSeconds: 0.65, seed: 1 },
+      201,
+    );
+    const route = path + '/runs/' + run.id;
+    await rest(route + '/controls', 'POST', { kind: 'play' });
+    await expect.poll(async () => (await mcp<Run>(route)).status).toBe('completed');
+    const state = (await rest<Run>(route)).state!;
+    expect(state.score.position.frame).toBe(0);
+    expect(state.score.gifFrames).toEqual(
+      expect.arrayContaining([
+        { spriteId: left, frame: 1, status: 'playing' },
+        { spriteId: right, frame: 2, status: 'playing' },
+      ]),
+    );
+    await mcp(route + '/controls', 'POST', { kind: 'stop' });
+    await mcp(commands, 'POST', {
+      baseVersion: updated.baseVersion,
+      actions: [{ type: 'sprite.update', spriteId: left, changes: { gif: null } }],
+    });
+    const after = await rest<StudioDocument>(path);
+    expect(after.project!.sprites.find((s) => s.id === left)).not.toHaveProperty('gif');
+    expect(after.project!.sprites.find((s) => s.id === right)?.gif).toEqual(timed.gif);
+  } finally {
+    await request.dispose();
+  }
+});

@@ -346,6 +346,10 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `play score` | All Studio handlers | Release Hold. A pending wait still needs its signal. |
 | `step score forward` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `primaryKey`, `spriteKey`, `castKey`, `frameKey`, `movieKey`, `frameEntered`, `timer`, `spriteTimer`, `timeOut`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteCuePassed`, `castCuePassed`, `frameCuePassed`, `cuePassed`, `spriteMediaEnded`, `castMediaEnded`, `frameMediaEnded`, `mediaEnded` | Move to the following frame. |
 | `step score backward` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `primaryKey`, `spriteKey`, `castKey`, `frameKey`, `movieKey`, `frameEntered`, `timer`, `spriteTimer`, `timeOut`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteCuePassed`, `castCuePassed`, `frameCuePassed`, `cuePassed`, `spriteMediaEnded`, `castMediaEnded`, `frameMediaEnded`, `mediaEnded` | Move to the preceding frame. |
+| `pause gif sprite target` | All Studio handlers | Keep one animated GIF sprite on its current image. |
+| `resume gif sprite target` | All Studio handlers | Continue a paused GIF from the next image. |
+| `rewind gif sprite target` | All Studio handlers | Return to the first image. A paused sprite stays paused. |
+| `set gifFrame of sprite target to frame` | All Studio handlers | Select a zero-based image in the GIF without changing whether playback is paused. |
 | `set movieRate of sprite target to rate` | All Studio handlers | Set video speed from 0.0625 to 16. Use 1 for normal speed or 0 to pause. |
 | `set movieTime of sprite target to time` | All Studio handlers | Seek in whole sixtieths of a second. Use 0 to rewind to the in point. |
 | `set startTime of sprite target to time` | All Studio handlers | Set the video in point in whole sixtieths of a second and seek there. |
@@ -1049,6 +1053,42 @@ Review and allow both sources. Enable the attachments and choose **Preview Stage
 - A step moves one frame in the chosen direction. Use `hold score` first to stay there. An active selection loop wraps at its boundaries.
 - `frameTempo()` and `the frameTempo` read the current rate in frames per second. `puppetTempo` accepts 1 through 3,000 fps including fractions, or 0 to release control. The next saved tempo point you visit also takes over. Reset clears the override. No saved frames or tempo points change.
 - For a reproducible trial, select the handler in **Behavior diagnostics**. Enter the live and saved rates, or use a recorded handler that read the tempo. A trial shows proposed changes without moving the playhead.
+
+### Control two copies of an animated GIF
+
+Place one animated Cast member twice and let the viewer control the left copy while the right copy keeps playing.
+
+1. Choose **Cast → Add image** and select a GIF with at least two images. In **Import image sequence**, choose **Import as → Animated GIF** and **Import animated GIF**. Drag the same member onto Stage again. Give each sprite a distinct name and make sure their spans overlap.
+2. In Inspector, set both copies to **GIF delays** and **Forever**. Extend their spans so you have time to press the buttons.
+3. Place four button sprites on Stage. Save this sprite script once and attach it to all four buttons. Choose the left sprite in **GIF sprite · light** on each attachment. Set **choice** to **Pause**, **Second**, **Resume** or **Rewind** as shown below.
+
+<!-- vn-script: gif-buttons v4 -->
+```text
+parameter light as text
+parameter choice as text
+
+on spriteActivated
+  if choice == "Pause" then
+    pause gif sprite light
+  end if
+  if choice == "Second" then
+    pause gif sprite light
+    set gifFrame of sprite light to 1
+  end if
+  if choice == "Resume" then
+    resume gif sprite light
+  end if
+  if choice == "Rewind" then
+    rewind gif sprite light
+  end if
+end
+```
+
+4. Review the saved source and allow it. Choose **Preview Stage → Play**. Press **Second** to hold the left sprite on the second image. Press **Rewind** to show the first image, then **Resume** to continue. Only the left copy responds.
+
+**Which frame?** Inspector numbers images starting at 1. In a script the first image is 0. Use a whole number from 0 to 255 that exists in this member. A required text parameter without a default names a saved sprite. In a handler on the GIF itself, you can use `event.spriteId`.
+
+**Which clock?** GIF delays and fixed-rate playback continue during Score Hold and Wait. One image per Score frame follows the playhead. The global **Pause** suspends every sprite. A finite animation holds its last image when it ends.
 
 ### Play a video and queue a soundtrack
 

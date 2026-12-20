@@ -216,7 +216,25 @@ export function studioFilmLoopCastIds(source: StudioFilmLoopSource): Set<string>
   return ids;
 }
 
+/** Fully composited frames share the same verified PNG assets as other Cast images. */
+export interface StudioAnimatedGif {
+  kind: 'animatedGif';
+  frames: { assetId: UUID; delayMs: number }[];
+  /** GIF repeat extension. Omitted plays once, zero forever, positive values repeat after the first play. */
+  loopCount?: number;
+}
+
+export interface StudioGifPlayback {
+  mode?: 'normal' | 'fixed' | 'lockStep';
+  fixedRate?: number;
+  startFrame?: number;
+  /** Overrides the file with a total number of plays. Zero means forever. */
+  loopCount?: number;
+  paused?: boolean;
+}
+
 export type CastContent =
+  | StudioAnimatedGif
   | StudioFilmLoop
   | StudioVector
   | { kind: 'asset'; assetId: UUID; regPoint?: StudioRegistrationPoint }
@@ -256,7 +274,13 @@ export function isStudioSpriteColorEditable(content: CastContent): boolean {
 }
 
 export function supportsStudioColorAnimation(content: CastContent): boolean {
-  return content.kind !== 'filmLoop' && content.kind !== 'vector';
+  return content.kind !== 'filmLoop' && content.kind !== 'vector' && content.kind !== 'animatedGif';
+}
+
+/** Repeated GIF frames may use a single original, also shared by still images. */
+export function studioCastImageIds(content: CastContent): string[] {
+  if (content.kind === 'animatedGif') return content.frames.map(({ assetId }) => assetId);
+  return content.kind === 'asset' ? [content.assetId] : [];
 }
 
 /** Compare the selected mask original when saving an Inspector draft across tabs. */
@@ -323,6 +347,7 @@ export interface SpriteInstance {
   ink?: StudioSpriteInk;
   pivot?: StudioRegistrationPoint;
   filmLoop?: { startFrame?: number; loop?: boolean; audio?: boolean };
+  gif?: StudioGifPlayback;
   color?: string;
   transform: SpriteOrientation & {
     xPx: number;
@@ -365,7 +390,7 @@ export interface ScoreSpan {
   firstFrame: number;
   endFrame: number;
   mediaVolume?: number;
-  /** Video or Film Loop frames already played before this piece of a split span. */
+  /** Source frames already played before this piece of a video, GIF or Film Loop span. */
   sourceOffsetFrames?: number;
   /** Allow the audience to drag this placement during playback. Defaults to false. */
   moveable?: boolean;
@@ -995,6 +1020,51 @@ export function validateStudioFilmLoopBounds(
     );
 }
 
+export function validateStudioGifPlayback(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is StudioGifPlayback {
+  const settings = fields(
+    value,
+    path,
+    [],
+    ['mode', 'fixedRate', 'startFrame', 'loopCount', 'paused'],
+  );
+  if (Object.hasOwn(settings, 'mode'))
+    requireValue(
+      settings.mode === 'normal' || settings.mode === 'fixed' || settings.mode === 'lockStep',
+      path + '.mode',
+      'Choose normal, fixed or lockStep GIF playback.',
+    );
+  if (Object.hasOwn(settings, 'fixedRate')) {
+    integer(settings.fixedRate, 1, path + '.fixedRate');
+    requireValue(
+      settings.fixedRate <= 120,
+      path + '.fixedRate',
+      'Choose at most 120 frames per second.',
+    );
+  }
+  if (Object.hasOwn(settings, 'startFrame')) {
+    integer(settings.startFrame, 0, path + '.startFrame');
+    requireValue(
+      settings.startFrame < studioCastFrameLimit,
+      path + '.startFrame',
+      'Choose a frame within the animated GIF.',
+    );
+  }
+  if (Object.hasOwn(settings, 'loopCount')) {
+    integer(settings.loopCount, 0, path + '.loopCount');
+    requireValue(
+      settings.loopCount <= 65536,
+      path + '.loopCount',
+      'Choose up to 65536 plays or zero for continuous playback.',
+    );
+  }
+  if (Object.hasOwn(settings, 'paused'))
+    requireValue(typeof settings.paused === 'boolean', path + '.paused', 'Choose on or off.');
+}
+
 export function validateStudioSpriteFilmLoop(
   value: unknown,
   path: string,
@@ -1067,9 +1137,10 @@ export function validateStudioFilmLoopSource(
       item.nodeId === undefined &&
         item.bodyId === undefined &&
         item.editable === undefined &&
-        item.filmLoop === undefined,
+        item.filmLoop === undefined &&
+        item.gif === undefined,
       path + '.sprites.' + index,
-      'Film Loop sprites cannot contain Chart links, bodies, fields or nested Film Loops.',
+      'Film Loop sprites cannot contain Chart links, bodies, fields, animated GIFs or nested Film Loops.',
     );
   }
   const usedChannels = new Set<string>();
@@ -1251,6 +1322,37 @@ export function validateStudioCastContent(
     'Only Cast images and vectors can define a registration point.',
   );
   switch (content.kind) {
+    case 'animatedGif': {
+      fields(content, path, ['kind', 'frames'], ['loopCount']);
+      if (Object.hasOwn(content, 'loopCount')) {
+        integer(content.loopCount, 0, path + '.loopCount');
+        requireValue(
+          content.loopCount <= 65535,
+          path + '.loopCount',
+          'A GIF supports up to 65535 repeats.',
+        );
+      }
+      const { frames } = content;
+      requireValue(
+        Array.isArray(frames) && frames.length > 0,
+        path + '.frames',
+        'Include at least one GIF frame.',
+      );
+      if (frames.length > studioCastFrameLimit)
+        limit(path + '.frames', 'A GIF supports up to ' + studioCastFrameLimit + ' frames.');
+      for (const [index, frame] of frames.entries()) {
+        const at = path + '.frames.' + index;
+        const item = fields(frame, at, ['assetId', 'delayMs']);
+        identity(item.assetId, at + '.assetId');
+        integer(item.delayMs, 0, at + '.delayMs');
+        requireValue(
+          item.delayMs <= 655350 && item.delayMs % 10 === 0,
+          at + '.delayMs',
+          'Use a GIF delay between 0 and 655350 ms in steps of 10 ms.',
+        );
+      }
+      return;
+    }
     case 'vector':
       vectorContent(content, path, fields);
       return;
@@ -1399,6 +1501,7 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
       'pivot',
       'color',
       'filmLoop',
+      'gif',
     ],
   );
   identity(item.id, `${path}.id`);
@@ -1435,6 +1538,7 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
     validateStudioRegistrationPoint(item.pivot, `${path}.pivot`, fields);
   if (Object.hasOwn(item, 'filmLoop'))
     validateStudioSpriteFilmLoop(item.filmLoop, path + '.filmLoop', fields);
+  if (Object.hasOwn(item, 'gif')) validateStudioGifPlayback(item.gif, path + '.gif', fields);
   if (Object.hasOwn(item, 'color'))
     requireValue(isHexColor(item.color), `${path}.color`, 'Use a six-digit hexadecimal color.');
   finite(item.opacity, `${path}.opacity`);
@@ -3103,6 +3207,23 @@ function readStudioProject(
         `${projectPath}.cast.${index}.content.assetId`,
         'Choose an asset in this project.',
       );
+    if (member.content.kind === 'animatedGif') {
+      const path = `${projectPath}.cast.${index}.content.frames`;
+      const { frames } = member.content;
+      const first = assets.get(frames[0].assetId);
+      for (const [i, frame] of frames.entries()) {
+        const image = assets.get(frame.assetId);
+        requireValue(
+          image?.mime === 'image/png' &&
+            image.widthPx === first?.widthPx &&
+            image.heightPx === first.heightPx,
+          path + '.' + i + '.assetId',
+          'Choose PNG images of the same size from this project for every GIF frame.',
+        );
+        if (image.widthPx * image.heightPx * frames.length > studioAssetLimits.decodedPixels)
+          limit(path, 'Choose a GIF with at most 16 million pixels across all frames.');
+      }
+    }
     if (member.content.kind === 'media') {
       const original = mediaAssets?.get(member.content.assetId);
       requireValue(
@@ -3198,7 +3319,9 @@ function readStudioProject(
       const message =
         member.content.kind === 'vector'
           ? 'Change color on the vector Cast member.'
-          : 'Change color on the artwork inside the Film Loop.';
+          : member.content.kind === 'animatedGif'
+            ? 'Animated GIF sprites do not support color overrides.'
+            : 'Change color on the artwork inside the Film Loop.';
       colorRestrictions.set(item.id, message);
       requireValue(item.color === undefined, path + '.color', message);
     }
@@ -3230,6 +3353,19 @@ function readStudioProject(
         item.filmLoop === undefined,
         path + '.filmLoop',
         'Only Film Loop sprites have playback settings.',
+      );
+    if (member.content.kind === 'animatedGif') {
+      requireValue(
+        (item.gif?.startFrame ?? 0) < member.content.frames.length,
+        path + '.gif.startFrame',
+        'Choose a start frame within this animated GIF.',
+      );
+      requireValue(!item.trails, path + '.trails', 'Animated GIF sprites do not support Trails.');
+    } else
+      requireValue(
+        item.gif === undefined,
+        path + '.gif',
+        'Only animated GIF sprites have GIF playback settings.',
       );
     if (item.trails)
       requireValue(
@@ -3337,9 +3473,10 @@ function readStudioProject(
     if (item.sourceOffsetFrames)
       requireValue(
         mediaByMember.get(sprite.castId)?.kind === 'video' ||
+          cast.get(sprite.castId)?.content.kind === 'animatedGif' ||
           cast.get(sprite.castId)?.content.kind === 'filmLoop',
         path + '.sourceOffsetFrames',
-        'Only video and Film Loop spans can start partway through their source.',
+        'Only video, animated GIF and Film Loop spans can start partway through their source.',
       );
     if (item.mediaVolume !== undefined)
       requireValue(

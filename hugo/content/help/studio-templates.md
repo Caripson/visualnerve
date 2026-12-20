@@ -261,6 +261,29 @@ Each saved PNG can be up to 2 MiB, 4096 pixels per side and 16 million pixels in
 
 ## Animate images on one sprite
 
+When you import a single GIF, **Import as** offers two workflows. Choose **Animated GIF** to reuse one animation with independent playback on each sprite. Choose **PNG sequence** to edit individual images in Paint and exchange them on Score.
+
+### Play one GIF on several sprites
+
+1. Choose **Cast → Add image**, select a GIF and set **Import as** to **Animated GIF**. Inspect the preview and pick the frames to keep.
+2. Name the animation and set **GIF span (frames)**. Choose **Import animated GIF**. Clear **Place on Score** if you only want the Cast member. **Preview GIF** in Cast lets you play, pause, rewind and inspect that member.
+3. Drag the same member to Stage again. Select a sprite. In **Inspector → GIF playback**, choose a timing mode, a first image and a play count. Choose **Apply GIF playback**. The other sprite keeps its own settings.
+4. Choose **Preview Stage → Play**. For a side-by-side comparison, try **GIF delays** on the first sprite and **Fixed frame rate** at 2 fps on the second.
+
+| GIF timing | What advances the animation |
+| --- | --- |
+| GIF delays | The time stored for each image. A missing or zero delay uses 100 ms. |
+| Fixed frame rate | The selected speed from 1 to 120 fps. |
+| One per Score frame | Each Score frame advances one image. Holding Score holds this sprite. |
+
+**Pause** stops the whole run. During a Score hold or wait, the first two modes keep playing. Previewing a frame or jumping in Score samples the animation at the destination, including the saved tempo changes. A long animation may need a longer Score span.
+
+**First GIF frame** counts from 1 in Inspector. **From file** respects the original repeats. **Set play count** specifies the total number of plays. A finite animation holds its last image until the sprite leaves Stage. Choose **Forever** to repeat or **Start paused** to wait on the chosen image. [Use a script to pause, continue, rewind or show a particular image](/help/visual-nerve-script/#control-two-copies-of-an-animated-gif). Script frame numbers start at 0.
+
+Studio saves the composed PNG frames, delays and repeat count. The original GIF file is not retained. The same saved frames travel with every placement in the offline Player package.
+
+### Edit a PNG sequence
+
 1. Open **Blank Studio**. In **Cast**, choose **Add image** and select a GIF or several PNG, JPEG or WebP files. You can also drop the files on Cast. Numbered files start in natural order, so frame 2 precedes frame 10.
 2. In **Import image sequence**, play the preview. Click a thumbnail to inspect it. Use **Only this frame** to extract one image or **Select range** to pick a run. Skip, move or reverse images before saving.
 3. Choose **Timing**. Keep the GIF delays, set the number of Score frames per image or give a frame rate from 1 to 30. Studio rounds elapsed time to the 30 fps Score clock. Each image gets at least one frame. A missing or zero GIF delay uses 100 ms. Score tempo and holds affect playback.
@@ -272,7 +295,9 @@ Select the span in **Score** and choose **Exchange Cast Member**. Pick a Score f
 
 To repaint a frame, stop on it and use **Edit current frame in Paint** in Inspector, or double-click the image in Cast. **Update Cast image** changes every use of that original. To change only one use, save a copy and exchange that frame. If the art jumps, check the registration points on the images. Use **Edit Cast content** for a shape. Matte accepts shapes and PNG images throughout the sequence.
 
-GIF import creates separate PNG originals, including transparent areas. Score controls playback. Use a **Loop to marker** cue to repeat a sequence. GIF loop metadata does not create a Score loop. GIF plain text blocks and interactive waits are unsupported. Each import accepts up to 256 images, 8 MiB of source files and 16 million pixels across the full frames. Each saved image can use up to 2 MiB. The project can hold 8 MiB of distinct image data. Identical images can share the stored bytes while remaining separate Cast members.
+In **PNG sequence** mode, GIF import creates separate PNG originals, including transparent areas. Score controls playback. Use a **Loop to marker** cue to repeat a sequence. GIF loop metadata does not create a Score loop.
+
+**Limits for both workflows.** GIF plain text blocks and interactive waits are unsupported. Each import accepts up to 256 images, 8 MiB of source files and 16 million pixels across the full frames. Each saved image can use up to 2 MiB. The project can hold 8 MiB of distinct image data. Identical images can share the stored bytes while remaining separate Cast members.
 
 ## Turn Stage poses into motion with Space to Time
 

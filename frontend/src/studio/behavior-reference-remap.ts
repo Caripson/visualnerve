@@ -340,6 +340,10 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         targets.set(statement.control, 'exploreControls');
         break;
       case 'setSpriteConstraint':
+      case 'pauseGif':
+      case 'resumeGif':
+      case 'rewindGif':
+      case 'setGifFrame':
       case 'setMovieRate':
       case 'setMovieStartTime':
       case 'setMovieStopTime':

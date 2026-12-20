@@ -9,6 +9,8 @@ import {
   type StudioProjectV1,
   type StudioTrack,
 } from './document';
+import { studioGifSample, studioGifSeekTicks, type StudioGifFrame } from './gif-time';
+import { indexStudioTempoPoints } from './score-tempo';
 import { studioFilmIndex, studioFilmSample } from './film-loop-time';
 import { puppetSamples, type StudioPuppetChannel } from './score-puppets';
 import type { StudioScorePosition } from './score-runtime';
@@ -58,6 +60,7 @@ export function studioSpanCastAt(span: ScoreSpan, relativeFrame: number): string
 export interface StudioSpriteKeyframeProjection {
   /** Local Film Loop frame during playback. A stopped editor shows the opening phase. */
   filmFrame?: number;
+  gifFrame?: number;
   castId?: string;
   widthScale?: number;
   heightScale?: number;
@@ -314,6 +317,7 @@ export function projectStudioKeyframes(
   enabled = true,
   puppetChannels?: readonly StudioPuppetChannel[],
   advanceFilmLoops = false,
+  liveGifFrames?: readonly StudioGifFrame[],
 ): ReadonlyMap<string, StudioSpriteKeyframeProjection> {
   const sceneId = position.sceneId;
   const frameCount = project.scenes.find(({ id }) => id === sceneId)?.frameCount;
@@ -406,5 +410,34 @@ export function projectStudioKeyframes(
       projection.filmFrame = studioFilmSample(film, sprite, position.frame).frame;
       result.set(sprite.id, projection);
     }
+  if (project.cast.some(({ content }) => content.kind === 'animatedGif')) {
+    const sources = new Map(project.cast.map((member) => [member.id, member.content]));
+    const gifFrames = new Map(liveGifFrames?.map((item) => [item.spriteId, item.frame]));
+    const spans = new Map(project.spans.map((span) => [span.id, span]));
+    const timed = new Set(project.spans.map((span) => span.spriteId));
+    const points = liveGifFrames
+      ? undefined
+      : indexStudioTempoPoints(project.tempoPoints).get(sceneId);
+    for (const sprite of project.sprites) {
+      const gif = sources.get(sprite.castId);
+      if (gif?.kind !== 'animatedGif') continue;
+      const pose = result.get(sprite.id);
+      if (!pose && timed.has(sprite.id)) continue;
+      const placement = pose ?? initialPose(sprite, '');
+      const span = spans.get(placement.spanId);
+      const first = span?.firstFrame ?? 0;
+      const offset = span?.sourceOffsetFrames ?? 0;
+      const frame = (span && sample?.(span, position.frame)) ?? position.frame;
+      placement.gifFrame =
+        gifFrames.get(sprite.id) ??
+        studioGifSample(
+          gif,
+          sprite.gif,
+          studioGifSeekTicks(points, first, frame, offset),
+          frame - first + offset,
+        ).frame;
+      if (!pose) result.set(sprite.id, placement);
+    }
+  }
   return result;
 }

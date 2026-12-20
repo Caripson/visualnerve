@@ -114,6 +114,27 @@ func TestOptionalRunScalarsDistinguishZeroFromOmission(t *testing.T) {
 	}
 }
 
+func TestStudioAnimatedGIFRoundTrip(t *testing.T) {
+	const member = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	const sprite = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const scene = `"5046e1bf-19d1-457f-8224-23a5e2896cb0"`
+	const asset = `"650e5864-9da2-4027-a8c0-22d178813fd8"`
+	const playback = `{"mode":"fixed","fixedRate":12,"loopCount":0,"startFrame":0,"paused":false}`
+	const batch = `{"baseVersion":7,"actions":[
+		{"type":"cast.gif.import","castId":` + member + `,"name":"Lights","data":"R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAkQBADs="},
+		{"type":"sprite.place","spriteId":` + sprite + `,"castId":` + member + `,"position":{"xPx":0,"yPx":0},"gif":` + playback + `},
+		{"type":"sprite.update","spriteId":` + sprite + `,"changes":{"gif":{"mode":"lockStep"}}},
+		{"type":"sprite.update","spriteId":` + sprite + `,"changes":{"gif":null}}
+	]}`
+	roundTrip(t, []byte(batch), &StudioCommandBatch{})
+	roundTrip(t, []byte(`{"kind":"animatedGif","frames":[{"assetId":`+asset+`,"delayMs":0},{"assetId":`+asset+`,"delayMs":100}],"loopCount":0}`), &StudioCastMemberContent{})
+	roundTrip(t, []byte(`{"id":`+sprite+`,"castId":`+member+`,"name":"Lights","gif":`+playback+`,"transform":{"xPx":0,"yPx":0,"widthPx":18,"heightPx":18,"rotationRad":0},"opacity":1}`), &StudioSprite{})
+	roundTrip(t, []byte(`{"position":{"sceneId":`+scene+`,"frame":0},"activeSpanIds":[],"activeSpriteIds":[`+sprite+`],"tick":0,"arrivalOrdinal":1,"started":true,"held":false,"waits":[],"gifFrames":[{"spriteId":`+sprite+`,"frame":0,"status":"playing"}]}`), &StudioScoreState{})
+	for _, effect := range []string{`"kind":"pauseGif"`, `"kind":"resumeGif"`, `"kind":"rewindGif"`, `"kind":"setGifFrame","frame":0`} {
+		roundTrip(t, []byte(`{"line":3,"column":3,"spriteId":`+sprite+`,`+effect+`}`), &StudioBehaviorTrialEffect{})
+	}
+}
+
 func TestStudioAudioFormatsRoundTrip(t *testing.T) {
 	const capabilities = `{"authoringActions":["cast.media.import","cast.media.replace"],"maxBatchActions":32,"validateBatch":true,"preparePlayerPackage":true,"spriteActivation":true,"spanBehaviorBindings":true,"studioAudioFormats":["audio/wav","audio/mpeg","audio/ogg","audio/flac"]}`
 	roundTrip(t, []byte(capabilities), &StudioAuthoringCapabilities{})

@@ -368,6 +368,7 @@ export function highlightBehaviorSource(source: string, version: number) {
           if (
             command === contract.actions.createScene ||
             command === contract.actions.keyframePosition ||
+            command === contract.actions.setGifFrame ||
             command === contract.actions.setMovieRate ||
             command === contract.actions.setMovieTime ||
             command === contract.actions.setMovieStartTime ||
@@ -1731,7 +1732,11 @@ function candidateList(
           };
         if (
           part === 'target' &&
-          (entry === contract.actions.setMovieRate ||
+          (entry === contract.actions.setGifFrame ||
+            entry === contract.actions.pauseGif ||
+            entry === contract.actions.resumeGif ||
+            entry === contract.actions.rewindGif ||
+            entry === contract.actions.setMovieRate ||
             entry === contract.actions.setMovieTime ||
             entry === contract.actions.setMovieStartTime ||
             entry === contract.actions.setMovieStopTime)

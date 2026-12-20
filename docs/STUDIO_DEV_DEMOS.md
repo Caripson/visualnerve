@@ -193,6 +193,13 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 
 [Using Director MX 2004, s. 21–22](https://manualmachine.com/macromedia/directormx2004/22628981-use-manual/) beskriver markering från linjalen och tre sätt att klistra in. Studio använder samma längd för alla valda rader när en kopia kortas till en lucka.
 
+## Spela en GIF på tre sprites
+
+1. Välj **Blank Studio** och öppna **Cast → Add image**. Importera [dial.gif](../frontend/tests/fixtures/studio/dial.gif) med **Import as → Animated GIF**. Välj ett spann på 180 rutor. Dra samma medlem från Cast till Stage två gånger till och lägg uren bredvid varandra.
+2. Behåll **GIF delays** till vänster. I **Inspector → GIF playback** väljer du **Fixed frame rate**, 2 bilder per sekund och startbild 4 för mittenuret. Välj **One per Score frame** och startbild 10 till höger. Bekräfta varje ändring med **Apply GIF playback**.
+3. Spela upp. Vid **Hold** i Score stannar höger ur. De andra följer uppspelningstiden. Med **Pause** stannar alla tre. Prova **Verify replay** och upprepa i ett Player-paket.
+4. I [Tre urverk](../frontend/tests/studio-e2e/gif-playback.spec.ts) styr ett filmskript vänster ur. Välj **Pausa**, **Kl. 6**, **Början** och **Fortsätt**. Den sista åtgärden går till bilden efter den pausade. Med **Spela / håll Score** kan höger ur röra sig även när vänster ur står stilla.
+
 ## Byt bild på en sprite i Score
 
 1. Öppna **Blank Studio**. Klicka på **Add image** i **Cast** och välj [three-colors.gif](../frontend/tests/fixtures/studio/three-colors.gif). Spela upp de tre färgerna mot det rutiga underlaget. Välj **Cast to Time** med filens tider och start på bildruta 0.
@@ -201,7 +208,7 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 4. På ruta 15 väljer du penseln **Edit current frame in Paint** i Inspector. Fyll rektangeln med gult och välj **Update Cast image**. Nu är rutorna 15–29 gula. Prova **Undo**, **Redo**, PNG, SVG och uppspelning i Player.
 5. För att välja en stillbild ur GIF-filen, öppna den i Cast igen, välj en miniatyr, klicka på **Only this frame** och avmarkera **Place on Score**. Tryck på **Import to Cast**. För att använda redan sparade bilder, välj ett original i Cast och klicka på filmremsan **Cast to Time**.
 
-GIF-bilderna blir egna PNG-original. För att upprepa dem, lägg en markör vid början och använd **Loop to marker** i Score. Klockan följer Score. Vid 30 bilder per sekund får en bild som visas i 0,5 sekunder 15 rutor. En GIF-fördröjning på noll tolkas som 100 ms. Varje bild får minst en ruta.
+I läget **PNG sequence** blir GIF-bilderna egna PNG-original. För att upprepa dem, lägg en markör vid början och använd **Loop to marker** i Score. Klockan följer Score. Vid 30 bilder per sekund får en bild som visas i 0,5 sekunder 15 rutor. En GIF-fördröjning på noll tolkas som 100 ms. Varje bild får minst en ruta.
 
 ## Gör en rörelse av tre placerade sprites
 

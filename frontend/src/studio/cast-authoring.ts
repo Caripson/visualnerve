@@ -6,6 +6,7 @@ import {
   emptyStudioProject,
   getStudioProject,
   isStudioCastFrameContent,
+  studioCastImageIds,
   supportsStudioMatte,
   studioFilmLoopCastIds,
   validateStudioCastContent,
@@ -14,12 +15,15 @@ import {
   type SpriteInstance,
   type StudioProjectV1,
 } from './document';
-import { removeStudioCastMatte, removeUnusedStudioAsset } from './images';
+import { removeStudioCastMatte, removeUnusedStudioAssets } from './images';
 import { removeUnusedStudioMediaAsset } from './media-assets';
 import { createMediaWaitResolver } from './score-media-waits';
 import { alignRegisteredBodies } from './sprite-registration';
 
-type StudioCastOriginalReference = Extract<CastContent, { kind: 'asset' | 'media' }>;
+type StudioCastOriginalReference = Extract<
+  CastContent,
+  { kind: 'asset' | 'media' | 'animatedGif' }
+>;
 
 export interface StudioCastOriginalBatch {
   source: () => StudioProjectV1 | undefined;
@@ -30,12 +34,15 @@ function releaseStudioCastOriginals(
   project: StudioProjectV1,
   originals: readonly StudioCastOriginalReference[],
 ): StudioProjectV1 {
-  let { assets, mediaAssets } = project;
-  for (const { kind, assetId } of originals) {
-    if (kind === 'asset' && assets.some(({ id }) => id === assetId))
-      assets = removeUnusedStudioAsset(assets, project.cast, assetId);
-    if (kind === 'media' && mediaAssets?.some(({ id }) => id === assetId))
-      mediaAssets = removeUnusedStudioMediaAsset(mediaAssets, project.cast, assetId);
+  const assets = removeUnusedStudioAssets(
+    project.assets,
+    project.cast,
+    originals.flatMap(studioCastImageIds),
+  );
+  let { mediaAssets } = project;
+  for (const original of originals) {
+    if (original.kind === 'media' && mediaAssets?.some(({ id }) => id === original.assetId))
+      mediaAssets = removeUnusedStudioMediaAsset(mediaAssets, project.cast, original.assetId);
   }
   if (assets === project.assets && mediaAssets === project.mediaAssets) return project;
   return { ...project, assets, ...(mediaAssets ? { mediaAssets } : {}) };
@@ -132,8 +139,9 @@ function saveCastMember(
     if (blocker) throw new StorageError(422, blocker);
   }
   if (
-    (original?.kind === 'asset' || original?.kind === 'media') &&
-    (member.content.kind !== original.kind || member.content.assetId !== original.assetId)
+    original?.kind === 'animatedGif' ||
+    ((original?.kind === 'asset' || original?.kind === 'media') &&
+      (member.content.kind !== original.kind || member.content.assetId !== original.assetId))
   ) {
     if (!deferredReleases)
       return withStudioProject(graph, releaseStudioCastOriginals(next, [original]));
@@ -151,12 +159,10 @@ export function upsertStudioCastMember(
   if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
   const { content } = member;
   // Replacement and removal can release an original before a later action reuses it.
-  if (batch && content.kind === 'asset') {
-    const assets = reuseBatchOriginal(
-      project.assets,
-      content.assetId,
-      () => batch.source()?.assets,
-    );
+  if (batch && (content.kind === 'asset' || content.kind === 'animatedGif')) {
+    let assets = project.assets;
+    for (const id of new Set(studioCastImageIds(content)))
+      assets = reuseBatchOriginal(assets, id, () => batch.source()?.assets);
     if (assets !== project.assets) project = { ...project, assets };
   } else if (batch && content.kind === 'media') {
     const current = project.mediaAssets ?? [];
@@ -273,18 +279,12 @@ export function deleteStudioCastMember(graph: Graph, id: string): Graph {
   const cast = project.cast.filter((item) => item !== member);
   const blocker = studioEventComparisonRemovalMessage(graph, project, { ...project, cast });
   if (blocker) throw new StorageError(422, blocker);
-  const assets =
-    member.content.kind === 'asset'
-      ? removeUnusedStudioAsset(project.assets, cast, member.content.assetId)
-      : project.assets;
-  const mediaAssets =
-    member.content.kind === 'media'
-      ? removeUnusedStudioMediaAsset(project.mediaAssets ?? [], cast, member.content.assetId)
-      : project.mediaAssets;
-  return withStudioProject(graph, {
-    ...project,
-    cast,
-    assets,
-    ...(mediaAssets ? { mediaAssets } : {}),
-  });
+  const { content } = member;
+  const next = { ...project, cast };
+  return withStudioProject(
+    graph,
+    content.kind === 'asset' || content.kind === 'media' || content.kind === 'animatedGif'
+      ? releaseStudioCastOriginals(next, [content])
+      : next,
+  );
 }

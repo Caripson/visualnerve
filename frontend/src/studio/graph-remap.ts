@@ -194,6 +194,8 @@ export function remapStudioGraph(
   for (const member of studio.cast) {
     if (member.content.kind === 'asset')
       member.content.assetId = remap('assets', member.content.assetId);
+    if (member.content.kind === 'animatedGif')
+      for (const frame of member.content.frames) frame.assetId = remap('assets', frame.assetId);
     if (member.content.kind === 'media')
       member.content.assetId = remap('mediaAssets', member.content.assetId);
     if (member.content.kind === 'filmLoop') remapFilmLoopCast(member.content.source, remapCast);

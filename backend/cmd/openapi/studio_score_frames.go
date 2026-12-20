@@ -17,7 +17,7 @@ func studioScoreFrameActions() []any {
 	insert := behaviorAction("frames.insert", []string{"sceneId", "frame", "count"}, object{
 		"sceneId": id, "frame": frame, "count": behaviorInteger(1), "channelIds": channels, "effects": effects,
 	})
-	insert["description"] = "Insert count frames immediately after the zero-based frame. Extend still sprites and their tweens on selected channels. Move later material right. Audio, video and Film Loop spans crossing the insertion split around a gap and resume at the next source frame." + duration
+	insert["description"] = "Insert count frames immediately after the zero-based frame. Extend still sprites and their tweens on selected channels. Move later material right. Audio, video, Film Loop and animated GIF spans crossing the insertion split around a gap and resume at the next source frame." + duration
 
 	remove := behaviorAction("frames.delete", []string{"sceneId", "firstFrame", "endFrame"}, object{
 		"sceneId": id, "firstFrame": frame, "endFrame": behaviorInteger(1), "channelIds": channels, "effects": effects,

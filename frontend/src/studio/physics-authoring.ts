@@ -148,7 +148,8 @@ export function drawStudioShape(graph: Graph, shape: StudioShape, bounds: Bounds
 export function studioSpritePhysicsShape(
   content: CastMember['content'] | undefined,
 ): StudioPhysicsShape | undefined {
-  if (content?.kind === 'asset' || content?.kind === 'vector') return 'image';
+  if (content?.kind === 'asset' || content?.kind === 'vector' || content?.kind === 'animatedGif')
+    return 'image';
   if (content?.kind === 'shape') return content.shape === 'ellipse' ? 'circle' : 'rectangle';
 }
 

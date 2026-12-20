@@ -185,6 +185,101 @@ end`);
   });
 });
 
+function gifFixture(source: string) {
+  const saved = fixture(source);
+  const { project, title } = saved;
+  const assetId = id();
+  project.assets.push({
+    id: assetId,
+    formatVersion: 1,
+    encoding: 'base64',
+    mime: 'image/png',
+    widthPx: 1,
+    heightPx: 1,
+    byteLength: 1,
+    data: 'AA==',
+    sha256: '5'.repeat(64),
+  });
+  project.cast.find(({ id }) => id === title.castId)!.content = {
+    kind: 'animatedGif',
+    frames: [{ assetId, delayMs: 100 }],
+  };
+  return saved;
+}
+
+it('checks GIF targets and seek bounds only when a trial reaches a GIF command', () => {
+  const { project, title, screen, definition } = gifFixture(`on moviePointer
+  if event.phase == "up" then
+    set gifFrame of sprite event.spriteId to 0
+  end if
+end`);
+  const trial = (phase: string, target: typeof title) =>
+    evaluateStudioBehaviorTrial({
+      project,
+      source: definition,
+      scope: 'movie',
+      event: {
+        ...defaultStudioBehaviorTrialEvent('moviePointer'),
+        phase,
+        spriteId: target.id,
+        castId: target.castId,
+      },
+    });
+  expect(trial('down', screen)).toMatchObject({ ok: true, effects: [] });
+  expect(trial('up', screen)).toMatchObject({
+    ok: false,
+    stage: 'evaluate',
+    diagnostic: { line: 3, message: expect.stringContaining('animated GIF sprite') },
+  });
+  expect(trial('up', title)).toMatchObject({
+    ok: true,
+    effects: [{ kind: 'setGifFrame', spriteId: title.id, frame: 0 }],
+  });
+  definition.source = definition.source.replace('to 0', 'to 1');
+  expect(trial('up', title)).toMatchObject({
+    ok: false,
+    stage: 'evaluate',
+    diagnostic: { line: 3, message: expect.stringContaining('GIF frame') },
+  });
+});
+
+it('requires GIF placements in fixed bindings and remaps their sprite and image references', () => {
+  const { project, definition, binding, graph, title, screen } =
+    gifFixture(`parameter screen as text
+on startMovie
+  pause gif sprite screen
+end`);
+  const trial = (target: typeof title) =>
+    evaluateStudioBehaviorTrial({
+      project,
+      source: definition,
+      scope: 'movie',
+      event: defaultStudioBehaviorTrialEvent('movieStarted'),
+      parameters: { screen: target.id },
+    });
+  expect(trial(screen)).toMatchObject({
+    ok: false,
+    stage: 'parameters',
+    path: 'parameters.screen',
+  });
+  expect(trial(title)).toMatchObject({
+    ok: true,
+    effects: [{ kind: 'pauseGif', spriteId: title.id }],
+  });
+  project.movieBehaviors = [{ ...binding, parameters: { screen: title.id } }];
+  const saved = withStudioProject(graph, project);
+  expect(() => removeStudioSprite(saved, title.id)).toThrow(/Cinema/);
+  const copy = getStudioProject(remapStudioGraph(saved, new Map(), { clone: true }))!;
+  const clone = copy.sprites.find(({ name }) => name === title.name)!;
+  expect(clone.id).not.toBe(title.id);
+  expect(copy.movieBehaviors![0].parameters.screen).toBe(clone.id);
+  expect(copy.assets[0].id).not.toBe(project.assets[0].id);
+  expect(copy.cast.find(({ id }) => id === clone.castId)?.content).toMatchObject({
+    kind: 'animatedGif',
+    frames: [{ assetId: copy.assets[0].id }],
+  });
+});
+
 it('checks event.spriteId against the owning sprite or Cast member', () => {
   const { graph, project, screen, title, definition, binding, movie, badge } = fixture(
     'on spriteActivated\n  set movieRate of sprite event.spriteId to 0\nend',

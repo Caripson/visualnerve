@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { Field } from '../components/Field';
 import { Modal } from '../components/Modal';
 import { studioCastFrameLimit as maxSelection, type StudioProjectV1 } from './document';
+import { studioGifFrameCount } from './gif-time';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
 import './image-sequence.css';
 
@@ -21,10 +22,14 @@ export interface SequenceItem {
   width: number;
   height: number;
   delayMs?: number;
+  /** Present only when the entire selection came from one GIF. */
+  gif?: { name: string; loopCount?: number };
 }
 
 export interface SequenceSelection {
   indices: number[];
+  /** Name of a single animated member, even if no Score placement was requested. */
+  animatedGif?: string;
   placement?: { sceneId?: string; firstFrame: number; durations: number[]; name: string };
 }
 
@@ -99,9 +104,15 @@ function SequenceDialog({
   const [place, setPlace] = useState(true);
   const [sceneId, setSceneId] = useState(initialSceneId ?? '');
   const [frame, setFrame] = useState(String(initialFrame));
-  const [name, setName] = useState(
-    () => images[first]?.name.replace(/\.[a-z0-9]+$/i, '').trim() || 'Image sequence',
-  );
+  const sourceGif = !fromCast && images[first]?.gif;
+  const [asGif, setAsGif] = useState(false);
+  const [spanFrames, setSpanFrames] = useState<string>();
+  const [editedName, setName] = useState<string>();
+  const name =
+    editedName ??
+    (asGif && sourceGif
+      ? sourceGif.name
+      : images[first]?.name.replace(/\.[a-z0-9]+$/i, '').trim() || 'Image sequence');
   const hasDelays = images.some((image) => image.delayMs !== undefined);
   const [clock, setClock] = useState(hasDelays ? 'file' : 'frames');
   const [frames, setFrames] = useState('1');
@@ -113,9 +124,21 @@ function SequenceDialog({
   const current = images[cursor];
   const indices = useMemo(() => order.filter((i) => included.has(i)), [included, order]);
   const position = indices.indexOf(cursor);
+  const gif = useMemo(() => {
+    if (!asGif || !sourceGif || !indices.length) return;
+    return {
+      kind: 'animatedGif' as const,
+      frames: indices.map((i) => ({ assetId: String(i), delayMs: images[i].delayMs ?? 0 })),
+      loopCount: sourceGif.loopCount,
+    };
+  }, [asGif, sourceGif, images, indices]);
+  const span = spanFrames ?? String(gif ? studioGifFrameCount(gif) : 1);
   const timing = useMemo(
-    () => exposures(images, indices, clock, clock === 'fps' ? fps : frames),
-    [images, indices, clock, fps, frames],
+    () =>
+      asGif
+        ? { total: +span, durations: [+span] }
+        : exposures(images, indices, clock, clock === 'fps' ? fps : frames),
+    [asGif, span, images, indices, clock, fps, frames],
   );
   const firstFrame = sceneId ? +frame : 0;
   const scene = project.scenes.find(({ id }) => id === sceneId);
@@ -128,6 +151,8 @@ function SequenceDialog({
         item.name !== image.name ||
         item.src !== image.src ||
         image.delayMs !== item.delayMs ||
+        image.gif?.name !== item.gif?.name ||
+        image.gif?.loopCount !== item.gif?.loopCount ||
         item.width !== image.width ||
         item.height !== image.height
       );
@@ -175,13 +200,15 @@ function SequenceDialog({
 
   useEffect(() => {
     if (!playing || !timing || position < 0) return;
-    const ms = (timing.durations[position] * 1000) / rate;
+    const ms = gif
+      ? gif.frames[position].delayMs || 100
+      : (timing.durations[position] * 1000) / rate;
     const id = window.setTimeout(
       () => setCursor(indices[(position + 1) % indices.length]),
       Math.min(ms, 2_147_483_647),
     );
     return () => window.clearTimeout(id);
-  }, [playing, timing, position, indices]);
+  }, [playing, timing, position, indices, gif]);
 
   const rangeValid =
     range &&
@@ -194,8 +221,9 @@ function SequenceDialog({
   function validation() {
     if (stale) return 'The source images changed. Close this dialog and select the images again.';
     if (!indices.length || indices.length > maxSelection) return `Select 1–${maxSelection} frames.`;
+    if ((place || asGif) && !name.trim()) return 'Enter a sequence name.';
     if (!place) return;
-    if (!name.trim()) return 'Enter a sequence name.';
+    if (asGif && !whole(span, 1)) return 'Enter a positive whole number of Score frames.';
     if (sceneId && !scene) return 'That scene is no longer available. Choose another scene.';
     if (sceneId && !whole(frame, 0)) return 'Enter a whole Score frame number starting at 0.';
     if (!timing)
@@ -230,6 +258,7 @@ function SequenceDialog({
           try {
             await onSave({
               indices: [...indices],
+              ...(asGif && { animatedGif: name.trim() }),
               ...(place &&
                 timing && {
                   placement: {
@@ -447,43 +476,76 @@ function SequenceDialog({
               <strong>
                 {indices.length} of {images.length} selected
               </strong>
-              {timing && !!indices.length && (
+              {gif ? (
                 <span>
-                  {timing.total} Score {timing.total === 1 ? 'frame' : 'frames'} ·{' '}
-                  {(timing.total / rate).toFixed(2)} s
+                  {gif.frames.reduce((t, f) => t + (f.delayMs || 100), 0) / 1000} s per play ·{' '}
+                  {gif.loopCount === 0
+                    ? 'Loops forever'
+                    : gif.loopCount === undefined
+                      ? 'Plays once'
+                      : `${gif.loopCount + 1} plays`}
                 </span>
+              ) : (
+                timing &&
+                !!indices.length && (
+                  <span>
+                    {timing.total} Score {timing.total === 1 ? 'frame' : 'frames'} ·{' '}
+                    {(timing.total / rate).toFixed(2)} s
+                  </span>
+                )
               )}
             </div>
-            <Field title="Timing">
-              <select value={clock} onChange={(event) => setClock(event.target.value)}>
-                {hasDelays && <option value="file">GIF delays</option>}
-                <option value="frames">Score frames per image</option>
-                <option value="fps">Fixed frame rate</option>
-              </select>
-            </Field>
-            {clock === 'frames' && (
-              <Field title="Frames per image">
-                <input
-                  type="number"
-                  min={1}
-                  value={frames}
-                  onChange={(event) => setFrames(event.target.value)}
-                />
+            {sourceGif && (
+              <Field title="Import as">
+                <select
+                  data-modal-initial-focus
+                  value={asGif ? 'animatedGif' : 'sequence'}
+                  onChange={(event) => setAsGif(event.target.value === 'animatedGif')}
+                >
+                  <option value="sequence">PNG sequence</option>
+                  <option value="animatedGif">Animated GIF</option>
+                </select>
               </Field>
             )}
-            {clock === 'fps' && (
-              <Field title="Frames per second">
-                <input
-                  type="number"
-                  min={1}
-                  max={rate}
-                  value={fps}
-                  onChange={(event) => setFps(event.target.value)}
-                />
-              </Field>
-            )}
-            {clock === 'file' && (
-              <p>Each image gets at least one Score frame. A zero delay uses 100 ms.</p>
+            {asGif ? (
+              <p>
+                One Cast member keeps the selected images, delays and play count. Change timing for
+                each sprite in Inspector.
+              </p>
+            ) : (
+              <>
+                <Field title="Timing">
+                  <select value={clock} onChange={(event) => setClock(event.target.value)}>
+                    {hasDelays && <option value="file">GIF delays</option>}
+                    <option value="frames">Score frames per image</option>
+                    <option value="fps">Fixed frame rate</option>
+                  </select>
+                </Field>
+                {clock === 'frames' && (
+                  <Field title="Frames per image">
+                    <input
+                      type="number"
+                      min={1}
+                      value={frames}
+                      onChange={(event) => setFrames(event.target.value)}
+                    />
+                  </Field>
+                )}
+                {clock === 'fps' && (
+                  <Field title="Frames per second">
+                    <input
+                      type="number"
+                      min={1}
+                      max={rate}
+                      value={fps}
+                      onChange={(event) => setFps(event.target.value)}
+                    />
+                  </Field>
+                )}
+                {clock === 'file' && (
+                  <p>Each image gets at least one Score frame. A zero delay uses 100 ms.</p>
+                )}
+              </>
             )}
             {!fromCast && (
               <label className="check-field">
@@ -495,16 +557,18 @@ function SequenceDialog({
                 Place on Score
               </label>
             )}
+            {(place || asGif) && (
+              <Field title="Sequence name">
+                <input
+                  required
+                  data-modal-initial-focus={!sourceGif || undefined}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </Field>
+            )}
             {place ? (
               <>
-                <Field title="Sequence name">
-                  <input
-                    required
-                    data-modal-initial-focus
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                  />
-                </Field>
                 <div className="sequence-destination">
                   <Field title="Scene">
                     <select
@@ -539,15 +603,31 @@ function SequenceDialog({
                     />
                   </Field>
                 </div>
+                {asGif && (
+                  <Field title="GIF span (frames)">
+                    <input
+                      type="number"
+                      min={1}
+                      value={span}
+                      onChange={(event) => setSpanFrames(event.target.value)}
+                    />
+                  </Field>
+                )}
                 <p>
-                  One sprite swaps Cast images frame by frame on a new channel.
+                  {asGif
+                    ? 'One sprite plays the GIF on a new channel.'
+                    : 'One sprite swaps Cast images frame by frame on a new channel.'}
                   {scene &&
                     end > scene.frameCount &&
                     Number.isSafeInteger(end) &&
                     ` This extends the scene to ${end} frames.`}
                 </p>
-                <p>Preview uses {rate} fps. Score tempo and holds apply during playback.</p>
+                {!asGif && (
+                  <p>Preview uses {rate} fps. Score tempo and holds apply during playback.</p>
+                )}
               </>
+            ) : asGif ? (
+              <p>Place this member from Cast whenever you need a sprite.</p>
             ) : (
               <p>
                 Import the selected originals in this order. Timing is for preview only. Score stays
@@ -562,7 +642,13 @@ function SequenceDialog({
             Cancel
           </button>
           <button type="submit" className="primary" disabled={saving || !!warning || !!range}>
-            {saving ? 'Saving…' : place ? 'Cast to Time' : 'Import to Cast'}
+            {saving
+              ? 'Saving…'
+              : asGif
+                ? 'Import animated GIF'
+                : place
+                  ? 'Cast to Time'
+                  : 'Import to Cast'}
           </button>
         </div>
       </form>

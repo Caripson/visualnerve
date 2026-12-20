@@ -251,7 +251,15 @@ export function runtimeSpritePng(sprite: SpriteInstance) {
     : undefined;
 }
 
-export function runtimeSpriteContent(sprite: SpriteInstance, content: CastContent): CastContent {
+export function runtimeSpriteContent(
+  sprite: SpriteInstance,
+  content: CastContent,
+  gifFrame?: number,
+): CastContent {
+  if (content.kind === 'animatedGif') {
+    const frame = content.frames[gifFrame ?? sprite.gif?.startFrame ?? 0] ?? content.frames[0];
+    return { kind: 'asset', assetId: frame.assetId };
+  }
   if (
     content.kind !== 'text' ||
     !('runtimeText' in sprite) ||
