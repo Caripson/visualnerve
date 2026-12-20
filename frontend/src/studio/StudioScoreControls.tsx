@@ -39,6 +39,7 @@ import {
   useScoreDraftSave,
 } from './StudioScoreEventForms';
 import { StudioMasterVolume } from './StudioMasterVolume';
+import { StudioControl, type StudioControlOptions } from './StudioControl';
 import './score-controls.css';
 
 interface ScoreScenarioChoice {
@@ -54,6 +55,7 @@ export interface ScoreMarkerChoice {
 }
 
 interface StudioScoreControlsProps {
+  control?: StudioControlOptions;
   markerChoice?: ScoreMarkerChoice;
   onMarkerChoice?: (choice: ScoreMarkerChoice) => void;
   scriptChannels?: ReactNode;
@@ -66,7 +68,8 @@ interface StudioScoreControlsProps {
     id: string;
     resetRevision: number;
     start?: StudioScoreStart;
-    project: Pick<StudioProjectV1, 'scenes' | 'markers'> & StudioMediaWaitProject;
+    project: Pick<StudioProjectV1, 'scenes' | 'markers' | 'tempoPoints' | 'disabledScoreEffects'> &
+      StudioMediaWaitProject;
   };
   modelTick?: number;
   pendingInputs?: number;
@@ -280,6 +283,7 @@ function ScoreAuthoring({
 
 export function StudioScoreControls({
   project,
+  control,
   markerChoice,
   onMarkerChoice,
   scriptChannels,
@@ -396,6 +400,64 @@ export function StudioScoreControls({
   const holdLabel = resumeScore ? 'Resume Score' : 'Hold Score';
   const nextFrameLabel = pausedScore ? 'Next frame on Play' : 'Next frame';
   const gotoMarkerLabel = pausedScore ? 'Go to marker on Play' : 'Go to marker';
+  const canPlay =
+    !resetting &&
+    !running &&
+    !preview &&
+    !snapshot?.fault &&
+    !pausedOnBehaviorFault &&
+    !(playbackOnly && status === 'failed');
+  const play = () =>
+    onPlay(
+      !playbackOnly && choosingStart && startMarker !== openingSelection
+        ? startMarker || null
+        : undefined,
+    );
+
+  if (control) {
+    const position = preview ?? livePosition;
+    const displayedScene = (position && capturedScenes.get(position.sceneId)) ?? scene;
+    const frame = position?.frame ?? 0;
+    const canSeek =
+      !resetting && !replaying && !pausedOnBehaviorFault && !snapshot?.fault && status !== 'failed';
+    const seek = (next: number) => onPreview({ sceneId: displayedScene.id, frame: next });
+    const canLoop = canSeek && !completed && !(pausedScore && pendingInputs);
+    return (
+      <StudioControl
+        key={`${boundary}:${displayedScene.id}`}
+        {...control}
+        project={mediaProject}
+        scene={displayedScene}
+        frame={frame}
+        scriptTempoFps={preview ? undefined : snapshot?.scriptTempoFps}
+        loop={preview ? undefined : loop}
+        error={runError}
+        onPlay={
+          preview
+            ? canSeek && previewInSavedScore
+              ? onStartFromPreview
+              : undefined
+            : canPlay
+              ? play
+              : undefined
+        }
+        onPause={running ? onPause : undefined}
+        onStop={onStop ?? (preview ? onLeavePreview : undefined)}
+        onLeavePreview={preview && capture ? onLeavePreview : undefined}
+        onRewind={resetting ? undefined : snapshot ? onReset : preview ? onLeavePreview : undefined}
+        onStep={
+          canSeek && canStep
+            ? step
+            : canSeek && !running && !snapshot?.started && !pendingInputs
+              ? (direction) => seek(frame + direction)
+              : undefined
+        }
+        onFrame={canSeek ? seek : undefined}
+        onLoopScene={canLoop ? control.onLoopScene : undefined}
+        onClearLoop={canLoop && canControl ? () => onIntent({ kind: 'clear-loop' }) : undefined}
+      />
+    );
+  }
 
   return (
     <section className="studio-score-controls" aria-label="Score controls">
@@ -410,21 +472,8 @@ export function StudioScoreControls({
             className="studio-action-icon"
             aria-label="Play"
             title="Play"
-            disabled={
-              resetting ||
-              running ||
-              !!preview ||
-              !!snapshot?.fault ||
-              pausedOnBehaviorFault ||
-              (playbackOnly && status === 'failed')
-            }
-            onClick={() =>
-              onPlay(
-                !playbackOnly && choosingStart && startMarker !== openingSelection
-                  ? startMarker || null
-                  : undefined,
-              )
-            }
+            disabled={!canPlay}
+            onClick={play}
           >
             <Play size={16} aria-hidden="true" />
           </button>

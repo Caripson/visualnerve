@@ -450,3 +450,17 @@ it('stops alternate sound at its own EOF or the movie cut, while captions respec
   project.spans[0].mediaVolume = 0;
   expect(read().detachedAudio).toBeUndefined();
 });
+
+it('scales sound and video playback with the monitor while keeping authored source offsets', () => {
+  const project = fixture();
+  const state = clock(7, 575, 600);
+  const options = { position: state.score.position, state };
+  const normal = projectStudioMedia(project, options);
+  const slow = projectStudioMedia(project, { ...options, monitorRate: 0.5 });
+  expect(slow.audio[0]).toEqual({ ...normal.audio[0], playbackRate: 1 });
+  expect(slow.videos.get('scheduled')).toEqual({
+    ...normal.videos.get('scheduled'),
+    playbackRate: 1,
+  });
+  expect(projectStudioMedia(project, options)).toEqual(normal);
+});

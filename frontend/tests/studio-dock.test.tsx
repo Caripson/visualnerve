@@ -87,11 +87,40 @@ it('round trips known preferences and falls back from unknown or invalid layouts
 it('round trips Top and custom panel order alongside older layout preferences', () => {
   const layout = defaultStudioPanelLayout();
   layout.panels.code.placement = 'top';
-  layout.order = ['code', 'paint', 'score', 'diagnostics', 'cast', 'score2', 'inspector', 'vector'];
+  layout.order = [
+    'code',
+    'paint',
+    'score',
+    'diagnostics',
+    'cast',
+    'score2',
+    'inspector',
+    'vector',
+    'control',
+  ];
   expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout);
   const repeated = ['code', 'score', 'cast', 'cast'];
   expect(parseStudioPanelLayout({ ...layout, order: repeated }).order).toBeUndefined();
   expect(parseStudioPanelLayout(defaultStudioPanelLayout()).order).toBeUndefined();
+});
+
+it('keeps damaged group names from hiding panels or colliding in Window', () => {
+  const groups = [
+    { panels: ['score', 'code'], active: 'code', name: '  Scripts ', closed: true },
+    { panels: ['inspector', 'cast'], active: 'cast', name: 'scripts', closed: true },
+    { panels: ['vector', 'paint'], active: 'paint', name: 'a'.repeat(49), closed: true },
+    { panels: ['control', 'diagnostics'], active: 'control', name: 'a\nb', closed: true },
+  ];
+  const layout = parseStudioPanelLayout({
+    ...defaultStudioPanelLayout(),
+    tabGroups: groups,
+    stageControls: 'true',
+  });
+  expect(layout.tabGroups).toEqual([
+    { ...groups[0], name: 'Scripts' },
+    ...groups.slice(1).map(({ panels, active }) => ({ panels, active })),
+  ]);
+  expect(layout.stageControls).toBeUndefined();
 });
 
 it('round trips independent floating positions and retains the existing dock layout', () => {
@@ -236,19 +265,31 @@ it('preserves panel order and grouping from before Behavior diagnostics was adde
     'paint',
     'vector',
     'score2',
+    'control',
   ]);
   expect(remembered.tabGroups).toEqual(tabGroups);
   expect(remembered.panels.diagnostics.open).toBe(false);
   expect(remembered.panels.paint.open).toBe(false);
   expect(remembered.panels.vector.open).toBe(false);
   expect(remembered.panels.score2.open).toBe(false);
+  expect(remembered.panels.control.open).toBe(false);
   expect(
     parseStudioPanelLayout({
       schemaVersion: 1,
       panels: { cast, inspector, score },
       order: ['score', 'cast', 'inspector'],
     }).order,
-  ).toEqual(['score', 'cast', 'inspector', 'code', 'diagnostics', 'paint', 'vector', 'score2']);
+  ).toEqual([
+    'score',
+    'cast',
+    'inspector',
+    'code',
+    'diagnostics',
+    'paint',
+    'vector',
+    'score2',
+    'control',
+  ]);
 });
 
 it('puts Score below Charts and stacks Stage above Inspector in an independent column', () => {

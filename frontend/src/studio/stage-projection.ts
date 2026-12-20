@@ -4,7 +4,7 @@ import { svgPaint } from '../export/svg-native';
 import { svgColor } from '../export/vector-svg';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
-import type { StudioRunState } from '../simulation/protocol';
+import type { StudioMonitorRate, StudioRunState } from '../simulation/protocol';
 import type { StudioSimulationView } from '../simulation/service';
 import {
   getStudioProject,
@@ -201,18 +201,20 @@ export function projectStudioStageEffects(
   {
     position,
     live,
+    monitorRate,
     preview,
     recording,
     animationsEnabled = true,
   }: {
     position?: StudioScorePosition;
     live?: StudioRunState;
+    monitorRate?: StudioMonitorRate;
     preview: boolean;
     animationsEnabled?: boolean;
     recording?: { position: StudioScorePosition; project?: StudioProjectV1 };
   },
 ) {
-  const media = projectStudioMedia(project, { position, state: live, preview });
+  const media = projectStudioMedia(project, { position, state: live, preview, monitorRate });
   const bindings = projectStudioPropertyBindings(
     project?.propertyBindings,
     live?.model,

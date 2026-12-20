@@ -223,8 +223,13 @@ export function blockedByStudioBehaviorFault(
   return kind === 'studio-play' || kind === 'studio-input' || kind === 'studio-explain-marker';
 }
 
+// Monitor speed only affects wall time. It is not a recorded Score input or a captured option.
+export const studioMonitorRates = [0.5, 1, 1.5, 2] as const;
+export type StudioMonitorRate = (typeof studioMonitorRates)[number];
+
 export type StudioWorkerCommand =
   | { kind: 'studio-start'; capture: StudioRunCapture }
+  | { kind: 'studio-monitor-rate'; rate: StudioMonitorRate }
   | Exclude<StudioControlCommand, { kind: 'studio-reset' }>
   | { kind: 'studio-reset'; resetRevision?: number }
   | { kind: 'studio-play-command'; requestId: string }

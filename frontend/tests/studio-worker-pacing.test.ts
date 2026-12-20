@@ -286,3 +286,29 @@ it('resumes progress after a hidden-tab-sized gap without draining the elapsed g
   expect(progressed.tick - awake).toBeGreaterThanOrEqual(500);
   expect(progressed.tick - awake).toBeLessThanOrEqual(650);
 });
+
+it('changes monitor speed mid-frame without jumping the clock or retiming the captured run', async () => {
+  const worker = await workerClock();
+  const run = capture(3);
+  worker.send({ kind: 'studio-start', capture: run });
+  worker.send({ kind: 'studio-monitor-rate', rate: 0.5 });
+  worker.send({ kind: 'studio-play' });
+  worker.advanceBy(1_015);
+  expect(worker.state().tick).toBeGreaterThanOrEqual(1_450);
+  expect(worker.state().tick).toBeLessThanOrEqual(1_522);
+  worker.send({ kind: 'studio-monitor-rate', rate: 1.5 });
+  worker.advanceBy(985);
+  // 1015ms at half speed and 985ms at 1.5x are 1.985s of model time.
+  const at = worker.states.at(-1)!.at;
+  expect(worker.state().tick).toBe(Math.floor((1015 * 0.5 + (at - 1015) * 1.5) * 3));
+  worker.advanceBy(800);
+  const completed = worker.state();
+  expect(completed.status).toBe('completed');
+  worker.send({ kind: 'studio-start', capture: run });
+  worker.send({ kind: 'studio-play' });
+  worker.advanceBy(1_000);
+  expect(worker.state().tick).toBeGreaterThanOrEqual(2_900);
+  expect(worker.state().tick).toBeLessThanOrEqual(3_000);
+  worker.advanceBy(2_100);
+  expect(worker.state()).toEqual(completed);
+});

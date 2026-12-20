@@ -1,4 +1,4 @@
-import type { StudioRunState } from '../simulation/protocol';
+import type { StudioMonitorRate, StudioRunState } from '../simulation/protocol';
 import type { StudioAudioClip, StudioProjectV1 } from './document';
 import { studioFilmIndex, studioFilmSample } from './film-loop-time';
 import type { StudioMediaAssetV1 } from './media-definition';
@@ -76,7 +76,12 @@ function intervalStart(trace: MediaClock['trace'] | undefined, arrivalOrdinal: n
 /** Project media against the same captured Score clock and half-open ranges used by Stage. */
 export function projectStudioMedia(
   project: StudioProjectV1 | undefined,
-  options: { position?: StudioScorePosition; state?: MediaClock; preview?: boolean },
+  options: {
+    position?: StudioScorePosition;
+    state?: MediaClock;
+    preview?: boolean;
+    monitorRate?: StudioMonitorRate;
+  },
 ): StudioMediaProjection {
   if (!project?.mediaAssets?.length) return emptyMedia;
   const { position, state } = options;
@@ -345,6 +350,17 @@ export function projectStudioMedia(
     if (holdLastFrame && clip.frozenTimeMs === undefined)
       clip.timeSeconds = Math.max(0, clip.timeSeconds - 0.001);
     videos.set(sprite.id, clip);
+  }
+  // Apply the monitor speed after sampling the original media clocks. Offsets and
+  // trims stay in source time, while decoders and Web Audio fades follow wall time.
+  const { monitorRate = 1 } = options;
+  if (monitorRate !== 1) {
+    for (const clip of [...audio, ...videos.values()]) {
+      if (clip.detachedAudio?.playing) clip.detachedAudio.playbackRate *= monitorRate;
+      if (!clip.playing) continue;
+      clip.playbackRate *= monitorRate;
+      if (clip.fade) clip.fade.remainingSeconds /= monitorRate;
+    }
   }
   return { audio, videos };
 }

@@ -81,6 +81,7 @@ import { StudioReplayInterrupted } from '../simulation/studio-replay-request';
 import {
   blockedByStudioBehaviorFault,
   type StudioControlCommand,
+  type StudioMonitorRate,
   type StudioExploreIntent,
   type StudioStageActivityIntent,
   type StudioStageFieldIntent,
@@ -800,6 +801,13 @@ function StudioWorkspaceView({
     getPreparedStudioPlayerPackage,
   );
   const run = simulationService.studioView(diagramId);
+  const [monitorRate, setMonitorRate] = useState<StudioMonitorRate>(1);
+  const monitorRunId = run?.id;
+  useLayoutEffect(() => {
+    if (!monitorRunId || monitorRate === 1) return;
+    simulationService.setStudioMonitorRate(diagramId, monitorRunId, monitorRate);
+    return () => simulationService.setStudioMonitorRate(diagramId, monitorRunId, 1);
+  }, [diagramId, monitorRunId, monitorRate]);
   const resetting = !!run && !run.error && simulationService.studioResetPending(diagramId, run.id);
   const live = run?.state;
   const behaviorFault = live?.behaviorFault;
@@ -881,6 +889,7 @@ function StudioWorkspaceView({
   const [physicsBodyId, setPhysicsBodyId] = useState<string>();
   const [visibleCollider, setVisibleCollider] = useState<string>();
   const [shapeTool, setShapeTool] = useState<StudioStageTool | 'distort'>();
+  const [toolsHidden, setToolsHidden] = useState(false);
   const [stageKeyboardOutline, setStageKeyboardOutline] = useState<StageKeyboardOutline>();
   const [stageMemberDraft, setStageMemberDraft] = useState<StageMemberDraft>();
   const [stageShapeDraft, setStageShapeDraft] = useState<StageShapeDraft>();
@@ -1500,6 +1509,7 @@ function StudioWorkspaceView({
   );
   const stageActivationIndex = run?.spriteActivationIndex ?? authoredActivationIndex;
   const stageTransport =
+    !toolsHidden &&
     stageOnly &&
     (scoreAvailable ||
       !!stageFrame ||
@@ -1735,6 +1745,7 @@ function StudioWorkspaceView({
     () =>
       projectStudioStageEffects(capture, {
         animationsEnabled,
+        monitorRate,
         position: renderedStagePosition,
         live,
         preview: !!previewPosition,
@@ -1747,6 +1758,7 @@ function StudioWorkspaceView({
       capture,
       live,
       animationsEnabled,
+      monitorRate,
       renderedStagePosition,
       previewPosition,
       project,
@@ -4968,7 +4980,8 @@ function StudioWorkspaceView({
   const precisionSettings = useStagePrecision(diagramId, documentSession, layout.stageOpen);
   const stagePrecision = canAuthorStage && !recording ? precisionSettings.precision : undefined;
   useStageRulerShortcut(stageCanvas, stagePrecision, precisionSettings.change);
-  const showStageTools = canEditStage && !recording && layout.stageToolsVisible !== false;
+  const showStageTools =
+    !toolsHidden && canEditStage && !recording && layout.stageToolsVisible !== false;
   const stageInput =
     editable && !resetting && !previewPosition && !recording && !run?.error ? live : undefined;
   function observeStage(
@@ -6185,10 +6198,31 @@ function StudioWorkspaceView({
     scene ??
     run?.project.scenes.find(({ id }) => id === live?.score.position.sceneId) ??
     run?.project.scenes[0];
-  const scoreControls =
+  const renderControls = (surface?: 'panel' | 'stage') =>
     scoreControlProject && scoreControlScene ? (
       <StudioScoreControls
         key={`controls:${documentSession}`}
+        control={
+          surface && {
+            surface,
+            rate: monitorRate,
+            onRateChange: setMonitorRate,
+            onLoopScene:
+              editable && scene
+                ? (range) => {
+                    const intent = { kind: 'loop-range' as const, ...range };
+                    if (live?.score.started && !previewPosition) {
+                      runControl({ kind: 'studio-input', intent });
+                      return;
+                    }
+                    void playStudio(undefined, intent, true).catch((cause) => {
+                      if (isPlaybackDocumentCurrent())
+                        setRunError(cause instanceof Error ? cause.message : String(cause));
+                    });
+                  }
+                : undefined,
+          }
+        }
         markerChoice={markerChoice}
         onMarkerChoice={setMarkerChoice}
         project={scoreControlProject}
@@ -6266,7 +6300,7 @@ function StudioWorkspaceView({
         lastReplay={run?.lastReplay}
         onStop={run ? stopRun : undefined}
         onIntent={(intent) => runControl({ kind: 'studio-input', intent })}
-        onPreview={previewScore}
+        onPreview={surface ? (position) => previewScore(position, 'edit') : previewScore}
         onLeavePreview={() => {
           if (run) {
             scorePreviewRevision.current++;
@@ -6281,6 +6315,7 @@ function StudioWorkspaceView({
         onEditScoreEntry={scene ? editScoreEntry : undefined}
       />
     ) : undefined;
+  const scoreControls = renderControls();
   // Keep the model editor, trace and live announcements in a single panel.
   const monitorWindow: ScoreWindowId =
     scene && !layout.panels.score.open && layout.panels.score2.open ? 'score2' : 'score';
@@ -7666,6 +7701,7 @@ function StudioWorkspaceView({
       )}
       <StudioDock
         layout={layout}
+        onToolsHiddenChange={setToolsHidden}
         initialCompactSurface={template?.key === 'studio-blank' ? 'stage' : undefined}
         toolbar={workspaceTools}
         windowHost={fullscreen.mode ? null : windowHost}
@@ -7881,6 +7917,12 @@ function StudioWorkspaceView({
               <StudioExploreReadout surface="Stage" facts={exploreReadout.facts} />
             )}
             {stage}
+            {layout.stageControls &&
+              !toolsHidden &&
+              !stageOnly &&
+              !exploring &&
+              !explainAudience &&
+              renderControls('stage')}
           </>
         }
         audienceSurface={audienceSurface}
@@ -7960,6 +8002,7 @@ function StudioWorkspaceView({
         }
         panels={{
           cast: castPanel,
+          control: renderControls('panel') ?? <p>Add a scene in Score to use playback controls.</p>,
           vector: (layout.panels.vector.open || vectorSession === documentSession) && (
             <Suspense fallback={<p role="status">Loading Vector Shape…</p>}>
               <StudioVectorPanel

@@ -1,0 +1,52 @@
+.studio-control {
+  display: grid;
+  flex: none;
+  gap: 6px;
+  min-inline-size: 0;
+  padding: 8px;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.studio-control[data-surface='stage'] {
+  padding: 3px 6px;
+  border-top: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.studio-control-actions,
+.studio-control-readout,
+.studio-control-readout label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+}
+
+.studio-control-readout {
+  gap: 4px 12px;
+}
+
+.studio-control [aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.studio-control input[type='number'] {
+  inline-size: 8ch;
+  min-inline-size: 0;
+  padding-inline: 4px;
+  text-align: end;
+}
+
+.studio-control select {
+  inline-size: auto;
+}
+
+.studio-control[data-surface='stage'] .studio-control-actions {
+  flex-wrap: nowrap;
+  min-inline-size: max-content;
+}

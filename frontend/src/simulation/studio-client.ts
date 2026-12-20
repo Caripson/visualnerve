@@ -3,6 +3,7 @@ import type {
   StudioActivationIntent,
   StudioControlCommand,
   StudioExploreIntent,
+  StudioMonitorRate,
   StudioProjectionControl,
   StudioRunCapture,
   StudioWorkerCommand,
@@ -319,6 +320,10 @@ export function createStudioSimulationClient(
   }
   return {
     send,
+    setMonitorRate(rate: StudioMonitorRate) {
+      if (!closed)
+        worker.postMessage({ kind: 'studio-monitor-rate', rate } satisfies StudioWorkerCommand);
+    },
     sendReset,
     hasPendingReset: () => publishedResetRevision < resetRevision,
     hasPendingControls: () => dispatched.size > 0 || publishedResetRevision < resetRevision,

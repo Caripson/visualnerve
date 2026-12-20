@@ -50,6 +50,7 @@ import {
   type ExecutionOptions,
   type SimulationSpeed,
   type StudioControlCommand,
+  type StudioMonitorRate,
   type StudioReplayVerification,
   type StudioRunCapture,
   type StudioRunState,
@@ -1035,6 +1036,12 @@ export class SimulationService {
     if (!live || live.view.id !== id)
       throw new StorageError(409, 'The Studio runtime ended. Play the current project again.');
     return (live.controlScope ??= new AbortController()).signal;
+  }
+
+  setStudioMonitorRate(diagramId: string, id: string, rate: StudioMonitorRate) {
+    const live = this.studioRuns.get(diagramId);
+    if (live?.view.id === id && !live.view.error && !live.stopping)
+      live.client?.setMonitorRate(rate);
   }
 
   studioResetPending(diagramId: string, id: string) {

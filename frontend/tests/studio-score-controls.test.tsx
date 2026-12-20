@@ -372,3 +372,40 @@ it('targets a wait by its arrival and shows faults from the captured run', () =>
   expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled();
 });
+
+it('uses the captured scene and script tempo in Control and steps the paused runtime', () => {
+  const props = controlsProps();
+  const captured = structuredClone(props.project);
+  captured.scenes[1].frameCount = 50;
+  const control = {
+    surface: 'panel' as const,
+    rate: 0.5 as const,
+    onRateChange: vi.fn(),
+    onLoopScene: vi.fn(),
+  };
+  const position = { sceneId: 'later', frame: 34 };
+  render(
+    <StudioScoreControls
+      {...props}
+      capture={{ id: 'existing', resetRevision: 0, project: captured }}
+      control={control}
+      status="paused"
+      snapshot={snapshot({ position, scriptTempoFps: 24 })}
+    />,
+  );
+  expect(screen.getByText('12 fps')).toBeVisible();
+  expect(screen.getByRole('spinbutton', { name: 'Frame' })).toHaveValue(34);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Playback speed' }), {
+    target: { value: '2' },
+  });
+  expect(control.onRateChange).toHaveBeenCalledWith(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Step backward' }));
+  expect(props.onIntent).toHaveBeenCalledWith({ kind: 'step-backward' });
+  fireEvent.click(screen.getByRole('button', { name: 'Loop scene' }));
+  expect(control.onLoopScene).toHaveBeenCalledWith({
+    sceneId: 'later',
+    firstFrame: 0,
+    endFrame: 50,
+  });
+  expect(props.onPreview).not.toHaveBeenCalled();
+});

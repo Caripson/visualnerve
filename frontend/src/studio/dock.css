@@ -127,7 +127,21 @@
   font-size: 0.75rem;
 }
 
-.studio-dock-arrange :is(select, input[type='range']) {
+.studio-dock-window-menu kbd {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+
+.studio-dock-panel-header h2.studio-dock-group-name,
+.studio-dock-window-menu .studio-dock-group-name {
+  min-width: 0;
+  max-width: 14rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.studio-dock-arrange :is(select, input) {
   min-width: 0;
 }
 

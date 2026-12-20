@@ -42,6 +42,12 @@ To play part of the movie, hold **Shift** and drag across the Score ruler. Choos
 
 Both views share the same playhead, selection and edits. When you select a Cast usage, Studio reveals it in the last Score you used if it is still visible. Closing one window keeps the other open. [Move sprites between Score windows](/help/presentations/#move-sprites-between-score-windows)
 
+**Name a group of tabs.** Choose **Window → Arrange panels**. Select a member under **Panel to arrange**, enter a **Tab group name** and press **Enter** or **Save group name**. The name now appears in **Window**. Select it to close or reopen the group with the same tab order, active tab, size and position. You can rename the group in the same field.
+
+**Make room for the movie.** Press **F4** or choose **Window → Hide Panels** to hide Inspector, Behavior diagnostics, Control and the Stage toolbars. Charts, Stage, Cast, Score, Code, Paint and Vector Shape stay available. Use **F4** again or **Window → Show Panels** to restore your tools. On some Macs, hold **Fn** while pressing **F4**. Click outside text fields first. A movie with keyboard focus can handle the key itself.
+
+**Play with Score closed.** Choose **Window → Control** to float or dock playback controls. Type a zero-based frame number and press **Enter**, step in either direction, play, pause, stop, rewind or loop the scene. The speed selector lets you review motion at half speed through double speed. **Window → Stage playback controls** adds a compact row below Stage. Both use the Score playhead and the same listening volume. Monitor speed and volume leave the movie tempo, saved clip levels and export unchanged.
+
 Choose **Window → Paint** to open a floating bitmap editor. Drag its title bar to dock it beside Stage, or drop it on the **Code** title bar to switch between painting and scripting with tabs. You can hide Paint and reopen it in the same diagram without losing your draft. Choose **Update Cast image** to make the change visible on Stage.
 
 Your panel arrangement is saved for the workspace. If you switch diagrams while it is saving, the new diagram uses the latest arrangement once the save finishes. If that save fails, choose **Retry save** in the settings message to recover the arrangement.

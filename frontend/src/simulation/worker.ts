@@ -5,6 +5,8 @@ import { SimulationEngine } from './engine';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from '../studio/score-runtime';
 import {
   blockedByStudioBehaviorFault,
+  studioMonitorRates,
+  type StudioMonitorRate,
   studioPreviewScoreInputMessage,
   studioTerminalPlayMessage,
   type WorkerCommand,
@@ -34,6 +36,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let lastPublish = 0;
 let target = 0;
 let studioTarget = 0;
+let studioMonitorRate: StudioMonitorRate = 1;
 let studioCatchup = false;
 let studioResetRevision = 0;
 let studioProjectionRequests: Partial<
@@ -150,6 +153,15 @@ function startStudioPacing(run: StudioWorkerRun, pausedTarget?: number) {
   studioPacing = { anchorAt: now, anchorTick: studioTarget, lastWakeAt: now, deadlineAt: now };
 }
 
+function studioClockTick(pacing: NonNullable<typeof studioPacing>, now: number, speed: number) {
+  // A late wake may advance several boundaries. A suspended tab never creates unbounded debt.
+  pacing.anchorAt += Math.max(0, now - pacing.lastWakeAt - studioMaxWakeGapMs);
+  pacing.lastWakeAt = now;
+  const elapsedTicks =
+    ((now - pacing.anchorAt) * studioScoreTicksPerSecond * speed * studioMonitorRate) / 1000;
+  return pacing.anchorTick + elapsedTicks;
+}
+
 function tickStudio(run: StudioWorkerRun) {
   if (!run.running) return;
   try {
@@ -157,12 +169,10 @@ function tickStudio(run: StudioWorkerRun) {
     if (!studioCatchup) {
       if (speed === 'max') studioTarget = run.horizonTick;
       else if (pacing) {
-        const now = performance.now();
-        // A late wake may advance several boundaries. A suspended tab never creates unbounded debt.
-        pacing.anchorAt += Math.max(0, now - pacing.lastWakeAt - studioMaxWakeGapMs);
-        pacing.lastWakeAt = now;
-        const elapsedTicks = ((now - pacing.anchorAt) * studioScoreTicksPerSecond * speed) / 1000;
-        studioTarget = Math.min(run.horizonTick, pacing.anchorTick + Math.floor(elapsedTicks));
+        studioTarget = Math.min(
+          run.horizonTick,
+          Math.floor(studioClockTick(pacing, performance.now(), speed)),
+        );
       }
     }
     const reached = run.advance(studioTarget);
@@ -271,7 +281,7 @@ function enterStudioExplainMarker(
 }
 
 function handleStudioCommand(
-  command: Exclude<StudioWorkerCommand, { kind: 'studio-replay-cancel' }>,
+  command: Exclude<StudioWorkerCommand, { kind: 'studio-replay-cancel' | 'studio-monitor-rate' }>,
   physicsRuntime?: typeof StudioPhysicsRuntime,
 ) {
   if (command.kind === 'studio-replay') {
@@ -294,6 +304,7 @@ function handleStudioCommand(
     studioCatchup = false;
     studioPacing = undefined;
     speed = execution.animated === false ? 'max' : (execution.speed ?? 1);
+    studioMonitorRate = 1;
   } else {
     if (!studio && 'requestId' in command) {
       post({
@@ -486,6 +497,18 @@ function receiveCommand(
   command: WorkerCommand | StudioWorkerCommand,
   physicsRuntime?: typeof StudioPhysicsRuntime,
 ) {
+  if (command.kind === 'studio-monitor-rate') {
+    if (!studio || !studioMonitorRates.includes(command.rate) || command.rate === studioMonitorRate)
+      return;
+    if (studio.running && studioPacing && speed !== 'max') {
+      // Rebase at the old rate, including sub-tick time. Keep any pending catch-up target intact.
+      const now = performance.now();
+      studioPacing.anchorTick = studioClockTick(studioPacing, now, speed);
+      studioPacing.anchorAt = now;
+    }
+    studioMonitorRate = command.rate;
+    return;
+  }
   if (command.kind === 'studio-replay-cancel') {
     if (activeReplay?.requestId === command.requestId)
       cancelReplay('Studio replay verification was canceled.');
