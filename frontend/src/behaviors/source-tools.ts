@@ -190,11 +190,70 @@ function highlightTimer(tokens: BehaviorSourceToken[], commandWords: Set<Behavio
   if (tokens[index]?.text === 'persistent') commandWords.add(tokens[index]);
 }
 
+function hasNotVariable(scope: Scope) {
+  return (
+    scope.locals.has('not') ||
+    scope.blocks.some(({ locals }) => locals.has('not')) ||
+    (!scope.currentFunction && scope.parameters.has('not')) ||
+    ((!scope.currentFunction || scope.scriptKind === 'parent') && scope.properties.has('not'))
+  );
+}
+
+// These names were legal before Studio gained logical expressions. An infix
+// `or` follows a complete operand, while `not` must start one.
+function logicalWords(tokens: BehaviorSourceToken[], scope: Scope) {
+  const operators = new Set<BehaviorSourceToken>();
+  const first = tokens[0]?.text;
+  if (['function', 'parameter', 'property', 'global', 'use', 'instance', 'parent'].includes(first))
+    return operators;
+  const shadowed = hasNotVariable(scope);
+  // Outside calls and groups the expression begins after a command's
+  // target. A sprite channel or a physics coordinate can be called or.
+  let expression = first === 'if' || first === 'return';
+  let depth = 0;
+  let operand = false;
+  for (let i = 1; i < tokens.length; i++) {
+    const token = tokens[i];
+    const next = tokens[i + 1]?.text;
+    if (token.text === '(') depth++;
+    if (token.text === ')') depth--;
+    if (!depth && !expression) {
+      expression =
+        (first === 'local' && token.text === '=') ||
+        (first === 'set' && token.text === 'to') ||
+        (first === 'send' && token.text === 'with') ||
+        (['puppetSprite', 'call', 'callAncestor'].includes(first) && token.text === ',');
+      operand = false;
+      continue;
+    }
+    if (
+      token.text === 'and' ||
+      (token.text === 'or' && operand) ||
+      (token.text === 'not' &&
+        !operand &&
+        !shadowed &&
+        !(next === '(' && scope.functions.has('not')))
+    ) {
+      operators.add(token);
+      operand = false;
+    } else {
+      operand =
+        token.text === ')' ||
+        token.kind === 'number' ||
+        token.kind === 'string' ||
+        (token.kind === 'word' && !['to', 'with', 'into', 'of'].includes(token.text));
+    }
+  }
+  return operators;
+}
+
 export function highlightBehaviorSource(source: string, version: number) {
   const contract = sourceContract(version);
   if (!contract) return source.split(behaviorLineBreak).map((text) => [{ text }]);
   const types = new Set<string>(contract.parameterTypes);
   const studio = version === BEHAVIOR_STUDIO_VERSION;
+  const logicalScope =
+    studio && /\b(?:not|or)\b/u.test(source) ? readScope([], contract, []) : undefined;
   let event: BehaviorLanguageEventKind | undefined;
   return source.split(behaviorLineBreak).map((line) => {
     const tokens = [...scanBehaviorLine(line, studio)];
@@ -204,7 +263,10 @@ export function highlightBehaviorSource(source: string, version: number) {
     if (opening) event = handlerEvent(second, contract);
     const closing = endsMovie(event, head?.text, second?.text);
     const context = event ? contract.events[event] : undefined;
-    const commandWords = new Set<BehaviorSourceToken>();
+    const commandWords = logicalScope
+      ? logicalWords(content, logicalScope)
+      : new Set<BehaviorSourceToken>();
+    if (logicalScope) readScope([line], contract, [], logicalScope);
     const typeWords = new Set<BehaviorSourceToken>();
     const functionNames = new Set<BehaviorSourceToken>();
     if (studio) {
@@ -427,8 +489,7 @@ function readScope(
   lines: string[],
   contract: SourceContract,
   definitions: readonly StudioScriptSource[],
-): Scope {
-  const scope: Scope = {
+  scope: Scope = {
     hasHandler: false,
     hasDeclaration: false,
     functions: new Map(),
@@ -438,7 +499,8 @@ function readScope(
     bindingTargets: [],
     instances: [],
     properties: new Map(),
-  };
+  },
+): Scope {
   for (const line of lines) {
     const tokens = words(line, contract.version === BEHAVIOR_STUDIO_VERSION);
     const [head, second, separator] = tokens.map(({ text }) => text);
@@ -630,7 +692,11 @@ function termType(
   for (let i = end - 1; i > 0; i--) {
     if (tokens[i].text === ')') depth++;
     if (tokens[i].text !== '(' || --depth) continue;
-    const results = signatures(scope, tokens[i - 1].text).map(({ result }) => result);
+    const overloads = signatures(scope, tokens[i - 1].text);
+    const firstType = tokens[i + 1] && operandType(tokens[i + 1]);
+    const results = overloads
+      .filter(({ args }) => overloads.length === 1 || !firstType || args[0] === firstType)
+      .map(({ result }) => result);
     if (results.length && results.every((type) => type === results[0])) return results[0];
     return;
   }
@@ -650,6 +716,8 @@ function argumentTypes(
     if (token.text === ',' && !depth) {
       previous.push(termType(tokens, index - 1, scope, operandType));
     }
+    if (!depth && previous.length && ['==', '!=', '<', '>', '<=', '>='].includes(token.text))
+      previous[previous.length - 1] = 'boolean';
     if (token.text !== '(') continue;
     if (depth) {
       depth--;
@@ -666,6 +734,7 @@ function argumentTypes(
     const builtin = !scope.functions.has(name);
     return {
       types,
+      index: previous.length,
       builtin,
       oneBased:
         builtin &&
@@ -694,6 +763,82 @@ function argumentTypes(
         Object.hasOwn(studioFieldReaders, name),
     };
   }
+}
+
+interface PredicateFrame {
+  start: number;
+  enabled: boolean;
+  type?: SourceType;
+  comparison?: number;
+  logical?: boolean;
+  closing?: string;
+  call?: string;
+  open?: number;
+}
+
+// Work only at the caret's nesting level. Comparisons in completed calls and
+// groups belong to that expression, not to the containing condition.
+function studioPredicate(
+  tokens: BehaviorSourceToken[],
+  root: number,
+  scope: Scope,
+  contract: SourceContract,
+  operandType: (token: BehaviorSourceToken) => SourceType | undefined,
+) {
+  if (root < 0 && !tokens.some(({ text }) => text === '(')) return;
+  const logical = logicalWords(tokens, scope);
+  const stack: PredicateFrame[] = [];
+  let frame: PredicateFrame = {
+    start: root,
+    enabled: root >= 0,
+    closing: tokens[0].text === 'if' ? 'then' : undefined,
+  };
+  for (let i = Math.max(0, root); i < tokens.length; i++) {
+    const token = tokens[i],
+      previous = tokens[i - 1];
+    if (token.text === '(') {
+      const call =
+        previous && !logical.has(previous) && signatures(scope, previous.text).length
+          ? previous.text
+          : undefined;
+      stack.push(frame);
+      frame = {
+        start: i + 1,
+        open: i,
+        call,
+        closing: ')',
+        enabled: frame.enabled && (frame.comparison === undefined || frame.type === 'boolean'),
+      };
+    } else if (token.text === ')') {
+      const inner = frame;
+      const parent = stack.pop();
+      if (!parent) return;
+      frame = parent;
+      if (frame.start === inner.open)
+        frame.type = inner.logical || inner.comparison !== undefined ? 'boolean' : inner.type;
+      else if (inner.call && frame.start + 1 === inner.open)
+        frame.type = termType(tokens, i, scope, operandType);
+    } else if (token.text === ',' && frame.call) {
+      frame = { ...frame, start: i + 1, comparison: undefined, logical: false, type: undefined };
+    } else if (logical.has(token)) {
+      frame.logical = true;
+      frame.start = i + 1;
+      frame.comparison = undefined;
+      frame.type = undefined;
+    } else if (contract.comparisons.some((operator) => operator === token.text))
+      frame.comparison = i;
+    else if (i === frame.start) frame.type = operandType(token);
+  }
+  const call = frame.call ? frame : stack.reverse().find((entry) => entry.call);
+  if (call) {
+    const args = argumentTypes(tokens.slice(0, call.start), scope, operandType);
+    if (!args?.types.length || !args.types.every((type) => type === 'boolean')) return;
+    if (frame.call) {
+      const count = scope.functions.get(frame.call)?.args.size;
+      if (count && args.index + 1 < count) frame.closing = ',';
+    }
+  } else if (!frame.enabled) return;
+  return frame;
 }
 
 interface SyntaxValue {
@@ -892,11 +1037,17 @@ function dispatchChoices(
   const args = [...signature.args.values()];
   let index = 0;
   let depth = 0;
-  for (const { text } of receivers.slice(end + 1)) {
+  let argumentStart = delimiter + end + 2;
+  for (let i = argumentStart; i < tokens.length; i++) {
+    const { text } = tokens[i];
     if (text === '(') depth++;
     if (text === ')') depth--;
-    if (text === ',' && !depth) index++;
+    if (text === ',' && !depth) {
+      index++;
+      argumentStart = i + 1;
+    }
   }
+  if (args[index] === 'boolean') return { predicateStart: argumentStart };
   if (!depth && tokens.at(-1)?.text === ',') return args[index] ? operands(args[index]) : [];
 }
 
@@ -1139,9 +1290,42 @@ function candidateList(
     const suggestions = spriteSendChoices(tokens, scope, contract, operands, assignable);
     if (suggestions) return suggestions;
   }
+  let predicateStart = -1;
   if (studio && currentEvent && (first === 'call' || first === 'callAncestor')) {
     const suggestions = dispatchChoices(tokens, scope, operands);
-    if (suggestions) return suggestions;
+    if (Array.isArray(suggestions)) return suggestions;
+    if (suggestions) predicateStart = suggestions.predicateStart;
+  }
+  if (studio) {
+    if (first === 'if' || (first === 'return' && fn?.result === 'boolean')) predicateStart = 1;
+    else if (first === 'local' && tokens[3]?.text === 'boolean' && tokens[4]?.text === '=')
+      predicateStart = 5;
+    else if (first === 'set') {
+      const to = tokens.findIndex(({ text }) => text === 'to');
+      if (
+        to >= 0 &&
+        (assignable.has(second) && to === 2
+          ? assignable.get(second) === 'boolean'
+          : actions.some(
+              ({ syntax, arguments: args }) =>
+                syntax.startsWith('set ' + second + ' ') && Object.values(args).includes('boolean'),
+            ))
+      )
+        predicateStart = to + 1;
+    } else if (first === 'puppetSprite') {
+      const comma = tokens.findIndex(({ text }) => text === ',');
+      if (comma >= 0) predicateStart = comma + 1;
+    }
+  }
+  const predicate = studio
+    ? studioPredicate(tokens, predicateStart, scope, contract, operandType)
+    : undefined;
+  if (predicate && predicate.start === tokens.length) {
+    return [
+      ...(!hasNotVariable(scope) ? [choice('not', 'Negate the following condition')] : []),
+      choice('(', 'Group the following expression'),
+      ...operands(first === 'if' || predicate.logical || prefix ? undefined : 'boolean'),
+    ];
   }
   const argumentStart = studio && (last === '(' || last === ',');
   const args = argumentStart ? argumentTypes(tokens, scope, operandType) : undefined;
@@ -1446,7 +1630,7 @@ function candidateList(
       return options;
     });
   });
-  if (first === 'set') {
+  if (first === 'set' && !predicate) {
     if (!second)
       return [...matchingActions, ...[...assignable].map(([name, type]) => choice(name, type))];
     const type = assignable.get(second);
@@ -1456,7 +1640,7 @@ function candidateList(
         ...completePattern(tokens, ['set', second, 'to', { type }], operands, extended),
       ];
   }
-  if (first === 'local' && third === 'as') {
+  if (first === 'local' && third === 'as' && !predicate) {
     const declaration = declaredType(tokens, 3, contract);
     if (!declaration || tokens[declaration.end]?.text !== '=') return [];
     return completePattern(
@@ -1474,25 +1658,20 @@ function candidateList(
     return completePattern(tokens, ['repeat', { type: 'number' }], operands, extended);
   if (first === 'end' && block && !second) return [choice(block.kind)];
   if (first === 'end' && fn && !second) return [choice('function')];
-  if (first === 'if') {
+  if (predicate || (!studio && first === 'if')) {
     const condition = tokens.slice(
-      Math.max(0, tokens.map(({ text }) => text).lastIndexOf('and')) + 1,
+      predicate?.start ?? Math.max(0, tokens.map(({ text }) => text).lastIndexOf('and')) + 1,
     );
     const last = condition.at(-1);
     if (!last) return operands();
-    const results =
-      studio && condition[1]?.text === '('
-        ? signatures(scope, condition[0].text).map(({ result }) => result)
-        : [];
-    const leftType =
-      results.length && results.every((type) => type === results[0])
-        ? results[0]
-        : operandType(condition[0]);
+    const leftType = predicate?.type ?? operandType(condition[0]);
     if (leftType && isCollectionType(leftType)) return [];
     if (last.text === '+' && extended) return leftType === 'decimal' ? [] : operands('number');
-    const comparison = condition.findIndex(({ text }) =>
-      contract.comparisons.some((operator) => operator === text),
-    );
+    const comparison = predicate
+      ? (predicate.comparison ?? -1) - predicate.start
+      : condition.findIndex(({ text }) =>
+          contract.comparisons.some((operator) => operator === text),
+        );
     if (comparison === condition.length - 1) {
       if (
         studio &&
@@ -1516,7 +1695,10 @@ function candidateList(
       }
       return operands(leftType);
     }
-    if (comparison > 0) return [choice('then'), choice('and')];
+    const continuations = predicate
+      ? [...(predicate.closing ? [choice(predicate.closing)] : []), choice('and'), choice('or')]
+      : [choice('then'), choice('and')];
+    if (comparison > 0) return continuations;
     return [
       ...contract.comparisons
         .filter(
@@ -1527,7 +1709,7 @@ function candidateList(
             operator === '!=',
         )
         .map((operator) => choice(operator)),
-      ...(leftType === 'boolean' ? [choice('then'), choice('and')] : []),
+      ...(leftType === 'boolean' ? continuations : []),
     ];
   }
   return matchingActions;

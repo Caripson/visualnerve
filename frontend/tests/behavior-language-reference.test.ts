@@ -45,6 +45,7 @@ const examples = Array.from(
 const exampleVersions = {
   'draw-on-start': 4,
   'shared-beacon': 4,
+  'outer-tiles': 4,
   'draw-wing': 4,
   'place-badge': 4,
   'turn-badge': 4,
@@ -125,6 +126,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'field-clipboard' ||
               id === 'draw-on-start' ||
               id === 'shared-beacon' ||
+              id === 'outer-tiles' ||
               id === 'draw-wing' ||
               id === 'release-card' ||
               id === 'place-badge' ||
@@ -264,6 +266,49 @@ describe('published Visual Nerve Script reference', () => {
       expect(click.apply({ kind: 'getPixel', bitmap: 'Beacon', x: 8, y: 8 })).toBe(color);
       expect(click.apply({ kind: 'getPixel', bitmap: 'Beacon', x: 5, y: 5 })).toBe('#ffffffff');
       click.commit();
+    }
+  });
+
+  it('turns either outer tile only on a primary press without Shift', () => {
+    const start = new RuntimeBitmaps().begin(0);
+    const result = execute('outer-tiles', {}, defaultStudioBehaviorTrialEvent('movieStarted'), {
+      bitmap: start.apply,
+    });
+    expect(result.actions.filter((action) => action.kind === 'placeBitmap')).toMatchObject([
+      { bitmap: 'Tile', channel: 4, x: 40 },
+      { bitmap: 'Tile', channel: 5, x: 140 },
+      { bitmap: 'Tile', channel: 6, x: 240 },
+    ]);
+    const pointer = defaultStudioBehaviorTrialEvent('moviePointer');
+    if (pointer.kind !== 'moviePointer') throw Error('Expected movie pointer');
+    const press = (
+      channel: number,
+      override: Partial<Pick<typeof pointer, 'phase' | 'button' | 'shift'>> = {},
+    ) => {
+      const x = 72 + (channel - 4) * 100;
+      return execute(
+        'outer-tiles',
+        {},
+        { ...pointer, spriteId: 'tile-' + channel, x, y: 72, ...override },
+        {
+          spriteGeometry: () => ({
+            channel,
+            x,
+            y: 72,
+            left: x - 32,
+            right: x + 32,
+            top: 40,
+            bottom: 104,
+          }),
+        },
+      ).actions;
+    };
+    expect(press(5)).toEqual([]);
+    for (const channel of [4, 6]) {
+      expect(press(channel)).toMatchObject([{ kind: 'setSpriteAngle', channel, angle: 45 }]);
+      expect(press(channel, { shift: true })).toEqual([]);
+      expect(press(channel, { button: 'secondary' })).toEqual([]);
+      expect(press(channel, { phase: 'up' })).toEqual([]);
     }
   });
 

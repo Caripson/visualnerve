@@ -41518,6 +41518,10 @@
             "description": "The connected browser accepts animationsEnabled on Studio Stage frame export jobs.",
             "type": "boolean"
           },
+          "studioBooleanExpressions": {
+            "description": "VNS 4 supports typed comparisons and grouped boolean expressions in handlers and functions. Use not for a comparison or boolean term. The and and or operators evaluate left to right with short-circuiting.",
+            "type": "boolean"
+          },
           "studioCastFrames": {
             "description": "Use span.upsert with span.castFrames to switch among saved shapes and images on one Score sprite. Preview, frame export and Player use the active artwork.",
             "type": "boolean"

@@ -476,7 +476,7 @@ func TestStudioFieldScrollMCPGuide(t *testing.T) {
 		"capabilities.studioFieldScroll", "state.behaviors.observeFieldScroll", "stage-field-scroll",
 		"scrollTop(target)", "scrollByLine target, 1", "scrollByPage target, -1", "set scrollTop of target to 0",
 		"setScrollTop", "lineTops", "maxTop", "scrollMeasured", "scrollRevision", "observedRevision",
-		"capabilities.studioFieldMetrics", "lineCount(id)", "lineHeight(id, n)", "pageHeight(id)",
+		"capabilities.studioBooleanExpressions", "capabilities.studioFieldMetrics", "lineCount(id)", "lineHeight(id, n)", "pageHeight(id)",
 		"linePosToLocV(id, n)", "locVToLinePos(id, y)", "lastLineHeight", "scrollLayouts",
 	} {
 		if !strings.Contains(mcpAPIGuide, phrase) {

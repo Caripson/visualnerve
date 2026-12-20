@@ -61,7 +61,7 @@ Each binding has its own values. Handler code can read parameters and event fiel
 
 Start a condition with `if CONDITION then` and close it with `end if`. A condition is a boolean expression or a comparison. Join conditions with `and`. In version 2 or later, put an optional `else` on its own line before `end if`. The interpreter runs the selected branch. Both branches must be valid source.
 
-Operators are listed from highest to lowest precedence.
+The table lists operators for versions 1–3 from highest to lowest precedence.
 
 <!-- vn-registry: precedence -->
 | Operators | Versions | Evaluation |
@@ -73,6 +73,14 @@ Operators are listed from highest to lowest precedence.
 Versions 2 and 3 support `local NAME as TYPE = EXPRESSION` and `set NAME to EXPRESSION`. A local can use any of the five types. Its name becomes usable after its initializer, in the rest of the block and its nested blocks. Branches and repeat bodies have separate scopes. A local cannot shadow an in-scope name. Declared locals initialize on each handler invocation and, inside a repeat, on each iteration. Assignment requires the value's declared type.
 
 In versions 2 and 3, `repeat COUNT` and `end repeat` form a counted loop. The interpreter evaluates `COUNT` once before entering the loop. It must be an integer from 0 to 32. Zero skips the body. The compiler checks the body in every case. The eight-block nesting limit counts `if` and `repeat` together.
+
+### Boolean expressions in Studio
+
+In VNS 4, `and` and `or` have equal priority and run from left to right. A false result before `and` or a true result before `or` skips the next operand. Evaluation continues at the next operator. For example, `true or false and false` gives `false` because the final `and false` still runs. Write `true or (false and false)` to get `true`.
+
+Use `not` to reverse a boolean or comparison. It binds before `and` and `or`, so `not channel == 4` means `not (channel == 4)`. To reverse a whole group, use `not (channel == 4 or channel == 6)`.
+
+You can store a result with `local ready as boolean = count(items) > 0`, update it with `set ready to ready and not paused`, pass it to a function or `return` it. Logical operators require boolean operands. Existing names such as `or` and `not` still work as variables and functions. [Try a condition on two sprite channels](#turn-the-outer-tiles).
 
 ## Binding and execution lifecycle
 
@@ -394,6 +402,32 @@ end
 **Share a name.** Use a quoted, case-sensitive name of 1–80 UTF-16 units without surrounding whitespace or control characters. Bitmap names are shared across scripts in the movie and separate from saved Cast names. Recreating the same name clears the image for every placement. Removing a sprite leaves the image available. Reset clears all runtime images and replay rebuilds them. The saved movie contains the script. Use **Window → Paint** for a persistent Cast image. A single-handler trial starts with an empty set of images, so test the full interaction in Preview.
 
 **Stay within the drawing limits.** A movie can hold eight runtime bitmaps with up to 65,536 pixels in total. Image and shape sizes range from 1 to 256 pixels per side. Local coordinates range from −256 to 256. In one tick all handlers together can process 262,144 pixels. Count the requested rectangle for a shape, the full image for creation or copying and one pixel for each read or write. Placements follow the Stage rules below.
+
+### Turn the outer tiles
+
+Start with **Blank Studio**. In **Cast → New movie script**, paste this VNS 4 script, save it and attach it to the movie. Review and allow the script, then choose **Preview Stage → Play**. The script draws one tile and places it on three channels.
+
+<!-- vn-script: outer-tiles v4 -->
+```text
+on startMovie
+  create bitmap "Tile" size 32, 32
+  fill rectangle on bitmap "Tile" at 0, 0 size 32, 32 color "#197150"
+  fill rectangle on bitmap "Tile" at 6, 6 size 20, 4 color "#ffffff"
+  place sprite 4 from bitmap "Tile" at 40, 40 size 64, 64
+  place sprite 5 from bitmap "Tile" at 140, 40 size 64, 64
+  place sprite 6 from bitmap "Tile" at 240, 40 size 64, 64
+end
+
+on moviePointer
+  local channel as number = spriteChannel(event.spriteId)
+  local press as boolean = event.phase == "down" and event.button == "primary"
+  if press and not event.shift and (channel == 4 or channel == 6) then
+    set angle of sprite channel to 45
+  end if
+end
+```
+
+Click the left or right tile to turn it 45 degrees. The middle tile stays still. Hold **Shift** while clicking to leave all three unchanged. The parentheses apply the same press and Shift checks to both outer tiles. Without them, the last `or channel == 6` would let any pointer event on the right tile pass.
 
 ### Draw a vector in a movie script
 
@@ -1455,7 +1489,7 @@ Use a `list of` or `map of` one element type, chosen from `number`, `decimal`, `
 | Keep a list | `append(items, value)` adds one entry. `sorted(items)` orders ascending. `at(items, 1)` reads the first entry. Check `count(items)` before indexing. |
 | Look up a value | `put(table, key, value)` adds or replaces an entry. Use `has(table, key)` before `get(table, key)`. `keys(table)` returns a sorted list of keys. `count(table)` counts entries. |
 | Format text | `concat(a, b)`, `lower(text)`, `upper(text)` and `asText(value)` return text. `count(text)` counts UTF-16 code units. Text sorts by UTF-16 code unit. |
-| Calculate | Use `min(a, b)`, `max(a, b)`, `abs(value)` and `round(decimal)`. Parentheses group expressions. Multiplication, division and remainder (`*`, `/`, `%`) come before `+` and `-`, then comparisons and finally `and`. Use matching numeric types. Addition takes integers. Division returns a decimal. Use `round` to get an integer. |
+| Calculate | Use `min(a, b)`, `max(a, b)`, `abs(value)` and `round(decimal)`. Parentheses group expressions. Multiplication, division and remainder (`*`, `/`, `%`) come before `+` and `-`, then comparisons, `not` and finally `and` and `or` at the same level. Use matching numeric types. Addition takes integers. Division returns a decimal. Use `round` to get an integer. |
 | Repeat a draw | `sample(seed, limit)` uses two integers and returns a value from 1 through the positive limit. Reusing the same seed and limit gives the same draw. Vary the seed to change the draw. |
 
 Studio allows up to 64 entries and 16,384 UTF-16 code units of keys and text per collection. A function accepts up to 16 arguments. Expressions can nest 16 levels deep. A handler can make 32 calls including built-ins, with at most eight active user functions. Each `repeat` accepts 0–32 iterations. Statements, conditions, iterations, arithmetic operations, calls and entries copied by collection operations share the 128-instruction handler budget. A missing key, invalid position, division by zero or exceeded limit stops the handler and discards its pending effects and property changes.

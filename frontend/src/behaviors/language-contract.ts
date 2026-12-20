@@ -891,7 +891,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
   parameterTypes: ['text', 'number', 'decimal', 'boolean'],
   keywords: new Set([...developmentContract.keywords, 'signal']),
   comparisons,
-  precedence: [['*', '/', '%'], ['+', '-'], comparisons, ['and']],
+  precedence: [['*', '/', '%'], ['+', '-'], comparisons, ['not'], ['and', 'or']],
   events: {
     spriteEntered: {
       context: 'studio-sprite',

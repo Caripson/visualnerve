@@ -96,6 +96,104 @@ const maps = {
 };
 
 describe('remapping Studio Behavior source references', () => {
+  it('remaps both sides of logical assignments and guards, preserving ordinary text', () => {
+    const source = `property seen as boolean = false
+on spriteContactBegin
+  local hit as boolean = event.otherBodyId == "${original}" or not "${original}" != event.colliderId
+  set seen to not event.sceneId == "${original}" and "${original}" == event.spanId
+  if not hit or event.spriteId == "${original}" and event.contactId == "${original}" then
+    signal score "${original}"
+  end if
+end`;
+    const compiled = compileStudioBehavior(source);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    expect(studioPhysicsIdentityFilter(compiled.program, original, collider)({})).toBe(true);
+    expect(studioPhysicsIdentityFilter(compiled.program, body, original)({})).toBe(true);
+    expect(studioPhysicsIdentityFilter(compiled.program, body, collider)({})).toBe(false);
+    const copy = remapStudioBehaviorDefinitionReferences(definition(source, source), maps);
+    expect(copy.source).toBe(`property seen as boolean = false
+on spriteContactBegin
+  local hit as boolean = event.otherBodyId == "${body}" or not "${collider}" != event.colliderId
+  set seen to not event.sceneId == "${scene}" and "${span}" == event.spanId
+  if not hit or event.spriteId == "${sprite}" and event.contactId == "${original}" then
+    signal score "${original}"
+  end if
+end`);
+    expect(copy.draftSource).toBe(copy.source);
+  });
+
+  it('rewrites nested comparisons at each use of a shared text alias', () => {
+    const source = `on spriteContactBegin
+  local label as text = "${original}"
+  local hit as boolean = not ((label == event.sceneId or event.spanId == label) and not (event.spriteId == label))
+  if hit or not (event.bodyId == label and (label == event.otherColliderId)) then
+    signal score label
+  end if
+end`;
+    const copy = remapStudioBehaviorDefinitionReferences(definition(source), maps);
+    expect(copy.source).toBe(`on spriteContactBegin
+  local label as text = "${original}"
+  local hit as boolean = not (("${scene}" == event.sceneId or event.spanId == "${span}") and not (event.spriteId == "${sprite}"))
+  if hit or not (event.bodyId == "${body}" and ("${collider}" == event.otherColliderId)) then
+    signal score label
+  end if
+end`);
+  });
+
+  it('follows comparisons in call arguments and returns without treating the boolean as an ID', () => {
+    const source = `parameter destination as text
+function allowed(ready as boolean) as boolean
+  return ready and not (fieldFocus() == "${original}")
+end function
+on spriteEntered
+  local matched as boolean = allowed(event.sceneId == destination or not (event.spriteId == "${original}"))
+  if matched then
+    signal score "${original}"
+  end if
+end`;
+    const copy = remapStudioBehaviorDefinitionReferences(definition(source), maps);
+    expect(copy.source).toContain(`not (fieldFocus() == "${sprite}")`);
+    expect(copy.source).toContain(
+      `allowed(event.sceneId == destination or not (event.spriteId == "${sprite}"))`,
+    );
+    expect(copy.source).toContain(`signal score "${original}"`);
+    const compiled = compileStudioBehavior(copy.source);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    const uses = studioBehaviorParameterUses(compiled.program);
+    expect(remapStudioBehaviorParameter(original, uses.get('destination'), undefined, maps)).toBe(
+      scene,
+    );
+  });
+
+  it('protects ID parameters also compared with ordinary text inside a stored boolean', () => {
+    const source = `parameter destination as text
+on frameEntered
+  local current as boolean = event.sceneId == destination or not destination == "default"
+end`;
+    const compiled = compileStudioBehavior(source);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    const uses = studioBehaviorParameterUses(compiled.program);
+    expect(() =>
+      remapStudioBehaviorParameter(original, uses.get('destination'), undefined, maps),
+    ).toThrow(/ordinary text/);
+  });
+
+  it('protects computed comparisons on the short-circuited side even outside an if', () => {
+    const source = `on frameEntered
+  local current as boolean = true or event.sceneId == lower("${original}")
+end`;
+    const graph = boundFrame(source, {});
+    const after = getStudioProject(graph)!;
+    const before = {
+      ...after,
+      scenes: [...after.scenes, { id: original, name: 'Old', frameCount: 1 }],
+    };
+    expect(studioEventComparisonRemovalMessage(graph, before, after)).toContain('Copied Behavior');
+    expect(() => remapStudioBehaviorDefinitionReferences(definition(source), maps)).toThrow(
+      /computed ID/,
+    );
+  });
+
   it('updates constraint comparisons while keeping drag permission and unrelated text intact', () => {
     const source = `on spritePointer
   local rail as text = spriteConstraint(event.spriteId)

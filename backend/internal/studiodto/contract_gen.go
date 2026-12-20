@@ -1218,6 +1218,7 @@ type StudioAuthoringCapabilities struct {
 	SpriteHighlights                *bool    `json:"spriteHighlights,omitempty"`
 	StageFrameExport                *bool    `json:"stageFrameExport,omitempty"`
 	StageFrameExportAnimationToggle *bool    `json:"stageFrameExportAnimationToggle,omitempty"`
+	StudioBooleanExpressions        *bool    `json:"studioBooleanExpressions,omitempty"`
 	StudioCastFrames                *bool    `json:"studioCastFrames,omitempty"`
 	StudioDrawings                  *bool    `json:"studioDrawings,omitempty"`
 	StudioEditShortCuts             *bool    `json:"studioEditShortCuts,omitempty"`

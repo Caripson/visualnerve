@@ -46,6 +46,12 @@ Properties, locals and function arguments and results can hold a homogeneous lis
 
 Studio caps each handler at 32 calls including built-ins and eight simultaneous user function frames. Each function accepts at most 16 arguments. Parentheses and calls can nest 16 levels in an expression. The 128-instruction handler limit covers calls, arithmetic and each copied collection entry in addition to the statement, condition and loop costs. Failure discards all staged writes and proposals. `sample(seed, limit)` uses a fresh `studio.sample` stream with the supplied integer seed and returns an integer from 1 through limit. It does not consume simulation randomness.
 
+## Studio version 4 boolean expressions
+
+With `capabilities.studioBooleanExpressions`, a comparison or logical expression produces a typed `boolean`. Use it in `if`, a local initializer, `set`, a function argument or `return`. Logical operands must be booleans. The compiler checks both sides even when evaluation can skip one. Existing variables and functions named `or` or `not` remain valid.
+
+Arithmetic binds before comparisons. Prefix `not` negates a comparison or boolean term, then `and` and `or` share one precedence level, evaluated left to right. Each step skips its right operand when the left result is false for `and` or true for `or`. Thus `a or b and c` groups as `(a or b) and c`. When `a` is true, `b` is skipped and `c` is still evaluated. Use `a or (b and c)` to skip the whole group when `a` is true. Use `not (a or b)` to negate the group. This operator order follows the *Director MX Lingo Dictionary* (pp. 72, 436, 451). [Runnable movie script](../hugo/content/help/visual-nerve-script.md#turn-the-outer-tiles)
+
 ## Studio version 4 shared scripts
 
 A v4 definition with `module` or `parent` on its first non-comment line has no handlers or attachment parameters. Modules are stateless. A module or root parent defines at least one typed function. A derived parent may inherit all its methods. These script kinds are independent of event scopes and cannot be attached. Older versions keep their grammar.
@@ -551,7 +557,7 @@ Source is case-sensitive and line-based. LF, CRLF and CR delimit lines. The pars
 
 - Declare parameters with `parameter NAME as TYPE` and an optional `= LITERAL` before the handlers. A definition needs at least one handler. Names within the parameter declarations and event handlers must be unique in their respective scopes.
 - The types are `text`, `number`, `boolean`, `node` and `resource`. The host resolves node and resource parameters from stable IDs supplied per binding. Only text, number and boolean have source defaults. Missing, unavailable or wrongly typed values yield binding diagnostics at the declaration. Undeclared entries in a binding do not become variables.
-- Handlers use `on EVENT` and `end`. Conditions use `if CONDITION then` and `end if`. A condition is a boolean value or a comparison. Equality and inequality require matching types and compare without coercion. `<`, `<=`, `>` and `>=` require numbers. A comparison binds before `and`. The interpreter evaluates conjuncts left to right and skips the rest after a false result. Statements and their conditions read declared parameters, literals and the current handler's fields.
+- Handlers use `on EVENT` and `end`. Conditions use `if CONDITION then` and `end if`. A condition is a boolean value or a comparison. Equality and inequality require matching types and compare without coercion. `<`, `<=`, `>` and `>=` require numbers. Studio also accepts two decimals. In versions 1–3 a comparison binds before `and`. The interpreter evaluates conjuncts left to right and skips the rest after a false result. Studio adds [boolean expressions](#studio-version-4-boolean-expressions). Statements and their conditions read declared parameters, literals and the current handler's fields.
 
 ## Version 1 events and actions
 

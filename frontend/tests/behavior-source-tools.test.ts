@@ -102,6 +102,141 @@ on frameEntered
     expect(lines[3]).toContainEqual({ kind: 'number', text: '0.5' });
   });
 
+  it('follows VNS4 boolean groups, comparisons and logical operators at the current depth', () => {
+    const source = `parameter active as boolean
+on spriteKey
+  `;
+    const options = (expression: string) => suggestions(source + 'if ' + expression, 4);
+    expect(options('n')).toContain('not');
+    expect(options('not ')).toContain('(');
+    expect(options('active == (event.repeat ')).toContain('or');
+    expect(options('active o')).toEqual(['or']);
+    expect(options('active or not ')).toEqual(
+      expect.arrayContaining(['active', 'event.repeat', 'event.frame']),
+    );
+    expect(options('not event.phase == ')).toEqual(expect.arrayContaining(['"down"', '"up"']));
+    expect(options('event.frame > 1 or not (event.repeat ')).toEqual(
+      expect.arrayContaining(['and', 'or', ')']),
+    );
+    expect(options('event.frame > 1 or not (event.repeat ')).not.toContain('then');
+    expect(options('not (event.frame > 2 and (event.repeat or active)) ')).toEqual(
+      expect.arrayContaining(['then', 'and', 'or']),
+    );
+    expect(options('not (event.frame + 2) ')).toContain('>');
+    expect(options('active or not keyPressed(')).toContain('"Space"');
+    expect(options('active or not keyPressed(event.code) ')).toContain('then');
+    expect(options('event.repeat or max(event.frame, 3) > ')).not.toContain('event.repeat');
+    expect(options('event.repeat or (event.frame + 1) > ')).toContain('event.frame');
+  });
+
+  it('offers typed operators outside if and carries boolean argument types past commas', () => {
+    const helper = `function verify(flag as boolean, n as number) as boolean
+  `;
+    expect(suggestions(helper + 'return ', 4)).toContain('not');
+    expect(suggestions(helper + 'return not flag or (n < 3 ', 4)).toContain(')');
+    expect(suggestions(helper + 'return flag ', 4)).not.toContain('then');
+    const source =
+      'property enabled as boolean = false\n' +
+      helper +
+      `return flag
+end function
+on spriteKey
+  `;
+    const options = (body: string) => suggestions(source + body, 4);
+    for (const start of [
+      'local ok as boolean = ',
+      'set enabled to ',
+      'set editable of sprite to ',
+      'set editShortCutsEnabled to ',
+      'puppetSprite 2, ',
+      'local ok as boolean = verify(',
+    ]) {
+      expect(options(start), start).toContain('not');
+      expect(options(start + 'event.repeat '), start).toContain('or');
+      expect(options(start + 'event.repeat '), start).not.toContain('then');
+    }
+    expect(
+      options('local checks as list of boolean = []\n  set checks to append(checks, '),
+    ).toContain('not');
+    expect(options('local checks as list of boolean = []\n  if at(checks, 1) ')).toContain('or');
+    expect(options('if verify(not event.repeat ')).toContain(',');
+    expect(options('if verify(not event.repeat ')).not.toContain('then');
+    expect(options('if verify(event.repeat or event.frame > 1, ')).toContain('event.frame');
+    expect(options('if verify(event.repeat or event.frame > 1, ')).not.toContain('not');
+    expect(options('if verify(event.repeat or event.frame > 1, 2) ')).toContain('then');
+    expect(options('local label as text = ')).not.toContain('not');
+    expect(options('local numberValue as number = ')).not.toContain('not');
+    const methods = [
+      {
+        id: 'helper',
+        version: 4,
+        source: 'parent\nfunction check(flag as boolean) as boolean\n  return flag\nend function',
+      },
+    ];
+    const draft =
+      'instance box = new "helper"\non spriteKey\n  call "check", box, not event.repeat ';
+    expect(
+      behaviorCompletions(draft, 4, draft.length, 'sprite', methods).map(({ label }) => label),
+    ).toContain('or');
+  });
+
+  it('recognizes logical words without reserving variables or functions named or and not', () => {
+    const source = `parameter or as boolean
+on spriteStep
+  if not (or or not or) then
+    local not as boolean = or
+    set not to not or or
+  end if
+  if not or then
+  end if
+end`;
+    const impulse =
+      'property or as number = 17\non frameEntered\n  apply impulse 1 or to body "track"';
+    expect(highlightBehaviorSource(impulse, 4)[2]).toContainEqual({ kind: 'word', text: 'or' });
+    const lines = highlightBehaviorSource(source, 4);
+    const logical = (line: number) =>
+      lines[line]
+        .filter(({ text }) => text === 'not' || text === 'or')
+        .map((token) => ('kind' in token ? token.kind : ''));
+    expect(logical(0)).toEqual(['word']);
+    expect(logical(2)).toEqual(['keyword', 'word', 'keyword', 'keyword', 'word']);
+    expect(logical(3)).toEqual(['word', 'word']);
+    expect(logical(4)).toEqual(['word', 'word', 'keyword', 'word']);
+    expect(logical(6)).toEqual(['keyword', 'word']);
+    const local = source.slice(0, source.indexOf('    set not'));
+    expect(suggestions(local + '    if not ', 4)).toContain('then');
+    const functions = `function not(value as boolean) as boolean
+  return value
+end function
+function or(value as boolean) as boolean
+  return not(value)
+end function
+on spriteKey
+  if or(event.repeat) or not(false) then`;
+    expect(
+      highlightBehaviorSource(functions, 4)
+        .at(-1)
+        ?.filter(({ text }) => text === 'or' || text === 'not'),
+    ).toEqual([
+      { kind: 'function', text: 'or' },
+      { kind: 'keyword', text: 'or' },
+      { kind: 'function', text: 'not' },
+    ]);
+    const handler = functions.slice(0, functions.lastIndexOf('  if'));
+    expect(suggestions(handler + '  if not(event.repeat) ', 4)).toContain('or');
+    expect(suggestions(handler + '  if or(event.repeat) ', 4)).toContain('then');
+  });
+
+  it('keeps VNS1 through 3 conditions unchanged', () => {
+    for (const version of [1, 2, 3]) {
+      const source = 'on queueChanged\n  if ';
+      expect(suggestions(source, version)).not.toContain('not');
+      expect(suggestions(source + 'true ', version)).not.toContain('or');
+      const highlighted = highlightBehaviorSource(source + 'not true or false then', version)[1];
+      for (const text of ['not', 'or']) expect(highlighted).toContainEqual({ kind: 'word', text });
+    }
+  });
+
   it('completes fractional physics components including optional angular velocity', () => {
     const source = `parameter target as text
 parameter strength as decimal = 0.25

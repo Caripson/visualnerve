@@ -525,6 +525,27 @@ end`);
   },
 );
 
+it('retains and remaps fields read only in a short-circuited boolean helper', () => {
+  const { attach, selection, omitted, hidden } = fieldFixture();
+  const graph = attach(`function canEdit() as boolean
+  return not fieldEditable("${hidden}") or fieldFocus() == "${hidden}"
+end function
+on spriteEntered
+  local available as boolean = true or canEdit()
+end`);
+  expect(() => removeStudioSprite(graph, hidden)).toThrow('editable field reference');
+  const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);
+  expect(dependencies.addedSceneIds).toContain(omitted.id);
+  expect(validateStudioPlayerContent(content)).toEqual(content);
+  const idMap = createStudioIdMap();
+  const copy = remapStudioGraph(content.graph, new Map(), { clone: true, idMap });
+  const next = idMap.sprites.get(hidden);
+  expect(next).toBeDefined();
+  expect(next).not.toBe(hidden);
+  const saved = getBehaviorLibrary(copy).definitions.find(({ name }) => name === 'Field script')!;
+  expect(saved.source).toContain(`not fieldEditable("${next}") or fieldFocus() == "${next}"`);
+});
+
 it('keeps focus modes, current-sprite reads and unused functions local to the selected scenes', () => {
   const { attach, selection, omitted, hidden } = fieldFixture();
   const graph = attach(`parameter target as text = "disabled"

@@ -399,7 +399,7 @@ on spritePointer
   if event.phase == "upOutside" then
     set opacity of sprite to 99
   end if
-  if event.phase == "up" and event.ctrl then
+  if event.phase == "up" and (event.ctrl or event.meta) and not event.alt then
     set opacity of sprite to event.y
     pass
   end if
@@ -418,6 +418,7 @@ end`;
     await approveScriptedStageSource(page, fixture);
     const original = await mcp<StudioDocument>(path);
     expect(original.capabilities.studioPointerEvents).toBe(true);
+    expect(original.capabilities.studioBooleanExpressions).toBe(true);
     const started = await rest<Run>(
       path + '/runs',
       'POST',
@@ -535,9 +536,15 @@ end`;
     expect(
       await rest(path + '/behavior-trials', 'POST', {
         source,
-        event: { ...trace[index].event, y: 54 },
+        event: { ...trace[index].event, ctrl: false, meta: true, y: 54 },
       }),
     ).toMatchObject({ result: { ok: true, effects: [{ kind: 'setSpriteOpacity', percent: 54 }] } });
+    expect(
+      await mcp(path + '/behavior-trials', 'POST', {
+        source,
+        event: { ...trace[index].event, alt: true },
+      }),
+    ).toMatchObject({ result: { ok: true, effects: [] } });
     await page.getByRole('button', { name: 'Window', exact: true }).click();
     await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
     const panel = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });

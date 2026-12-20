@@ -818,6 +818,7 @@ type Operand = BehaviorLocation & { type: ExpressionType } & (
 type ArithmeticOperator = '+' | '-' | '*' | '/' | '%';
 type Expression =
   | Operand
+  | (BehaviorLocation & { kind: 'logical'; type: 'boolean'; conditions: readonly Condition[] })
   | (BehaviorLocation & {
       kind: 'messageArgument';
       name: keyof typeof studioMessageReaders;
@@ -877,9 +878,10 @@ type ReaderFlag =
 
 type Operator = BehaviorComparison;
 
-type Condition =
+type Condition = { join?: 'or'; negated?: boolean } & (
   | { kind: 'boolean'; left: Expression }
-  | { kind: 'comparison'; left: Expression; operator: Operator; right: Expression };
+  | { kind: 'comparison'; left: Expression; operator: Operator; right: Expression }
+);
 
 type Statement = BehaviorLocation &
   (
@@ -1123,25 +1125,39 @@ export function studioPointerPhasesForProgram(
   program: BehaviorProgram,
 ): ReadonlySet<StudioPointerPhase> {
   const phases = new Set<StudioPointerPhase>();
+  // Every alternative must be phase-guarded, including alternatives inside
+  // parentheses. Never suppress input needed by a negation or by a call that
+  // may run before a phase check.
+  function guarded(conditions: readonly Condition[]): boolean {
+    for (const [index, condition] of conditions.entries()) {
+      if (index && condition.join !== 'or') continue;
+      if (condition.negated) return false;
+      if (condition.kind === 'boolean' && condition.left.kind === 'logical') {
+        if (!guarded(condition.left.conditions)) return false;
+        continue;
+      }
+      if (
+        condition.kind !== 'comparison' ||
+        condition.operator !== '==' ||
+        condition.left.kind !== 'field' ||
+        condition.left.name !== 'event.phase' ||
+        condition.right.kind !== 'literal'
+      )
+        return false;
+      const value = condition.right.value;
+      const phase = studioPointerPhases.find((entry) => entry === value);
+      if (phase) phases.add(phase);
+    }
+    return true;
+  }
   for (const handler of program.handlers) {
     if (!isStudioPointerEvent(handler.kind)) continue;
     // Named movie callbacks only observe the press or release assigned
     // at runtime. An unguarded callback must not opt in to motion capture.
     if (handler.kind === 'primaryPointer' && handler.primaryHandler) continue;
     for (const statement of handler.body) {
-      const first = statement.kind === 'if' && !statement.otherwise && statement.conditions[0];
-      if (
-        !first ||
-        first.kind !== 'comparison' ||
-        first.operator !== '==' ||
-        first.left.kind !== 'field' ||
-        first.left.name !== 'event.phase' ||
-        first.right.kind !== 'literal'
-      )
+      if (statement.kind !== 'if' || statement.otherwise || !guarded(statement.conditions))
         return new Set(studioPointerPhases);
-      const value = first.right.value;
-      const phase = studioPointerPhases.find((entry) => entry === value);
-      if (phase) phases.add(phase);
     }
   }
   return phases;
@@ -2252,8 +2268,7 @@ class Parser {
             start,
             this.extended ? 'Too many nested blocks.' : 'Too many nested if blocks.',
           );
-        const conditions = [this.parseCondition(line, event)];
-        while (line.accept('and')) conditions.push(this.parseCondition(line, event));
+        const conditions = this.parseConditions(line, event);
         line.expect('then');
         line.finish();
         const branch = this.parseBlock(event, depth + 1, 'if', true);
@@ -3467,33 +3482,99 @@ class Parser {
     return entry.arguments;
   }
 
-  private parseCondition(line: SourceLine, event: BehaviorEvent['kind']): Condition {
-    const left = this.parseExpression(line, event);
+  private condition(left: Expression, operator?: Token, right?: Expression): Condition {
     if (isCollectionType(left.type))
       fail('type', left, 'Compare collection entries or counts individually.');
-    const token = line.peek();
-    const operator = this.contract.comparisons.find((operator) => operator === token.text);
-    if (!operator) {
+    if (!operator || !right) {
       if (left.type !== 'boolean') fail('type', left, 'Expected a comparison or a boolean value.');
       return { kind: 'boolean', left };
     }
-    line.take();
-    const right = this.parseExpression(line, event, left.type);
+    if (right.type !== left.type) fail('type', right, 'Expected a ' + left.type + ' value.');
     if (
-      operator !== '==' &&
-      operator !== '!=' &&
+      operator.text !== '==' &&
+      operator.text !== '!=' &&
       left.type !== 'number' &&
       left.type !== 'decimal'
-    ) {
+    )
       fail(
         'type',
-        token,
-        this.contract.version === BEHAVIOR_STUDIO_VERSION
+        operator,
+        this.studio
           ? 'Ordering comparisons require number or decimal values.'
           : 'Ordering comparisons require number values.',
       );
+    return { kind: 'comparison', operator: operator.text as Operator, left, right };
+  }
+
+  private parseConditions(line: SourceLine, event: BehaviorEvent['kind']): readonly Condition[] {
+    if (this.studio) {
+      const expression = this.parseStudioExpression(line, event, 0);
+      return expression.kind === 'logical' ? expression.conditions : [this.condition(expression)];
     }
-    return { kind: 'comparison', operator, left, right };
+    // VNS 1–3 accept comparisons only inside if, joined with and.
+    const conditions: Condition[] = [];
+    do {
+      const left = this.parseExpression(line, event);
+      const operator = line.takeOperator(this.contract.comparisons, false);
+      conditions.push(
+        this.condition(left, operator, operator && this.parseExpression(line, event, left.type)),
+      );
+    } while (line.accept('and'));
+    return conditions;
+  }
+
+  private prefixNot(line: SourceLine): boolean {
+    // Older Studio movies may have a variable or a function named not.
+    if (line.peek().text !== 'not' || this.locals.has('not')) return false;
+    if (!this.currentFunction && this.parameters.has('not')) return false;
+    if (
+      (!this.currentFunction || this.scriptKind === 'parent') &&
+      (this.properties.has('not') || this.globals.has('not'))
+    )
+      return false;
+    if (line.peek(1).text === '(' && (this.functions.has('not') || findMethod(this.base, 'not')))
+      return false;
+    return true;
+  }
+
+  private parseStudioExpression(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    depth: number,
+    expected?: ExpressionType,
+    followedByCoordinate = false,
+  ): Expression {
+    const start = line.peek();
+    const conditions: Condition[] = [];
+    let join: Token | undefined;
+    do {
+      let prefixes = 0;
+      while (this.prefixNot(line)) {
+        if (depth + ++prefixes > STUDIO_FUNCTION_LIMITS.expressionDepth)
+          fail('limit', line.peek(), 'Expressions are nested too deeply.');
+        line.take();
+      }
+      const left = this.parseArithmetic(
+        line,
+        event,
+        depth + prefixes,
+        false,
+        expected,
+        followedByCoordinate,
+      );
+      const operator = line.takeOperator(this.contract.comparisons, false);
+      const right =
+        operator && this.parseArithmetic(line, event, depth + prefixes, false, left.type);
+      // A coordinate can be followed by an existing variable named or.
+      const next = followedByCoordinate ? undefined : line.takeOperator(['and', 'or'], false);
+      if (!join && !prefixes && !operator && !next) return left;
+      const term = this.condition(left, operator, right);
+      if (join?.text === 'or') term.join = 'or';
+      if (prefixes % 2) term.negated = true;
+      conditions.push(term);
+      join = next;
+    } while (join);
+    return { ...location(start), kind: 'logical', type: 'boolean', conditions };
   }
 
   private parseExpression(
@@ -3505,7 +3586,7 @@ class Parser {
   ): Expression {
     let expression: Expression;
     if (this.studio) {
-      expression = this.parseArithmetic(line, event, 0, false, expected, followedByCoordinate);
+      expression = this.parseStudioExpression(line, event, 0, expected, followedByCoordinate);
     } else {
       const first = this.parseOperand(line, event);
       expression = first;
@@ -3574,6 +3655,7 @@ class Parser {
       terms.every(
         (term) =>
           term.kind !== 'call' &&
+          term.kind !== 'logical' &&
           term.kind !== 'arithmetic' &&
           term.kind !== 'sum' &&
           term.kind !== 'messageArgument',
@@ -3600,7 +3682,7 @@ class Parser {
     if (depth > STUDIO_FUNCTION_LIMITS.expressionDepth)
       fail('limit', token, 'Expressions are nested too deeply.');
     if (line.accept('(')) {
-      const value = this.parseArithmetic(line, event, depth + 1, false, expected);
+      const value = this.parseStudioExpression(line, event, depth + 1, expected);
       line.expect(')');
       return value;
     }
@@ -3631,7 +3713,7 @@ class Parser {
         if (args.length >= STUDIO_FUNCTION_LIMITS.arguments)
           fail('limit', line.peek(), 'Too many function arguments.');
         const parameter = definition?.args[args.length];
-        const argument = this.parseArithmetic(line, event, depth + 1, false, parameter?.type);
+        const argument = this.parseStudioExpression(line, event, depth + 1, parameter?.type);
         if (parameter && parameter.type !== argument.type)
           fail('type', argument, `Expected ${parameter.type} for "${parameter.name}".`);
         args.push(argument);
@@ -5082,6 +5164,7 @@ export function runBehavior(
   }
 
   function evaluate(expression: Expression): StudioValue {
+    if (expression.kind === 'logical') return testConditions(expression.conditions);
     if (expression.kind === 'call') return call(expression);
     if (expression.kind === 'messageArgument') {
       chargeCall(expression);
@@ -5160,6 +5243,17 @@ export function runBehavior(
       fail('limit', where, 'Too much work in one handler.');
   }
 
+  // Director gives and and or the same precedence. Skip only the
+  // right-hand term when the current running value determines its result.
+  function testConditions(conditions: readonly Condition[]): boolean {
+    let result = true;
+    for (const term of conditions) {
+      if (term.join === 'or' ? result : !result) continue;
+      result = term.negated ? !test(term) : test(term);
+    }
+    return result;
+  }
+
   function test(condition: Condition): boolean {
     step(condition.left);
     if (condition.kind === 'comparison' && isGeometryType(condition.left.type)) {
@@ -5186,7 +5280,7 @@ export function runBehavior(
         return;
       }
       if (statement.kind === 'if') {
-        const branch = statement.conditions.every(test) ? statement.body : statement.otherwise;
+        const branch = testConditions(statement.conditions) ? statement.body : statement.otherwise;
         const result = branch && execute(branch);
         if (result !== undefined || passed) return result;
         continue;

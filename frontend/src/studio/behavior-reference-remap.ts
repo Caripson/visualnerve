@@ -23,6 +23,7 @@ import {
 
 type Statement = BehaviorProgram['handlers'][number]['body'][number];
 type Expression = Extract<Statement, { kind: 'setExploreControl' }>['control'];
+type Condition = Extract<Statement, { kind: 'if' }>['conditions'][number];
 type IdentityCollection =
   | 'bodies'
   | 'exploreControls'
@@ -153,50 +154,50 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   // An ID can be compared inside a helper even if its caller only displays the result.
   // Treat each argument as a possible write to the function's unique local slot.
   const sharedCalls: Expression[] = [];
-  if (
-    program.functions?.length ||
-    program.dependencies?.length ||
-    program.usesFields ||
-    program.spriteGeometryParameters?.length
-  ) {
-    const functions = new Map(program.functions?.map((fn) => [fn.name, fn]));
-    const activeFunctions = new Set<string>();
-    function indexCalls(value: unknown, active: boolean) {
-      if (!value || typeof value !== 'object') return;
-      const expression = value as Expression;
-      if (expression.kind === 'call') {
-        if (expression.spriteGeometry) {
-          targets.set(expression.args[0], 'sprites');
-          if (isStudioSpriteHitReader(expression.name)) targets.set(expression.args[1], 'sprites');
-        }
-        if (expression.field && expression.args[0]) {
-          fieldTarget(expression.args[0], 'read');
-          if (active) activeFieldTargets.add(expression.args[0]);
-        }
-        const separator = expression.name.indexOf('.');
-        if (separator > 0) {
-          sharedCalls.push(expression);
-          if (active && program.usesFields)
-            sharedFields ||= sharedFieldReader(
-              program,
-              expression.name.slice(0, separator),
-              expression.name.slice(separator + 1),
-            );
-        } else if (active && functions.has(expression.name)) activeFunctions.add(expression.name);
-        functions.get(expression.name)?.args.forEach(({ slot }, index) => {
-          const key = localKey(slot);
-          recordWrite(key, expression.args[index]);
-          inputs.set(key, expression);
-        });
+  // Logical expressions can contain ID comparisons anywhere a boolean is
+  // accepted. Inspect both branches even when execution would short-circuit.
+  const conditions: Condition[] = [];
+  const functions = new Map(program.functions?.map((fn) => [fn.name, fn]));
+  const activeFunctions = new Set<string>();
+  function indexExpressions(value: unknown, active: boolean) {
+    if (!value || typeof value !== 'object') return;
+    const expression = value as Expression | Statement;
+    if (expression.kind === 'logical' || expression.kind === 'if') {
+      conditions.push(...expression.conditions);
+    } else if (expression.kind === 'call') {
+      if (expression.spriteGeometry) {
+        targets.set(expression.args[0], 'sprites');
+        if (isStudioSpriteHitReader(expression.name)) targets.set(expression.args[1], 'sprites');
       }
-      for (const child of Object.values(value)) indexCalls(child, active);
+      if (expression.field && expression.args[0]) {
+        fieldTarget(expression.args[0], 'read');
+        if (active) activeFieldTargets.add(expression.args[0]);
+      }
+      const separator = expression.name.indexOf('.');
+      if (separator > 0) {
+        sharedCalls.push(expression);
+        if (active && program.usesFields)
+          sharedFields ||= sharedFieldReader(
+            program,
+            expression.name.slice(0, separator),
+            expression.name.slice(separator + 1),
+          );
+      } else if (active && functions.has(expression.name)) activeFunctions.add(expression.name);
+      functions.get(expression.name)?.args.forEach(({ slot }, index) => {
+        const key = localKey(slot);
+        recordWrite(key, expression.args[index]);
+        inputs.set(key, expression);
+      });
     }
-    for (const { body } of program.handlers) indexCalls(body, true);
-    // Visiting reachable functions first closes over nested calls. Keep unused
-    // definitions remappable without letting them publish additional scenes.
-    for (const name of activeFunctions) indexCalls(functions.get(name)!.body, true);
-    for (const [name, fn] of functions) if (!activeFunctions.has(name)) indexCalls(fn.body, false);
+    for (const child of Object.values(value)) indexExpressions(child, active);
   }
+  for (const { body } of program.handlers) indexExpressions(body, true);
+  // Visiting reachable functions first closes over nested calls. Keep unused
+  // definitions remappable without letting them publish additional scenes.
+  for (const name of activeFunctions) indexExpressions(functions.get(name)!.body, true);
+  for (const [name, fn] of functions)
+    if (!activeFunctions.has(name)) indexExpressions(fn.body, false);
+
   for (const property of program.properties ?? []) {
     if (typeof property.initialValue === 'string') {
       properties.set(propertyKey(property.name), {
@@ -255,6 +256,9 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         pending.push(current.first, ...current.operations.map(({ operand }) => operand));
       } else if (current.kind === 'sum') {
         pending.push(...current.terms);
+      } else if (current.kind === 'logical') {
+        // The comparison consumes any IDs. Only a boolean reaches its caller.
+        continue;
       } else {
         const key = aliasKey(current);
         if (!key || visited.has(key)) continue;
@@ -340,34 +344,31 @@ function analyzeStudioReferences(program: BehaviorProgram) {
       case 'gotoScoreMarker':
         targets.set(statement.target, 'markers');
         break;
-      case 'if':
-        for (const condition of statement.conditions) {
-          const leftOrigins = origins(condition.left);
-          const rightOrigins =
-            condition.kind === 'comparison' ? origins(condition.right) : undefined;
-          const computed = leftOrigins.computed ?? rightOrigins?.computed;
-          if (computed) {
-            for (const source of [leftOrigins, rightOrigins]) {
-              if (!source) continue;
-              for (const domain of referencedEventDomains(source))
-                computedComparisons.set(domain, computed);
-            }
-            continue;
-          }
-          if (!rightOrigins || condition.kind !== 'comparison' || condition.left.type !== 'text')
-            continue;
-          const { left, right } = condition;
-          const leftDomains = referencedEventDomains(leftOrigins);
-          const rightDomains = referencedEventDomains(rightOrigins);
-          if (leftDomains.size && (rightOrigins.literals.size || rightOrigins.parameters.size))
-            targets.set(right, { targets: leftDomains, identity: leftOrigins });
-          if (rightDomains.size && (leftOrigins.literals.size || leftOrigins.parameters.size))
-            targets.set(left, { targets: rightDomains, identity: rightOrigins });
-          if (leftDomains.size && rightDomains.size)
-            crossDomainComparisons.push({ left: leftDomains, right: rightDomains, location: left });
-        }
-        break;
     }
+  }
+  for (const condition of conditions) {
+    const leftOrigins = origins(condition.left);
+    const rightOrigins = condition.kind === 'comparison' ? origins(condition.right) : undefined;
+    const computed = leftOrigins.computed ?? rightOrigins?.computed;
+    if (computed) {
+      for (const source of [leftOrigins, rightOrigins]) {
+        if (!source) continue;
+        for (const domain of referencedEventDomains(source))
+          computedComparisons.set(domain, computed);
+      }
+      continue;
+    }
+    if (!rightOrigins || condition.kind !== 'comparison' || condition.left.type !== 'text')
+      continue;
+    const { left, right } = condition;
+    const leftDomains = referencedEventDomains(leftOrigins);
+    const rightDomains = referencedEventDomains(rightOrigins);
+    if (leftDomains.size && (rightOrigins.literals.size || rightOrigins.parameters.size))
+      targets.set(right, { targets: leftDomains, identity: leftOrigins });
+    if (rightDomains.size && (leftOrigins.literals.size || leftOrigins.parameters.size))
+      targets.set(left, { targets: rightDomains, identity: rightOrigins });
+    if (leftDomains.size && rightDomains.size)
+      crossDomainComparisons.push({ left: leftDomains, right: rightDomains, location: left });
   }
   for (const operand of fieldTargets.keys()) {
     const source = origins(operand);
@@ -658,11 +659,12 @@ function* ordinaryTextOperands({
   targets,
 }: ReturnType<typeof analyzeStudioReferences>): Generator<Expression> {
   for (const statement of statements) {
-    // A direct assignment passes an alias on to its eventual use. Functions consume the
-    // actual text, even when the result is stored in another local or property.
+    // A direct assignment passes an alias on to its eventual use. Calls and
+    // comparisons consume the actual text even if only their result is stored.
     if (
       (statement.kind === 'writeLocal' || statement.kind === 'writeProperty') &&
       statement.value.kind !== 'call' &&
+      statement.value.kind !== 'logical' &&
       statement.value.kind !== 'messageArgument' &&
       statement.value.kind !== 'arithmetic'
     )

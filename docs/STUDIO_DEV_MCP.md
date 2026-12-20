@@ -251,6 +251,15 @@ end
 
 After Play, channel 1 shows **Hi** at 45 degrees on layer 2. [Send a pointer down](#inspect-a-stage-pointer-event) to that `spriteId` at (70, 80). Check that `visible` becomes false while the same ID stays in the list. Pause and [try the captured handler](#try-a-studio-behavior-handler). The `moviePointer` row records `channel: 1` in `spriteGeometry` and the trial proposes `setSpriteVisible`. An authored sprite and the Stage background both return channel zero, also the default when a sample omits it. The stop handler frees channel 1. [Channel limits and placement rules](STUDIO_DEV_CONTRACT.md#runtime-sprite-channels)
 
+### Test a boolean expression on two channels
+
+Check `capabilities.studioBooleanExpressions`, `capabilities.studioRuntimeSprites` and `capabilities.studioRuntimeBitmaps`. In a blank project, attach the [outer tiles script](../hugo/content/help/visual-nerve-script.md#turn-the-outer-tiles) to the movie. Review it, allow execution and start playback. Read the sprite IDs for channels 4, 5 and 6 from `state.behaviors.runtimeSprites`.
+
+1. [Send a primary press](#inspect-a-stage-pointer-event) to channel 4 at (72, 72). Its angle becomes 45. Channel 5 at (172, 72) stays at zero when pressed. Press channel 6 at (272, 72) with `shift: true`. Its angle also stays at zero.
+2. Pause and [try the captured handler](#try-a-studio-behavior-handler) on the last `moviePointer` press. Keep the recorded `spriteGeometry` and change `shift` to `false` in a complete event override. Expect `setSpriteAngle` with `channel: 6` and `angle: 45`. The live angle remains zero.
+
+The script stores the press check in a boolean local. In `press and not event.shift and (channel == 4 or channel == 6)` the parentheses make both channels obey both checks. Without grouping, VNS 4 applies `and` and `or` in source order. [Evaluation rules](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-boolean-expressions)
+
 ### Try Vector wings
 
 Create a freeform copy with `POST /diagrams` and `{"name":"Butterfly","template":"studio-vector-wings"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioRuntimeVectors`. Choose **Window → Code**, select **Movie**, review **Butterfly wings**, allow the saved source and [start playback](#start-a-studio-run).

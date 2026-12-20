@@ -2356,6 +2356,7 @@ func TestStudioFieldScrollContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
 	if props("StudioAuthoringCapabilities")["studioFieldScroll"].(object)["type"] != "boolean" ||
+		props("StudioAuthoringCapabilities")["studioBooleanExpressions"].(object)["type"] != "boolean" ||
 		props("StudioAuthoringCapabilities")["studioFieldMetrics"].(object)["type"] != "boolean" ||
 		props("StudioBehaviorRunProjection")["observeFieldScroll"].(object)["type"] != "boolean" {
 		t.Fatal("The bridge and each run must advertise support for scroll observations")
