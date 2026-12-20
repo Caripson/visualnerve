@@ -186,6 +186,36 @@ async function bridgeAccess(
   await page.getByRole('button', { name: 'Done', exact: true }).click();
 }
 
+async function documentedStudioActions(request: APIRequestContext) {
+  const endpointDocs = await request.post('/mcp', {
+    data: {
+      jsonrpc: '2.0',
+      id: randomUUID(),
+      method: 'tools/call',
+      params: {
+        name: 'visual_nerve_api_docs',
+        arguments: {
+          document: 'endpoint',
+          path: '/diagrams/{diagramId}/studio/commands',
+          method: 'POST',
+        },
+      },
+    },
+  });
+  expect(endpointDocs.ok()).toBe(true);
+  const { error, result } = await endpointDocs.json();
+  expect(error).toBeUndefined();
+  expect(result.isError, result.isError ? result.content[0].text : undefined).toBe(false);
+  const commandContract = JSON.parse(result.content[0].text) as {
+    components: {
+      schemas: { StudioAction: { oneOf: { properties: { type: { enum: string[] } } }[] } };
+    };
+  };
+  return commandContract.components.schemas.StudioAction.oneOf.flatMap(
+    ({ properties }) => properties.type.enum,
+  );
+}
+
 test.describe('Scripted Stage input', () => {
   test.use({ hasTouch: true });
 
@@ -10892,6 +10922,153 @@ test('Score channel edits share validation and saved results with REST and MCP',
   }
 });
 
+test('REST and MCP edit whole Score frames and selected lanes in one transaction', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = new URL('../fixtures/studio/project.json', import.meta.url);
+  const envelope = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  const project = authored(envelope);
+  const sceneId = project.scenes[0].id;
+  const targetChannelId = randomUUID();
+  const markerId = randomUUID();
+  const key = { id: randomUUID(), frame: 20, value: 0.4 };
+  project.channels.push({ id: targetChannelId, sceneId, name: 'Detail' });
+  project.markers = [{ id: markerId, sceneId, frame: 33, name: 'Detail' }];
+  project.cues = [{ id: randomUUID(), sceneId, frame: 48, action: { kind: 'goto', markerId } }];
+  project.tempoPoints = [{ id: randomUUID(), sceneId, frame: 33, rate: 2 }];
+  project.tracks = [
+    { id: randomUUID(), spanId: project.spans[0].id, property: 'opacity', keyframes: [key] },
+  ];
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'score-frames.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${envelope.graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const before = await rest<StudioDocument>(studio);
+    const { baseVersion } = before;
+    expect(await mcp(studio)).toEqual(before);
+    const actions = before.capabilities.authoringActions;
+    expect(actions).toEqual(
+      expect.arrayContaining(['frames.insert', 'frames.delete', 'frames.copy']),
+    );
+    expect([...actions].sort()).toEqual((await documentedStudioActions(request)).sort());
+
+    // Both operations must roll back when a surviving cue still targets a removed marker.
+    const insert = { type: 'frames.insert', sceneId, frame: 9, count: 4 };
+    const rejected = {
+      baseVersion,
+      actions: [
+        insert,
+        {
+          type: 'frames.delete',
+          sceneId,
+          firstFrame: 37,
+          endFrame: 38,
+          effects: ['markers'],
+          shift: false,
+        },
+      ],
+    };
+    const issue = await mcp(`${commands}/validate`, 'POST', rejected, 422);
+    expect(issue).toMatchObject({
+      code: 'STUDIO_INVALID_ACTION',
+      issues: [{ path: 'actions.1' }],
+    });
+    expect(await rest(commands, 'POST', rejected, 422)).toEqual(issue);
+    expect(await rest(studio)).toEqual(before);
+
+    // The second edit closes two frames. The original boundary at 30 moves to 32.
+    const batch = {
+      baseVersion,
+      actions: [
+        insert,
+        { type: 'frames.delete', sceneId, firstFrame: 1, endFrame: 3 },
+        {
+          type: 'frames.copy',
+          sceneId,
+          firstFrame: 31,
+          endFrame: 36,
+          channelIds: [project.channels[0].id],
+          effects: ['tempo'],
+          targetSceneId: sceneId,
+          targetFrame: 40,
+          targetChannelId,
+          shift: false,
+        },
+        {
+          type: 'frames.copy',
+          sceneId,
+          firstFrame: 35,
+          endFrame: 51,
+          targetSceneId: sceneId,
+          targetFrame: 62,
+        },
+      ],
+    };
+    expect(await rest(`${commands}/validate`, 'POST', batch)).toMatchObject({
+      baseVersion,
+      actionCount: 4,
+    });
+    expect(await mcp(studio)).toEqual(before);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const result = await mcp<AuthoringResult>(commands, 'POST', batch, 200, operationId);
+    expect(result.baseVersion).toBe(baseVersion + 1);
+    expect(result.results).toEqual(batch.actions.map(({ type }) => ({ type, id: sceneId })));
+    expect(await rest(commands, 'POST', batch, 200, operationId)).toEqual(result);
+    const saved = await rest<StudioDocument>(studio);
+    expect(await mcp(studio)).toEqual(saved);
+    const after = saved.project!;
+    expect(after.scenes[0].frameCount).toBe(78);
+    expect(after.tracks!.find((t) => t.spanId === project.spans[0].id)!.keyframes).toContainEqual({
+      ...key,
+      frame: 22,
+    });
+    const copied = after.spans.filter((s) => s.channelId === targetChannelId);
+    expect(copied.map((s) => [s.firstFrame, s.endFrame])).toEqual([
+      [40, 41],
+      [41, 45],
+      [67, 68],
+      [68, 72],
+    ]);
+    expect(new Set(copied.map((s) => s.spriteId)).size).toBe(4);
+    for (const { spriteId } of copied) {
+      expect(project.sprites.some((s) => s.id === spriteId)).toBe(false);
+      expect(after.behaviorInstances!.some((b) => b.spriteId === spriteId)).toBe(true);
+    }
+    expect(after.tempoPoints!.map((p) => p.frame)).toEqual([35, 44, 62, 71]);
+    expect(after.markers!.map((m) => m.frame)).toEqual([35, 62]);
+    const duplicate = after.markers![1];
+    expect(duplicate.id).not.toBe(markerId);
+    expect(after.cues).toMatchObject([
+      { frame: 50, action: { markerId } },
+      { frame: 77, action: { markerId: duplicate.id } },
+    ]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project)
+      .toEqual(before.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Score sprite copy uses one saved transaction and returns the same IDs on retry', async ({
   page,
   playwright,
@@ -18119,33 +18296,7 @@ test('builds the documented checkout from an empty vault and runs it identically
     expect(emptyStudio.project).toBeNull();
     expect((await rest<StudioDocument>(studio)).capabilities).toEqual(emptyStudio.capabilities);
 
-    const endpointDocs = await request.post('/mcp', {
-      data: {
-        jsonrpc: '2.0',
-        id: randomUUID(),
-        method: 'tools/call',
-        params: {
-          name: 'visual_nerve_api_docs',
-          arguments: {
-            document: 'endpoint',
-            path: '/diagrams/{diagramId}/studio/commands',
-            method: 'POST',
-          },
-        },
-      },
-    });
-    expect(endpointDocs.ok()).toBe(true);
-    const { error, result } = await endpointDocs.json();
-    expect(error).toBeUndefined();
-    expect(result.isError, result.isError ? result.content[0].text : undefined).toBe(false);
-    const commandContract = JSON.parse(result.content[0].text) as {
-      components: {
-        schemas: { StudioAction: { oneOf: { properties: { type: { enum: string[] } } }[] } };
-      };
-    };
-    const documentedActions = commandContract.components.schemas.StudioAction.oneOf.flatMap(
-      ({ properties }) => properties.type.enum,
-    );
+    const documentedActions = await documentedStudioActions(request);
     expect([...emptyStudio.capabilities.authoringActions].sort()).toEqual(documentedActions.sort());
 
     const installModel = async (target: Graph) => {

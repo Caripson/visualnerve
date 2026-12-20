@@ -1082,6 +1082,45 @@ Use `tempo.upsert` with a `point` containing a stable `id`, `sceneId`, zero-base
 
 Use `transition.upsert` with a `point` containing `id`, `sceneId`, zero-based `frame`, positive `durationFrames` and a `kind` of `fadeIn` or `fadeOut`. The point finishes at `frame + durationFrames`, which must be an included frame of the scene. The transparency at the finish holds until the next transition in that scene. Overlap returns 422 `STUDIO_TRANSITION_OVERLAP`. Two transitions can share the finish of one and the start of the next. Use `transition.remove` with `pointId`. Read the track under `project.transitionPoints`. Stage, frame export and Player sample artwork opacity at the displayed Score frame. The runtime clocks continue to use their existing schedule.
 
+### Edit Score frames
+
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.authoringActions`. All three actions take the source `sceneId`. Frame numbers start at zero. A range includes `firstFrame` and excludes `endFrame`.
+
+| Action | Required fields besides `sceneId` | Effect |
+|---|---|---|
+| `frames.insert` | `frame`, `count` | Add a positive number of frames **after** the selected frame. Extend still sprites and their tweens. Move later material right. Audio, video and Film Loop spans crossing the insertion split around a gap and resume at the next source frame. |
+| `frames.delete` | `firstFrame`, `endFrame` | Delete the interval and close the gap. Send `shift: false` to clear the interval and leave later content in place. |
+| `frames.copy` | `firstFrame`, `endFrame`, `targetSceneId`, `targetFrame` | Copy the interval, including portions of spans, and insert it starting **at** the destination frame. Set `targetFrame` to the destination frame count to append. With `shift: false`, the copy overwrites an interval that must fit the current scene. |
+
+Omit both lane lists to edit **whole frames**, including markers, scripts and sounds. Whole-frame copies start on the first channel and add missing destination channels in source order. Inserting and deleting whole frames changes the scene length. Removing every frame leaves one empty frame.
+
+To edit only part of the Score, supply either or both lists below. A supplied list must contain at least one entry with no duplicates. Shifting selected lanes keeps the scene length unless the edit needs extra space.
+
+- `channelIds` selects consecutive sprite channels in source scene order. For `frames.copy` with this list, optional `targetChannelId` sets the first destination channel. The default is the corresponding channel position in the target scene.
+- `effects` selects any of `markers`, `cue`, `frameCode`, `tempo`, `transition` and `audio`. For example, `effects: ["audio"]` alone leaves every sprite in place.
+
+To repeat frames 10–19 at frame 30, substitute the saved scene ID and revision. Send this batch to `POST /diagrams/{diagramId}/studio/commands/validate` and then to `POST /diagrams/{diagramId}/studio/commands`.
+
+```json
+{
+  "baseVersion": 7,
+  "actions": [
+    {
+      "type": "frames.copy",
+      "sceneId": "00000000-0000-4000-8000-000000000033",
+      "firstFrame": 10,
+      "endFrame": 20,
+      "targetSceneId": "00000000-0000-4000-8000-000000000033",
+      "targetFrame": 30
+    }
+  ]
+}
+```
+
+In this example, the old frame 30 moves to 40. The action result returns the destination scene UUID as `id`. Read the saved project again before addressing new spans or attachments. Invalid ranges and unresolved references reject the entire batch. An edit that trims complex curves can create up to 20,000 sampled keyframes.
+
+When a cut splits a video or Film Loop span, `span.sourceOffsetFrames` records how many Score frames of source time to skip. For example, starting a copy ten frames into a span with an offset of five gives the copy an offset of fifteen. This optional nonnegative integer defaults to zero. On `span.upsert`, omit it to keep a saved offset or send zero to clear it. WAV clips use `clip.offsetFrames`.
+
 ### Import and place Cast audio and video
 
 Use `cast.media.import {castId, name, mime, data}` with a new Cast ID, or `cast.media.replace {castId, mime, data}` with an existing media member. Supported MIME values are `audio/wav`, `video/mp4` and `video/webm`. Send the original as canonical padded standard base64. The browser verifies the declared type and decodes the original before saving. One file can contain up to 8 MiB and one project can hold up to 16 MiB of original audio and video. One batch still fits the 32 MiB transport envelope. An oversized file returns 413 `STUDIO_MEDIA_TOO_LARGE`. A malformed encoding or unsupported file returns 422. Replacement stays within the media kind and preserves placements and volume. The result gives `{type,id,assetId}`, and `GET /studio` returns the metadata under `project.mediaAssets` without `data`.

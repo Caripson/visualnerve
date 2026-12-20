@@ -71,6 +71,8 @@ import {
   useScoreDraftSave,
 } from './StudioScoreEventForms';
 import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
+import { useScoreFrames } from './StudioScoreFrames';
+import type { StudioFrameAction, StudioFrameClipboardInfo } from './score-frames';
 import { StudioSpanMoveable } from './StudioSpanMoveable';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
 import { readStudioStillSpanDuration } from './placement-preferences';
@@ -117,6 +119,8 @@ interface StudioScoreProps {
   soloChannelId?: string;
   spriteClipboardAvailable?: boolean;
   scoreSequenceSaving?: boolean;
+  frameClipboard?: StudioFrameClipboardInfo;
+  onEditFrames?: (action: StudioFrameAction) => Promise<void>;
   onSelect: (spriteId: string, spanId: string) => void;
   onKeyframeSelectionChange?: (selection: StudioScoreKeyframeSelection | undefined) => void;
   onSpanSelectionChange?: (
@@ -504,6 +508,7 @@ function ScorePointLane({
       <div
         ref={track}
         className="studio-score-track"
+        data-frame-effect={kind === 'cues' ? 'cue' : kind}
         style={{ height: actions || placement ? Math.max(pointSize + 1, height) : height }}
         onDragOver={frameDrop?.over}
         onDragLeave={frameDrop?.leave}
@@ -1628,6 +1633,8 @@ export function StudioScore({
   soloChannelId,
   spriteClipboardAvailable,
   scoreSequenceSaving = false,
+  frameClipboard,
+  onEditFrames,
   onSelect,
   onKeyframeSelectionChange,
   onSpanSelectionChange,
@@ -1683,6 +1690,7 @@ export function StudioScore({
   const gesture = useRef<SpanDrag>(undefined);
   const pendingTouchTap = useRef<string>(undefined);
   const scrub = useRef<{ sceneId: string; pointerId: number; frame: number }>(undefined);
+  const rulerAnchor = useRef<{ ruler: HTMLElement; top: number }>(undefined);
   const keyboardFrame = useRef<{ sceneId: string; frame: number }>(undefined);
   const zoomScroll = useRef<number>(undefined);
   const [zoom, setZoom] = useState(100);
@@ -1958,12 +1966,23 @@ export function StudioScore({
     audioPlacement ||
     !!onPreviewFrame ||
     !!onDropBehavior ||
+    !!onEditFrames ||
     !!onEditScoreEntry ||
     Object.values(lanePoints).some((points) => points.length);
 
   // Keep the ruler renderable for long imported scenes; the range fields retain frame precision.
   const timelineWidth = (clamp(frameCount * 18, 336, 24000) * zoom) / 100;
   const pixelsPerFrame = timelineWidth / frameCount;
+  const frames = useScoreFrames({
+    diagramId,
+    documentSession,
+    sceneId,
+    frameCount,
+    channels,
+    pixelsPerFrame,
+    edit: onEditFrames,
+    clipboard: frameClipboard,
+  });
   const tickStep = Math.max(5, Math.ceil(frameCount / Math.min(120, timelineWidth / 64) / 5) * 5);
   const ticks = Array.from(
     { length: Math.ceil(frameCount / tickStep) },
@@ -2072,6 +2091,16 @@ export function StudioScore({
       frameCount - 1,
     );
 
+  // The first scrub reveals preview controls above the timeline. Keep the
+  // ruler under the pointer for the second press of a double-click.
+  useLayoutEffect(() => {
+    const anchor = rulerAnchor.current;
+    if (!anchor) return;
+    rulerAnchor.current = undefined;
+    const workspace = anchor.ruler.closest<HTMLElement>('.studio-score-workspace');
+    if (workspace) workspace.scrollTop += anchor.ruler.getBoundingClientRect().top - anchor.top;
+  });
+
   const beginScrub = (event: PointerEvent<HTMLDivElement>) => {
     if (
       !onPreviewFrame ||
@@ -2083,9 +2112,15 @@ export function StudioScore({
     const frame = frameAt(event.clientX, event.currentTarget);
     scrub.current = { sceneId, pointerId: event.pointerId, frame };
     keyboardFrame.current = undefined;
-    event.preventDefault();
+    // Keep native mouse-down click counts for double-click-and-drag selection.
+    if (!onEditFrames || event.pointerType !== 'mouse') event.preventDefault();
     event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture?.(event.pointerId);
+    if (onEditFrames && previewFrame === undefined)
+      rulerAnchor.current = {
+        ruler: event.currentTarget,
+        top: event.currentTarget.getBoundingClientRect().top,
+      };
     onPreviewFrame(frame);
   };
 
@@ -2112,6 +2147,12 @@ export function StudioScore({
       keyboardFrame.current?.sceneId === sceneId ? keyboardFrame.current.frame : displayedFrame;
     let target: number;
     switch (event.key) {
+      case 'Enter':
+        if (!onEditFrames) return;
+        event.preventDefault();
+        event.stopPropagation();
+        frames.open({ firstFrame: from, lastFrame: from });
+        return;
       case 'ArrowLeft':
       case 'ArrowDown':
         target = from - 1;
@@ -2765,7 +2806,7 @@ export function StudioScore({
     begin,
     selectChannel,
     selectPlacement(event: ReactMouseEvent<HTMLDivElement>, id: string) {
-      if (event.target !== event.currentTarget || !onPreviewFrame) return;
+      if (event.target !== event.currentTarget || !onPreviewFrame || frames.dialog) return;
       const frame = frameAt(event.clientX, event.currentTarget);
       if (clipboardEditable) event.currentTarget.focus({ preventScroll: true });
       selectChannel(id);
@@ -3289,6 +3330,18 @@ export function StudioScore({
       label: 'Placement Preferences',
       choose: () => setEditingPlacementPreferences(true),
     });
+  if (onEditFrames && activeMenu) {
+    const frame = menuTarget?.frame ?? displayedFrame;
+    menuItems.push({
+      label: 'Edit Frames…',
+      disabled: scoreSequenceSaving || spanMovementSave.saving || channelSave.saving,
+      choose: () =>
+        frames.openCell(
+          frame,
+          activeMenu.kind === 'edit' ? undefined : activeMenu.target.channelId,
+        ),
+    });
+  }
   const effectsLabel = effectsLanesHidden ? 'Show Effects Lanes' : 'Hide Effects Lanes';
   const EffectsChevron = effectsLanesHidden ? ChevronRight : ChevronDown;
   function toggleEffects() {
@@ -3333,6 +3386,7 @@ export function StudioScore({
           scoreClipboardScope={{ copy: !!onCopySprites, paste: !!onPasteSprites }}
         />
       )}
+      {frames.dialog}
       {renamingChannel &&
         onEditChannel &&
         createPortal(
@@ -3383,6 +3437,7 @@ export function StudioScore({
           canEditSequence ||
           canUpdateRanges ||
           onEditChannel ||
+          onEditFrames ||
           onSetEffectsLanesHidden ||
           placementPreferences) && (
           <button
@@ -3568,7 +3623,12 @@ export function StudioScore({
           tabIndex={0}
           ref={scrollport}
         >
-          <div className="studio-score-grid" style={rulerStyle}>
+          <div
+            className="studio-score-grid"
+            style={rulerStyle}
+            data-selecting-frames={!!frames.highlight || undefined}
+            {...frames.gridEvents}
+          >
             <div className="studio-score-ruler">
               {onSetEffectsLanesHidden ? (
                 <button
@@ -3579,11 +3639,15 @@ export function StudioScore({
                   title={effectsLabel}
                   onClick={toggleEffects}
                 >
-                  <EffectsChevron size={15} aria-hidden="true" />
-                  Channels
+                  {frames.readout ?? (
+                    <>
+                      <EffectsChevron size={15} aria-hidden="true" />
+                      Channels
+                    </>
+                  )}
                 </button>
               ) : (
-                <span className="studio-score-track-label">Channels</span>
+                <span className="studio-score-track-label">{frames.readout ?? 'Channels'}</span>
               )}
               <div
                 className="studio-score-time-labels"
@@ -3591,7 +3655,14 @@ export function StudioScore({
                 role={onPreviewFrame ? 'slider' : undefined}
                 tabIndex={onPreviewFrame ? 0 : undefined}
                 aria-label={onPreviewFrame ? 'Score playhead' : undefined}
-                aria-keyshortcuts={onPreviewFrame && canUpdateRanges ? extendShortcut : undefined}
+                aria-keyshortcuts={
+                  onPreviewFrame
+                    ? [canUpdateRanges && extendShortcut, onEditFrames && 'Enter']
+                        .filter(Boolean)
+                        .join(' ') || undefined
+                    : undefined
+                }
+                title={onEditFrames ? 'Double-click or Shift-drag to edit frames' : undefined}
                 aria-describedby={onPreviewFrame ? rulerHelp : undefined}
                 aria-valuemin={onPreviewFrame ? 0 : undefined}
                 aria-valuemax={onPreviewFrame ? frameCount - 1 : undefined}
@@ -3602,6 +3673,27 @@ export function StudioScore({
                     : undefined
                 }
                 onPointerDown={beginScrub}
+                onMouseDown={(event) => {
+                  if (!onEditFrames || event.button !== 0 || event.detail !== 2 || !scrub.current)
+                    return;
+                  event.preventDefault();
+                  frames.beginRuler(
+                    event.currentTarget,
+                    scrub.current.pointerId,
+                    event.clientX,
+                    event.clientY,
+                  );
+                  scrub.current = undefined;
+                }}
+                onDoubleClick={
+                  onEditFrames
+                    ? (event) => {
+                        if (frames.dialog) return;
+                        const frame = frameAt(event.clientX, event.currentTarget);
+                        frames.open({ firstFrame: frame, lastFrame: frame });
+                      }
+                    : undefined
+                }
                 onPointerMove={scrubbing}
                 onPointerUp={(event) => finishScrub(event, true)}
                 onPointerCancel={(event) => finishScrub(event, false)}
@@ -3721,6 +3813,7 @@ export function StudioScore({
                 </span>
                 <div
                   className="studio-score-track"
+                  data-frame-effect="audio"
                   role="group"
                   aria-label="Score audio placement"
                   onDragOver={(event) => {
@@ -3760,7 +3853,7 @@ export function StudioScore({
                 <span className="studio-score-track-label" title={clip.name}>
                   Audio · {clip.name}
                 </span>
-                <div className="studio-score-track">
+                <div className="studio-score-track" data-frame-effect="audio">
                   <div className="studio-score-span" style={spanStyle(clip, pixelsPerFrame)}>
                     <button
                       type="button"
@@ -3789,6 +3882,7 @@ export function StudioScore({
               </div>
             ))}
             {channelRows}
+            {frames.highlight}
           </div>
         </div>
       )}
@@ -3796,6 +3890,8 @@ export function StudioScore({
         <span className="studio-score-shortcuts" id={rulerHelp}>
           Use arrow keys to preview frames, Page Up or Page Down to move ten frames, and Home or End
           to preview the first or last frame.
+          {onEditFrames &&
+            ' Press Enter or double-click the ruler to edit frames. Shift-drag the ruler for whole frames or start on an empty cell to select rows.'}
           {canUpdateRanges && ' Press Command or Control+B to end selected sprites on this frame.'}
         </span>
       )}

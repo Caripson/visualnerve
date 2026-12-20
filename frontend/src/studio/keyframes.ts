@@ -330,7 +330,10 @@ export function projectStudioKeyframes(
     project.channels.filter((channel) => channel.sceneId === sceneId).map(({ id }) => id),
   );
   const sprites = new Map(project.sprites.map((sprite) => [sprite.id, sprite]));
-  const films = advanceFilmLoops ? studioFilmIndex(project) : undefined;
+  const films =
+    advanceFilmLoops || project.spans.some((span) => span.sourceOffsetFrames)
+      ? studioFilmIndex(project)
+      : undefined;
   const tracksBySpan = new Map<string, StudioTrack[]>();
   if (enabled)
     for (const track of project.tracks ?? []) {
@@ -355,7 +358,12 @@ export function projectStudioKeyframes(
     const change = studioSpanCastFrameAt(span, frame - span.firstFrame);
     const projection = initialPose(sprite, span.id, change);
     const film = films?.members.get(sprite.castId);
-    if (film) projection.filmFrame = studioFilmSample(film, sprite, frame - span.firstFrame).frame;
+    if (film && (advanceFilmLoops || span.sourceOffsetFrames))
+      projection.filmFrame = studioFilmSample(
+        film,
+        sprite,
+        (advanceFilmLoops ? frame - span.firstFrame : 0) + (span.sourceOffsetFrames ?? 0),
+      ).frame;
     for (const track of tracksBySpan.get(span.id) ?? []) {
       if (sprite.bodyId !== undefined && studioBodyOwnsTrack(track.property)) continue;
       const value = evaluateStudioTrack(track, frame - span.firstFrame);
@@ -390,7 +398,7 @@ export function projectStudioKeyframes(
   }
   // Untimed placements are visible throughout each scene, including a scene
   // without any active spans. Never restart a scheduled film in a Score gap.
-  if (films)
+  if (films && advanceFilmLoops)
     for (const sprite of project.sprites) {
       const film = films.members.get(sprite.castId);
       if (!film || films.scheduled.has(sprite.id)) continue;

@@ -1,0 +1,100 @@
+.studio-score-grid {
+  position: relative;
+}
+
+.studio-score-frame-range {
+  position: absolute;
+  z-index: 1;
+  bottom: var(--score-scroll-end-gutter);
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  pointer-events: none;
+}
+
+.studio-score-grid[data-selecting-frames] .studio-score-track:focus-visible {
+  outline: none;
+}
+
+.studio-score-frame-readout {
+  overflow: hidden;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.studio-score-frame-summary {
+  display: grid;
+  padding: 0.625rem 0.875rem;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--muted);
+}
+
+.studio-score-frame-summary strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-score-setup {
+  display: contents;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .studio-score-workspace {
+    container: score-workspace / inline-size;
+  }
+
+  @container score-workspace (min-width: 700px) {
+    /* Keep the ruler in reach in a docked Score. Expanded editors need the full row. */
+    .studio-score-setup:not(:has(details[open])) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 15.5rem;
+      flex: none;
+    }
+    .studio-score-setup .studio-score-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
+      padding-block: 4px;
+    }
+    .studio-score-setup .studio-score-marker-control select {
+      max-width: 7rem;
+    }
+    .studio-score-setup .studio-score-controls > * {
+      flex-basis: 100%;
+    }
+    .studio-score-setup .studio-score-transport,
+    .studio-score-setup .studio-score-authoring:not([open]) {
+      order: -1;
+      flex-basis: auto;
+    }
+    .studio-score-setup .studio-score-position {
+      flex-basis: 9rem;
+    }
+    .studio-score-setup .studio-score-authoring,
+    .studio-score-setup .studio-scene-picker > details {
+      margin: 0;
+    }
+    .studio-score-setup .studio-scene-picker {
+      align-content: center;
+      padding-block: 4px;
+      border-left: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .studio-score-setup .studio-scene-picker > label {
+      flex: 1;
+      font-size: 0.75rem;
+    }
+    .studio-score-setup .studio-scene-picker > label select {
+      min-width: 0;
+      max-width: 100%;
+      min-height: 2rem;
+      padding-block: 0.25rem;
+    }
+    .studio-score-workspace .studio-score-header {
+      padding-block: 4px;
+    }
+  }
+}

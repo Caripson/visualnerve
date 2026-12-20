@@ -188,7 +188,9 @@ export function projectStudioMedia(
   for (const sprite of project.sprites) {
     const span = activeSpans.get(sprite.id);
     const pinned = span && pinnedFrames?.get(span.id);
-    const elapsed = position && (pinned ?? position.frame) - (span?.firstFrame ?? 0);
+    const elapsed =
+      position &&
+      (pinned ?? position.frame) - (span?.firstFrame ?? 0) + (span?.sourceOffsetFrames ?? 0);
     const film = films?.members.get(sprite.castId);
     if (film && elapsed !== undefined) {
       if (!(sprite.filmLoop?.audio ?? film.audio) || (!span && films?.scheduled.has(sprite.id)))

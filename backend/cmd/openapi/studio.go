@@ -370,6 +370,8 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioScene"] = strictObject([]string{"id", "name", "frameCount"}, object{"id": id, "name": name, "frameCount": behaviorInteger(1)})
 	schemas["StudioChannel"] = strictObject([]string{"id", "sceneId", "name"}, object{"id": id, "sceneId": id, "name": name})
 	spanEndFrame := behaviorInteger(1)
+	sourceOffset := behaviorInteger(0)
+	sourceOffset["description"] = "Source time skipped before a video or Film Loop span starts, in Score frames. A new span starts at zero by default. Omit on span.upsert to keep an existing offset or send zero to clear it. Frame edits use this offset to preserve playback when splitting a span."
 	moveable := object{"type": "boolean", "default": false, "description": "Allow direct Stage dragging during playback of this span. New spans default to false. An existing span keeps its setting when span.upsert omits moveable."}
 	frameScale := object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "default": 1}
 	schemas["StudioCastFrame"] = strictObject([]string{"frame", "castId"}, object{
@@ -383,7 +385,8 @@ func addStudioSchemas(schemas object) {
 			"type": "array", "minItems": 0, "maxItems": 256, "uniqueItems": true, "items": ref("StudioCastFrame"),
 			"description": "Use strictly increasing relative frames from 0 through endFrame minus firstFrame minus 1. The base and replacements may mix shapes and images. Matte requires PNG for every image. All inks except Blend require static PNG artwork on every exposure. A Mask must use a separate Cast member. Replacing a source with JPEG or WebP clears Matte on affected sprites. Each member uses the sprite's display box and its own registration point unless the sprite overrides it with pivot. In span.upsert omit castFrames to keep existing switches, send [] to clear or supply a replacement list together with the new range.",
 		},
-		"mediaVolume": object{"type": "number", "minimum": 0, "maximum": 1, "description": "Volume for a video span. A new span defaults to 1. An existing span keeps its volume when an update omits this field."},
+		"mediaVolume":        object{"type": "number", "minimum": 0, "maximum": 1, "description": "Volume for a video span. A new span defaults to 1. An existing span keeps its volume when an update omits this field."},
+		"sourceOffsetFrames": sourceOffset,
 	})
 	schemas["StudioAudioClip"] = strictObject([]string{"id", "sceneId", "castId", "name", "firstFrame", "endFrame", "volume"}, object{
 		"id": id, "sceneId": id, "castId": id, "name": name, "firstFrame": frame, "endFrame": spanEndFrame, "volume": studioNumber(0, 1),
@@ -756,6 +759,7 @@ func addStudioSchemas(schemas object) {
 		updateSpriteGroup,
 	}
 	actions = append(actions, studioFilmLoopActions(schemas, dimensions, layerOrder)...)
+	actions = append(actions, studioScoreFrameActions()...)
 	schemas["StudioAction"] = object{"oneOf": actions}
 	actionNames := make([]string, 0, len(actions))
 	for _, action := range actions {
@@ -829,7 +833,7 @@ func addStudioSchemas(schemas object) {
 	})
 	resultID, assetID := behaviorID(), studioUUID()
 	placedSpanID, placedChannelID := studioUUID(), studioUUID()
-	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Space to Time returns the retained span UUID. Sprite arrangement and group update return the diagram UUID."
+	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement and group update return the diagram UUID."
 	assetID["description"] = "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset."
 	placedSpanID["description"] = "New Score span UUID returned by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."
 	placedChannelID["description"] = "Actual Score channel UUID used by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."

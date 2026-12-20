@@ -552,6 +552,20 @@ export function StudioScoreControls({
             </span>
           )}
         </div>
+        {preview && (
+          <p className="studio-score-preview-status" role="status">
+            <span>
+              Previewing {capturedScenes.get(preview.sceneId)?.name ?? 'scene'}, frame{' '}
+              {preview.frame}
+            </span>
+            {!previewInSavedScore && (
+              <>
+                <br />
+                Choose a frame in the saved Score to start a new run.
+              </>
+            )}
+          </p>
+        )}
         {previewScene && (
           <form
             className="studio-score-preview-control"
@@ -630,19 +644,6 @@ export function StudioScoreControls({
           </form>
         )}
       </div>
-      {preview && (
-        <p className="studio-score-preview-status" role="status">
-          <span>
-            Previewing {capturedScenes.get(preview.sceneId)?.name ?? 'scene'}, frame {preview.frame}
-          </span>
-          {!previewInSavedScore && (
-            <>
-              <br />
-              Choose a frame in the saved Score to start a new run.
-            </>
-          )}
-        </p>
-      )}
       {!resetting && !preview && scriptChannels}
       {!resetting && !preview && waits.length > 0 && (
         <ul className="studio-score-signal-waits" aria-label="Score signal waits">

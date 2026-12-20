@@ -95,6 +95,7 @@ import type { PreparedStudioMedia } from '../studio/media-assets';
 import type { StudioPhysicsEdit } from '../studio/physics-authoring';
 import type { StudioSavedObject } from '../studio/saved-removal';
 import type { StudioScoreClipboard, StudioScorePasteReview } from '../studio/score-clipboard';
+import type { StudioFrameAction, StudioFrameClipboard } from '../studio/score-frames';
 import type { StudioScoreSequenceReview } from '../studio/score-sequence';
 import type { StageSpriteArrangementReview } from '../studio/stage-sprite-arrangement';
 import type { StageSpriteGeometryReview } from '../studio/stage-sprite-geometry';
@@ -1826,6 +1827,37 @@ export class Workspace {
           endFrame,
         } = spaceToTimeStudioSpans(graph, input);
         return { graph: updated, result: { spanId, spriteId, channelId, firstFrame, endFrame } };
+      },
+    );
+  }
+  async editStudioFrames(
+    destination: StudioEditDestination,
+    version: number,
+    action: StudioFrameAction,
+    clipboard?: StudioFrameClipboard,
+  ) {
+    const workspaceIdentity = this.incarnation;
+    const { editStudioFrames } = await import('../studio/score-frames');
+    const label = { insert: 'Insert', delete: 'Delete', paste: 'Paste', cut: 'Cut', copy: 'Copy' }[
+      action.kind
+    ];
+    return this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: label + ' Score frames',
+        recovery: 'Select the frames again.',
+        action: 'editing Score frames',
+        conflict: 'The Score changed during the frame edit. Select the frames again.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        if (graph.diagram.version !== version)
+          throw new StorageError(
+            409,
+            'The Score changed. Reopen Edit Frames to review the current timeline.',
+          );
+        const { graph: edited, ...result } = editStudioFrames(graph, action, clipboard);
+        return { graph: edited, result };
       },
     );
   }

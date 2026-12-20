@@ -286,6 +286,29 @@ func TestStudioSpaceToTimeForwarding(t *testing.T) {
 	}
 }
 
+func TestStudioScoreFramesForwarding(t *testing.T) {
+	const scene = `"00000000-0000-4000-8000-000000000033"`
+	const target = `"00000000-0000-4000-8000-000000000034"`
+	const channel = `"00000000-0000-4000-8000-000000000051"`
+	const batch = `{"baseVersion":3,"actions":[
+		{"type":"frames.insert","sceneId":` + scene + `,"frame":0,"count":3},
+		{"type":"frames.copy","sceneId":` + scene + `,"firstFrame":1,"endFrame":4,"targetSceneId":` + target + `,"targetFrame":0,"channelIds":[` + channel + `],"effects":["audio","frameCode"]},
+		{"type":"frames.delete","sceneId":` + scene + `,"firstFrame":1,"endFrame":4,"shift":false}
+	]}`
+	const result = `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[
+		{"type":"frames.insert","id":` + scene + `},{"type":"frames.copy","id":` + target + `},{"type":"frames.delete","id":` + scene + `}
+	]}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands/validate", "POST", batch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":3}`, 200},
+		{studioFixturePath + "/commands", "POST", batch, result, 200},
+	})
+	for _, phrase := range []string{"frames.insert", "frames.delete", "frames.copy", "shift:false", "targetChannelId", "sourceOffsetFrames"} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing Score frame guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioGroupedSpanRangesForwardOneAtomicAction(t *testing.T) {
 	const sceneID = "00000000-0000-4000-8000-000000000033"
 	const channelID = "00000000-0000-4000-8000-000000000044"

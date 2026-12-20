@@ -131,6 +131,23 @@ func TestScoreCopyRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"diagramId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","baseVersion":8,"results":[{"type":"span.copy","id":"5046e1bf-19d1-457f-8224-23a5e2896cb0","spanIds":["5046e1bf-19d1-457f-8224-23a5e2896cb0"],"rewrittenBehaviorCount":1}]}`), &result)
 }
 
+func TestScoreFrameEditsRoundTrip(t *testing.T) {
+	const scene = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const channel = `"5046e1bf-19d1-457f-8224-23a5e2896cb0"`
+	const span = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	const sprite = `"ec2da2f2-6183-4f82-a367-316cdca379d2"`
+	const batch = `{"baseVersion":7,"actions":[
+		{"type":"frames.insert","sceneId":` + scene + `,"frame":0,"count":3},
+		{"type":"frames.delete","sceneId":` + scene + `,"firstFrame":0,"endFrame":1,"effects":["markers","cue","frameCode","tempo","transition","audio"],"shift":false},
+		{"type":"frames.copy","sceneId":` + scene + `,"firstFrame":1,"endFrame":4,"targetSceneId":` + scene + `,"targetFrame":0,"channelIds":[` + channel + `],"targetChannelId":` + channel + `,"effects":["audio"],"shift":true}
+	]}`
+	roundTrip(t, []byte(batch), &StudioCommandBatch{})
+	for _, offset := range []string{"", `,"sourceOffsetFrames":0`, `,"sourceOffsetFrames":90`} {
+		const fields = `"id":` + span + `,"spriteId":` + sprite + `,"channelId":` + channel + `,"firstFrame":2,"endFrame":4`
+		roundTrip(t, []byte(`{"type":"span.upsert","span":{`+fields+offset+`}}`), &StudioAction{})
+	}
+}
+
 func TestStudioBehaviorTrialRoundTrip(t *testing.T) {
 	const event = `{"kind":"spriteActivated","sceneId":"test-scene","spriteId":"test-sprite","spanId":"","bodyId":"","frame":0,"tick":0,"arrivalOrdinal":1,"input":"keyboard"}`
 	roundTrip(t, []byte(`{"source":{"kind":"saved","baseVersion":7,"definitionId":"test-source","scope":"sprite"},"event":`+event+`,"parameters":{"amount":52}}`), &StudioBehaviorTrialInput{})

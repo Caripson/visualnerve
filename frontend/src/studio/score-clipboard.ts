@@ -33,6 +33,7 @@ import {
   type ScoreSpan,
   type SpriteInstance,
   type StudioBehaviorInstance,
+  type StudioFrameBehaviorInstance,
   type StudioProjectV1,
   type StudioTrack,
 } from './document';
@@ -139,6 +140,44 @@ export function copyStudioScoreSprites(
     spriteIds.has(spriteId),
   );
 
+  return structuredClone({
+    diagramId: graph.diagram.id,
+    spanCount: positions.length,
+    sourceSceneId,
+    firstFrame,
+    spans: positions.map(({ span, channel }) => ({ span, channelOffset: channel - firstChannel })),
+    sprites,
+    tracks: (studio.tracks ?? []).filter(({ spanId }) => ids.has(spanId)),
+    behaviorInstances,
+    propertyBindings,
+    dependencies: scoreClipboardDependencies(
+      graph,
+      studio,
+      sourceSceneId,
+      spans,
+      sprites,
+      propertyBindings,
+      behaviorInstances,
+    ),
+  });
+}
+
+// A partial frame copy shares the exact same dependency rules as Copy Sprites.
+// Internal marker and sender IDs get replaced at paste time, so moving a
+// complete group via Cut does not depend on the presence of the originals.
+export function scoreClipboardDependencies(
+  graph: Graph,
+  studio: StudioProjectV1,
+  sourceSceneId: string,
+  spans: readonly ScoreSpan[],
+  sprites: readonly SpriteInstance[],
+  propertyBindings: readonly StudioPropertyBinding[],
+  behaviorInstances: readonly StudioBehaviorInstance[],
+  frameBehaviors: readonly StudioFrameBehaviorInstance[] = [],
+  markerIds?: ReadonlySet<string>,
+) {
+  const spriteIds = new Set(sprites.map((s) => s.id));
+  const ids = new Set(spans.map((s) => s.id));
   const collections = dependencyCollections(graph, studio);
   const available = dependencyLookup(collections);
   const dependencies = new Map<string, Dependency>();
@@ -168,14 +207,14 @@ export function copyStudioScoreSprites(
     if (source.kind === 'work') remember('Work node', source.nodeId);
     else remember('physics body', source.bodyId);
   }
-  const programs = studioScopedPrograms(
-    behaviorInstances,
-    collections['Behavior source'],
-    'sprite',
-  );
+  const instances = [...behaviorInstances, ...frameBehaviors];
+  const programs = new Map([
+    ...studioScopedPrograms(behaviorInstances, collections['Behavior source'], 'sprite'),
+    ...studioScopedPrograms(frameBehaviors, collections['Behavior source'], 'frame'),
+  ]);
   for (const { id } of studioScriptSelection(
     collections['Behavior source'],
-    behaviorInstances.map(({ definitionId }) => definitionId),
+    instances.map(({ definitionId }) => definitionId),
   ))
     remember('Behavior source', id);
   const commandTargets = new Map(
@@ -198,10 +237,10 @@ export function copyStudioScoreSprites(
     sprites: spriteIds,
     scenes: new Set([sourceSceneId]),
     spans: ids,
-    senderBindings: new Set(behaviorInstances.map(({ id }) => id)),
+    senderBindings: new Set(instances.map(({ id }) => id)),
   };
   const computedDomains = new Set<StudioBehaviorEventTarget>();
-  for (const { definitionId, parameters } of behaviorInstances) {
+  for (const { definitionId, parameters } of instances) {
     const program = programs.get(definitionId);
     if (!program) continue;
     const targets = commandTargets.get(definitionId)!;
@@ -214,7 +253,7 @@ export function copyStudioScoreSprites(
           remember('Explore control', id);
     for (const name of studioMarkerParameters(program)) {
       const value = parameters[name];
-      if (typeof value === 'string') remember('Score marker', value);
+      if (typeof value === 'string' && !markerIds?.has(value)) remember('Score marker', value);
     }
     for (const name of studioMessageTargetParameters(program)) {
       const value = parameters[name];
@@ -248,18 +287,7 @@ export function copyStudioScoreSprites(
     for (const { id } of collections[kind])
       if (!copiedByDomain[target]?.has(id)) remember(kind, id);
   }
-  return structuredClone({
-    diagramId: graph.diagram.id,
-    spanCount: positions.length,
-    sourceSceneId,
-    firstFrame,
-    spans: positions.map(({ span, channel }) => ({ span, channelOffset: channel - firstChannel })),
-    sprites,
-    tracks: (studio.tracks ?? []).filter(({ spanId }) => ids.has(spanId)),
-    behaviorInstances,
-    propertyBindings,
-    dependencies: [...dependencies.values()],
-  });
+  return [...dependencies.values()];
 }
 
 function allocateIds(items: readonly { id: string }[]) {
@@ -276,14 +304,15 @@ function behaviorRemapFailure(issue: unknown, definition: BehaviorDefinition, pa
   );
 }
 
-function remapCopiedBehaviors(
+export function remapCopiedBehaviors(
   graph: Graph,
   bindings: readonly StudioBehaviorInstance[],
   maps: Required<Pick<ReferenceMaps, 'sprites' | 'spans' | 'behaviorInstances'>> & ReferenceMaps,
+  frames: readonly StudioFrameBehaviorInstance[] = [],
 ) {
   const library = getBehaviorLibrary(graph);
   const additions: BehaviorDefinition[] = [];
-  const used = new Set(bindings.map(({ definitionId }) => definitionId));
+  const used = new Set([...bindings, ...frames].map(({ definitionId }) => definitionId));
   const remaps = new Map<
     string,
     {
@@ -320,11 +349,11 @@ function remapCopiedBehaviors(
       );
     }
     const { source, draftSource, version } = definition;
-    const saved = compileStudioBehavior(source, version, 'sprite', library.definitions);
+    const saved = compileStudioBehavior(source, version, undefined, library.definitions);
     const draft =
       draftSource === undefined || draftSource === source
         ? undefined
-        : compileStudioBehavior(draftSource, version, 'sprite', library.definitions);
+        : compileStudioBehavior(draftSource, version, undefined, library.definitions);
     remaps.set(definition.id, {
       definition,
       replacementId,
@@ -332,7 +361,10 @@ function remapCopiedBehaviors(
       draft: draft?.ok ? studioBehaviorParameterUses(draft.program) : undefined,
     });
   }
-  const copies = bindings.map((binding, index) => {
+  function copiedSettings(
+    binding: StudioBehaviorInstance | StudioFrameBehaviorInstance,
+    index: number,
+  ) {
     const { definition, replacementId, saved, draft } = remaps.get(binding.definitionId)!;
     const parameters = { ...binding.parameters };
     for (const name of new Set([...(saved?.keys() ?? []), ...(draft?.keys() ?? [])])) {
@@ -344,21 +376,29 @@ function remapCopiedBehaviors(
         behaviorRemapFailure(
           issue,
           definition,
-          `diagram.settings.studio.behaviorInstances.${index}.parameters.${name}`,
+          `diagram.settings.studio.${'frame' in binding ? 'frameBehaviors' : 'behaviorInstances'}.${index}.parameters.${name}`,
         );
       }
     }
     return {
+      ...(replacementId === undefined ? {} : { definitionId: replacementId, enabled: false }),
+      parameters,
+    };
+  }
+  return {
+    bindings: bindings.map((binding, index) => ({
       ...binding,
       id: maps.behaviorInstances.get(binding.id)!,
       spriteId: maps.sprites.get(binding.spriteId)!,
-      ...(replacementId === undefined ? {} : { definitionId: replacementId, enabled: false }),
       ...(binding.spanId === undefined ? {} : { spanId: maps.spans.get(binding.spanId)! }),
-      parameters,
-    };
-  });
-  return {
-    bindings: copies,
+      ...copiedSettings(binding, index),
+    })),
+    frames: frames.map((binding, index) => ({
+      ...binding,
+      id: maps.frameBehaviors!.get(binding.id)!,
+      sceneId: maps.scenes!.get(binding.sceneId)!,
+      ...copiedSettings(binding, index),
+    })),
     rewrittenBehaviorCount: additions.length,
     graph: additions.length
       ? setBehaviorLibrary(graph, {
@@ -417,22 +457,7 @@ export function pasteStudioScoreSprites(
   if (clipboard.diagramId !== graph.diagram.id)
     throw new StorageError(422, 'Paste into the Studio project that supplied these sprites.');
   const { scene, channels, firstChannel } = readPasteTarget(studio, target);
-  const collections = dependencyCollections(graph, studio);
-  const available = dependencyLookup(collections);
-  for (const { kind, id, source } of clipboard.dependencies) {
-    const retained =
-      kind === 'Behavior source'
-        ? collections[kind].some((item) => item.id === id && behaviorSourceKey(item) === source)
-        : available(kind, id);
-    if (!retained)
-      throw new StudioDocumentError(
-        409,
-        'STUDIO_SCORE_COPY_DEPENDENCY_CHANGED',
-        'diagram.settings.studio',
-        `A ${kind} used by these sprites changed or was removed. Copy the Score spans again.`,
-      );
-  }
-
+  checkScoreClipboardDependencies(graph, studio, clipboard.dependencies);
   const destinations = pasteChannels(clipboard, channels, firstChannel);
   const { channelIds } = target;
   if (
@@ -520,4 +545,26 @@ export function pasteStudioScoreSprites(
     spanIds: spans.map(({ id }) => id),
     rewrittenBehaviorCount: behaviorCopies.rewrittenBehaviorCount,
   };
+}
+
+export function checkScoreClipboardDependencies(
+  graph: Graph,
+  studio: StudioProjectV1,
+  dependencies: readonly Dependency[],
+) {
+  const collections = dependencyCollections(graph, studio);
+  const available = dependencyLookup(collections);
+  for (const { kind, id, source } of dependencies) {
+    const retained =
+      kind === 'Behavior source'
+        ? collections[kind].some((item) => item.id === id && behaviorSourceKey(item) === source)
+        : available(kind, id);
+    if (!retained)
+      throw new StudioDocumentError(
+        409,
+        'STUDIO_SCORE_COPY_DEPENDENCY_CHANGED',
+        'diagram.settings.studio',
+        `A ${kind} used by this selection changed or was removed. Copy the Score selection again.`,
+      );
+  }
 }

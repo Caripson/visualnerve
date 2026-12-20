@@ -166,6 +166,19 @@ Moveable starts off for each new placement. Copies keep the setting. You can ena
 
 **Lock geometry** protects the sprite while you edit. **Moveable** controls dragging during playback. Physics, a position binding or position keyframes can control the position instead. To let the viewer drag a keyframed sprite temporarily, a script can [hold its Score channel](/help/visual-nerve-script/#hold-a-sprite-while-the-score-advances) and release it afterwards. For text, select **Playback editing → Read-only** if you want dragging to move the text instead of selecting characters.
 
+## Edit whole frames or selected rows
+
+Stop playback and open **Edit Score → Edit Frames…**. You can also focus the Score ruler and press **Enter**, or open **Edit Frames…** from a sprite span's menu. The first frame is 0. Both **First frame** and **Last frame** are included. For example, 30 through 59 selects 30 frames.
+
+- **Whole frames** includes every sprite channel, even hidden ones, plus markers, cues, frame code, tempo, transitions and sound. Double-click the ruler and drag on the second click, or hold **Shift** and drag along the ruler.
+- **Selected rows** limits the edit to the rows from **First row** through **Last row**. Hold **Shift** and drag from an empty Score cell across the desired rows. Release to check the frame and row counts. Press **Escape** during a drag to cancel.
+
+Choose **Insert Frames** to add time after a frame. A still sprite visible there extends through the new frames, and its later keys move with it. Audio, video and Film Loops leave a gap and resume at the next source frame.
+
+**Cut Frames** and **Delete Frames** close the gap. Turn off **Shift later frames** to clear the cells and keep later timing. **Copy Frames** and **Cut Frames** keep the selection available while this project is open. To repeat it, reopen **Edit Frames…** and choose **Paste Frames**. Select the destination frame and, for selected sprite rows, the first destination channel. Leave **Shift later frames** on to make room. Turn it off to overwrite the same number of frames, including blank cells in the copy. A transition needs at least one frame after its start.
+
+Editing whole frames with shifting changes the scene length. Editing selected rows keeps other rows in place and lengthens the scene only when needed. If a surviving script or cue still needs a marker or sprite you want to delete, change its target first. **Undo** reverses each saved edit in one step.
+
 ## Move and trim spans in Score
 
 Drag a span to move it in time or to another channel. With the span focused, use Left or Right Arrow to move one frame and Up or Down Arrow to move between channels. Drag the left edge to change the first frame. Drag the right edge out to stretch the animation. Score retimes keyframes and Cast changes for each selected span. Hold **Alt/Option** or **Ctrl/Cmd** before you drag to keep them in place. Press **Shift+Left** or **Shift+Right** to adjust the last visible frame without retiming. The right edge stops before a collision or a lost keyframe.

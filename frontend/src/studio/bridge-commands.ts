@@ -149,6 +149,13 @@ import {
 } from './property-binding-authoring';
 import type { StudioPropertyBinding } from './property-binding-definition';
 import { copyStudioScoreSprites, pasteStudioScoreSprites } from './score-clipboard';
+import {
+  copyStudioFrames,
+  editStudioFrames,
+  studioFrameEffects,
+  type StudioFrameEffect,
+} from './score-frames';
+import { scoreFrameSampleLimit } from './score-frame-spans';
 import { reverseStudioSpanSequence } from './score-sequence';
 import { spaceToTimeStudioSpans } from './space-to-time';
 import { readStudioStillSpanDuration } from './placement-preferences';
@@ -225,6 +232,9 @@ const actionFields = {
   'physics.material.update': ['spriteId', 'changes'],
   'physics.gravity.update': ['gravityMps2'],
   'span.copy': ['spanIds', 'sceneId', 'channelId', 'frame'],
+  'frames.insert': ['sceneId', 'frame', 'count'],
+  'frames.delete': ['sceneId', 'firstFrame', 'endFrame'],
+  'frames.copy': ['sceneId', 'firstFrame', 'endFrame', 'targetSceneId', 'targetFrame'],
   'span.reverse': ['spanIds', 'sceneId'],
   'span.spaceToTime': ['sceneId', 'spanIds', 'separation'],
   'span.recordMotion': ['sceneId', 'firstFrame', 'takes'],
@@ -248,6 +258,9 @@ const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly s
   'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
   'sprite.arrange': ['position', 'animationsEnabled'],
   'span.spaceToTime': ['exposure'],
+  'frames.insert': ['channelIds', 'effects'],
+  'frames.delete': ['channelIds', 'effects', 'shift'],
+  'frames.copy': ['channelIds', 'effects', 'shift', 'targetChannelId'],
   'span.recordMotion': ['keySpacing'],
   'track.positionTween': ['segments'],
   'physics.enable': ['bodyId'],
@@ -1117,7 +1130,7 @@ function applyAction(
         input.span,
         `${path}.span`,
         ['channelId', 'spriteId', 'firstFrame', 'endFrame'],
-        ['mediaVolume', 'moveable', 'castFrames'],
+        ['mediaVolume', 'moveable', 'castFrames', 'sourceOffsetFrames'],
       );
       if (Object.hasOwn(span, 'moveable') && typeof span.moveable !== 'boolean')
         invalid(`${path}.span.moveable`, 'Provide a boolean.');
@@ -1156,6 +1169,7 @@ function applyAction(
             firstFrame: span.firstFrame,
             endFrame: span.endFrame,
             moveable: span.moveable,
+            sourceOffsetFrames: span.sourceOffsetFrames,
             castFrames: span.castFrames,
           })
         : withStudioProject(graph, { ...project, spans: [...project.spans, span] });
@@ -1166,6 +1180,73 @@ function applyAction(
         previous && volume !== undefined ? updateStudioSpanVolume(next, span.id, volume) : next,
         span.id,
       );
+    }
+    case 'frames.insert':
+    case 'frames.delete':
+    case 'frames.copy': {
+      const sceneId = stableId(input.sceneId, path + '.sceneId');
+      const firstFrame =
+        type === 'frames.insert'
+          ? number(input.frame, path + '.frame')
+          : number(input.firstFrame, path + '.firstFrame');
+      const endFrame =
+        type === 'frames.insert' ? firstFrame + 1 : number(input.endFrame, path + '.endFrame');
+      const channelIds = Object.hasOwn(input, 'channelIds')
+        ? readSavedIds(
+            input.channelIds,
+            path + '.channelIds',
+            'channel',
+            1,
+            Number.MAX_SAFE_INTEGER,
+          )
+        : undefined;
+      const effects = input.effects;
+      if (
+        Object.hasOwn(input, 'effects') &&
+        (!Array.isArray(effects) ||
+          !effects.length ||
+          effects.some((value) => !studioFrameEffects.includes(value)))
+      )
+        invalid(path + '.effects', 'Choose named Score effects rows.');
+      const selection = {
+        sceneId,
+        firstFrame,
+        endFrame,
+        channelIds,
+        effects: effects as StudioFrameEffect[] | undefined,
+      };
+      if (type === 'frames.insert')
+        return done(
+          editStudioFrames(graph, {
+            kind: 'insert',
+            selection,
+            count: number(input.count, path + '.count'),
+          }).graph,
+          sceneId,
+        );
+      const shift = Object.hasOwn(input, 'shift') ? input.shift : true;
+      if (typeof shift !== 'boolean') invalid(path + '.shift', 'Provide a boolean.');
+      if (type === 'frames.delete')
+        return done(editStudioFrames(graph, { kind: 'delete', selection, shift }).graph, sceneId);
+      const budget = { remaining: scoreFrameSampleLimit };
+      const copied = copyStudioFrames(graph, selection, budget);
+      const targetSceneId = stableId(input.targetSceneId, path + '.targetSceneId');
+      const channelId = Object.hasOwn(input, 'targetChannelId')
+        ? stableId(input.targetChannelId, path + '.targetChannelId')
+        : undefined;
+      const pasted = editStudioFrames(
+        graph,
+        {
+          kind: 'paste',
+          sceneId: targetSceneId,
+          frame: number(input.targetFrame, path + '.targetFrame'),
+          channelId,
+          shift,
+        },
+        copied,
+        budget,
+      );
+      return done(pasted.graph, targetSceneId);
     }
     case 'span.copy': {
       const ids = readSpanIds(input.spanIds, `${path}.spanIds`);

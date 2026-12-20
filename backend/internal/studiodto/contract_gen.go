@@ -768,6 +768,9 @@ func (*StudioActionFilmLoopCapture) isStudioActionVariant()          {}
 func (*StudioActionFilmLoopRestore) isStudioActionVariant()          {}
 func (*StudioActionFilmLoopUpdate) isStudioActionVariant()           {}
 func (*StudioActionSpriteFilmLoop) isStudioActionVariant()           {}
+func (*StudioActionFramesInsert) isStudioActionVariant()             {}
+func (*StudioActionFramesDelete) isStudioActionVariant()             {}
+func (*StudioActionFramesCopy) isStudioActionVariant()               {}
 
 var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "member"}, path: []string{"type"}, values: []string{"cast.upsert"}},
@@ -839,6 +842,9 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "castId", "sceneId", "firstFrame"}, path: []string{"type"}, values: []string{"filmLoop.restore"}},
 	{token: objectToken, required: []string{"type", "castId", "changes"}, path: []string{"type"}, values: []string{"filmLoop.update"}},
 	{token: objectToken, required: []string{"type", "spriteId", "settings"}, path: []string{"type"}, values: []string{"sprite.filmLoop"}},
+	{token: objectToken, required: []string{"type", "sceneId", "frame", "count"}, path: []string{"type"}, values: []string{"frames.insert"}},
+	{token: objectToken, required: []string{"type", "sceneId", "firstFrame", "endFrame"}, path: []string{"type"}, values: []string{"frames.delete"}},
+	{token: objectToken, required: []string{"type", "sceneId", "firstFrame", "endFrame", "targetSceneId", "targetFrame"}, path: []string{"type"}, values: []string{"frames.copy"}},
 }
 
 func (value *StudioAction) UnmarshalJSON(data []byte) error {
@@ -986,6 +992,12 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioActionFilmLoopUpdate)
 	case 68:
 		decoded = new(StudioActionSpriteFilmLoop)
+	case 69:
+		decoded = new(StudioActionFramesInsert)
+	case 70:
+		decoded = new(StudioActionFramesDelete)
+	case 71:
+		decoded = new(StudioActionFramesCopy)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioAction: %w", err)
@@ -1135,6 +1147,12 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 67
 	case *StudioActionSpriteFilmLoop:
 		expected = 68
+	case *StudioActionFramesInsert:
+		expected = 69
+	case *StudioActionFramesDelete:
+		expected = 70
+	case *StudioActionFramesCopy:
+		expected = 71
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -3797,14 +3815,15 @@ type StudioShapeStyle struct {
 }
 
 type StudioSpan struct {
-	CastFrames  *[]StudioCastFrame `json:"castFrames,omitempty"`
-	ChannelID   string             `json:"channelId"`
-	EndFrame    int64              `json:"endFrame"`
-	FirstFrame  int64              `json:"firstFrame"`
-	ID          string             `json:"id"`
-	MediaVolume *float64           `json:"mediaVolume,omitempty"`
-	Moveable    *bool              `json:"moveable,omitempty"`
-	SpriteID    string             `json:"spriteId"`
+	CastFrames         *[]StudioCastFrame `json:"castFrames,omitempty"`
+	ChannelID          string             `json:"channelId"`
+	EndFrame           int64              `json:"endFrame"`
+	FirstFrame         int64              `json:"firstFrame"`
+	ID                 string             `json:"id"`
+	MediaVolume        *float64           `json:"mediaVolume,omitempty"`
+	Moveable           *bool              `json:"moveable,omitempty"`
+	SourceOffsetFrames *int64             `json:"sourceOffsetFrames,omitempty"`
+	SpriteID           string             `json:"spriteId"`
 }
 
 type StudioSpanRangeEdit struct {
@@ -4854,6 +4873,41 @@ type StudioActionSpriteFilmLoop struct {
 	Settings *StudioActionSpriteFilmLoopSettings `json:"settings"`
 	SpriteID string                              `json:"spriteId"`
 	Type     string                              `json:"type"`
+}
+
+// StudioActionFramesInsert. Insert count frames immediately after the zero-based frame. Extend still sprites and their tweens on selected channels. Move later material right. Audio, video and Film Loop spans crossing the insertion split around a gap and resume at the next source frame. Whole-frame shifts change scene length. Shifting selected lanes alone keeps the existing length unless more space is needed. Trimming complex curves can generate up to 20,000 sampled keyframes per edit. The result id is the destination scene UUID.
+type StudioActionFramesInsert struct {
+	ChannelIDs *[]string `json:"channelIds,omitempty"`
+	Count      int64     `json:"count"`
+	Effects    *[]string `json:"effects,omitempty"`
+	Frame      int64     `json:"frame"`
+	SceneID    string    `json:"sceneId"`
+	Type       string    `json:"type"`
+}
+
+// StudioActionFramesDelete. Delete a nonempty interval from firstFrame inclusive to endFrame exclusive. Frames are zero-based. Deleting all frames leaves one empty frame. Unresolved references reject the entire batch. Whole-frame shifts change scene length. Shifting selected lanes alone keeps the existing length unless more space is needed. Trimming complex curves can generate up to 20,000 sampled keyframes per edit. The result id is the destination scene UUID.
+type StudioActionFramesDelete struct {
+	ChannelIDs *[]string `json:"channelIds,omitempty"`
+	Effects    *[]string `json:"effects,omitempty"`
+	EndFrame   int64     `json:"endFrame"`
+	FirstFrame int64     `json:"firstFrame"`
+	SceneID    string    `json:"sceneId"`
+	Shift      *bool     `json:"shift,omitempty"`
+	Type       string    `json:"type"`
+}
+
+// StudioActionFramesCopy. Copy the source interval, including partial spans, from firstFrame inclusive to endFrame exclusive. Paste starting at targetFrame in the same project. Frames are zero-based. Whole-frame copies add missing destination channels in source order. Invalid references reject the entire batch. Whole-frame shifts change scene length. Shifting selected lanes alone keeps the existing length unless more space is needed. Trimming complex curves can generate up to 20,000 sampled keyframes per edit. The result id is the destination scene UUID.
+type StudioActionFramesCopy struct {
+	ChannelIDs      *[]string `json:"channelIds,omitempty"`
+	Effects         *[]string `json:"effects,omitempty"`
+	EndFrame        int64     `json:"endFrame"`
+	FirstFrame      int64     `json:"firstFrame"`
+	SceneID         string    `json:"sceneId"`
+	Shift           *bool     `json:"shift,omitempty"`
+	TargetChannelID *string   `json:"targetChannelId,omitempty"`
+	TargetFrame     int64     `json:"targetFrame"`
+	TargetSceneID   string    `json:"targetSceneId"`
+	Type            string    `json:"type"`
 }
 
 type StudioBehaviorPropertyValueString string

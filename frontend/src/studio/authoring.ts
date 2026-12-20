@@ -30,7 +30,7 @@ const defaultSpanFrames = 30;
 
 export type ScoreRange = Pick<
   ScoreSpan,
-  'channelId' | 'firstFrame' | 'endFrame' | 'moveable' | 'castFrames'
+  'channelId' | 'firstFrame' | 'endFrame' | 'moveable' | 'castFrames' | 'sourceOffsetFrames'
 >;
 export type StudioStageScoreTarget = {
   sceneId?: string;
@@ -142,6 +142,7 @@ export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: 
   if (spans.some((span) => span.castFrames?.length))
     return project.cast.filter(({ content }) => isStudioCastFrameContent(content));
   const hasVideoVolume = spans.some(({ mediaVolume }) => mediaVolume !== undefined);
+  const hasSourceOffset = spans.some((span) => span.sourceOffsetFrames);
   const spanIds = new Set(spans.map(({ id }) => id));
   const hasColor =
     sprite.color !== undefined ||
@@ -154,6 +155,7 @@ export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: 
     content.kind === 'media'
       ? !sprite.trails && videoIds.has(content.assetId)
       : !hasVideoVolume &&
+        (!hasSourceOffset || content.kind === 'filmLoop') &&
         (content.kind !== 'chartNode' || !!sprite.nodeId) &&
         (!hasColor || isStudioSpriteColorEditable(content)),
   );
@@ -638,17 +640,18 @@ function replaceStudioSpanRanges(
   const spans = studio.spans.map((span) => {
     const range = ranges.get(span.id);
     if (!range) return span;
-    const { channelId, firstFrame, endFrame, moveable, castFrames } = range;
+    const { channelId, firstFrame, endFrame, moveable, castFrames, sourceOffsetFrames } = range;
     if (
       span.channelId === channelId &&
       span.firstFrame === firstFrame &&
       span.endFrame === endFrame &&
+      (sourceOffsetFrames === undefined || sourceOffsetFrames === span.sourceOffsetFrames) &&
       (castFrames === undefined || castFrames === span.castFrames) &&
       (moveable === undefined || moveable === span.moveable)
     )
       return span;
     changed = true;
-    return {
+    const updated = {
       ...span,
       channelId,
       firstFrame,
@@ -656,6 +659,9 @@ function replaceStudioSpanRanges(
       ...(castFrames !== undefined && { castFrames }),
       ...(moveable !== undefined && { moveable }),
     };
+    if (sourceOffsetFrames === 0) delete updated.sourceOffsetFrames;
+    else if (sourceOffsetFrames !== undefined) updated.sourceOffsetFrames = sourceOffsetFrames;
+    return updated;
   });
   return changed ? withStudioProject(graph, { ...studio, spans }) : graph;
 }

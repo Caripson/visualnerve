@@ -281,6 +281,7 @@ import {
   type StudioScorePasteReview,
   type StudioScoreClipboard,
 } from './score-clipboard';
+import type { StudioFrameAction, StudioFrameClipboard } from './score-frames';
 import { reviewStudioSpanSequence, type StudioScoreSequenceReview } from './score-sequence';
 import './workspace.css';
 
@@ -981,6 +982,7 @@ function StudioWorkspaceView({
     behaviorDropDraft?.documentSession === documentSession ? behaviorDropDraft : undefined;
   const behaviorDropSave = useStudioDraftSave('The Behavior could not be attached.');
   const [scoreEditError, setScoreEditError] = useState('');
+  const [frameClipboard, setFrameClipboard] = useState<StudioFrameClipboard>();
   const [scoreClipboard, setScoreClipboard] = useState<StudioScoreClipboard>();
   const [scoreSequenceDraft, setScoreSequenceDraft] = useState<StudioScoreSequenceDraft>();
   const [filmDialog, setFilmDialog] = useState<{
@@ -1025,6 +1027,7 @@ function StudioWorkspaceView({
     setSpriteScheduleDraft(undefined);
     setStageImageDraft(undefined);
     setScoreClipboard(undefined);
+    setFrameClipboard(undefined);
     setSpaceToTime(undefined);
     setMotionDialog(undefined);
     setFilmDialog(undefined);
@@ -2713,6 +2716,52 @@ function StudioWorkspaceView({
       },
       origin,
     );
+  }
+
+  async function editFrames(action: StudioFrameAction) {
+    const result = await workspace.editStudioFrames(
+      { diagramId, documentSession },
+      graph.diagram.version,
+      action,
+      action.kind === 'paste' ? frameClipboard : undefined,
+    );
+    const editor = useEditor.getState();
+    if (editor.documentSession !== documentSession || editor.graph?.diagram.id !== diagramId)
+      return;
+    if (result.copied) setFrameClipboard(result.copied);
+    const status = {
+      copy: 'Copied',
+      cut: 'Cut',
+      delete: 'Deleted',
+      insert: 'Inserted',
+      paste: 'Pasted',
+    }[action.kind];
+    const count =
+      action.kind === 'paste'
+        ? frameClipboard!.info.count
+        : action.kind === 'insert'
+          ? action.count
+          : action.selection.endFrame - action.selection.firstFrame;
+    const needsReview = result.rewritten > 0;
+    setScoreEditError('');
+    setScoreActionStatus({
+      text:
+        status +
+        ' ' +
+        count +
+        (count === 1 ? ' frame.' : ' frames.') +
+        (needsReview ? ' Review rewritten Behaviors in Cast before enabling them.' : ''),
+      needsReview,
+    });
+    if (action.kind === 'copy' || simulationService.studioView(diagramId)) return;
+    const sceneId = action.kind === 'paste' ? action.sceneId : action.selection.sceneId;
+    const frame =
+      action.kind === 'paste'
+        ? action.frame
+        : action.selection.firstFrame + (action.kind === 'insert' ? 1 : 0);
+    const scene = getStudioProject(editor.graph)?.scenes.find((s) => s.id === sceneId);
+    if (scene && scoreSceneId.current === sceneId)
+      changeEditorPreview({ sceneId, frame: Math.min(frame, scene.frameCount - 1) });
   }
 
   function copyScoreSprites(spanIds: readonly string[]) {
@@ -5779,16 +5828,18 @@ function StudioWorkspaceView({
         aria-label="Score editing"
         tabIndex={-1}
       >
-        {scoreControls}
-        <StudioScenePicker
-          key={`scene:${documentSession}`}
-          project={project}
-          scene={scene}
-          editingSceneId={editingScene?.id}
-          onSelect={chooseScoreScene}
-          onEdit={editScoreScene}
-          getRemovalBlocker={sceneRemovalBlocker}
-        />
+        <div className="studio-score-setup">
+          {scoreControls}
+          <StudioScenePicker
+            key={`scene:${documentSession}`}
+            project={project}
+            scene={scene}
+            editingSceneId={editingScene?.id}
+            onSelect={chooseScoreScene}
+            onEdit={editScoreScene}
+            getRemovalBlocker={sceneRemovalBlocker}
+          />
+        </div>
         {scoreEditError && (
           <p className="notice" role="alert">
             {scoreEditError}
@@ -5838,6 +5889,8 @@ function StudioWorkspaceView({
               ? newStagePlacement.spanId
               : undefined
           }
+          frameClipboard={frameClipboard?.info}
+          onEditFrames={editable ? editFrames : undefined}
           spriteClipboardAvailable={!!scoreClipboard}
           scoreSequenceSaving={!!activeScoreSequence && !activeScoreSequence.error}
           onCopySprites={editable ? copyScoreSprites : undefined}

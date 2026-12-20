@@ -238,7 +238,7 @@ export function applyStudioScoreSceneEdit(graph: Graph, change: StudioScoreScene
   return removeStudioScene(graph, change.id);
 }
 
-function markerReferences(
+export function markerReferences(
   graph: Graph,
   project: StudioProjectV1,
   markerIds: ReadonlySet<string>,

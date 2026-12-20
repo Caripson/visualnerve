@@ -124,6 +124,16 @@ Pausa körningen och använd **Preview** på en annan Score-bildruta. Bindningen
 
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
+## Redigera hela bildrutor och valda rader
+
+1. Skapa **Light trails**. I **Score**, håll ned **Shift** och dra på linjalen. Välj **Whole frames** i dialogen. Ange 30 som **First frame** och 59 som **Last frame**. Kontrollera att 30 bildrutor är markerade. Avbryt.
+2. Öppna **Edit Score → Edit Frames…**. Välj **Copy Frames** och **Selected rows**. Kopiera ruta 30 till och med 59 på raderna **Aurora** till **Ember**.
+3. Öppna dialogen igen. Välj **Paste Frames**, ruta 150 och **Aurora** som första målkanal. Avmarkera **Shift later frames**. Klistra in och jämför rörelsen på rutorna 150–179 med 30–59. Markören **Half turn** ligger kvar på 180. Ångra en gång.
+4. Välj **Insert Frames** och **Whole frames**. Lägg till 30 rutor efter ruta 59. Markören **Half turn** ska nu ligga på 210 och vänteläget på 390. Ångra. Markören och vänteläget går tillbaka till 180 och 360.
+5. Prova **Shift** och dra från en tom cell i ett glest Score för att välja flera rader. Från tangentbordet kan du fokusera linjalen och trycka **Enter**.
+
+[Using Director MX 2004, s. 21–22](https://manualmachine.com/macromedia/directormx2004/22628981-use-manual/) beskriver markering från linjalen och redigering av hela bildrutor. Studio erbjuder plats genom förskjutning eller överskrivning. Om urklippet inte ryms vid överskrivning kan du byta startpunkt eller slå på förskjutning.
+
 ## Byt bild på en sprite i Score
 
 1. Öppna **Blank Studio**. Klicka på **Add image** i **Cast** och välj [three-colors.gif](../frontend/tests/fixtures/studio/three-colors.gif). Spela upp de tre färgerna mot det rutiga underlaget. Välj **Cast to Time** med filens tider och start på bildruta 0.

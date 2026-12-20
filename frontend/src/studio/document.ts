@@ -351,6 +351,8 @@ export interface ScoreSpan {
   firstFrame: number;
   endFrame: number;
   mediaVolume?: number;
+  /** Video or Film Loop frames already played before this piece of a split span. */
+  sourceOffsetFrames?: number;
   /** Allow the audience to drag this placement during playback. Defaults to false. */
   moveable?: boolean;
 }
@@ -1065,7 +1067,7 @@ export function validateStudioFilmLoopSource(
     if (total > samples)
       limit(at, 'A Film Loop supports up to ' + samples + ' active sprite frames.');
     requireValue(
-      !item.moveable && item.mediaVolume === undefined,
+      !item.moveable && item.mediaVolume === undefined && !item.sourceOffsetFrames,
       at,
       'Film Loops cannot contain draggable or video spans.',
     );
@@ -1643,7 +1645,7 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
     value,
     path,
     ['id', 'channelId', 'spriteId', 'firstFrame', 'endFrame'],
-    ['mediaVolume', 'moveable', 'castFrames'],
+    ['mediaVolume', 'moveable', 'castFrames', 'sourceOffsetFrames'],
   );
   identity(item.id, `${path}.id`);
   identity(item.channelId, `${path}.channelId`);
@@ -1680,6 +1682,14 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
       }
       previous = change.frame;
     }
+  }
+  if (Object.hasOwn(item, 'sourceOffsetFrames')) {
+    integer(item.sourceOffsetFrames, 0, path + '.sourceOffsetFrames');
+    requireValue(
+      Number.isSafeInteger(item.sourceOffsetFrames + (item.endFrame - item.firstFrame)),
+      path + '.sourceOffsetFrames',
+      'The media offset and duration must fit within the supported frame range.',
+    );
   }
   if (Object.hasOwn(item, 'mediaVolume'))
     validateStudioMediaVolume(item.mediaVolume, `${path}.mediaVolume`);
@@ -3202,6 +3212,13 @@ function readStudioProject(
         }
       }
     }
+    if (item.sourceOffsetFrames)
+      requireValue(
+        mediaByMember.get(sprite.castId)?.kind === 'video' ||
+          cast.get(sprite.castId)?.content.kind === 'filmLoop',
+        path + '.sourceOffsetFrames',
+        'Only video and Film Loop spans can start partway through their source.',
+      );
     if (item.mediaVolume !== undefined)
       requireValue(
         mediaByMember.get(sprite.castId)?.kind === 'video',

@@ -40976,6 +40976,225 @@
               "settings"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Insert count frames immediately after the zero-based frame. Extend still sprites and their tweens on selected channels. Move later material right. Audio, video and Film Loop spans crossing the insertion split around a gap and resume at the next source frame. Whole-frame shifts change scene length. Shifting selected lanes alone keeps the existing length unless more space is needed. Trimming complex curves can generate up to 20,000 sampled keyframes per edit. The result id is the destination scene UUID.",
+            "properties": {
+              "channelIds": {
+                "description": "Contiguous sprite channels in source scene order. Omit both channelIds and effects to select whole frames. Supplying either list selects only the named lanes.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "count": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "effects": {
+                "description": "Effect lanes in the source scene. Omit both effects and channelIds to select whole frames. Supplying either list selects only the named lanes.",
+                "items": {
+                  "enum": [
+                    "markers",
+                    "cue",
+                    "frameCode",
+                    "tempo",
+                    "transition",
+                    "audio"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "frame": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "frames.insert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "sceneId",
+              "frame",
+              "count"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Delete a nonempty interval from firstFrame inclusive to endFrame exclusive. Frames are zero-based. Deleting all frames leaves one empty frame. Unresolved references reject the entire batch. Whole-frame shifts change scene length. Shifting selected lanes alone keeps the existing length unless more space is needed. Trimming complex curves can generate up to 20,000 sampled keyframes per edit. The result id is the destination scene UUID.",
+            "properties": {
+              "channelIds": {
+                "description": "Contiguous sprite channels in source scene order. Omit both channelIds and effects to select whole frames. Supplying either list selects only the named lanes.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "effects": {
+                "description": "Effect lanes in the source scene. Omit both effects and channelIds to select whole frames. Supplying either list selects only the named lanes.",
+                "items": {
+                  "enum": [
+                    "markers",
+                    "cue",
+                    "frameCode",
+                    "tempo",
+                    "transition",
+                    "audio"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "endFrame": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "firstFrame": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "shift": {
+                "default": true,
+                "description": "Close the gap. Set false to clear the range and leave later material in place.",
+                "type": "boolean"
+              },
+              "type": {
+                "enum": [
+                  "frames.delete"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "sceneId",
+              "firstFrame",
+              "endFrame"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Copy the source interval, including partial spans, from firstFrame inclusive to endFrame exclusive. Paste starting at targetFrame in the same project. Frames are zero-based. Whole-frame copies add missing destination channels in source order. Invalid references reject the entire batch. Whole-frame shifts change scene length. Shifting selected lanes alone keeps the existing length unless more space is needed. Trimming complex curves can generate up to 20,000 sampled keyframes per edit. The result id is the destination scene UUID.",
+            "not": {
+              "not": {
+                "required": [
+                  "channelIds"
+                ]
+              },
+              "required": [
+                "targetChannelId"
+              ]
+            },
+            "properties": {
+              "channelIds": {
+                "description": "Contiguous sprite channels in source scene order. Omit both channelIds and effects to select whole frames. Supplying either list selects only the named lanes.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "effects": {
+                "description": "Effect lanes in the source scene. Omit both effects and channelIds to select whole frames. Supplying either list selects only the named lanes.",
+                "items": {
+                  "enum": [
+                    "markers",
+                    "cue",
+                    "frameCode",
+                    "tempo",
+                    "transition",
+                    "audio"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "endFrame": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "firstFrame": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "shift": {
+                "default": true,
+                "description": "Insert space at targetFrame. Set targetFrame to the destination frame count to append. Set shift to false to overwrite an interval that fits in the existing scene.",
+                "type": "boolean"
+              },
+              "targetChannelId": {
+                "description": "First destination channel for an explicit channelIds selection. Defaults to the same channel position in the target scene. Whole frames start at the first channel.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "targetFrame": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "targetSceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "frames.copy"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "sceneId",
+              "firstFrame",
+              "endFrame",
+              "targetSceneId",
+              "targetFrame"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -41164,7 +41383,10 @@
                 "filmLoop.capture",
                 "filmLoop.restore",
                 "filmLoop.update",
-                "sprite.filmLoop"
+                "sprite.filmLoop",
+                "frames.insert",
+                "frames.delete",
+                "frames.copy"
               ],
               "type": "string"
             },
@@ -46464,7 +46686,7 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Space to Time returns the retained span UUID. Sprite arrangement and group update return the diagram UUID.",
+                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement and group update return the diagram UUID.",
                   "maxLength": 200,
                   "minLength": 1,
                   "type": "string"
@@ -52782,6 +53004,12 @@
             "default": false,
             "description": "Allow direct Stage dragging during playback of this span. New spans default to false. An existing span keeps its setting when span.upsert omits moveable.",
             "type": "boolean"
+          },
+          "sourceOffsetFrames": {
+            "description": "Source time skipped before a video or Film Loop span starts, in Score frames. A new span starts at zero by default. Omit on span.upsert to keep an existing offset or send zero to clear it. Frame edits use this offset to preserve playback when splitting a span.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "spriteId": {
             "format": "uuid",

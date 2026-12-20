@@ -2324,3 +2324,220 @@ test('reverses a pasted Score sequence and preserves the source and copied ident
   await seek(35);
   await expectSample(copiedSpan.spriteId, 130, 77, 0.56);
 });
+
+async function frameEditor(page: Page, kind: string) {
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  await score.getByRole('button', { name: 'Edit Score', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit Frames…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit Score frames', exact: true });
+  await dialog.getByRole('combobox', { name: 'Frame action', exact: true }).selectOption(kind);
+  return dialog;
+}
+
+test('copies a frame interval including effects, splices it into a tween and undoes the entire paste after a failed save', async ({
+  page,
+}) => {
+  const { envelope } = scoreFixture();
+  const project = authored(envelope);
+  const sceneId = project.scenes[0].id;
+  const marker = randomUUID();
+  project.markers = [{ id: marker, sceneId, name: 'Dawn', frame: 2 }];
+  project.cues!.push({
+    id: randomUUID(),
+    sceneId,
+    frame: 3,
+    action: { kind: 'goto', markerId: marker },
+  });
+  project.tempoPoints = [{ id: randomUUID(), sceneId, frame: 1, rate: 2 }];
+  project.transitionPoints = [
+    { id: randomUUID(), sceneId, frame: 2, durationFrames: 2, kind: 'fadeIn' },
+  ];
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: project.spans[2].id,
+      property: 'opacity',
+      keyframes: [
+        { id: randomUUID(), frame: 0, value: 0 },
+        { id: randomUUID(), frame: 20, value: 1 },
+      ],
+    },
+  ];
+  const password = await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const copy = await frameEditor(page, 'copy');
+  await copy.getByLabel('First frame', { exact: true }).fill('1');
+  await copy.getByLabel('Last frame', { exact: true }).fill('4');
+  await copy.getByRole('button', { name: 'Copy Frames', exact: true }).click();
+  await expect(copy).toBeHidden();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  const paste = await frameEditor(page, 'paste');
+  await paste.getByLabel('Paste at frame', { exact: true }).fill('10');
+  const save = paste.getByRole('button', { name: 'Paste Frames', exact: true });
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await save.click();
+  await expectChannelWriteAborted(page);
+  await expect(paste.getByRole('alert')).toBeVisible();
+  await expect(paste.getByLabel('Paste at frame', { exact: true })).toHaveValue('10');
+  await save.click();
+  await expect(paste).toBeHidden();
+  const result = authored(await exportStudio(page));
+  expect(result.scenes[0].frameCount).toBe(904);
+  expect(
+    result.spans
+      .filter((s) => s.spriteId === initial.spans[2].spriteId)
+      .map((s) => [s.firstFrame, s.endFrame]),
+  ).toEqual([
+    [0, 10],
+    [14, 28],
+  ]);
+  expect(result.spans).toHaveLength(6);
+  expect(result.tracks).toHaveLength(3);
+  expect(result.markers![1]).toMatchObject({ name: 'Dawn (2)', frame: 11 });
+  expect(result.cues!.at(-1)).toMatchObject({
+    frame: 12,
+    action: { markerId: result.markers![1].id },
+  });
+  expect(result.tempoPoints![1].frame).toBe(10);
+  expect(result.transitionPoints![1].frame).toBe(11);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(result);
+});
+
+test('inserts whole Score frames, cuts a row without closing the gap and pastes it onto another channel', async ({
+  page,
+}) => {
+  const { envelope } = scoreFixture();
+  await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const insert = await frameEditor(page, 'insert');
+  await insert.getByLabel('After frame', { exact: true }).fill('2');
+  await insert.getByLabel('Number of frames', { exact: true }).fill('3');
+  await insert.getByRole('button', { name: 'Insert Frames', exact: true }).click();
+  await expect(insert).toBeHidden();
+  const inserted = authored(await exportStudio(page));
+  expect(inserted.scenes[0].frameCount).toBe(903);
+  expect(inserted.spans.map((s) => [s.firstFrame, s.endFrame])).toEqual([
+    [0, 9],
+    [15, 21],
+    [0, 27],
+  ]);
+  const cut = await frameEditor(page, 'cut');
+  await cut.getByRole('combobox', { name: 'Frame scope', exact: true }).selectOption('rows');
+  await cut
+    .getByRole('combobox', { name: 'First row', exact: true })
+    .selectOption({ label: editing });
+  await cut
+    .getByRole('combobox', { name: 'Last row', exact: true })
+    .selectOption({ label: editing });
+  await cut.getByLabel('First frame', { exact: true }).fill('0');
+  await cut.getByLabel('Last frame', { exact: true }).fill('8');
+  await cut.getByLabel('Shift later frames', { exact: true }).uncheck();
+  await cut.getByRole('button', { name: 'Cut Frames', exact: true }).click();
+  await expect(cut).toBeHidden();
+  expect(authored(await exportStudio(page))).toEqual({
+    ...inserted,
+    spans: inserted.spans.slice(1),
+  });
+  const paste = await frameEditor(page, 'paste');
+  await paste
+    .getByRole('combobox', { name: 'First destination channel', exact: true })
+    .selectOption({ label: parallel });
+  await paste.getByLabel('Paste at frame', { exact: true }).fill('30');
+  await paste.getByLabel('Shift later frames', { exact: true }).uncheck();
+  await paste.getByRole('button', { name: 'Paste Frames', exact: true }).click();
+  await expect(paste).toBeHidden();
+  const pasted = authored(await exportStudio(page));
+  expect(pasted.spans[2]).toMatchObject({
+    channelId: initial.channels[0].id,
+    firstFrame: 30,
+    endFrame: 39,
+  });
+  expect(pasted.cues).toEqual(initial.cues);
+  const remove = await frameEditor(page, 'delete');
+  await remove.getByLabel('First frame', { exact: true }).fill('30');
+  await remove.getByLabel('Last frame', { exact: true }).fill('38');
+  await remove.getByRole('button', { name: 'Delete Frames', exact: true }).click();
+  await expect(remove).toBeHidden();
+  const deleted = authored(await exportStudio(page));
+  expect(deleted.scenes[0].frameCount).toBe(894);
+  expect(deleted.spans).toEqual(inserted.spans.slice(1));
+  expect(deleted.sprites).toEqual(initial.sprites);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(pasted);
+});
+
+test('selects whole frames on a scrolled Score ruler and a rectangle across sprite channels', async ({
+  page,
+}) => {
+  const { envelope } = scoreFixture();
+  await openScore(page, envelope);
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const port = score.getByRole('region', { name: 'Score channels and frames', exact: true });
+  const rows = port.locator('[data-channel-id]');
+  await expect(rows).toHaveCount(2);
+  const getRange = async () => {
+    const r = (await ruler.boundingBox())!;
+    const step = r.width / 900;
+    const rect = (await port.boundingBox())!;
+    const first = Math.floor((rect.x + rect.width * 0.49 - r.x) / step);
+    const x = r.x + (first + 0.5) * step;
+    return { first, x, lastX: x + 4 * step, y: r.y + r.height / 2 };
+  };
+  await port.scrollIntoViewIfNeeded();
+  await port.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth / 2;
+  });
+  const range = await getRange();
+  expect(range.first).toBeGreaterThan(300);
+  await page.mouse.click(range.x, range.y);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.move(range.lastX, range.y, { steps: 4 });
+  await page.mouse.up({ clickCount: 2 });
+  const dialog = page.getByRole('dialog', { name: 'Edit Score frames', exact: true });
+  await expect(dialog.getByRole('combobox', { name: 'Frame scope', exact: true })).toHaveValue(
+    'whole',
+  );
+  await expect(dialog.getByLabel('First frame', { exact: true })).toHaveValue(String(range.first));
+  await expect(dialog.getByLabel('Last frame', { exact: true })).toHaveValue(
+    String(range.first + 4),
+  );
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await port.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  const area = await getRange();
+  const a = (await rows.first().boundingBox())!;
+  const b = (await rows.last().boundingBox())!;
+  await page.keyboard.down('Shift');
+  await page.mouse.move(area.lastX, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(area.x, a.y + a.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(dialog.getByRole('combobox', { name: 'Frame scope', exact: true })).toHaveValue(
+    'rows',
+  );
+  await expect(
+    dialog.getByRole('combobox', { name: 'First row', exact: true }).locator('option:checked'),
+  ).toHaveText(parallel);
+  await expect(
+    dialog.getByRole('combobox', { name: 'Last row', exact: true }).locator('option:checked'),
+  ).toHaveText(editing);
+  await expect(dialog.getByLabel('First frame', { exact: true })).toHaveValue(String(area.first));
+  await expect(dialog.getByLabel('Last frame', { exact: true })).toHaveValue(
+    String(area.first + 4),
+  );
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await ruler.press('Enter');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(ruler).toBeFocused();
+});

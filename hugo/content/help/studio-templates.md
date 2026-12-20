@@ -411,6 +411,12 @@ If **Remove Behavior** or **Delete definition** reports that another Behavior st
 
 In **Cast → Behaviors**, use the arrow beside a script to go to its editor. If a script has several uses, expand the list of uses and choose the arrow beside the attachment you want to open. Use the trash icon (**Delete Behavior definition**) to remove a script. Confirm after reviewing which sprite, Score and diagram attachments will be removed. Undo restores the definition and its attachments. Review the saved source again before running it.
 
+### Repeat part of an animation
+
+In **Light trails**, choose **Edit Score → Edit Frames…**. Leave **Copy Frames** selected. Set **First frame** to 30 and **Last frame** to 59. Under **Selected rows**, choose **Aurora** through **Ember**. Check that the summary shows 30 frames and two rows, then copy.
+
+Open **Edit Frames…** again and choose **Paste Frames**. Enter 150, choose **Aurora** as the first destination channel and clear **Shift later frames**. Paste and preview from frame 150. The lights repeat one second of motion while the dial, pen and markers keep their timing. **Undo** restores both channels together. [More ways to select and edit frames](/help/presentations/#edit-whole-frames-or-selected-rows)
+
 ## Pick an example
 
 ### Whiteboard walkthrough
