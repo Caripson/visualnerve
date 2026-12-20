@@ -1,3 +1,4 @@
+import { useStageWaitInput, type StudioWaitInput } from './stage-wait-input';
 import { paletteProject } from './stage-palette';
 import type { StudioFilmLoopRequest } from './film-loop-edit';
 import { ReactFlowProvider } from '@xyflow/react';
@@ -4805,6 +4806,7 @@ function StudioWorkspaceView({
     editable && !resetting && !previewPosition && !recording && !run?.error ? live : undefined;
   function observeStage(
     intent:
+      | StudioWaitInput
       | StudioStageActivityIntent
       | import('./media-tracks').StudioTrackIntent
       | import('./panorama').StudioPanoramaIntent
@@ -4816,7 +4818,14 @@ function StudioWorkspaceView({
     if (!run || !isPlaybackDocumentCurrent()) return;
     // Background input never starts or resumes playback, or waits in front of an activation.
     void simulationService
-      .controlStudio(diagramId, run.id, { kind: 'studio-input', intent })
+      .controlStudio(
+        diagramId,
+        run.id,
+        { kind: 'studio-input', intent },
+        undefined,
+        undefined,
+        intent.kind === 'wait-input' ? { scoreResetRevision: run.resetRevision } : undefined,
+      )
       .catch((cause) => {
         if (
           cause instanceof StudioControlReset ||
@@ -4829,6 +4838,12 @@ function StudioWorkspaceView({
       });
   }
   const stageSession = run && `${run.id}/${run.resetRevision}`;
+  const stageWait = useStageWaitInput(
+    stageCanvas,
+    replaying ? undefined : stageInput,
+    stageSession,
+    observeStage,
+  );
   const stageFields = useStageFields(
     replaying ? undefined : stageInput,
     observeStage,
@@ -4855,11 +4870,23 @@ function StudioWorkspaceView({
       className="studio-stage"
       data-stage-tools-visible={showStageTools || undefined}
       data-stage-player={stageTransport || undefined}
-      tabIndex={canEditStage || recording || stageKeyboard.focusStage ? 0 : undefined}
-      role={stageKeyboard.targets?.has('') ? 'group' : undefined}
+      tabIndex={
+        canEditStage || recording || stageKeyboard.focusStage || stageWait.focusStage
+          ? 0
+          : undefined
+      }
+      role={stageKeyboard.targets?.has('') || stageWait.focusStage ? 'group' : undefined}
       aria-label="Stage canvas"
       {...stageKeyboard.events}
-      onKeyDown={stageShortcut}
+      onPointerDownCapture={(event) => {
+        stageWait.down(event);
+        stageKeyboard.events?.onPointerDownCapture?.(event);
+      }}
+      onClick={stageWait.click}
+      onKeyDown={(event) => {
+        stageWait.press(event);
+        stageShortcut(event);
+      }}
       onDragOver={(event) => {
         if (claimStudioBehaviorDrag(event, 'none')) return;
         const kind = stageDropKind(event.dataTransfer);
@@ -4880,6 +4907,15 @@ function StudioWorkspaceView({
         />
       )}
       <div className="studio-stage-surface" ref={surface} data-studio-stage-surface>
+        {stageWait.wait && (
+          <span className="studio-pointer-warning studio-wait-prompt" role="status">
+            {stageWait.wait.device === 'key'
+              ? 'Press a key on Stage'
+              : stageWait.wait.device === 'pointer'
+                ? 'Click Stage'
+                : 'Click Stage or press a key'}
+          </span>
+        )}
         {inputWarning && (
           <span className="studio-pointer-warning" role="status">
             {inputWarning}

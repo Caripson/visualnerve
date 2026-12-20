@@ -235,7 +235,7 @@ type RuntimeCommand = (
   | { kind: 'studio-stop' }
   | { kind: 'studio-replay' }
 ) & {
-  signalResetRevision?: number;
+  scoreResetRevision?: number;
 };
 
 const keyFields = ['phase', 'key', 'code', 'repeat', 'shift', 'ctrl', 'alt', 'meta'] as const;
@@ -283,6 +283,7 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       'runs',
       'input',
       'signal',
+      'device',
       'arrivalOrdinal',
       'resetRevision',
       'position',
@@ -329,6 +330,23 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       const markerId = entityId(input.markerId, 'markerId');
       return { kind: 'studio-input', intent: { kind: 'goto', markerId } };
     }
+    case 'wait-input': {
+      fields(payload, ['kind', 'device', 'arrivalOrdinal', 'resetRevision'], 'a Score wait input');
+      const { device, arrivalOrdinal, resetRevision } = input;
+      if (device !== 'pointer' && device !== 'key')
+        throw new StorageError(422, 'Choose a pointer click or key press.');
+      if (
+        typeof arrivalOrdinal !== 'number' ||
+        !Number.isSafeInteger(arrivalOrdinal) ||
+        arrivalOrdinal < 1
+      )
+        throw new StorageError(422, 'Arrival ordinal requires a positive whole number.');
+      return {
+        kind: 'studio-input',
+        intent: { kind: 'wait-input', device, arrivalOrdinal },
+        scoreResetRevision: nonnegative(resetRevision, 'Reset revision'),
+      };
+    }
     case 'signal': {
       fields(payload, ['kind', 'signal', 'arrivalOrdinal', 'resetRevision'], 'a signal control');
       const { arrivalOrdinal, resetRevision } = input;
@@ -350,7 +368,7 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
         },
         ...(resetRevision === undefined
           ? {}
-          : { signalResetRevision: nonnegative(resetRevision, 'Reset revision') }),
+          : { scoreResetRevision: nonnegative(resetRevision, 'Reset revision') }),
       };
     }
     case 'chart-activate': {
@@ -933,7 +951,7 @@ export async function studioCommand(
     throw new StorageError(404, 'Studio run does not exist in this browser.');
   if (read) return runProjection(live);
 
-  const { signalResetRevision, ...command } = control(payload, live);
+  const { scoreResetRevision, ...command } = control(payload, live);
   const commandGrant = options.signal ? AbortSignal.any([grant, options.signal]) : grant;
   const acceptedTick = await simulationService.controlStudio(
     diagramId,
@@ -941,7 +959,7 @@ export async function studioCommand(
     command,
     beforeWrite,
     commandGrant,
-    { confirmProjection: true, scoreResetRevision: signalResetRevision },
+    { confirmProjection: true, scoreResetRevision },
   );
   const current = simulationService.studioView(diagramId);
   const projection = runProjection(

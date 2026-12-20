@@ -63,7 +63,7 @@ import {
 } from './document';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioMediaFrameCount } from './media-definition';
-import { scoreCueLabels } from './score-cue-labels';
+import { scoreCueLabels, scoreWaitOptions, type ScoreWaitKind } from './score-cue-labels';
 import {
   isStudioScoreEffectEnabled,
   toggleStudioScoreEffect,
@@ -107,7 +107,13 @@ import { revealScorePlacement, revealScoreRange } from './score-scroll';
 import type { ScoreWindowDrag } from './score-window-drag';
 import type { ScoreWindowId } from './score-windows';
 import type { StudioPalettePoint } from './score-palettes';
-import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
+import {
+  studioScoreFrameTicks,
+  studioScoreTicksPerSecond,
+  studioTempoRates,
+  type StudioTempoPoint,
+  type StudioTempoRate,
+} from './score-tempo';
 import {
   studioTransitionDirections,
   studioTransitionKinds,
@@ -276,7 +282,7 @@ type PointEditorSelection = {
   pointId?: string;
 } & (
   | { kind: 'markers'; original?: StudioMarker }
-  | { kind: 'cues'; original?: StudioScoreCue; waitForMedia?: boolean }
+  | { kind: 'cues'; original?: StudioScoreCue; waitKind?: ScoreWaitKind }
   | { kind: 'audio'; original: StudioAudioClip }
   | { kind: 'tempo'; original?: StudioTempoPoint }
   | {
@@ -1819,9 +1825,11 @@ function ScoreTempoEditor({
   frameCount,
   point,
   onEdit,
-  onWaitForMedia,
+  onWait,
   onClose,
-}: ScorePointEditorProps<StudioTempoPoint> & { onWaitForMedia: (frame: number) => void }) {
+}: ScorePointEditorProps<StudioTempoPoint> & {
+  onWait: (frame: number, kind: ScoreWaitKind) => void;
+}) {
   const [frame, setFrame] = useState(String(point?.frame ?? initialFrame));
   const [rate, setRate] = useState<StudioTempoRate>(point?.rate ?? 1);
   const parsedFrame = parsePointFrame(frame, frameCount - 1);
@@ -1852,20 +1860,33 @@ function ScoreTempoEditor({
         >
           {studioTempoRates.map((rateChoice) => (
             <option key={rateChoice} value={rateChoice}>
-              {rateChoice}×
+              {rateChoice}× · {(rateChoice * studioScoreTicksPerSecond) / studioScoreFrameTicks} fps
             </option>
           ))}
         </select>
       </label>
-      <button
-        type="button"
-        className="studio-score-wait-media"
-        title="Open a media cue at this frame without changing the tempo"
-        disabled={parsedFrame === undefined || rate !== (point?.rate ?? 1)}
-        onClick={() => parsedFrame !== undefined && onWaitForMedia(parsedFrame)}
-      >
-        <Film size={15} aria-hidden="true" /> Wait for media
-      </button>
+      <label className="studio-score-point-wide">
+        Wait cue
+        <select
+          value=""
+          disabled={parsedFrame === undefined || rate !== (point?.rate ?? 1)}
+          onChange={(event) => {
+            const option = scoreWaitOptions.find(
+              ({ value }) => value === event.currentTarget.value,
+            );
+            if (parsedFrame !== undefined && option) onWait(parsedFrame, option.value);
+          }}
+        >
+          <option value="" disabled>
+            Open a cue at this frame…
+          </option>
+          {scoreWaitOptions.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
     </ScorePointEditorForm>
   );
 }
@@ -4579,7 +4600,7 @@ export function StudioScore({
           <ScoreCueForm
             key={`${sceneId}/${cueDraft.pointId ?? 'new'}/${cueDraft.initialFrame}`}
             project={project}
-            waitForMedia={cueDraft.waitForMedia}
+            waitKind={cueDraft.waitKind}
             scene={scene}
             scenes={new Map(scenes.map((item) => [item.id, item]))}
             markers={project.markers ?? []}
@@ -4600,10 +4621,10 @@ export function StudioScore({
           initialFrame={tempoDraft.initialFrame}
           frameCount={frameCount}
           point={tempoDraft.original}
-          onWaitForMedia={(frame) => {
+          onWait={(frame, waitKind) => {
             const original = project.cues?.find(
               (cue) =>
-                cue.sceneId === sceneId && cue.frame === frame && cue.action.kind === 'waitMedia',
+                cue.sceneId === sceneId && cue.frame === frame && cue.action.kind === waitKind,
             );
             setPointEditor({
               kind: 'cues',
@@ -4611,7 +4632,7 @@ export function StudioScore({
               initialFrame: frame,
               original,
               pointId: original?.id,
-              waitForMedia: true,
+              waitKind,
             });
           }}
           onEdit={(edit) => onEditScoreEntry({ kind: 'tempo', edit })}

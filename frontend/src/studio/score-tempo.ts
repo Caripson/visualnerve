@@ -8,6 +8,7 @@ export interface StudioTempoPoint {
   rate: StudioTempoRate;
 }
 
+export const studioScoreWaitDurationLimitMs = 3_600_000;
 export const studioScoreTicksPerSecond = 3_000;
 export const studioScoreFrameTicks = 100;
 

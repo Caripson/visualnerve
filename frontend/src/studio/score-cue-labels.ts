@@ -4,7 +4,19 @@ import type {
   StudioScoreMediaWait,
   StudioScoreMediaWaitAction,
   StudioScorePosition,
+  StudioScoreWaitDevice,
 } from './score-runtime';
+
+export const scoreWaitOptions = [
+  { value: 'waitInput', label: 'Wait for click or key' },
+  { value: 'waitTime', label: 'Wait for duration' },
+  { value: 'waitMedia', label: 'Wait for media' },
+] as const;
+export type ScoreWaitKind = (typeof scoreWaitOptions)[number]['value'];
+
+export function scoreInputLabel(device?: StudioScoreWaitDevice) {
+  return device === 'pointer' ? 'click' : device === 'key' ? 'key press' : 'click or key';
+}
 
 /** Reuse a single index for the timeline, and skip indexing projects without media waits. */
 export function scoreCueLabels(project: StudioMediaWaitProject) {
@@ -23,11 +35,21 @@ export function scoreCueLabels(project: StudioMediaWaitProject) {
   }
   function cue(point: StudioScoreCue, destination?: string) {
     const { action } = point;
-    if (action.kind === 'wait' || action.kind === 'waitMedia') {
-      const target = action.kind === 'wait' ? action.signal : media(point, action);
-      return `Wait for ${target}${destination ? `, then go to ${destination}` : ''}`;
+    const wait = (target: string) =>
+      `Wait for ${target}${destination ? `, then go to ${destination}` : ''}`;
+    switch (action.kind) {
+      case 'wait':
+        return wait(action.signal);
+      case 'waitInput':
+        return wait(scoreInputLabel(action.device));
+      case 'waitTime':
+        return wait(`${action.durationMs / 1000} s`);
+      case 'waitMedia':
+        return wait(media(point, action));
+      case 'loop':
+      case 'goto':
+        return `${action.kind === 'loop' ? 'Loop to' : 'Go to'} ${destination ?? 'missing marker'}`;
     }
-    return `${action.kind === 'loop' ? 'Loop to' : 'Go to'} ${destination ?? 'missing marker'}`;
   }
   return { media, cue };
 }

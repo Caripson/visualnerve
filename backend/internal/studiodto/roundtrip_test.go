@@ -427,6 +427,39 @@ func TestStudioScoreLoopRangeRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"position":{`+scene+`,"frame":0},"activeSpanIds":[],"activeSpriteIds":[],"tick":0,"arrivalOrdinal":1,"started":true,"held":false,"waits":[],"loopRange":{`+frames+`}}`), &StudioScoreState{})
 }
 
+func TestStudioScoreInputAndTimedWaitRoundTrip(t *testing.T) {
+	const scene = `"sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0`
+	const cue = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const timer = `"45c1802b-0a0d-4c80-a50f-13d115b801e0"`
+	const marker = `"markerId":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	for _, action := range []string{
+		`{"kind":"waitInput"}`, `{"kind":"waitInput","device":"pointer",` + marker + `}`, `{"kind":"waitInput","device":"key"}`,
+		`{"kind":"waitTime","durationMs":1}`, `{"kind":"waitTime","durationMs":3600000,` + marker + `}`,
+	} {
+		roundTrip(t, []byte(`{"type":"cue.upsert","cue":{"id":`+cue+`,`+scene+`,"action":`+action+`}}`), &StudioAction{})
+	}
+	const dispatch = `"kind":"wait-input","device":"pointer","arrivalOrdinal":5`
+	roundTrip(t, []byte(`{`+dispatch+`,"resetRevision":0}`), &StudioRunControl{})
+	roundTrip(t, []byte(`{"tick":100,"sequence":1,"intent":{`+dispatch+`}}`), &StudioRunStateInputsItem{})
+	if err := json.Unmarshal([]byte(`{`+dispatch+`}`), &StudioRunControl{}); err == nil {
+		t.Error("Accepted a wait-input request without resetRevision")
+	}
+	const pos = `"position":{` + scene + `},"arrivalOrdinal":5`
+	const state = pos + `,"activeSpanIds":[],"activeSpriteIds":[],"started":true,"held":false,"waits":[],"tick":600`
+	const target = `"arrivalOrdinal":5,"fromTick":600,` + marker
+	roundTrip(t, []byte(`{`+state+`,"inputWait":{`+target+`,"cueId":`+cue+`,"device":"key"},"timeWait":{`+target+`,"cueId":`+timer+`,"untilTick":3600}}`), &StudioScoreState{})
+	const trace = pos + `,"sequence":3,"tick":3600`
+	for _, fields := range []string{
+		`"kind":"waitInput","device":"pointer","outcome":"ignored"`,
+		`"kind":"waitInput","device":"key","outcome":"matched","cueId":` + cue,
+		`"kind":"timeReady","cueId":` + timer,
+		`"kind":"arrival","via":"input","cueId":` + cue + `,` + marker,
+		`"kind":"arrival","via":"time","cueId":` + timer + `,` + marker,
+	} {
+		roundTrip(t, []byte(`{`+trace+`,`+fields+`}`), &StudioScoreTraceRow{})
+	}
+}
+
 func TestStudioScoreMediaWaitRoundTrip(t *testing.T) {
 	const scene = `"sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0`
 	const cue = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`

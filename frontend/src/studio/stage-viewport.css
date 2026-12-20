@@ -50,6 +50,10 @@
   position: relative;
 }
 
+.studio-stage-surface .studio-wait-prompt {
+  inset: 8px 8px auto auto;
+}
+
 .studio-pointer-warning {
   position: absolute;
   z-index: 4;

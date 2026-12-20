@@ -909,7 +909,14 @@ it('authors a tempo point at the visible cursor and retains its draft on rejecte
     within(rate)
       .getAllByRole('option')
       .map((option) => option.textContent),
-  ).toEqual(['0.25×', '0.5×', '1×', '1.25×', '2×', '4×']);
+  ).toEqual([
+    '0.25× · 7.5 fps',
+    '0.5× · 15 fps',
+    '1× · 30 fps',
+    '1.25× · 37.5 fps',
+    '2× · 60 fps',
+    '4× · 120 fps',
+  ]);
   fireEvent.change(rate, { target: { value: '1.25' } });
   rerender(<StudioScore {...props} playheadFrame={20} previewFrame={23} />);
   expect(frame).toHaveValue(14);

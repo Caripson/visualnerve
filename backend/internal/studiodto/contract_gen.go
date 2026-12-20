@@ -1276,6 +1276,7 @@ type StudioAuthoringCapabilities struct {
 	StudioGeometryValues            *bool     `json:"studioGeometryValues,omitempty"`
 	StudioGlobals                   *bool     `json:"studioGlobals,omitempty"`
 	StudioInputState                *bool     `json:"studioInputState,omitempty"`
+	StudioInputWaits                *bool     `json:"studioInputWaits,omitempty"`
 	StudioKeyboardEvents            *bool     `json:"studioKeyboardEvents,omitempty"`
 	StudioLifecycle                 *bool     `json:"studioLifecycle,omitempty"`
 	StudioMediaCueReads             *bool     `json:"studioMediaCueReads,omitempty"`
@@ -2704,12 +2705,16 @@ func (*StudioCueActionGoto) isStudioCueActionVariant()      {}
 func (*StudioCueActionLoop) isStudioCueActionVariant()      {}
 func (*StudioCueActionWait) isStudioCueActionVariant()      {}
 func (*StudioCueActionWaitMedia) isStudioCueActionVariant() {}
+func (*StudioCueActionWaitInput) isStudioCueActionVariant() {}
+func (*StudioCueActionWaitTime) isStudioCueActionVariant()  {}
 
 var rulesForStudioCueAction = []variantRule{
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"goto"}},
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"loop"}},
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"wait"}},
 	{token: objectToken, required: []string{"kind", "target", "targetId"}, path: []string{"kind"}, values: []string{"waitMedia"}},
+	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"waitInput"}},
+	{token: objectToken, required: []string{"kind", "durationMs"}, path: []string{"kind"}, values: []string{"waitTime"}},
 }
 
 func (value *StudioCueAction) UnmarshalJSON(data []byte) error {
@@ -2727,6 +2732,10 @@ func (value *StudioCueAction) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioCueActionWait)
 	case 3:
 		decoded = new(StudioCueActionWaitMedia)
+	case 4:
+		decoded = new(StudioCueActionWaitInput)
+	case 5:
+		decoded = new(StudioCueActionWaitTime)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioCueAction: %w", err)
@@ -2746,6 +2755,10 @@ func (value StudioCueAction) MarshalJSON() ([]byte, error) {
 		expected = 2
 	case *StudioCueActionWaitMedia:
 		expected = 3
+	case *StudioCueActionWaitInput:
+		expected = 4
+	case *StudioCueActionWaitTime:
+		expected = 5
 	default:
 		return nil, fmt.Errorf("StudioCueAction needs a variant")
 	}
@@ -4091,6 +4104,7 @@ func (*StudioRunControlLoopRange) isStudioRunControlVariant()                   
 func (*StudioRunControlReplay) isStudioRunControlVariant()                               {}
 func (*StudioRunControlGoto) isStudioRunControlVariant()                                 {}
 func (*StudioRunControlSignal) isStudioRunControlVariant()                               {}
+func (*StudioRunControlWaitInput) isStudioRunControlVariant()                            {}
 func (*StudioRunControlStagePointer) isStudioRunControlVariant()                         {}
 func (*StudioRunControlStageKey) isStudioRunControlVariant()                             {}
 func (*StudioRunControlStageField) isStudioRunControlVariant()                           {}
@@ -4111,6 +4125,7 @@ var rulesForStudioRunControl = []variantRule{
 	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"replay"}},
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"goto"}},
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"signal"}},
+	{token: objectToken, required: []string{"kind", "device", "arrivalOrdinal", "resetRevision"}, path: []string{"kind"}, values: []string{"wait-input"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-pointer"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "key", "code", "repeat", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-key"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "action"}, path: []string{"kind"}, values: []string{"stage-field"}},
@@ -4145,28 +4160,30 @@ func (value *StudioRunControl) UnmarshalJSON(data []byte) error {
 	case 5:
 		decoded = new(StudioRunControlSignal)
 	case 6:
-		decoded = new(StudioRunControlStagePointer)
+		decoded = new(StudioRunControlWaitInput)
 	case 7:
-		decoded = new(StudioRunControlStageKey)
+		decoded = new(StudioRunControlStagePointer)
 	case 8:
-		decoded = new(StudioRunControlStageField)
+		decoded = new(StudioRunControlStageKey)
 	case 9:
-		decoded = new(StudioRunControlStageFieldScroll)
+		decoded = new(StudioRunControlStageField)
 	case 10:
-		decoded = new(StudioRunControlStagePanorama)
+		decoded = new(StudioRunControlStageFieldScroll)
 	case 11:
-		decoded = new(StudioRunControlStageTrack)
+		decoded = new(StudioRunControlStagePanorama)
 	case 12:
-		decoded = new(StudioRunControlSpriteActivate)
+		decoded = new(StudioRunControlStageTrack)
 	case 13:
-		decoded = new(StudioRunControlChartActivate)
+		decoded = new(StudioRunControlSpriteActivate)
 	case 14:
-		decoded = new(StudioRunControlStageActivity)
+		decoded = new(StudioRunControlChartActivate)
 	case 15:
-		decoded = new(StudioRunControlPreview)
+		decoded = new(StudioRunControlStageActivity)
 	case 16:
-		decoded = new(StudioRunControlExploreSet)
+		decoded = new(StudioRunControlPreview)
 	case 17:
+		decoded = new(StudioRunControlExploreSet)
+	case 18:
 		decoded = new(StudioRunControlPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -4191,30 +4208,32 @@ func (value StudioRunControl) MarshalJSON() ([]byte, error) {
 		expected = 4
 	case *StudioRunControlSignal:
 		expected = 5
-	case *StudioRunControlStagePointer:
+	case *StudioRunControlWaitInput:
 		expected = 6
-	case *StudioRunControlStageKey:
+	case *StudioRunControlStagePointer:
 		expected = 7
-	case *StudioRunControlStageField:
+	case *StudioRunControlStageKey:
 		expected = 8
-	case *StudioRunControlStageFieldScroll:
+	case *StudioRunControlStageField:
 		expected = 9
-	case *StudioRunControlStagePanorama:
+	case *StudioRunControlStageFieldScroll:
 		expected = 10
-	case *StudioRunControlStageTrack:
+	case *StudioRunControlStagePanorama:
 		expected = 11
-	case *StudioRunControlSpriteActivate:
+	case *StudioRunControlStageTrack:
 		expected = 12
-	case *StudioRunControlChartActivate:
+	case *StudioRunControlSpriteActivate:
 		expected = 13
-	case *StudioRunControlStageActivity:
+	case *StudioRunControlChartActivate:
 		expected = 14
-	case *StudioRunControlPreview:
+	case *StudioRunControlStageActivity:
 		expected = 15
-	case *StudioRunControlExploreSet:
+	case *StudioRunControlPreview:
 		expected = 16
-	case *StudioRunControlPhysicsCommand:
+	case *StudioRunControlExploreSet:
 		expected = 17
+	case *StudioRunControlPhysicsCommand:
+		expected = 18
 	default:
 		return nil, fmt.Errorf("StudioRunControl needs a variant")
 	}
@@ -4414,6 +4433,15 @@ type StudioScoreFault struct {
 	Message  string               `json:"message"`
 }
 
+// StudioScoreInputWait. Pending Stage input. An omitted device accepts either a click or a key press. fromTick is the opening tick on the run clock.
+type StudioScoreInputWait struct {
+	ArrivalOrdinal int64   `json:"arrivalOrdinal"`
+	CueID          string  `json:"cueId"`
+	Device         *string `json:"device,omitempty"`
+	FromTick       int64   `json:"fromTick"`
+	MarkerID       *string `json:"markerId,omitempty"`
+}
+
 type StudioScoreMediaOffset struct {
 	ExtraTicks int64  `json:"extraTicks"`
 	Target     string `json:"target"`
@@ -4451,6 +4479,7 @@ type StudioScoreState struct {
 	Fault            *StudioScoreFault                `json:"fault,omitempty"`
 	GifFrames        *[]StudioScoreStateGifFramesItem `json:"gifFrames,omitempty"`
 	Held             bool                             `json:"held"`
+	InputWait        *StudioScoreInputWait            `json:"inputWait,omitempty"`
 	LoopRange        *StudioScoreStateLoopRange       `json:"loopRange,omitempty"`
 	MediaOffsets     *[]StudioScoreMediaOffset        `json:"mediaOffsets,omitempty"`
 	MediaWait        *StudioScoreMediaWait            `json:"mediaWait,omitempty"`
@@ -4460,7 +4489,17 @@ type StudioScoreState struct {
 	SequenceDepth    *int64                           `json:"sequenceDepth,omitempty"`
 	Started          bool                             `json:"started"`
 	Tick             int64                            `json:"tick"`
+	TimeWait         *StudioScoreTimeWait             `json:"timeWait,omitempty"`
 	Waits            []StudioScoreStateWaitsItem      `json:"waits"`
+}
+
+// StudioScoreTimeWait. Pending timer, with its start and deadline in run ticks at 3,000 ticks per second.
+type StudioScoreTimeWait struct {
+	ArrivalOrdinal int64   `json:"arrivalOrdinal"`
+	CueID          string  `json:"cueId"`
+	FromTick       int64   `json:"fromTick"`
+	MarkerID       *string `json:"markerId,omitempty"`
+	UntilTick      int64   `json:"untilTick"`
 }
 
 type StudioScoreTraceRow struct {
@@ -4471,6 +4510,7 @@ type StudioScoreTraceRow struct {
 	Control         *string                             `json:"control,omitempty"`
 	CueID           *string                             `json:"cueId,omitempty"`
 	CuePointMs      *int64                              `json:"cuePointMs,omitempty"`
+	Device          *string                             `json:"device,omitempty"`
 	EnteredSpanIDs  *[]string                           `json:"enteredSpanIds,omitempty"`
 	ExitedSpanIDs   *[]string                           `json:"exitedSpanIds,omitempty"`
 	Fault           *StudioScoreFault                   `json:"fault,omitempty"`
@@ -7224,7 +7264,7 @@ type StudioCueActionWait struct {
 	Signal   string  `json:"signal"`
 }
 
-// StudioCueActionWaitMedia. With capabilities.studioMediaWaits, save at most one media wait per scene frame. Choose an active audio clip or video span. Set cuePointMs for a specific Cast cue or nextCue to true for the first cue at or after the current source position. Playback continues at 1× to the trimmed end if neither is supplied or no next cue remains. A signal wait at the same frame can release first. On release continue playback or jump to markerId.
+// StudioCueActionWaitMedia. With capabilities.studioMediaWaits, save at most one media wait per scene frame. Choose an active audio clip or video span. Set cuePointMs for a specific Cast cue or nextCue to true for the first cue at or after the current source position. Playback continues at 1× to the trimmed end if neither is supplied or no next cue remains. A signal, input or timed wait at the same frame can release first. On release continue playback or jump to markerId.
 type StudioCueActionWaitMedia struct {
 	CuePointMs *int64  `json:"cuePointMs,omitempty"`
 	Kind       string  `json:"kind"`
@@ -7232,6 +7272,20 @@ type StudioCueActionWaitMedia struct {
 	NextCue    *bool   `json:"nextCue,omitempty"`
 	Target     string  `json:"target"`
 	TargetID   string  `json:"targetId"`
+}
+
+// StudioCueActionWaitInput. With capabilities.studioInputWaits, wait for a Stage click or key press. Omit device to accept either. A frame accepts one waitInput and one waitTime alongside signal and media waits. The first release closes all waits for this visit. Continue playback or jump to markerId.
+type StudioCueActionWaitInput struct {
+	Device   *string `json:"device,omitempty"`
+	Kind     string  `json:"kind"`
+	MarkerID *string `json:"markerId,omitempty"`
+}
+
+// StudioCueActionWaitTime. With capabilities.studioInputWaits, wait for durationMs milliseconds on the run clock, then resume frame timing or jump to markerId. Hold lets the timer advance. Pause freezes it. The first release closes every wait on that visit.
+type StudioCueActionWaitTime struct {
+	DurationMs int64   `json:"durationMs"`
+	Kind       string  `json:"kind"`
+	MarkerID   *string `json:"markerId,omitempty"`
 }
 
 type StudioDrawingDrawRectangle StudioDrawRectangle
@@ -7871,6 +7925,14 @@ type StudioRunControlSignal struct {
 	Kind           string `json:"kind"`
 	ResetRevision  *int64 `json:"resetRevision,omitempty"`
 	Signal         string `json:"signal"`
+}
+
+// StudioRunControlWaitInput. Release an observed Score waitInput cue. Read arrivalOrdinal from state.score.inputWait and resetRevision from the same run response. A pending Reset or changed revision returns 409 before queuing. The worker ignores inputs for a different visit or device.
+type StudioRunControlWaitInput struct {
+	ArrivalOrdinal int64  `json:"arrivalOrdinal"`
+	Device         string `json:"device"`
+	Kind           string `json:"kind"`
+	ResetRevision  int64  `json:"resetRevision"`
 }
 
 // StudioRunControlStagePointer. Live Stage observation. Use a sprite UUID or an empty string for the background. Keep spriteId on the original recipient through a drag. With capabilities.studioInputState, include hitSpriteId and inside together for the actual hit. A background hit uses an empty hitSpriteId with inside true. Outside Stage use an empty hitSpriteId with inside false. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Use the UTF-16 offset plus one at the start of a non-whitespace character, count words separated by whitespace and count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal.
@@ -9228,6 +9290,7 @@ func (*StudioRunStateInputsItemIntentStepForwardOrStepBackwardOrClearLoop) isStu
 func (*StudioRunStateInputsItemIntentLoopRange) isStudioRunStateInputsItemIntentVariant()        {}
 func (*StudioRunStateInputsItemIntentGoto) isStudioRunStateInputsItemIntentVariant()             {}
 func (*StudioRunStateInputsItemIntentSignal) isStudioRunStateInputsItemIntentVariant()           {}
+func (*StudioRunStateInputsItemIntentWaitInput) isStudioRunStateInputsItemIntentVariant()        {}
 func (*StudioRunStateInputsItemIntentChartActivate) isStudioRunStateInputsItemIntentVariant()    {}
 func (*StudioRunStateInputsItemIntentStageActivity) isStudioRunStateInputsItemIntentVariant()    {}
 func (*StudioRunStateInputsItemIntentStagePointer) isStudioRunStateInputsItemIntentVariant()     {}
@@ -9246,6 +9309,7 @@ var rulesForStudioRunStateInputsItemIntent = []variantRule{
 	{token: objectToken, required: []string{"kind", "sceneId", "firstFrame", "endFrame"}, path: []string{"kind"}, values: []string{"loop-range"}},
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"goto"}},
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"signal"}},
+	{token: objectToken, required: []string{"kind", "device", "arrivalOrdinal"}, path: []string{"kind"}, values: []string{"wait-input"}},
 	{token: objectToken, required: []string{"kind", "nodeId"}, path: []string{"kind"}, values: []string{"chart-activate"}},
 	{token: objectToken, required: []string{"kind", "input"}, path: []string{"kind"}, values: []string{"stage-activity"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-pointer"}},
@@ -9277,26 +9341,28 @@ func (value *StudioRunStateInputsItemIntent) UnmarshalJSON(data []byte) error {
 	case 4:
 		decoded = new(StudioRunStateInputsItemIntentSignal)
 	case 5:
-		decoded = new(StudioRunStateInputsItemIntentChartActivate)
+		decoded = new(StudioRunStateInputsItemIntentWaitInput)
 	case 6:
-		decoded = new(StudioRunStateInputsItemIntentStageActivity)
+		decoded = new(StudioRunStateInputsItemIntentChartActivate)
 	case 7:
-		decoded = new(StudioRunStateInputsItemIntentStagePointer)
+		decoded = new(StudioRunStateInputsItemIntentStageActivity)
 	case 8:
-		decoded = new(StudioRunStateInputsItemIntentStageKey)
+		decoded = new(StudioRunStateInputsItemIntentStagePointer)
 	case 9:
-		decoded = new(StudioRunStateInputsItemIntentStageField)
+		decoded = new(StudioRunStateInputsItemIntentStageKey)
 	case 10:
-		decoded = new(StudioRunStateInputsItemIntentStageFieldScroll)
+		decoded = new(StudioRunStateInputsItemIntentStageField)
 	case 11:
-		decoded = new(StudioRunStateInputsItemIntentStagePanorama)
+		decoded = new(StudioRunStateInputsItemIntentStageFieldScroll)
 	case 12:
-		decoded = new(StudioRunStateInputsItemIntentStageTrack)
+		decoded = new(StudioRunStateInputsItemIntentStagePanorama)
 	case 13:
-		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
+		decoded = new(StudioRunStateInputsItemIntentStageTrack)
 	case 14:
-		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
 	case 15:
+		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+	case 16:
 		decoded = new(StudioRunStateInputsItemIntentPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -9319,28 +9385,30 @@ func (value StudioRunStateInputsItemIntent) MarshalJSON() ([]byte, error) {
 		expected = 3
 	case *StudioRunStateInputsItemIntentSignal:
 		expected = 4
-	case *StudioRunStateInputsItemIntentChartActivate:
+	case *StudioRunStateInputsItemIntentWaitInput:
 		expected = 5
-	case *StudioRunStateInputsItemIntentStageActivity:
+	case *StudioRunStateInputsItemIntentChartActivate:
 		expected = 6
-	case *StudioRunStateInputsItemIntentStagePointer:
+	case *StudioRunStateInputsItemIntentStageActivity:
 		expected = 7
-	case *StudioRunStateInputsItemIntentStageKey:
+	case *StudioRunStateInputsItemIntentStagePointer:
 		expected = 8
-	case *StudioRunStateInputsItemIntentStageField:
+	case *StudioRunStateInputsItemIntentStageKey:
 		expected = 9
-	case *StudioRunStateInputsItemIntentStageFieldScroll:
+	case *StudioRunStateInputsItemIntentStageField:
 		expected = 10
-	case *StudioRunStateInputsItemIntentStagePanorama:
+	case *StudioRunStateInputsItemIntentStageFieldScroll:
 		expected = 11
-	case *StudioRunStateInputsItemIntentStageTrack:
+	case *StudioRunStateInputsItemIntentStagePanorama:
 		expected = 12
-	case *StudioRunStateInputsItemIntentSpriteActivate:
+	case *StudioRunStateInputsItemIntentStageTrack:
 		expected = 13
-	case *StudioRunStateInputsItemIntentExploreSet:
+	case *StudioRunStateInputsItemIntentSpriteActivate:
 		expected = 14
-	case *StudioRunStateInputsItemIntentPhysicsCommand:
+	case *StudioRunStateInputsItemIntentExploreSet:
 		expected = 15
+	case *StudioRunStateInputsItemIntentPhysicsCommand:
+		expected = 16
 	default:
 		return nil, fmt.Errorf("StudioRunStateInputsItemIntent needs a variant")
 	}
@@ -9578,6 +9646,12 @@ type StudioRunStateInputsItemIntentSignal struct {
 	ArrivalOrdinal *int64 `json:"arrivalOrdinal,omitempty"`
 	Kind           string `json:"kind"`
 	Signal         string `json:"signal"`
+}
+
+type StudioRunStateInputsItemIntentWaitInput struct {
+	ArrivalOrdinal int64  `json:"arrivalOrdinal"`
+	Device         string `json:"device"`
+	Kind           string `json:"kind"`
 }
 
 type StudioRunStateInputsItemIntentChartActivate struct {

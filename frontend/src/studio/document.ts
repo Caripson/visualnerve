@@ -64,7 +64,11 @@ import { studioScoreEffects, type StudioScoreEffect } from './score-effects';
 import { studioPaletteLimit, type StudioPalette, type StudioPalettePoint } from './score-palettes';
 export type { StudioPalette, StudioPalettePoint } from './score-palettes';
 import { createMediaWaitResolver } from './score-media-waits';
-import { studioTempoRates, type StudioTempoPoint } from './score-tempo';
+import {
+  studioScoreWaitDurationLimitMs,
+  studioTempoRates,
+  type StudioTempoPoint,
+} from './score-tempo';
 import {
   studioTransitionDirections,
   studioTransitionKinds,
@@ -2433,6 +2437,26 @@ function cue(value: unknown, path: string, fields: FieldCheck): asserts value is
       );
       if (Object.hasOwn(action, 'markerId')) identity(action.markerId, `${actionPath}.markerId`);
       return;
+    case 'waitInput':
+      fields(action, actionPath, ['kind'], ['device', 'markerId']);
+      if (Object.hasOwn(action, 'device'))
+        requireValue(
+          action.device === 'pointer' || action.device === 'key',
+          `${actionPath}.device`,
+          'Choose a click or a key press, or omit the device to accept either.',
+        );
+      if (Object.hasOwn(action, 'markerId')) identity(action.markerId, `${actionPath}.markerId`);
+      return;
+    case 'waitTime':
+      fields(action, actionPath, ['kind', 'durationMs'], ['markerId']);
+      integer(action.durationMs, 1, `${actionPath}.durationMs`);
+      requireValue(
+        action.durationMs <= studioScoreWaitDurationLimitMs,
+        `${actionPath}.durationMs`,
+        `Choose a duration of at most ${studioScoreWaitDurationLimitMs} ms.`,
+      );
+      if (Object.hasOwn(action, 'markerId')) identity(action.markerId, `${actionPath}.markerId`);
+      return;
     case 'waitMedia':
       fields(
         action,
@@ -3114,7 +3138,7 @@ function validateScoreControls(
   const cues = Object.hasOwn(project, 'cues')
     ? readCollection(project.cues, 'cues', cue, fields)
     : undefined;
-  const mediaWaits = new Set<string>();
+  const frameWaits = new Set<string>();
   let resolve: ReturnType<typeof createMediaWaitResolver> | undefined;
   for (const [index, item] of [...(cues?.values() ?? [])].entries()) {
     const path = `${projectPath}.cues.${index}`;
@@ -3125,10 +3149,14 @@ function validateScoreControls(
       'Choose a marker in this project.',
     );
     const { action, sceneId, frame } = item;
+    if (action.kind !== 'waitInput' && action.kind !== 'waitTime' && action.kind !== 'waitMedia')
+      continue;
+    const key = `${sceneId}:${frame}:${action.kind}`;
+    const kind =
+      action.kind === 'waitInput' ? 'input' : action.kind === 'waitTime' ? 'timed' : 'media';
+    requireValue(!frameWaits.has(key), `${path}.frame`, `Use only one ${kind} wait per frame.`);
+    frameWaits.add(key);
     if (action.kind !== 'waitMedia') continue;
-    const key = `${sceneId}:${frame}`;
-    requireValue(!mediaWaits.has(key), `${path}.frame`, 'Use only one media wait per frame.');
-    mediaWaits.add(key);
     resolve ??= createMediaWaitResolver(project as unknown as StudioProjectV1);
     const placement = resolve(item, action);
     const location = `Media wait at frame ${frame} in “${scenes.get(sceneId)!.name}”`;

@@ -102,6 +102,8 @@ export function projectStudioMedia(
   const hasMovingScore =
     !!score?.started &&
     !score.held &&
+    !score.inputWait &&
+    !score.timeWait &&
     !score.mediaWait &&
     score.waits.length === 0 &&
     !score.fault &&
@@ -118,7 +120,7 @@ export function projectStudioMedia(
   const nextTick =
     score?.nextBoundaryTick ?? (finalArrival === undefined ? undefined : finalArrival + frameTicks);
   const tick = state?.tick ?? 0;
-  // A paused model retains the due boundary and its elapsed fraction. Hold and wait clear it.
+  // A paused model retains the elapsed fraction. A wait deadline doesn't advance the frame.
   const fraction =
     hasMovingScore && nextTick !== undefined
       ? Math.max(0, Math.min(1, (tick - (nextTick - frameTicks)) / frameTicks))

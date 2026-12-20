@@ -969,6 +969,47 @@ Read `capabilities.studioMediaRanges`. Use the [two-second video and sound examp
 2. At 4,500 ticks the same WAV restarts from zero. The channel revision changes, the queue empties and `queueRanges` disappears. The current `endTimeMs` is now 500. At 6,000 ticks both entries report `ended`. The video reads `timeSeconds` of 3 and the sound reads 0.5. Both positions refer to the original recording.
 3. Pause and try the captured `movieStarted` handler. Check the `time` values on `setMovieStartTime` and `setMovieStopTime` and the millisecond endpoints on `playSound` and `queueSound`. Compare the [source ranges](STUDIO_DEV_CONTRACT.md#media-source-ranges) before and after replay.
 
+### Wait for input or a timer
+
+A title card can stay on screen until the viewer responds or five seconds pass. With `capabilities.studioInputWaits`, create two cues on the same frame. Give each a different UUID. Replace `baseVersion` and both copies of `sceneId` with values from `GET /diagrams/{diagramId}/studio`. Use a scene with at least two frames and an empty opening frame on the Cues track.
+
+```json
+{
+  "baseVersion": 12,
+  "actions": [
+    {
+      "type": "cue.upsert",
+      "cue": {
+        "id": "efae8b1c-dd91-44b5-b12a-9629f14386d3",
+        "sceneId": "142bcdd2-91d2-406a-99db-9862ef4a6cd4",
+        "frame": 0,
+        "action": {"kind": "waitInput"}
+      }
+    },
+    {
+      "type": "cue.upsert",
+      "cue": {
+        "id": "0a174039-1b9f-45a9-a19b-0c5d8870d092",
+        "sceneId": "142bcdd2-91d2-406a-99db-9862ef4a6cd4",
+        "frame": 0,
+        "action": {"kind": "waitTime", "durationMs": 5000}
+      }
+    }
+  ]
+}
+```
+
+1. Validate the batch at `POST /diagrams/{diagramId}/studio/commands/validate`, then send it to `POST /diagrams/{diagramId}/studio/commands`. Start a new run at the saved revision. Keep the **Cues** effect enabled and allow enough run time to reach the timeout.
+2. Choose Play. Read `GET /diagrams/{diagramId}/studio/runs/{runId}`. Both `state.score.inputWait` and `state.score.timeWait` show the cue UUID, arrival ordinal, start tick and any destination marker. The timer's `untilTick` is 15,000 ticks after `fromTick` in this example. There are 3,000 run ticks per second.
+3. Before the deadline, send `{"kind":"wait-input","device":"key","arrivalOrdinal":1,"resetRevision":0}` to `POST /diagrams/{diagramId}/studio/runs/{runId}/controls`. Replace the numbers with `state.score.inputWait.arrivalOrdinal` and the top-level `resetRevision` from the same response. Use `pointer` for a click. This command resolves a wait without sending a script keystroke or pointer event.
+4. Inspect `state.trace` for a `waitInput` row with the device, `outcome: "matched"` and the input cue's UUID. Send `{"kind":"reset"}`, wait for the new `resetRevision`, then send `{"kind":"play"}` and let the scene run without responding. This time a `timeReady` row identifies the timer cue.
+
+Omitting `device` in the saved `waitInput` cue accepts either input. Set it to `pointer` or `key` to restrict the cue. A timer requires an integer `durationMs` from 1 through 3,600,000. Add `markerId` to either action for an immediate jump on release. The trace then shows an arrival via `input` or `time`, with `cueId` and `markerId`. Without a destination, normal frame timing resumes after release unless Hold is active.
+
+A frame can have one input wait, one timer, one [media wait](#wait-for-score-media) and [signal waits](#send-a-score-signal). The first release cancels the other waits on that visit. On the same tick, queued inputs run first, then media completion, then the timer. Hold lets the timer advance. Pause freezes it. The bridge can queue a response during Pause for processing after Play.
+
+A missing guard, invalid device, invalid duration or duplicate wait of the same kind at that frame returns 422. A pending Reset or changed revision returns 409 before queuing. A valid input for a stale visit or a different device records `outcome: "ignored"` and leaves the current wait intact. The journal in `state.inputs` keeps the device and ordinal for replay. The reset revision is checked at dispatch only.
+
 ### Wait for Score media
 
 Use `capabilities.studioMediaWaits` for a Score cue that holds the playhead while one placed sound or video continues at normal speed. It works without a script. For a sound played by a VNS command or custom handler effects, see [Inspect media cue points](#inspect-media-cue-points).
@@ -2464,7 +2505,7 @@ Use whole frames within a single captured scene. Unknown scenes, empty or revers
 
 Read `state.score.waits` and the top-level `resetRevision` from the same live run response. When `GET /studio` reports `capabilities.scoreSignalResetRevision: true`, send `{"kind":"signal","signal":"rush","arrivalOrdinal":3,"resetRevision":0}` to that run's `/controls` endpoint with **Read + write**. The revision is a nonnegative safe integer and requires a positive safe-integer ordinal. A mismatched revision returns 409 before queuing the guarded signal. An ordinal without the revision addresses an occurrence in the current playback. Omit both values to address any live wait with the exact signal name.
 
-The bridge waits for the Worker to queue a `signal`, `hold`, `resume`, `next` or `goto` input before it returns success. A paused live run applies those inputs on an eligible boundary after Play. A Reset awaiting publication returns 409 before queuing any of these inputs. Read the rebuilt run and use a fresh operation ID for a new command. A pending or active Score preview rejects new live Score inputs with 409 and preserves the existing queue. Use `leave-preview` before sending a new input. A completed or failed run, a full input queue or an exhausted input boundary also returns 409. When confirmation is missing after 10 seconds, the request returns 504 and the input may have been accepted. Inspect the original operation receipt and the current run before issuing a fresh command.
+The bridge waits for the Worker to queue a `signal`, `hold`, `resume`, `next`, `goto` or [`wait-input`](#wait-for-input-or-a-timer) input before it returns success. A paused live run applies those inputs on an eligible boundary after Play. A Reset awaiting publication returns 409 before queuing any of these inputs. Read the rebuilt run and use a fresh operation ID for a new command. A pending or active Score preview rejects new live Score inputs with 409 and preserves the existing queue. Use `leave-preview` before sending a new input. A completed or failed run, a full input queue or an exhausted input boundary also returns 409. When confirmation is missing after 10 seconds, the request returns 504 and the input may have been accepted. Inspect the original operation receipt and the current run before issuing a fresh command.
 
 In Studio, **Hold Score on Play**, **Resume Score on Play**, **Next frame on Play**, **Go to marker on Play** and **Send signal** queue their inputs during a global pause of a started Score. Hold and Resume remain independent choices until playback runs the queued commands. Score shows the number of inputs queued for Play regardless of which surface submitted them.
 

@@ -190,10 +190,10 @@ test('plays a four-note Score from MP3, Vorbis, Opus and FLAC in Studio and the 
       button(score, `Audio clip ${n.file}, frames ${frame} to ${frame + frames}`),
     ).toHaveCount(1);
     await button(score, 'Add tempo point at playhead').click();
-    await button(
-      page.getByRole('dialog', { name: 'Add tempo point', exact: true }),
-      'Wait for media',
-    ).click();
+    await page
+      .getByRole('dialog', { name: 'Add tempo point', exact: true })
+      .getByRole('combobox', { name: 'Wait cue', exact: true })
+      .selectOption('waitMedia');
     const dialog = page.getByRole('dialog', { name: 'Add cue', exact: true });
     await dialog.getByLabel('Cue frame', { exact: true }).fill(String(frame));
     await dialog

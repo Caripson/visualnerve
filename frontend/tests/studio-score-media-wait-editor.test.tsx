@@ -94,13 +94,118 @@ const button = (name: string) => screen.getByRole('button', { name });
 const change = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
+it('opens an input cue at a Tempo cell, keeps unsaved speed changes and saves the chosen device', async () => {
+  const props = fixture();
+  render(<StudioScore {...props} playheadFrame={5} />);
+  const tempo = button('Add tempo point at playhead');
+  fireEvent.click(tempo);
+  change('Tempo rate', '2');
+  expect(screen.getByLabelText('Wait cue')).toBeDisabled();
+  change('Tempo rate', '1');
+  change('Tempo frame', '6');
+  change('Wait cue', 'waitInput');
+  const dialog = within(await screen.findByRole('dialog', { name: 'Add cue' }));
+  expect(dialog.getByLabelText('Cue frame')).toHaveValue(6);
+  expect(dialog.getByLabelText('Cue action')).toHaveValue('waitInput');
+  expect(dialog.getByLabelText('Input device')).toHaveValue('either');
+  change('Input device', 'key');
+  change('Cue destination', 'end');
+  fireEvent.click(dialog.getByRole('button', { name: 'Add cue' }));
+  await waitFor(() => expect(tempo).toHaveFocus());
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'cue',
+    edit: {
+      point: {
+        id: expect.any(String),
+        sceneId,
+        frame: 6,
+        action: { kind: 'waitInput', device: 'key', markerId: 'end' },
+      },
+    },
+  });
+});
+
+it('reopens the timed wait on a shared frame and accepts only exact milliseconds within the limit', async () => {
+  const props = fixture();
+  const timed = { ...cue, id: 'timeout', action: { kind: 'waitTime', durationMs: 1250 } } as const;
+  props.project.cues = [
+    { ...cue, id: 'input', action: { kind: 'waitInput', device: 'pointer' } },
+    timed,
+    { ...timed, id: 'later', frame: 20 },
+  ];
+  render(<StudioScore {...props} playheadFrame={3} />);
+  expect(button('Cue at frame 3, Wait for click')).toBeVisible();
+  expect(button('Cue at frame 3, Wait for 1.25 s')).toBeVisible();
+  fireEvent.click(button('Add tempo point at playhead'));
+  change('Wait cue', 'waitTime');
+  const dialog = within(await screen.findByRole('dialog', { name: 'Edit cue' }));
+  const label = 'Wait duration (seconds)';
+  expect(dialog.getByLabelText(label)).toHaveValue(1.25);
+  const save = dialog.getByRole('button', { name: 'Save cue' });
+  change('Cue frame', '20');
+  expect(dialog.getByRole('status')).toHaveTextContent('one timed wait');
+  expect(save).toBeDisabled();
+  change('Cue frame', '3');
+  expect(dialog.getByText(/first wait to finish/)).toBeVisible();
+  for (const value of ['', '0', '-0.25', '0.0009', '3600.001']) {
+    change(label, value);
+    expect(save).toBeDisabled();
+    expect(dialog.getByRole('status')).toHaveTextContent('0.001–3600 seconds');
+  }
+  for (const value of ['0.001', '3600', '1.001']) {
+    change(label, value);
+    expect(save).toBeEnabled();
+  }
+  fireEvent.click(save);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'cue',
+    edit: {
+      original: timed,
+      point: { ...timed, action: { kind: 'waitTime', durationMs: 1001 } },
+    },
+  });
+});
+
+it('adds an unrestricted input wait without markers and rejects another input wait at the same frame', async () => {
+  const props = fixture();
+  delete props.project.markers;
+  props.project.cues = [{ ...cue, action: { kind: 'waitInput', device: 'key' } }];
+  render(<StudioScoreControls {...props} />);
+  fireEvent.click(screen.getByText('Markers and cues'));
+  const form = within(await screen.findByRole('form', { name: 'Add Score cue' }));
+  expect(button('Edit cue at frame 3, Wait for key press')).toBeVisible();
+  change('Cue action', 'waitInput');
+  change('Cue frame', '3');
+  change('Input device', 'pointer');
+  const save = form.getByRole('button', { name: 'Add cue' });
+  expect(save).toBeDisabled();
+  expect(form.getByRole('status')).toHaveTextContent(/one input wait/);
+  change('Cue frame', '4');
+  change('Input device', 'either');
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'cue',
+    edit: {
+      point: {
+        id: expect.any(String),
+        sceneId,
+        frame: 4,
+        action: { kind: 'waitInput' },
+      },
+    },
+  });
+});
+
 it('opens an audio wait from Tempo at the chosen frame, with source times limited to the trimmed range', async () => {
   const props = fixture();
   render(<StudioScore {...props} />);
   const tempo = button('Add tempo point at playhead');
   fireEvent.click(tempo);
   change('Tempo frame', '3');
-  fireEvent.click(button('Wait for media'));
+  change('Wait cue', 'waitMedia');
   const dialog = within(await screen.findByRole('dialog', { name: 'Add cue' }));
   expect(dialog.getByLabelText('Cue frame')).toHaveValue(3);
   expect(dialog.getByLabelText('Cue action')).toHaveValue('waitMedia');
@@ -136,7 +241,7 @@ it('reopens the existing media cue through Tempo and stores Next separately from
     button('Cue at frame 3, Wait for audio Theme · Beat (200 ms), then go to Finish'),
   ).toBeVisible();
   fireEvent.click(button('Add tempo point at playhead'));
-  fireEvent.click(button('Wait for media'));
+  change('Wait cue', 'waitMedia');
   const dialog = within(await screen.findByRole('dialog', { name: 'Edit cue' }));
   expect(dialog.getByLabelText('Wait until')).toHaveValue('200');
   change('Wait until', 'next');

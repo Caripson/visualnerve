@@ -346,6 +346,7 @@ export interface StudioBridgeProjection {
     studioMediaRanges?: boolean;
     studioMediaCues?: boolean;
     studioMediaWaits?: boolean;
+    studioInputWaits?: boolean;
     studioVideoTracks?: boolean;
     studioDirectToStage?: boolean;
     studioVectorDirectToStage?: boolean;
@@ -677,6 +678,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMediaRanges: true,
       studioMediaCues: true,
       studioMediaWaits: true,
+      studioInputWaits: true,
       studioVideoTracks: true,
       studioDirectToStage: true,
       studioVectorDirectToStage: true,
@@ -1583,6 +1585,10 @@ function applyAction(
       const actionPath = `${path}.cue.action`;
       const action = object(cue.action, actionPath);
       if (action.kind === 'wait') fields(action, actionPath, ['kind', 'signal'], ['markerId']);
+      else if (action.kind === 'waitInput')
+        fields(action, actionPath, ['kind'], ['device', 'markerId']);
+      else if (action.kind === 'waitTime')
+        fields(action, actionPath, ['kind', 'durationMs'], ['markerId']);
       else if (action.kind === 'waitMedia')
         fields(
           action,
@@ -1592,7 +1598,8 @@ function applyAction(
         );
       else if (action.kind === 'goto' || action.kind === 'loop')
         fields(action, actionPath, ['kind', 'markerId']);
-      else invalid(`${actionPath}.kind`, 'Choose goto, loop, wait or waitMedia.');
+      else
+        invalid(`${actionPath}.kind`, 'Choose goto, loop, wait, waitInput, waitTime or waitMedia.');
       return done(upsertStudioCue(graph, cue), cue.id);
     }
     case 'cue.remove': {

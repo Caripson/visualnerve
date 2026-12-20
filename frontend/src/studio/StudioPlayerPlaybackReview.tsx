@@ -4,7 +4,7 @@ import type { ScoreChannel, StudioExplainStep, StudioProjectV1 } from './documen
 import { studioPlayerStartPosition, type StudioPlayerRunOptions } from './player/document';
 import { studioTransitionLabels } from './score-transitions';
 import type { StudioScoreEffect } from './score-effects';
-import { scoreCueLabels } from './score-cue-labels';
+import { scoreCueLabels, scoreInputLabel } from './score-cue-labels';
 
 function scorePointsByScene<T extends { sceneId: string; frame: number }>(
   points: readonly T[] = [],
@@ -135,15 +135,21 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
                   return (
                     <li key={id}>
                       Frame {frame} ·{' '}
-                      {action.kind === 'wait' || action.kind === 'waitMedia' ? (
+                      {action.kind !== 'loop' && action.kind !== 'goto' ? (
                         <>
                           {action.kind === 'wait' ? (
                             <>
                               Wait for signal{' '}
                               <code style={{ whiteSpace: 'pre-wrap' }}>{action.signal}</code>
                             </>
+                          ) : action.kind === 'waitInput' ? (
+                            <>Wait for {scoreInputLabel(action.device)}</>
+                          ) : action.kind === 'waitTime' ? (
+                            <>Wait for {action.durationMs / 1000} s</>
                           ) : (
-                            <>Wait for {labels.media(point, action)}</>
+                            action.kind === 'waitMedia' && (
+                              <>Wait for {labels.media(point, action)}</>
+                            )
                           )}
                           {destination ? ` · Then go to marker ${destination}` : ' · Then continue'}
                         </>

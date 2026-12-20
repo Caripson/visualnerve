@@ -1,3 +1,4 @@
+import type { StudioWaitInput } from '../stage-wait-input';
 import { getBehaviorLibrary } from '../../behaviors/document';
 import type { StudioSpriteActivationInput } from '../../behaviors/language';
 import { StorageError } from '../../model/errors';
@@ -42,6 +43,7 @@ type Client = Pick<StudioClient, 'send' | 'dispose'> &
   Partial<
     Pick<
       StudioClient,
+      | 'sendScore'
       | 'sendFinalize'
       | 'sendActivation'
       | 'sendExplainMarker'
@@ -615,6 +617,41 @@ export class StudioPlayerRuntime {
         throw new Error('Choose a Chart node with a saved activation.');
       await this.activate({ kind: 'chart-activate', nodeId }, selection, requestSignal);
     }, requestSignal);
+  }
+
+  async respondToWait(intent: StudioWaitInput, revision: number) {
+    const run = this.run;
+    const { live, exploreRevision, resetting, replaying } = this.view;
+    if (
+      !run ||
+      run.workerError ||
+      run.stopping ||
+      this.resetPending ||
+      resetting ||
+      replaying ||
+      revision !== exploreRevision ||
+      live?.status !== 'running' ||
+      live.preview ||
+      live.behaviorFault ||
+      live.score.inputWait?.arrivalOrdinal !== intent.arrivalOrdinal
+    )
+      return;
+    const client = run.client;
+    if (!client?.sendScore) {
+      this.send(run, { kind: 'studio-input', intent });
+      return;
+    }
+    const signal = this.interactionSignal(run.lifetime.signal);
+    try {
+      await this.confirmInput(
+        signal,
+        'The Score input could not be confirmed. It may have been accepted.',
+        (confirmation) => client.sendScore!(intent, confirmation),
+      );
+    } catch (issue) {
+      if (signal.aborted || (issue instanceof StorageError && issue.status === 409)) return;
+      throw issue;
+    }
   }
 
   /** An observation belongs only to the current running presentation. It must

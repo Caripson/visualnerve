@@ -654,6 +654,7 @@ end`;
       studioMediaRanges: true,
       studioMediaCues: true,
       studioMediaWaits: true,
+      studioInputWaits: true,
       studioMediaCueReads: true,
       studioAudioFormats: ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'],
     });
@@ -16834,6 +16835,156 @@ test('REST and MCP switch Score effects without deleting authored cues or script
   }
 });
 
+test('REST and MCP audit timed and input waits by visit, device and reset generation', async ({
+  page,
+  playwright,
+}) => {
+  await openWorkspace(page);
+  const graph = blankGraph('Observed input wait');
+  const sceneId = randomUUID();
+  const markers = [0, 5, 10].map((frame, index) => ({
+    id: randomUUID(),
+    name: 'Point ' + index,
+    sceneId,
+    frame,
+  }));
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, {
+      ...emptyStudioProject(),
+      scenes: [{ id: sceneId, name: 'Opening', frameCount: 30 }],
+      markers,
+    }),
+  };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'input.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const bridge = new URL(bridgeOrigin!);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest'),
+      mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = '/diagrams/' + graph.diagram.id + '/studio';
+    const commands = studio + '/commands';
+    const initial = await rest<StudioDocument>(studio);
+    expect(initial.capabilities.studioInputWaits).toBe(true);
+    const upsert = (frame: number, action: unknown) => ({
+      type: 'cue.upsert',
+      cue: { id: randomUUID(), sceneId, frame, action },
+    });
+    const key = { kind: 'waitInput', device: 'key', markerId: markers[1].id };
+    const timer = { kind: 'waitTime', durationMs: 350, markerId: markers[2].id };
+    const batch = {
+      baseVersion: initial.baseVersion,
+      actions: [
+        upsert(0, key),
+        upsert(5, timer),
+        upsert(10, { kind: 'waitInput', markerId: markers[0].id }),
+      ],
+    };
+    for (const action of [
+      { ...key, device: 'wheel' },
+      { ...key, device: null },
+      { ...timer, durationMs: 0 },
+      { ...timer, durationMs: 15.5 },
+      { ...timer, durationMs: 3600001 },
+      { kind: 'waitTime' },
+      { ...timer, device: 'key' },
+    ]) {
+      const bad = { ...batch, actions: [upsert(0, action)] };
+      const failed = await rest(commands + '/validate', 'POST', bad, 422);
+      expect(await mcp(commands, 'POST', bad, 422)).toEqual(failed);
+    }
+    for (const duplicate of [upsert(0, { kind: 'waitInput' }), upsert(5, timer)])
+      await mcp(commands, 'POST', { ...batch, actions: [...batch.actions, duplicate] }, 422);
+    await mcp(commands + '/validate', 'POST', batch);
+    expect(await rest(studio)).toEqual(initial);
+    const saved = await rest<AuthoringResult>(commands, 'POST', batch);
+    expect((await mcp<StudioDocument>(studio)).project?.cues).toEqual(
+      batch.actions.map((a) => a.cue),
+    );
+    const created = await mcp<Run>(
+      studio + '/runs',
+      'POST',
+      { baseVersion: saved.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = studio + '/runs/' + created.id;
+    const controls = run + '/controls';
+    const read = () => rest<Run>(run);
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => (await read()).state?.score.inputWait?.device).toBe('key');
+    const first = await read();
+    const intent = {
+      kind: 'wait-input',
+      device: 'key',
+      arrivalOrdinal: first.state!.score.inputWait!.arrivalOrdinal,
+    };
+    await rest(controls, 'POST', intent, 422);
+    await mcp(
+      controls,
+      'POST',
+      { kind: 'wait-input', device: 'pointer', resetRevision: first.resetRevision },
+      422,
+    );
+    await rest(controls, 'POST', { kind: 'reset' });
+    await expect.poll(async () => (await read()).resetRevision).toBe(first.resetRevision! + 1);
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => (await read()).state?.score.inputWait?.device).toBe('key');
+    await mcp(controls, 'POST', { ...intent, resetRevision: first.resetRevision }, 409);
+    const resetRevision = (await read()).resetRevision;
+    const observed = { ...intent, resetRevision };
+    await rest(controls, 'POST', { ...observed, device: 'wheel' }, 422);
+    await mcp(controls, 'POST', { ...observed, arrivalOrdinal: 0 }, 422);
+    await rest(controls, 'POST', { ...observed, device: 'pointer' });
+    await expect
+      .poll(async () => (await read()).state?.trace)
+      .toContainEqual(
+        expect.objectContaining({ kind: 'waitInput', device: 'pointer', outcome: 'ignored' }),
+      );
+    await mcp(controls, 'POST', observed);
+    await expect.poll(async () => (await read()).state?.score.position.frame).toBe(10);
+    const arrived = (await mcp<Run>(run)).state!;
+    expect(arrived.trace).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'waitInput', device: 'key', outcome: 'matched' }),
+        expect.objectContaining({ kind: 'arrival', via: 'input', markerId: markers[1].id }),
+        expect.objectContaining({ kind: 'timeReady', cueId: batch.actions[1].cue.id }),
+        expect.objectContaining({ kind: 'arrival', via: 'time', markerId: markers[2].id }),
+      ]),
+    );
+    const start = arrived.trace.find((row) => row.kind === 'arrival' && row.via === 'input')!;
+    expect(arrived.trace.find((row) => row.kind === 'timeReady')!.tick - start.tick).toBe(1050);
+    await rest(controls, 'POST', observed);
+    await expect
+      .poll(async () => (await read()).state?.trace)
+      .toContainEqual(
+        expect.objectContaining({ kind: 'waitInput', device: 'key', outcome: 'ignored' }),
+      );
+    await rest(controls, 'POST', {
+      ...observed,
+      device: 'pointer',
+      arrivalOrdinal: arrived.score.inputWait!.arrivalOrdinal,
+    });
+    await expect.poll(async () => (await read()).state?.score.position.frame).toBe(0);
+    await mcp(controls, 'POST', { kind: 'pause' });
+    await rest(controls, 'POST', { kind: 'replay' });
+    await expect.poll(async () => (await read()).lastReplay?.inputCount).toBe(4);
+    await rest(controls, 'POST', { kind: 'stop' });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('preserves exact Score wait signal names through Studio, Script, REST and MCP', async ({
   page,
   playwright,
@@ -21306,6 +21457,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
           studioMediaRanges: true,
           studioMediaCues: true,
           studioMediaWaits: true,
+          studioInputWaits: true,
           studioMediaCueReads: true,
           studioAudioFormats: ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'],
         });

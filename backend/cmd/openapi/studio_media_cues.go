@@ -46,7 +46,7 @@ func studioMediaWaitAction() object {
 		"cuePointMs": studioMediaWaitPoint(), "nextCue": object{"type": "boolean", "enum": []bool{true}}, "markerId": studioUUID(),
 	})
 	action["not"] = object{"required": []string{"cuePointMs", "nextCue"}}
-	action["description"] = "With capabilities.studioMediaWaits, save at most one media wait per scene frame. Choose an active audio clip or video span. Set cuePointMs for a specific Cast cue or nextCue to true for the first cue at or after the current source position. Playback continues at 1× to the trimmed end if neither is supplied or no next cue remains. A signal wait at the same frame can release first. On release continue playback or jump to markerId."
+	action["description"] = "With capabilities.studioMediaWaits, save at most one media wait per scene frame. Choose an active audio clip or video span. Set cuePointMs for a specific Cast cue or nextCue to true for the first cue at or after the current source position. Playback continues at 1× to the trimmed end if neither is supplied or no next cue remains. A signal, input or timed wait at the same frame can release first. On release continue playback or jump to markerId."
 	return action
 }
 
@@ -66,35 +66,6 @@ func addStudioScoreMediaSchemas(schemas, score object) {
 	score["mediaOffsets"] = object{
 		"type": "array", "items": ref("StudioScoreMediaOffset"),
 		"description": "Additional playback accrued by each Score clip or span during a released media wait, at 3,000 ticks per second. Direct jumps clear these offsets.",
-	}
-}
-
-func addStudioScoreMediaTraceFields(trace object) {
-	fields := trace["properties"].(object)
-	fields["target"], fields["targetId"], fields["castId"] = studioMediaWaitTarget(), studioUUID(), studioUUID()
-	fields["cuePointMs"] = studioMediaWaitPoint()
-	fields["timeMs"] = behaviorInteger(0)
-	fields["timeMs"].(object)["description"] = "Source position at mediaReady, rounded to the nearest millisecond."
-
-	// Only mediaReady carries source details. A marker jump is a separate arrival.
-	var sourceFields []any
-	for _, field := range []string{"target", "targetId", "castId", "timeMs", "cuePointMs"} {
-		sourceFields = append(sourceFields, object{"required": []string{field}})
-	}
-	trace["oneOf"] = []any{
-		object{
-			"properties": object{"kind": behaviorChoice("mediaReady")},
-			"required":   []string{"cueId", "target", "targetId", "castId", "timeMs"},
-			"not":        object{"required": []string{"via"}},
-		},
-		object{
-			"properties": object{"kind": object{"not": behaviorChoice("mediaReady")}},
-			"not":        object{"anyOf": sourceFields},
-		},
-	}
-	trace["anyOf"] = []any{
-		object{"properties": object{"via": object{"not": behaviorChoice("media")}}},
-		object{"properties": object{"kind": behaviorChoice("arrival")}, "required": []string{"cueId", "markerId"}},
 	}
 }
 

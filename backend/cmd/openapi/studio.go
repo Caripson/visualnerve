@@ -519,7 +519,7 @@ func addStudioSchemas(schemas object) {
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		studioShape("loop", []string{"markerId"}, object{"markerId": id}),
 		studioShape("wait", []string{"signal"}, object{"signal": signal, "markerId": id}),
-		studioMediaWaitAction(),
+		studioMediaWaitAction(), studioInputWaitAction(), studioTimeWaitAction(),
 	}}
 	schemas["StudioCue"] = strictObject([]string{"id", "sceneId", "frame", "action"}, object{"id": id, "sceneId": id, "frame": frame, "action": ref("StudioCueAction")})
 	property := behaviorChoice("position", "scale", "rotation", "color", "opacity")
@@ -960,6 +960,7 @@ func addStudioSchemas(schemas object) {
 		"studioMediaRanges":         object{"type": "boolean", "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds."},
 		"studioMediaCues":           object{"type": "boolean", "description": "Cast media supports cuePoints. Script-controlled sounds and video sprites emit VNS 4 cue and end events. Use signal score in a handler to release a matching Score wait."},
 		"studioMediaCueReads":       object{"type": "boolean", "description": "WAV import reads embedded cue points. In VNS 4, cuePointCount, cuePointNames and cuePointTimes read Cast cues by unique literal member name. Lists return up to 64 values starting at an optional one-based index. mostRecentCuePoint and isPastCuePoint read a sound channel or video sprite at handler entry. Captured trials reuse trace samples."},
+		"studioInputWaits":          object{"type": "boolean", "description": "The browser supports waitInput and waitTime Score cues and the visit-specific wait-input control."},
 		"studioMediaWaits":          object{"type": "boolean", "description": "A waitMedia Score cue can wait for an active audio clip or video span to reach a Cast cue point or its trimmed end without a script."},
 		"studioSoundMix":            object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
 		"studioScoreEffects":        object{"type": "boolean", "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all channels."},
@@ -1189,20 +1190,21 @@ func addStudioRunSchemas(schemas object, signal object) {
 	score["tick"], score["arrivalOrdinal"], score["started"], score["held"] = count, count, boolean, boolean
 	score["waits"] = behaviorArray(strictObject([]string{"cueId", "signal", "arrivalOrdinal"}, object{"cueId": id, "signal": signal, "markerId": id, "arrivalOrdinal": ordinal}))
 	addStudioScoreMediaSchemas(schemas, score)
+	addStudioScoreWaitSchemas(schemas, score)
 	score["nextBoundaryTick"], score["fault"] = count, ref("StudioScoreFault")
 	schemas["StudioScoreState"] = strictObject([]string{"position", "activeSpanIds", "activeSpriteIds", "tick", "arrivalOrdinal", "started", "held", "waits"}, score)
 	schemas["StudioScoreState"].(object)["description"] = "Live Score position. activeSpanIds and activeSpriteIds reflect the effective placements, including channels pinned by puppetSprite."
 	schemas["StudioScoreTraceRow"] = strictObject([]string{"tick", "sequence", "position", "arrivalOrdinal", "kind"}, object{
 		"tick": count, "sequence": ordinal, "position": ref("StudioPosition"), "arrivalOrdinal": count,
-		"kind": behaviorChoice("arrival", "cue", "signal", "control", "tempo", "spriteActivation", "error", "mediaReady"),
+		"kind": behaviorChoice("arrival", "cue", "signal", "control", "tempo", "spriteActivation", "error", "mediaReady", "waitInput", "timeReady"),
 		"fps":  studioPuppetTempo(),
-		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal", "step-forward", "step-backward", "range-loop", "play", "return", "frame", "marker-loop", "media"), "markerId": id, "cueId": id,
+		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal", "step-forward", "step-backward", "range-loop", "play", "return", "frame", "marker-loop", "media", "input", "time"), "markerId": id, "cueId": id,
 		"enteredSpanIds": behaviorArray(id), "exitedSpanIds": behaviorArray(id), "action": ref("StudioCueAction"),
 		"signal": signal, "outcome": behaviorChoice("matched", "ignored", "handled", "inactive"), "control": behaviorChoice("hold", "resume"), "fault": ref("StudioScoreFault"),
 		"spriteId": id, "input": activationInput,
 		"chartActivation": strictObject([]string{"nodeId", "bindingId"}, object{"nodeId": id, "bindingId": id}),
 	})
-	addStudioScoreMediaTraceFields(schemas["StudioScoreTraceRow"].(object))
+	addStudioScoreWaitTraceFields(schemas["StudioScoreTraceRow"].(object))
 	schemas["StudioMediaCuePosition"] = studioMediaCuePosition()
 	schemas["StudioBehaviorEvent"] = withStudioEventFields(withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
 		"kind":    studioBehaviorEventKinds(),
@@ -1362,7 +1364,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		strictObject([]string{"kind"}, object{"kind": behaviorChoice("hold", "resume", "next")}),
 		transport, loop,
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
-		scoreSignal,
+		scoreSignal, studioWaitInput(false),
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
 		studioShape("stage-activity", []string{"input"}, object{"input": behaviorChoice("pointer", "keyboard")}),
 		studioPointerControl(), studioKeyControl(), studioFieldControl(), studioFieldScrollControl(), studioPanoramaControl(), studioTrackControl(),
@@ -1407,7 +1409,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"seed": count, "durationSeconds": duration, "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,
 		"physicsScenarioId":   id,
 		"snapshotId":          object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Identifies the published state in this response for a Stage frame export, Score preview replacement or Ready Score replacement."},
-		"resetRevision":       object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "The published reset generation of this live run. Read it with snapshotId for an exact Ready replacement or with state.score.waits for an observed Score signal."},
+		"resetRevision":       object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "The published reset generation of this live run. Read it with snapshotId for an exact Ready replacement, state.score.waits for an observed signal, or state.score.inputWait for a wait-input control."},
 		"lastReplay":          ref("StudioReplayVerification"),
 		"acceptedPhysicsTick": object{"type": "integer", "minimum": 50, "multipleOf": 50, "description": "Fixed solver tick selected for the accepted control. The executed control and contacts use the actual logical run tick, which can be later after a paused Explore edit."},
 		"acceptedActivationTick": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991,
@@ -1466,7 +1468,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		transport, loop,
 		replay,
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
-		signalControl,
+		signalControl, studioWaitInput(true),
 		studioPointerControl(), studioKeyControl(), studioFieldControl(), studioFieldScrollControl(), studioPanoramaControl(), studioTrackControl(),
 		studioShape("sprite-activate", []string{"spriteId"}, object{"spriteId": id}),
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
@@ -1527,7 +1529,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	chartActivationPolicy := "When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play."
 	explorePolicy := "When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409."
 	scoreTransportPolicy := "When capabilities.scoreTransport is true, step-forward and step-backward move a started, paused Score at the next legal tick. Both wrap inside an active loop. Send loop-range with sceneId, firstFrame and exclusive endFrame to enter and repeat captured frames, including from Ready. Send clear-loop to release an active loop. Loop changes leave paused runs paused and apply on the next eligible boundary during playback. Reset and jumps outside the range clear state.score.loopRange. Invalid ranges return 422. Preview, queued user input while paused, stepping beyond a scene or clearing an inactive loop return 409."
-	scorePolicy := "Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue."
+	scorePolicy := "Hold, resume, next, goto, signal and wait-input return success after the worker queues the Score input. With capabilities.studioInputWaits, wait-input requires device, arrivalOrdinal and resetRevision. Read the ordinal from state.score.inputWait and the revision from the same run response. A changed revision returns 409. A device or visit mismatch records an ignored outcome. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue."
 	playPolicy := "Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play."
 	previewPolicy := "Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409."
 	pausePolicy := "Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409."

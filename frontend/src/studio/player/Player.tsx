@@ -1,3 +1,4 @@
+import { useStageWaitInput } from '../stage-wait-input';
 import { Pause, Play, RotateCcw, SkipBack, SkipForward, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { BehaviorSourceCode } from '../../behaviors/BehaviorSource';
@@ -13,7 +14,7 @@ import { StudioExploreReadout, studioExploreReadout } from '../StudioExploreRead
 import { StudioTrackControls } from '../StudioTrackControls';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from '../StudioMediaPlayback';
 import { studioScoreTicksPerSecond } from '../score-runtime';
-import { scoreCueLabels } from '../score-cue-labels';
+import { scoreCueLabels, scoreInputLabel } from '../score-cue-labels';
 import { studioKeyWarning, studioPointerWarning } from '../../simulation/studio-input-limits';
 import { useStageKeyboard } from '../stage-keyboard';
 import { useStageFields } from '../stage-fields';
@@ -154,6 +155,7 @@ function PlayerSession({
 
   const live = state.live;
   const hasStageCanvas =
+    !!live?.score.inputWait ||
     project.stageFrame !== undefined ||
     project.sprites.length > 0 ||
     !!live?.behaviors?.drawings?.length ||
@@ -169,6 +171,8 @@ function PlayerSession({
     live?.status === 'running' &&
     score?.started &&
     !score.mediaWait &&
+    !score.timeWait &&
+    !score.inputWait &&
     score.nextBoundaryTick !== undefined;
   const behaviorFault = live?.behaviorFault;
   const explain = panel === 'explain';
@@ -380,6 +384,13 @@ function PlayerSession({
   }
 
   const scene = project.scenes.find(({ id }) => id === position?.sceneId);
+  const stageRef = useRef<HTMLElement>(null);
+  const stageWait = useStageWaitInput(
+    stageRef,
+    canActivate ? live : undefined,
+    state.exploreRevision,
+    (intent) => void act(() => runtime.respondToWait(intent, state.exploreRevision)),
+  );
   const stageFields = useStageFields(
     canActivate ? live : undefined,
     (intent) => void act(() => runtime.stageActivity(intent)),
@@ -692,7 +703,9 @@ function PlayerSession({
           aria-atomic="true"
         >
           {score?.held && <span>Score held</span>}
-          {score?.held && (waitSignals.length > 0 || score.mediaWait) && ' · '}
+          {score?.held &&
+            (waitSignals.length > 0 || score.mediaWait || score.inputWait || score.timeWait) &&
+            ' · '}
           {waitSignals.length > 0 && (
             <>
               <span>Score waiting</span> ·{' '}
@@ -708,6 +721,21 @@ function PlayerSession({
             <>
               {waitSignals.length > 0 && ' · '}
               <span>Score waiting for {cueLabels.media(score.position, score.mediaWait)}</span>
+            </>
+          )}
+          {score?.inputWait && (
+            <>
+              {(waitSignals.length > 0 || score.mediaWait) && ' · '}
+              <span>Score waiting for {scoreInputLabel(score.inputWait.device)} on Stage</span>
+            </>
+          )}
+          {score?.timeWait && (
+            <>
+              {(waitSignals.length > 0 || score.mediaWait || score.inputWait) && ' · '}
+              <span>
+                Score waiting for{' '}
+                {(score.timeWait.untilTick - score.timeWait.fromTick) / studioScoreTicksPerSecond} s
+              </span>
             </>
           )}
           {!score?.held && !waitSignals.length && scoreAdvancing && 'Score advancing'}
@@ -734,8 +762,15 @@ function PlayerSession({
             aria-label="Stage"
             className="standalone-player-pane"
             data-studio-stage-focus-boundary
-            tabIndex={stageKeyboard.focusStage ? 0 : -1}
+            ref={stageRef}
+            tabIndex={stageKeyboard.focusStage || stageWait.focusStage ? 0 : -1}
             {...stageKeyboard.events}
+            onPointerDownCapture={(event) => {
+              stageWait.down(event);
+              stageKeyboard.events?.onPointerDownCapture?.(event);
+            }}
+            onClick={stageWait.click}
+            onKeyDown={stageWait.press}
           >
             <h2>Stage</h2>
             {hasStageCanvas && (

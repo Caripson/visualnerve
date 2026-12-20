@@ -8,19 +8,29 @@ import { studioScoreTicksPerSecond, suggestedStudioScoreDurationSeconds } from '
 export function suggestedStudioPlaybackSeconds(project: StudioProjectV1) {
   project = activeScoreEffects(project);
   const ordinary = suggestedStudioScoreDurationSeconds(project.scenes, project.tempoPoints);
-  if (!project.cues?.some((cue) => cue.action.kind === 'waitMedia')) return ordinary;
-  const resolve = createMediaWaitResolver(project);
+  if (!project.cues?.length) return ordinary;
+  let resolve: ReturnType<typeof createMediaWaitResolver> | undefined;
   const perMs = studioScoreTicksPerSecond / 1000;
-  let extra = 0;
+  // A timed wait and a media wait on the same visit race. Reserve just the
+  // earlier deadline. An explicit signal or Stage input may release it sooner.
+  const deadlines = new Map<string, number>();
   for (const cue of project.cues) {
     const { action } = cue;
-    if (action.kind !== 'waitMedia') continue;
-    const source = resolve(cue, action);
-    if (!source) continue;
-    // Earlier waits can already have passed the next point. Reserve up to
-    // the end in that case, since a later point or the end can be chosen.
-    const until = action.cuePointMs === undefined ? source.endTick : action.cuePointMs * perMs;
-    extra += Math.max(1, until - source.sourceTick);
+    let ticks: number;
+    if (action.kind === 'waitTime') ticks = action.durationMs * perMs;
+    else if (action.kind === 'waitMedia') {
+      resolve ??= createMediaWaitResolver(project);
+      const source = resolve(cue, action);
+      if (!source) continue;
+      // Earlier waits can already have passed the next point. Reserve up to
+      // the end in that case, since a later point or the end can be chosen.
+      const until = action.cuePointMs === undefined ? source.endTick : action.cuePointMs * perMs;
+      ticks = Math.max(1, until - source.sourceTick);
+    } else continue;
+    const key = `${cue.sceneId}:${cue.frame}`;
+    deadlines.set(key, Math.min(ticks, deadlines.get(key) ?? Infinity));
   }
+  let extra = 0;
+  for (const ticks of deadlines.values()) extra += ticks;
   return ordinary + extra / studioScoreTicksPerSecond;
 }

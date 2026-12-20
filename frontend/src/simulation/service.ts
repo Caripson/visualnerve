@@ -1291,9 +1291,11 @@ export class SimulationService {
           )
             throw new StorageError(
               409,
-              intent.kind === 'signal' && scoreResetRevision !== undefined
-                ? 'Score was reset. Read the current wait before sending its signal.'
-                : 'Score was reset. Use the current Score state before sending another command.',
+              intent.kind === 'wait-input'
+                ? 'Score was reset. Read the current wait before sending another click or key press.'
+                : intent.kind === 'signal' && scoreResetRevision !== undefined
+                  ? 'Score was reset. Read the current wait before sending its signal.'
+                  : 'Score was reset. Use the current Score state before sending another command.',
             );
           await confirmControl(
             'The Score input could not be confirmed. It may have been accepted.',

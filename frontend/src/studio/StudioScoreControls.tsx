@@ -18,7 +18,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { StudioReplayVerification } from '../simulation/protocol';
 import type { Scene, StudioProjectV1 } from './document';
 import type { StudioScoreEntryChange } from './score-authoring';
-import { scoreCueLabels } from './score-cue-labels';
+import { scoreCueLabels, scoreInputLabel } from './score-cue-labels';
 import type { StudioMediaWaitProject } from './score-media-waits';
 import {
   resolveStudioScoreStartPosition,
@@ -732,6 +732,17 @@ export function StudioScoreControls({
         )}
       </div>
       {!resetting && !preview && scriptChannels}
+      {!resetting && !preview && snapshot?.inputWait && (
+        <p className="studio-score-preview-status" role="status">
+          Waiting for {scoreInputLabel(snapshot.inputWait.device)} on Stage
+        </p>
+      )}
+      {!resetting && !preview && snapshot?.timeWait && (
+        <p className="studio-score-preview-status" role="status">
+          Waiting for{' '}
+          {(snapshot.timeWait.untilTick - snapshot.timeWait.fromTick) / studioScoreTicksPerSecond} s
+        </p>
+      )}
       {!resetting && !preview && snapshot?.mediaWait && (
         <p className="studio-score-preview-status" role="status">
           Waiting for {labels.media(snapshot.position, snapshot.mediaWait)}

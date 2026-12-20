@@ -483,7 +483,7 @@ Cue times belong to the Cast member. Starting a clip partway through the origina
 **Wait for media without a script**
 
 1. Place an audio clip or a video sprite in Score. Choose a frame inside that placement. For a first test, put a three-second recording on frames 0 through 89 and add a Cast point at 1000 ms.
-2. Open that frame on the **Tempo** row and choose **Wait for media**. You can also use the **Cues** row and set **Cue action** to **Wait for media**.
+2. Open that frame on the **Tempo** row and choose **Wait cue → Wait for media**. You can also use the **Cues** row and set **Cue action** to **Wait for media**.
 3. In **Media source**, choose the placement that should keep playing. In **Wait until**, choose the point at 1000 ms. **Next cue point** finds the first remaining point during playback and uses the clip end if none remain. **End of clip** respects the out point even when the file is longer.
 4. Choose **Continue in this scene** or select a marker under **Cue destination**, then click **Add cue**. In the example, use frame 0 and continue in this scene. Put a second wait at frame 1 on the same recording and choose **End of clip**.
 5. Choose **Preview Stage → Play**. The first frame stays on screen for the opening second. The second frame stays until the recording ends. The sound carries on from its current position at each change. Pause and resume to check that the sound and the wait pause together.
@@ -519,7 +519,7 @@ If the encrypted save fails, choose **Retry sprite paste** to reuse the original
 
 When you return to a tab, Score refreshes the saved span ranges and keeps your range draft open. If **Apply range** reports that another tab changed the span, use **Discard span draft** to load the latest range before editing it again.
 
-- **Tempo.** Click or tap a frame on the **Tempo** track, or focus the track and choose a frame with the arrow keys and **Enter**. Use **+** beside the track to start at the playhead. Choose the frame and tempo rate in the dialog. Click a saved point to edit it, or use the trash can in its dialog to remove it. Tempo changes the presentation rate and keeps simulation time independent.
+- **Tempo.** Click or tap a frame on the **Tempo** track, or focus the track and choose a frame with the arrow keys and **Enter**. Use **+** beside the track to start at the playhead. Choose the frame and tempo rate in the dialog. Each rate shows the equivalent frames per second. For example, 1× is 30 fps and 1.25× is 37.5 fps. To [wait for a click, key or timer](#wait-for-a-click-key-or-timer), use **Wait cue**. Click a saved point to edit it, or use the trash can in its dialog to remove it. Tempo changes the presentation rate and keeps simulation time independent.
 - **Markers and cues.** Edit a point on the timeline or in **Score controls → Markers and cues**. A failed save keeps the draft open. If a move fails, choose **Retry move** to use the intended frame. If another tab has updated the same point, close the draft and reopen the saved point to edit it again.
 - **Palette.** Click a frame to [switch, fade or cycle colors](#change-colors-on-score).
 - **Transitions.** Click a frame or drag a range on the **Transitions** track. Choose **Fade in** or **Fade out** to change the artwork's opacity over the Stage background. To [combine two pictures](#combine-two-pictures), choose **Dissolve**, **Wipe** or **Push**. Click a saved point to edit it. Use the trash can to remove the point.
@@ -543,6 +543,19 @@ For a sprite, Score span or channel, saved body, or physics scenario, the confir
 If **Remove Behavior** or **Delete definition** reports that another Behavior still compares messages with that attachment's sender ID, retarget the receiving Behavior or remove its attachment first. The definition confirmation names the dependent Behavior before allowing deletion.
 
 In **Cast → Behaviors**, use the arrow beside a script to go to its editor. If a script has several uses, expand the list of uses and choose the arrow beside the attachment you want to open. Use the trash icon (**Delete Behavior definition**) to remove a script. Confirm after reviewing which sprite, Score and diagram attachments will be removed. Undo restores the definition and its attachments. Review the saved source again before running it.
+
+### Wait for a click, key or timer
+
+Keep a title card on screen until the viewer responds or five seconds pass. This works in Studio and the standalone Player without a script.
+
+1. Choose a scene with at least two frames. Open frame 0 on the **Tempo** row. If you have changed **Tempo rate**, save it first and reopen the frame.
+2. Choose **Wait cue → Wait for click or key**. Under **Input device**, keep **Click or key press** or choose **Click only** or **Key press only**. Leave **Cue destination** on **Continue in this scene**. Choose **Add cue**.
+3. Open frame 0 on **Tempo** again. Choose **Wait cue → Wait for duration**. Enter **5** under **Wait duration (seconds)** and add the cue. For a shorter test, enter **1.25**. The allowed range is 0.001 to 3,600 seconds.
+4. Choose **Preview Stage → Play**. Click or tap the Stage background, or tab to the Stage and press a letter. Try again without responding. After five seconds, the first frame resumes its usual timing. For an immediate jump, choose a marker under **Cue destination** on the cue that should trigger the jump.
+
+The **Cues** row holds both waits. Edit a cue there or choose the same **Wait cue** on **Tempo** to reopen it. Each frame can have one input wait, one timer and one media wait alongside signal waits. The first release cancels the other waits for that visit. Switch off **Cues** to bypass them.
+
+**Pause** freezes the countdown. **Hold Score** lets the timer advance and keeps ordinary frame progression on hold after the wait ends. A destination marker still takes effect. Use Play to test an input wait. Scrubbing shows the saved frame. While typing in a field or using a control, your input stays with that element.
 
 ### Change colors on Score
 

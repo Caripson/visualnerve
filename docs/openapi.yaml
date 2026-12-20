@@ -41855,6 +41855,10 @@
             "description": "Studio v4 can read the last Stage hit, pointer position, held button, press origin and elapsed input ticks from other scripts. Inspect state.behaviors.inputState, observePointer and observeKeyActivity. Captured trials can reuse an inputState snapshot.",
             "type": "boolean"
           },
+          "studioInputWaits": {
+            "description": "The browser supports waitInput and waitTime Score cues and the visit-specific wait-input control.",
+            "type": "boolean"
+          },
           "studioKeyboardEvents": {
             "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors.",
             "type": "boolean"
@@ -50523,7 +50527,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "With capabilities.studioMediaWaits, save at most one media wait per scene frame. Choose an active audio clip or video span. Set cuePointMs for a specific Cast cue or nextCue to true for the first cue at or after the current source position. Playback continues at 1× to the trimmed end if neither is supplied or no next cue remains. A signal wait at the same frame can release first. On release continue playback or jump to markerId.",
+            "description": "With capabilities.studioMediaWaits, save at most one media wait per scene frame. Choose an active audio clip or video span. Set cuePointMs for a specific Cast cue or nextCue to true for the first cue at or after the current source position. Playback continues at 1× to the trimmed end if neither is supplied or no next cue remains. A signal, input or timed wait at the same frame can release first. On release continue playback or jump to markerId.",
             "not": {
               "required": [
                 "cuePointMs",
@@ -50570,6 +50574,59 @@
               "kind",
               "target",
               "targetId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "With capabilities.studioInputWaits, wait for a Stage click or key press. Omit device to accept either. A frame accepts one waitInput and one waitTime alongside signal and media waits. The first release closes all waits for this visit. Continue playback or jump to markerId.",
+            "properties": {
+              "device": {
+                "enum": [
+                  "pointer",
+                  "key"
+                ],
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "waitInput"
+                ],
+                "type": "string"
+              },
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "With capabilities.studioInputWaits, wait for durationMs milliseconds on the run clock, then resume frame timing or jump to markerId. Hold lets the timer advance. Pause freezes it. The first release closes every wait on that visit.",
+            "properties": {
+              "durationMs": {
+                "maximum": 3600000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "waitTime"
+                ],
+                "type": "string"
+              },
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "durationMs"
             ],
             "type": "object"
           }
@@ -55560,7 +55617,7 @@
             "type": "string"
           },
           "resetRevision": {
-            "description": "The published reset generation of this live run. Read it with snapshotId for an exact Ready replacement or with state.score.waits for an observed Score signal.",
+            "description": "The published reset generation of this live run. Read it with snapshotId for an exact Ready replacement, state.score.waits for an observed signal, or state.score.inputWait for a wait-input control.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -55762,6 +55819,42 @@
             "required": [
               "kind",
               "signal"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Release an observed Score waitInput cue. Read arrivalOrdinal from state.score.inputWait and resetRevision from the same run response. A pending Reset or changed revision returns 409 before queuing. The worker ignores inputs for a different visit or device.",
+            "properties": {
+              "arrivalOrdinal": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "device": {
+                "enum": [
+                  "pointer",
+                  "key"
+                ],
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "wait-input"
+                ],
+                "type": "string"
+              },
+              "resetRevision": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "device",
+              "arrivalOrdinal",
+              "resetRevision"
             ],
             "type": "object"
           },
@@ -56869,6 +56962,35 @@
                       "required": [
                         "kind",
                         "signal"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "arrivalOrdinal": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "device": {
+                          "enum": [
+                            "pointer",
+                            "key"
+                          ],
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "wait-input"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "device",
+                        "arrivalOrdinal"
                       ],
                       "type": "object"
                     },
@@ -58253,6 +58375,43 @@
         ],
         "type": "object"
       },
+      "StudioScoreInputWait": {
+        "additionalProperties": false,
+        "description": "Pending Stage input. An omitted device accepts either a click or a key press. fromTick is the opening tick on the run clock.",
+        "properties": {
+          "arrivalOrdinal": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "cueId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "device": {
+            "enum": [
+              "pointer",
+              "key"
+            ],
+            "type": "string"
+          },
+          "fromTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "markerId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cueId",
+          "arrivalOrdinal",
+          "fromTick"
+        ],
+        "type": "object"
+      },
       "StudioScoreMediaOffset": {
         "additionalProperties": false,
         "properties": {
@@ -58451,6 +58610,9 @@
           "held": {
             "type": "boolean"
           },
+          "inputWait": {
+            "$ref": "#/components/schemas/StudioScoreInputWait"
+          },
           "loopRange": {
             "additionalProperties": false,
             "description": "Active playback loop in the captured scene. firstFrame is zero-based and inclusive. endFrame is exclusive.",
@@ -58515,6 +58677,9 @@
             "minimum": 0,
             "type": "integer"
           },
+          "timeWait": {
+            "$ref": "#/components/schemas/StudioScoreTimeWait"
+          },
           "waits": {
             "items": {
               "additionalProperties": false,
@@ -58561,6 +58726,42 @@
         ],
         "type": "object"
       },
+      "StudioScoreTimeWait": {
+        "additionalProperties": false,
+        "description": "Pending timer, with its start and deadline in run ticks at 3,000 ticks per second.",
+        "properties": {
+          "arrivalOrdinal": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "cueId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "fromTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "markerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "untilTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cueId",
+          "arrivalOrdinal",
+          "fromTick",
+          "untilTick"
+        ],
+        "type": "object"
+      },
       "StudioScoreTraceRow": {
         "additionalProperties": false,
         "anyOf": [
@@ -58569,7 +58770,9 @@
               "via": {
                 "not": {
                   "enum": [
-                    "media"
+                    "media",
+                    "input",
+                    "time"
                   ],
                   "type": "string"
                 }
@@ -58594,8 +58797,22 @@
         "oneOf": [
           {
             "not": {
-              "required": [
-                "via"
+              "anyOf": [
+                {
+                  "required": [
+                    "via"
+                  ]
+                },
+                {
+                  "required": [
+                    "device"
+                  ]
+                },
+                {
+                  "required": [
+                    "outcome"
+                  ]
+                }
               ]
             },
             "properties": {
@@ -58641,6 +58858,146 @@
                   "required": [
                     "cuePointMs"
                   ]
+                },
+                {
+                  "required": [
+                    "via"
+                  ]
+                }
+              ]
+            },
+            "oneOf": [
+              {
+                "properties": {
+                  "outcome": {
+                    "enum": [
+                      "matched"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "cueId"
+                ]
+              },
+              {
+                "not": {
+                  "required": [
+                    "cueId"
+                  ]
+                },
+                "properties": {
+                  "outcome": {
+                    "enum": [
+                      "ignored"
+                    ],
+                    "type": "string"
+                  }
+                }
+              }
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "waitInput"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "device",
+              "outcome"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "target"
+                  ]
+                },
+                {
+                  "required": [
+                    "targetId"
+                  ]
+                },
+                {
+                  "required": [
+                    "castId"
+                  ]
+                },
+                {
+                  "required": [
+                    "timeMs"
+                  ]
+                },
+                {
+                  "required": [
+                    "cuePointMs"
+                  ]
+                },
+                {
+                  "required": [
+                    "via"
+                  ]
+                },
+                {
+                  "required": [
+                    "device"
+                  ]
+                },
+                {
+                  "required": [
+                    "outcome"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "kind": {
+                "enum": [
+                  "timeReady"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "cueId"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "target"
+                  ]
+                },
+                {
+                  "required": [
+                    "targetId"
+                  ]
+                },
+                {
+                  "required": [
+                    "castId"
+                  ]
+                },
+                {
+                  "required": [
+                    "timeMs"
+                  ]
+                },
+                {
+                  "required": [
+                    "cuePointMs"
+                  ]
+                },
+                {
+                  "required": [
+                    "device"
+                  ]
                 }
               ]
             },
@@ -58648,7 +59005,9 @@
               "kind": {
                 "not": {
                   "enum": [
-                    "mediaReady"
+                    "mediaReady",
+                    "timeReady",
+                    "waitInput"
                   ],
                   "type": "string"
                 }
@@ -58704,6 +59063,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "device": {
+            "enum": [
+              "pointer",
+              "key"
+            ],
+            "type": "string"
+          },
           "enteredSpanIds": {
             "items": {
               "format": "uuid",
@@ -58746,7 +59112,9 @@
               "tempo",
               "spriteActivation",
               "error",
-              "mediaReady"
+              "mediaReady",
+              "waitInput",
+              "timeReady"
             ],
             "type": "string"
           },
@@ -58819,7 +59187,9 @@
               "return",
               "frame",
               "marker-loop",
-              "media"
+              "media",
+              "input",
+              "time"
             ],
             "type": "string"
           }
@@ -92558,7 +92928,7 @@
     },
     "/diagrams/{diagramId}/studio/runs/{runId}/controls": {
       "post": {
-        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. When capabilities.scoreTransport is true, step-forward and step-backward move a started, paused Score at the next legal tick. Both wrap inside an active loop. Send loop-range with sceneId, firstFrame and exclusive endFrame to enter and repeat captured frames, including from Ready. Send clear-loop to release an active loop. Loop changes leave paused runs paused and apply on the next eligible boundary during playback. Reset and jumps outside the range clear state.score.loopRange. Invalid ranges return 422. Preview, queued user input while paused, stepping beyond a scene or clearing an inactive loop return 409. With capabilities.studioEditableFields send stage-field focus, select, blur or cut with a sprite ID and ordered start and end offsets. Use stage-key for typing or stage-field insert with text and input paste or composition. With capabilities.studioRichPaste, only paste accepts runs. Use 1 to 64 sorted, non-overlapping ranges relative to the pasted text. With capabilities.studioEditShortCuts, check state.behaviors.editShortCutsEnabled. While false, cut and paste return 409 and composition still works. Field values and input history are visible to permitted run readers. With capabilities.studioKeyboardEvents send stage-key during Play to an exact keyTargets entry. Keep the physical code stable from down through repeat and up. Use cancel with empty spriteId, key and code and false flags to release all held keys. Read acceptedActivationTick and state.behaviors.keyboard. When capabilities.studioPointerEvents is true, use stage-pointer during live playback for captured sprite or background observations. Read state.behaviors.pointerTargets and pointerPhases. All five Studio v4 pointer handlers can use go to marker target with a text parameter bound to a Score marker ID. To navigate on release inside the button, check for the up phase and primary button. See studio-postcards. With capabilities.studioInputState, send hitSpriteId and inside together for a separate pointer hit. Use stage-activity with input keyboard for observeKeyActivity without the key or code. With capabilities.studioTextHits, include charIndex, wordIndex and lineIndex together for a field glyph. Pass observedRevision from fields.revision to reject stale hits with 409. With capabilities.studioFieldScroll and state.behaviors.observeFieldScroll, stage-field-scroll records rendered line positions and manual scroll offsets during Play. Send observedRevision from fields.revision and scrollRevision from the field. When capabilities.studioTextPoints and state.behaviors.fields.observeTextPoints are true, include glyphs and box on each new layout. With capabilities.studioMoveableSprites, send primary down, drag and up or upOutside to the same entry in state.behaviors.moveableSprites. A cancel restores the starting position. This returns acceptedActivationTick. When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. With capabilities.studioPanoramaScripts, send stage-panorama during live Play using spriteId and nodeId from state.behaviors.panoramas. Use action view with pan, tilt and fieldOfView in degrees, hover with a hotspotId (0 clears), or click with a positive hotspotId. The acceptedActivationTick acknowledges input. A stale node, disabled link or hidden link has no effect. Invalid IDs and angles return 422. Paused, preview and inactive placements return 409. With capabilities.studioVideoTracks, send stage-track for an active video sprite during Play. Track 1 controls the picture, 2 the original sound and 3 through 18 the saved content.tracks in order. Disabling track 1 freezes only the picture. Enabling a sound or caption replaces the current selection of that kind. Disabling the current selection turns it off. State and replay are per sprite and do not rewrite Cast defaults. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto, signal and wait-input return success after the worker queues the Score input. With capabilities.studioInputWaits, wait-input requires device, arrivalOrdinal and resetRevision. Read the ordinal from state.score.inputWait and the revision from the same run response. A changed revision returns 409. A device or visit mismatch records an ignored outcome. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. When capabilities.scoreTransport is true, step-forward and step-backward move a started, paused Score at the next legal tick. Both wrap inside an active loop. Send loop-range with sceneId, firstFrame and exclusive endFrame to enter and repeat captured frames, including from Ready. Send clear-loop to release an active loop. Loop changes leave paused runs paused and apply on the next eligible boundary during playback. Reset and jumps outside the range clear state.score.loopRange. Invalid ranges return 422. Preview, queued user input while paused, stepping beyond a scene or clearing an inactive loop return 409. With capabilities.studioEditableFields send stage-field focus, select, blur or cut with a sprite ID and ordered start and end offsets. Use stage-key for typing or stage-field insert with text and input paste or composition. With capabilities.studioRichPaste, only paste accepts runs. Use 1 to 64 sorted, non-overlapping ranges relative to the pasted text. With capabilities.studioEditShortCuts, check state.behaviors.editShortCutsEnabled. While false, cut and paste return 409 and composition still works. Field values and input history are visible to permitted run readers. With capabilities.studioKeyboardEvents send stage-key during Play to an exact keyTargets entry. Keep the physical code stable from down through repeat and up. Use cancel with empty spriteId, key and code and false flags to release all held keys. Read acceptedActivationTick and state.behaviors.keyboard. When capabilities.studioPointerEvents is true, use stage-pointer during live playback for captured sprite or background observations. Read state.behaviors.pointerTargets and pointerPhases. All five Studio v4 pointer handlers can use go to marker target with a text parameter bound to a Score marker ID. To navigate on release inside the button, check for the up phase and primary button. See studio-postcards. With capabilities.studioInputState, send hitSpriteId and inside together for a separate pointer hit. Use stage-activity with input keyboard for observeKeyActivity without the key or code. With capabilities.studioTextHits, include charIndex, wordIndex and lineIndex together for a field glyph. Pass observedRevision from fields.revision to reject stale hits with 409. With capabilities.studioFieldScroll and state.behaviors.observeFieldScroll, stage-field-scroll records rendered line positions and manual scroll offsets during Play. Send observedRevision from fields.revision and scrollRevision from the field. When capabilities.studioTextPoints and state.behaviors.fields.observeTextPoints are true, include glyphs and box on each new layout. With capabilities.studioMoveableSprites, send primary down, drag and up or upOutside to the same entry in state.behaviors.moveableSprites. A cancel restores the starting position. This returns acceptedActivationTick. When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. With capabilities.studioPanoramaScripts, send stage-panorama during live Play using spriteId and nodeId from state.behaviors.panoramas. Use action view with pan, tilt and fieldOfView in degrees, hover with a hotspotId (0 clears), or click with a positive hotspotId. The acceptedActivationTick acknowledges input. A stale node, disabled link or hidden link has no effect. Invalid IDs and angles return 422. Paused, preview and inactive placements return 409. With capabilities.studioVideoTracks, send stage-track for an active video sprite during Play. Track 1 controls the picture, 2 the original sound and 3 through 18 the saved content.tracks in order. Disabling track 1 freezes only the picture. Enabling a sound or caption replaces the current selection of that kind. Disabling the current selection turns it off. State and replay are per sprite and do not rewrite Cast defaults. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
         "operationId": "post_diagrams_diagramId_studio_runs_runId_controls",
         "parameters": [
           {

@@ -1,3 +1,4 @@
+import { sample } from './frame-pixels';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 import {
@@ -343,7 +344,9 @@ test('waits for Score audio and video from Tempo without scripts in Studio and t
     if (!frame) {
       await button(score, 'Add tempo point at playhead').click();
       const tempo = page.getByRole('dialog', { name: 'Add tempo point', exact: true });
-      await button(tempo, 'Wait for media').click();
+      await tempo
+        .getByRole('combobox', { name: 'Wait cue', exact: true })
+        .selectOption('waitMedia');
       await expect(dialog.getByRole('combobox', { name: 'Cue action', exact: true })).toHaveValue(
         'waitMedia',
       );
@@ -416,4 +419,136 @@ test('waits for Score audio and video from Tempo without scripts in Studio and t
   await offlinePackage(page, browser, async (player) => {
     await exercise(player.getByRole('region', { name: 'Stage', exact: true }), player);
   });
+});
+
+test('a timer, video cue and Stage input release the ferry with a partial palette wipe', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120000);
+  await openWorkspace(page);
+  const { envelope } = await ferryCues(page, 'score');
+  const project = authored(envelope);
+  const [departure, water, island] = project.scenes;
+  const [opening, crossing, arrival] = project.markers!;
+  const screen = project.sprites.find(({ name }) => name === water.name)!;
+  const film = project.spans.find((span) => span.spriteId === screen.id)!;
+  const id = () => crypto.randomUUID();
+  const day = id(),
+    night = id();
+  project.cast.push(
+    { id: day, name: 'Day', content: { kind: 'palette', colors: ['#fb916c', '#fff1d2'] } },
+    { id: night, name: 'Night', content: { kind: 'palette', colors: ['#42d4b8', '#a1e2fa'] } },
+  );
+  project.paletteCastId = day;
+  project.palettePoints = [{ id: id(), sceneId: water.id, frame: 1, castId: night }];
+  project.transitionPoints = [
+    {
+      id: id(),
+      sceneId: water.id,
+      frame: 1,
+      durationFrames: 24,
+      kind: 'wipe',
+      direction: 'left',
+      area: { x: 0, y: 80, width: 100, height: 20 },
+    },
+  ];
+  project.cues = [
+    {
+      id: id(),
+      sceneId: departure.id,
+      frame: 0,
+      action: {
+        kind: 'waitMedia',
+        target: 'audio',
+        targetId: project.audioClips![0].id,
+        cuePointMs: 2000,
+        markerId: arrival.id,
+      },
+    },
+    {
+      id: id(),
+      sceneId: departure.id,
+      frame: 0,
+      action: { kind: 'waitTime', durationMs: 1100, markerId: crossing.id },
+    },
+    {
+      id: id(),
+      sceneId: water.id,
+      frame: 0,
+      action: { kind: 'waitMedia', target: 'video', targetId: film.id, cuePointMs: 1800 },
+    },
+    {
+      id: id(),
+      sceneId: water.id,
+      frame: 0,
+      action: { kind: 'waitTime', durationMs: 3500, markerId: arrival.id },
+    },
+    {
+      id: id(),
+      sceneId: water.id,
+      frame: 13,
+      action: { kind: 'waitInput', device: 'key', markerId: arrival.id },
+    },
+    {
+      id: id(),
+      sceneId: island.id,
+      frame: 0,
+      action: { kind: 'waitInput', device: 'pointer', markerId: opening.id },
+    },
+  ];
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'crossing.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, level: 1, exact: true }),
+  ).toBeVisible();
+  const exercise = async (stage: Locator, transport: Locator) => {
+    const status = (s: string) =>
+      expect(transport.getByText(s, { exact: false }).first()).toBeVisible();
+    await button(transport, 'Play').click();
+    await status('audio Avgångssignal · Avgång (2000 ms)');
+    await expect.poll(() => time(stage.page().locator('audio'))).toBeGreaterThan(0.1);
+    await status('video Över sundet · Solen står lågt över sundet. (1800 ms)');
+    await expect(stage.page().locator('audio')).toHaveCount(0);
+    await expect.poll(() => time(stage.locator('video').first())).toBeGreaterThan(0.2);
+    await status('key press on Stage');
+    // The first wait released the audio early. The video itself won the second wait.
+    const picture = stage.locator('[data-transition-picture="incoming"] video').first();
+    await expect(picture).toHaveJSProperty('paused', true);
+    await expect.poll(() => time(picture)).toBeCloseTo(1.8 + 13 / 30, 1);
+    const frame = stage.locator('[data-stage-frame]');
+    const [left, right] = await sample(
+      stage.page(),
+      await frame.screenshot({ scale: 'css' }),
+      [
+        [90, 324],
+        [485, 324],
+      ],
+      624,
+      394,
+    );
+    expect(left).toEqual([251, 145, 108]);
+    expect(right).toEqual([66, 212, 184]);
+    await stage.page().keyboard.press('s');
+    await status('click on Stage');
+    await expect(stage.getByText('Välkommen i land.', { exact: true }).first()).toBeVisible();
+    await expect.poll(() => time(stage.locator('video'))).toBeCloseTo(5.9, 1);
+    const box = (await frame.boundingBox())!;
+    await stage.page().mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.12);
+    await status('audio Avgångssignal · Avgång (2000 ms)');
+    await button(transport, 'Pause').click();
+    await button(transport, 'Verify replay').click();
+    await expect(transport.getByText(/^Replay verified at /)).toBeVisible();
+  };
+  const stage = page.locator('.studio-dock-stage');
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await button(stage, 'Preview Stage').click();
+  await exercise(stage, controls);
+  await button(controls, 'Stop run').click();
+  await offlinePackage(page, browser, (player) =>
+    exercise(player.getByRole('region', { name: 'Stage', exact: true }), player),
+  );
 });

@@ -129,7 +129,7 @@ Klicka på en bildruta på spåret **Frame code** i Score för att öppna **Code
 
 Välj **Add media** i Cast och importera ett ljud i WAV, MP3, Ogg Vorbis, Ogg Opus eller FLAC och en MP4- eller WebM-video som webbläsaren kan spela upp. Öppna **Preview media** för att granska originalet. Placera videon på **Stage** eller välj **Place at Score frame** för att lägga en instans på en vald kanal vid spelhuvudet. Välj **Place audio at Score frame** för att lägga ljudet på ett eget namngivet spår. Välj ljudspåret eller videospannet i Score för att ändra start, slut och volym. **Play** och **Pause** styr båda klippen. **Hold** stannar presentationen och klippen som följer Score. Med [ett filmskript](../hugo/content/help/visual-nerve-script.md#play-a-video-and-queue-a-soundtrack) kan video och ljud fortsätta medan Score står stilla. Dra spelhuvudet och kontrollera att videon visar den sökta bildrutan medan ljudet är tyst. Exportera scenen som Player-paket och öppna det utan Studio för att prova samma klipp.
 
-**Vänta direkt i Score.** Placera tre sekunder av ett ljud i Score och sätt en markör vid 1000 ms i Cast. Öppna ruta 0 i raden **Tempo** och välj **Wait for media**. Välj ljudet i **Media source** och markören i **Wait until**. Behåll **Continue in this scene**. Lägg en väntan till på ruta 1 och välj **End of clip**. Prova **Preview Stage → Play**. Ljudet ska spela vidare från markören medan ruta 1 syns. Ingen kod behövs.
+**Vänta direkt i Score.** Placera tre sekunder av ett ljud i Score och sätt en markör vid 1000 ms i Cast. Öppna ruta 0 i raden **Tempo** och välj **Wait cue → Wait for media**. Välj ljudet i **Media source** och markören i **Wait until**. Behåll **Continue in this scene**. Lägg en väntan till på ruta 1 och välj **End of clip**. Prova **Preview Stage → Play**. Ljudet ska spela vidare från markören medan ruta 1 syns. Ingen kod behövs.
 
 **Vänta på den andra signalen.** I *Sista färjan · Två signaler* importeras tre markörer från WAV-filen. Öppna **Cast → Preview media**. Första **Avgång** ligger vid en sekund. Den andra markören saknar namn och den tredje heter också **Avgång**. I filmskriptet **Resan** startar `on startMovie` ljudet på kanal 1. Den andra avgångssignalen släpper väntan i Score. Efter överfarten kan du öppna **Behavior diagnostics**, välja händelsen vid 3000 ms och prova **Use event in trial**. Provet ska ge signalen `depart`. Se [guidens kortare exempel](../hugo/content/help/visual-nerve-script.md#count-matching-cues-in-a-recording) och `frontend/tests/studio-e2e/media-transport.spec.ts`.
 
@@ -201,6 +201,18 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 2. Välj **Test links**. Dra för att se dig omkring, skrolla för att zooma och tryck Home för att återställa kameran. Klicka på fyren och använd Tab och Enter för att återvända till hamnen.
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
+
+## Nattåget
+
+[Nattåget](../frontend/tests/studio-e2e/wait-movie.ts) styrs helt från Score. Öppna projektet, välj **Preview Stage → Play** och prova följande i Studio eller i den fristående spelaren.
+
+1. Klicka på scenen vid röd signal. På ruta 10 stängs dörrarna i 1,5 sekunder. Prova **Pause** under nedräkningen och fortsätt med **Play**.
+2. Vid grön signal på ruta 30 trycker du på en bokstav. Tåget kör från ruta 60 med 37,5 bilder per sekund. Om du håller på att redigera en text, klicka först i scenen för att flytta fokus.
+3. På ruta 120 kan du klicka, trycka på en tangent eller vänta åtta sekunder. Det första som händer skickar filmen till markören **Ankomst**. Knappen **Börja om** fungerar även under väntan.
+
+För att göra en egen väntan, klicka på en bildruta i **Score → Tempo**. Välj **Wait cue → Wait for click or key** och välj **Click only**, **Key press only** eller **Click or key press** under **Input device**. Välj en markör under **Cue destination** och klicka på **Add cue**. För en tidsgräns, öppna samma bildruta igen, välj **Wait for duration** och ange antalet sekunder i **Wait duration (seconds)**.
+
+Båda händelserna syns i **Cues**. Stäng av spåret och spela igen för att hoppa över väntetiderna. När du drar spelhuvudet visas den sparade bilden. Starta uppspelningen för att prova klick och tangenter. Se [guiden](../hugo/content/help/studio-templates.md#wait-for-a-click-key-or-timer) och [REST och MCP](STUDIO_DEV_MCP.md#wait-for-input-or-a-timer).
 
 ## Neonhamnen
 
