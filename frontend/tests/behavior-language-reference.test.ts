@@ -114,6 +114,7 @@ const exampleVersions = {
   'movie-id': 4,
   'tracked-id': 4,
   'count-calls-id': 4,
+  'print-frame': 4,
   'rename-card': 1,
   'queue-threshold': 1,
   'open-reserve': 1,
@@ -133,7 +134,7 @@ function compileExample(id: keyof typeof exampleVersions) {
 }
 
 function compileReferenceSource({ source, version, id }: (typeof examples)[number]) {
-  if (id === 'open-glossary' || id === 'wait-for-click' || id === 'repeat-animation')
+  if (['open-glossary', 'wait-for-click', 'repeat-animation', 'print-frame'].includes(id))
     return compileStudioBehavior(source, version, 'frame', examples);
   const scope =
     id === 'member-forward' || id === 'turn-badge' || id === 'turn-card'
@@ -824,6 +825,28 @@ describe('published Visual Nerve Script reference', () => {
       (d) => d.name === 'Score answers',
     );
     expect(examples.find((e) => e.id === 'score-quiz')!.source).toBe(score!.source);
+  });
+
+  it('prints the documented frame messages in order without changing playback', () => {
+    const result = runBehavior(
+      compileExample('print-frame'),
+      {},
+      {
+        kind: 'frameEntered',
+        sceneId: 'intro',
+        frame: 10,
+        tick: 1000,
+        arrivalOrdinal: 1,
+      },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      actions: [],
+      output: [
+        { text: 'Arrived', line: 2, column: 3 },
+        { text: '10', line: 3, column: 3 },
+      ],
+    });
   });
 
   it('identifies each published example and its language version', () => {

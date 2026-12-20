@@ -2304,6 +2304,7 @@ Hold Score in the checkout recipe and watch the waiting queue drain. Pause stops
 
 Choose **Window → Message** and keep the window beside Code or Stage. In Studio v4, attach this script to a frame in Score. Run the movie and watch that frame print two lines.
 
+<!-- vn-script: print-frame v4 -->
 ```text
 on frameEntered
   put "Arrived"
