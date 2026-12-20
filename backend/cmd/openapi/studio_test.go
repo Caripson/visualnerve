@@ -632,6 +632,49 @@ func TestStudioScriptMediaContract(t *testing.T) {
 	}
 }
 
+func TestStudioMediaRangesContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(schema any) object { return schema.(object)["properties"].(object) }
+	effects := studioTrialEffectsByKind(schemas)
+	media := properties(properties(schemas["StudioBehaviorRunProjection"])["media"])
+	video := media["videos"].(object)["items"].(object)
+	sound := media["sounds"].(object)["items"].(object)
+	ranges := properties(sound)["queueRanges"].(object)
+	item := ranges["items"].(object)
+	if properties(schemas["StudioAuthoringCapabilities"])["studioMediaRanges"].(object)["type"] != "boolean" ||
+		slices.Contains(sound["required"].([]any), "queueRanges") || ranges["maxItems"] != float64(32) ||
+		item["additionalProperties"] != false || item["required"] != nil || len(properties(item)) != 2 {
+		t.Fatal("queueRanges must allow up to 32 entries including empty ranges for full-length sounds")
+	}
+	for _, test := range []struct {
+		field, action string
+		minimum       float64
+	}{
+		{"startTime", "setMovieStartTime", 0},
+		{"stopTime", "setMovieStopTime", 1},
+	} {
+		field := properties(video)[test.field].(object)
+		effect := effects[test.action]
+		if field["type"] != "integer" || field["minimum"] != test.minimum || field["maximum"] != float64(36288000) ||
+			slices.Contains(video["required"].([]any), any(test.field)) || !reflect.DeepEqual(properties(effect)["time"], field) ||
+			!reflect.DeepEqual(effect["required"], []any{"kind", "line", "column", "spriteId", "time"}) {
+			t.Errorf("%s must use the optional video %s range in whole sixtieths of a second", test.action, test.field)
+		}
+	}
+	for name, min := range map[string]float64{"startTimeMs": 0, "endTimeMs": 1} {
+		field := properties(sound)[name].(object)
+		if field["type"] != "integer" || field["minimum"] != min || field["maximum"] != float64(604800000) ||
+			slices.Contains(sound["required"].([]any), any(name)) || !reflect.DeepEqual(properties(item)[name], field) {
+			t.Errorf("Mismatched active or queued sound %s range in whole milliseconds", name)
+		}
+		for _, action := range []string{"playSound", "queueSound"} {
+			if !reflect.DeepEqual(properties(effects[action])[name], field) || slices.Contains(effects[action]["required"].([]any), any(name)) {
+				t.Errorf("%s must use the optional sound %s range", action, name)
+			}
+		}
+	}
+}
+
 func TestStudioSoundMixContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(schema any) object { return schema.(object)["properties"].(object) }

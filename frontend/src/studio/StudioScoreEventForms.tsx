@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { isBehaviorMessageName } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { Modal } from '../components/Modal';
@@ -332,20 +332,152 @@ export function useScoreDraftSave() {
   return useStudioDraftSave('The Score edit could not be saved.');
 }
 
+export function scoreRangeDraft(range: { firstFrame: number; endFrame: number }, offset = 0) {
+  return {
+    firstFrame: String(range.firstFrame),
+    endFrame: String(range.endFrame),
+    sourceIn: String(offset),
+    // Keep an explicit out point only while editing it. Otherwise its value
+    // follows the Score duration, including existing holds beyond the source.
+    sourceOut: undefined as string | undefined,
+  };
+}
+
+export function ScoreRangeFields({
+  fields,
+  frameCount,
+  sourceFrames,
+  offset = 0,
+  audio = false,
+  disabled,
+  onChange,
+}: {
+  fields: ReturnType<typeof scoreRangeDraft>;
+  frameCount: number;
+  sourceFrames?: number;
+  offset?: number;
+  audio?: boolean;
+  disabled?: boolean;
+  onChange: (range: ReturnType<typeof scoreRangeDraft>) => void;
+}) {
+  const hint = useId();
+  const start = Number(fields.sourceIn);
+  const first = Number(fields.firstFrame);
+  const end = Number(fields.endFrame);
+  const sourceOut =
+    fields.sourceOut ??
+    (fields.sourceIn && fields.firstFrame && fields.endFrame && end > first
+      ? String(start + (end - first))
+      : '');
+  const canTrim = fields.sourceIn !== '' && fields.firstFrame !== '';
+  return (
+    <>
+      <label>
+        {audio ? 'Audio first frame' : 'First frame'}
+        <input
+          name="firstFrame"
+          type="number"
+          min={0}
+          max={frameCount - 1}
+          required
+          disabled={disabled}
+          value={fields.firstFrame}
+          data-modal-initial-focus={audio ? '' : undefined}
+          onChange={(event) =>
+            onChange({ ...fields, firstFrame: event.target.value, sourceOut: undefined })
+          }
+        />
+      </label>
+      <label>
+        {audio ? 'Audio end frame (exclusive)' : 'End frame (exclusive)'}
+        <input
+          name="endFrame"
+          type="number"
+          min={1}
+          max={frameCount}
+          required
+          disabled={disabled}
+          value={fields.endFrame}
+          onChange={(event) =>
+            onChange({ ...fields, endFrame: event.target.value, sourceOut: undefined })
+          }
+        />
+      </label>
+      {sourceFrames !== undefined && (
+        <>
+          <label>
+            Source in (frames)
+            <input
+              type="number"
+              min={0}
+              max={start === offset ? Math.max(offset, sourceFrames - 1) : sourceFrames - 1}
+              required
+              disabled={disabled}
+              value={fields.sourceIn}
+              aria-describedby={hint}
+              title="Change the source start and keep the Score duration."
+              onChange={(event) =>
+                onChange({ ...fields, sourceIn: event.target.value, sourceOut: undefined })
+              }
+            />
+          </label>
+          <label>
+            Source out (exclusive)
+            <input
+              type="number"
+              min={fields.sourceOut === undefined ? undefined : start + 1}
+              max={
+                fields.sourceOut === undefined
+                  ? undefined
+                  : Math.min(sourceFrames, start + (frameCount - first))
+              }
+              required={fields.sourceOut !== undefined}
+              disabled={disabled || !canTrim}
+              value={sourceOut}
+              aria-describedby={hint}
+              title="Set the first source frame to skip. This adjusts the Score end."
+              onChange={(event) => {
+                const out = event.target.value;
+                onChange({
+                  ...fields,
+                  sourceOut: out,
+                  endFrame: out && String(first + (Number(out) - start)),
+                });
+              }}
+            />
+          </label>
+          <span id={hint} className="studio-score-source-hint">
+            {sourceFrames} frames · 30 fps
+            {Number(sourceOut) > sourceFrames &&
+              (fields.sourceOut !== undefined || (start !== offset && start >= sourceFrames)
+                ? ' · Outside source'
+                : audio
+                  ? ' · Silent after source'
+                  : ' · Holds final frame')}
+          </span>
+        </>
+      )}
+    </>
+  );
+}
+
 export function ScoreAudioClipEditor({
   clip,
   frameCount,
+  sourceFrames,
   onSave,
   onClose,
   onRemove,
 }: {
   clip: StudioAudioClip;
   frameCount: number;
+  sourceFrames?: number;
   onSave: (clip: StudioAudioClip) => Promise<void>;
   onClose: (removed?: boolean) => void;
   onRemove: () => Promise<void>;
 }) {
   const { alert, error, save, saving } = useScoreDraftSave();
+  const [fields, setFields] = useState(() => scoreRangeDraft(clip, clip.offsetFrames));
   return (
     <Modal
       title="Edit Score audio clip"
@@ -358,16 +490,19 @@ export function ScoreAudioClipEditor({
         aria-busy={saving || undefined}
         onSubmit={(event) => {
           event.preventDefault();
+          if (!event.currentTarget.checkValidity()) return;
           const values = new FormData(event.currentTarget);
           const name = String(values.get('name'));
           const volume = Number(values.get('volume'));
           const edited = {
             ...clip,
             name: name === clip.name ? clip.name : name.trim(),
-            firstFrame: Number(values.get('firstFrame')),
-            endFrame: Number(values.get('endFrame')),
+            firstFrame: Number(fields.firstFrame),
+            endFrame: Number(fields.endFrame),
             volume: volume === clip.volume * 100 ? clip.volume : volume / 100,
           };
+          if (Number(fields.sourceIn) === 0) delete edited.offsetFrames;
+          else edited.offsetFrames = Number(fields.sourceIn);
           void save(
             () => onSave(edited),
             () => onClose(),
@@ -379,29 +514,16 @@ export function ScoreAudioClipEditor({
             Audio track name
             <input name="name" required defaultValue={clip.name} />
           </label>
-          <label>
-            Audio first frame
-            <input
-              name="firstFrame"
-              type="number"
-              min={0}
-              max={frameCount - 1}
-              required
-              defaultValue={clip.firstFrame}
-              data-modal-initial-focus=""
+          <div className="studio-score-audio-range">
+            <ScoreRangeFields
+              audio
+              fields={fields}
+              frameCount={frameCount}
+              sourceFrames={sourceFrames}
+              offset={clip.offsetFrames}
+              onChange={setFields}
             />
-          </label>
-          <label>
-            Audio end frame (exclusive)
-            <input
-              name="endFrame"
-              type="number"
-              min={1}
-              max={frameCount}
-              required
-              defaultValue={clip.endFrame}
-            />
-          </label>
+          </div>
           <label>
             Audio volume (%)
             <input

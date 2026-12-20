@@ -396,6 +396,8 @@ export type BehaviorActionKind =
   | 'stepScoreBackward'
   | 'setMovieRate'
   | 'setMovieTime'
+  | 'setMovieStartTime'
+  | 'setMovieStopTime'
   | 'playSound'
   | 'queueSound'
   | 'pauseSound'
@@ -525,6 +527,8 @@ interface ActionArguments {
   puppetTempo: 'fps';
   setMovieRate: 'target' | 'rate';
   setMovieTime: 'target' | 'time';
+  setMovieStartTime: ActionArguments['setMovieTime'];
+  setMovieStopTime: ActionArguments['setMovieTime'];
   playSound: 'channel' | 'memberName';
   queueSound: 'channel' | 'memberName';
   pauseSound: 'channel';
@@ -911,6 +915,8 @@ const bitmapSizeArguments = { bitmapName: 'text', width: 'number', height: 'numb
 const bitmapBoxArguments = { ...bitmapSizeArguments, x: 'number', y: 'number' } as const;
 const soundChannel = { channel: 'number' } as const;
 const soundMember = { ...soundChannel, memberName: 'text' } as const;
+const soundRange = { startTimeMs: 'number', endTimeMs: 'number' } as const;
+const videoTime = { target: 'text', time: 'number' } as const;
 const soundSwitch = { ...soundChannel, enabled: 'boolean' } as const;
 const soundLevel = { ...soundChannel, volume: 'number' } as const;
 const fadeDuration = { duration: 'number' } as const;
@@ -1542,12 +1548,23 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       { target: 'text', rate: 'number' },
       'rate',
     ),
-    setMovieTime: mediaAction('set movieTime of sprite target to time', {
-      target: 'text',
-      time: 'number',
-    }),
-    playSound: mediaAction('play sound channel member "member name"', soundMember),
-    queueSound: mediaAction('queue sound channel member "member name"', soundMember),
+    setMovieTime: mediaAction('set movieTime of sprite target to time', videoTime),
+    setMovieStartTime: mediaAction('set startTime of sprite target to time', videoTime),
+    setMovieStopTime: mediaAction('set stopTime of sprite target to time', videoTime),
+    playSound: {
+      ...mediaAction(
+        'play sound channel member "member name" [from startTimeMs ms] [to endTimeMs ms]',
+        soundMember,
+      ),
+      optionalArguments: soundRange,
+    },
+    queueSound: {
+      ...mediaAction(
+        'queue sound channel member "member name" [from startTimeMs ms] [to endTimeMs ms]',
+        soundMember,
+      ),
+      optionalArguments: soundRange,
+    },
     pauseSound: mediaAction('pause sound channel', soundChannel),
     resumeSound: mediaAction('resume sound channel', soundChannel),
     stopSound: mediaAction('stop sound channel', soundChannel),

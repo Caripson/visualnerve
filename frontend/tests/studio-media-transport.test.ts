@@ -398,3 +398,135 @@ it('clears active fades and deferred pan on scene change, and isolates live play
   expect(input({ kind: 'goto', markerId: 'again' })).toBeUndefined();
   verify();
 });
+
+it('uses absolute source ranges through Hold, seeks, half-speed playback and replay', () => {
+  const { advance, view, press, verify } = play(
+    film(
+      `hold score
+      set startTime of sprite screen to 60
+      set stopTime of sprite screen to 180
+      set movieTime of sprite screen to 0
+      set movieRate of sprite screen to 0.5
+      play sound 1 member "music" from 1000 ms to 1750 ms
+      queue sound 1 member "music" to 250 ms
+      queue sound 1 member "click"
+      queue sound 1 member "music" from 1500 ms`,
+      `set movieTime of sprite screen to 600
+      set movieRate of sprite screen to 1`,
+    ),
+  );
+  expect(advance(0)?.videos[0]).toMatchObject({
+    startTime: 60,
+    stopTime: 180,
+    movieTime: 60,
+    movieRate: 0.5,
+    timeSeconds: 1,
+  });
+  expect(view().videos.get(screen)).toMatchObject({ endTimeSeconds: 3, playing: true });
+  const first = advance(0)!.sounds[0];
+  expect(first).toMatchObject({
+    castId: 'music',
+    startTimeMs: 1000,
+    endTimeMs: 1750,
+    timeSeconds: 1,
+    queue: ['music', 'click', 'music'],
+    queueRanges: [{ endTimeMs: 250 }, {}, { startTimeMs: 1500 }],
+  });
+  first.queueRanges![0].endTimeMs = 1;
+  expect(view().audio[0]).toMatchObject({ timeSeconds: 1, endTimeSeconds: 1.75, playing: true });
+  const key = view().audio[0].seekKey;
+  expect(advance(2249)?.sounds[0].timeSeconds).toBeCloseTo(1.75 - 1 / 3000, 8);
+  const second = advance(2250)!.sounds[0];
+  expect(second).toMatchObject({
+    timeSeconds: 0,
+    endTimeMs: 250,
+    queueRanges: [{}, { startTimeMs: 1500 }],
+  });
+  expect(second).not.toHaveProperty('startTimeMs');
+  expect(view().audio[0].seekKey).not.toBe(key);
+  expect(advance(3000)?.sounds[0]).toMatchObject({ castId: 'click', timeSeconds: 0 });
+  expect(view().audio[0]).not.toHaveProperty('endTimeSeconds');
+  expect(advance(3450)?.sounds[0]).toMatchObject({ castId: 'music', timeSeconds: 1.5, queue: [] });
+  expect(advance(4949)?.sounds[0]).not.toHaveProperty('queueRanges');
+  expect(advance(4950)?.sounds[0]).toMatchObject({ status: 'ended', timeSeconds: 2 });
+  expect(advance(11999)?.videos[0]).toMatchObject({ status: 'playing', movieTime: 179 });
+  expect(advance(12000)?.videos[0]).toMatchObject({
+    movieTime: 180,
+    movieRate: 0,
+    status: 'ended',
+    timeSeconds: 3,
+  });
+  expect(view().videos.get(screen)).toMatchObject({ playing: false, timeSeconds: 2.999 });
+  expect(press()?.videos[0]).toMatchObject({ status: 'ended', timeSeconds: 3 });
+  verify();
+});
+
+it('limits loops and rewinds to the chosen sound instead of the full Cast member', () => {
+  const transport = new StudioMediaTransport(film(opening).project);
+  const where = { channel: 1, line: 1, column: 1 };
+  const at = (tick: number) => transport.snapshot(tick)!.sounds[0];
+  transport.sound(
+    { ...where, kind: 'queueSound', member: 'music', startTimeMs: 900, endTimeMs: 1000 },
+    0,
+  );
+  transport.sound({ ...where, kind: 'queueSound', member: 'music', startTimeMs: 500 }, 0);
+  transport.sound({ ...where, kind: 'setSoundLoop', enabled: true }, 0);
+  const revision = at(0).revision;
+  expect(at(3000000150)).toMatchObject({ timeSeconds: 0.95, revision: revision + 10000000 });
+  expect(at(600).timeSeconds).toBe(0.9);
+  transport.sound({ ...where, kind: 'pauseSound' }, 750);
+  transport.sound({ ...where, kind: 'setSoundLoop', enabled: false }, 790);
+  expect(at(1100)).toMatchObject({ timeSeconds: 0.95, status: 'paused', queue: ['music'] });
+  transport.sound({ ...where, kind: 'stopSound' }, 1200);
+  expect(at(1200)).toMatchObject({ timeSeconds: 0.9, status: 'stopped', queue: [] });
+  transport.sound({ ...where, kind: 'resumeSound' }, 1400);
+  expect(at(1700)).toMatchObject({ timeSeconds: 1, status: 'ended' });
+  transport.sound({ ...where, kind: 'playSound', member: 'music' }, 1701);
+  expect(at(1701)).not.toHaveProperty('startTimeMs');
+  expect(at(1701)).not.toHaveProperty('endTimeMs');
+  expect(at(1701).timeSeconds).toBe(0);
+});
+
+it('handles a shorter stop, a rewind and invalid edits without losing the previous range', () => {
+  const transport = new StudioMediaTransport(film(opening).project);
+  const where = { spriteId: screen, line: 1, column: 1 };
+  const movie = (kind: 'setMovieStartTime' | 'setMovieStopTime', time: number) =>
+    transport.video({ ...where, kind, time }, 50, 'video', () => ({ frame: 90, rate: 1 }));
+  movie('setMovieStopTime', 120);
+  expect(transport.snapshot(50)?.videos[0]).toMatchObject({ status: 'ended', timeSeconds: 2 });
+  movie('setMovieStartTime', 60);
+  expect(transport.snapshot(50)?.videos[0]).toMatchObject({ status: 'paused', timeSeconds: 1 });
+  for (const invalid of [120, 361])
+    expect(() => movie('setMovieStartTime', invalid)).toThrow('startTime');
+  for (const invalid of [60, 361])
+    expect(() => movie('setMovieStopTime', invalid)).toThrow('stopTime');
+  expect(transport.snapshot(50)?.videos[0]).toMatchObject({ startTime: 60, stopTime: 120 });
+  const sound = { channel: 1, line: 1, column: 1, member: 'music' };
+  transport.sound({ ...sound, kind: 'playSound', startTimeMs: 50 }, 50);
+  expect(() => transport.sound({ ...sound, kind: 'queueSound', endTimeMs: 2001 }, 50)).toThrow(
+    '2000 ms',
+  );
+  expect(() => transport.sound({ ...sound, kind: 'playSound', startTimeMs: 2000 }, 50)).toThrow(
+    '2000 ms',
+  );
+  expect(transport.snapshot(50)?.sounds[0]).toMatchObject({ timeSeconds: 0.05, queue: [] });
+});
+
+it('prevents a completed excerpt from reusing a seek key in the next scene', () => {
+  const transport = new StudioMediaTransport(film(opening).project);
+  const clip = {
+    channel: 1,
+    line: 1,
+    column: 1,
+    member: 'music',
+    startTimeMs: 200,
+    endTimeMs: 250,
+  };
+  transport.sound({ ...clip, kind: 'playSound' }, 0);
+  transport.sound({ ...clip, kind: 'queueSound' }, 0);
+  const finished = transport.snapshot(300)!.sounds[0];
+  expect(finished.status).toBe('ended');
+  transport.clear(300);
+  transport.sound({ ...clip, kind: 'playSound' }, 300);
+  expect(transport.snapshot(300)!.sounds[0].revision).toBeGreaterThan(finished.revision);
+});

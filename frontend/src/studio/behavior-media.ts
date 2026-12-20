@@ -11,7 +11,15 @@ import type { StudioMediaAssetV1 } from './media-definition';
 type Statement = BehaviorProgram['handlers'][number]['body'][number];
 type MediaReference = Extract<
   Statement,
-  { kind: 'setMovieRate' | 'setMovieTime' | 'playSound' | 'queueSound' }
+  {
+    kind:
+      | 'setMovieRate'
+      | 'setMovieTime'
+      | 'setMovieStartTime'
+      | 'setMovieStopTime'
+      | 'playSound'
+      | 'queueSound';
+  }
 >;
 
 export interface StudioMediaBindingTarget {
@@ -57,6 +65,8 @@ export function studioBehaviorMediaReferences(program: BehaviorProgram): MediaRe
         statement.kind === 'playSound' ||
         statement.kind === 'queueSound' ||
         statement.kind === 'setMovieRate' ||
+        statement.kind === 'setMovieStartTime' ||
+        statement.kind === 'setMovieStopTime' ||
         statement.kind === 'setMovieTime'
       )
         references.push(statement);

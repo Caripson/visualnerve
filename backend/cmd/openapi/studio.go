@@ -844,6 +844,7 @@ func addStudioSchemas(schemas object) {
 		"studioPrimaryScripts":     object{"type": "boolean", "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback."},
 		"studioInputState":         object{"type": "boolean", "description": "Studio v4 can read the last Stage hit, pointer position, held button, press origin and elapsed input ticks from other scripts. Inspect state.behaviors.inputState, observePointer and observeKeyActivity. Captured trials can reuse an inputState snapshot."},
 		"studioMediaTransport":     object{"type": "boolean", "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback."},
+		"studioMediaRanges":        object{"type": "boolean", "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds."},
 		"studioSoundMix":           object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
 		"studioScoreTransport":     object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
 		"studioFrameNavigation":    object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
@@ -982,10 +983,24 @@ func studioSoundPan() object {
 	return object{"type": "integer", "minimum": -100, "maximum": 100, "description": "Whole pan steps from -100 (left) through 0 (center) to 100 (right)."}
 }
 
+func studioMovieRange() (start, stop object) {
+	start = object{"type": "integer", "minimum": 0, "maximum": 36288000, "description": "Inclusive video source position in whole sixtieths of a second. Defaults to zero."}
+	stop = object{"type": "integer", "minimum": 1, "maximum": 36288000, "description": "Exclusive video source position in whole sixtieths of a second. Must follow startTime. Defaults to the end of the source."}
+	return start, stop
+}
+
+func studioSoundRange() (start, end object) {
+	start = object{"type": "integer", "minimum": 0, "maximum": 604800000, "description": "Inclusive sound source position in whole milliseconds. Defaults to zero."}
+	end = object{"type": "integer", "minimum": 1, "maximum": 604800000, "description": "Exclusive sound source position in whole milliseconds. Must follow startTimeMs. Defaults to the end of the source."}
+	return start, end
+}
+
 func studioScriptMedia() object {
 	seconds := object{"type": "number", "minimum": 0}
+	startTime, stopTime := studioMovieRange()
 	video := strictObject([]string{"spriteId", "movieTime", "movieRate", "timeSeconds", "status", "revision"}, object{
 		"spriteId": studioUUID(), "movieTime": behaviorInteger(0), "movieRate": studioNumber(0, 16),
+		"startTime": startTime, "stopTime": stopTime,
 		"timeSeconds": seconds, "status": behaviorChoice("playing", "paused", "ended"), "revision": behaviorInteger(0),
 	})
 	fade := strictObject([]string{"from", "to", "startTick", "endTick"}, object{
@@ -997,8 +1012,15 @@ func studioScriptMedia() object {
 	volume["description"] = "Current channel level, including progress through an active fade."
 	pendingPan := studioSoundPan()
 	pendingPan["description"] = "The most recent pan requested during the active fade. It takes effect when the fade finishes or an explicit volume change interrupts it."
+	startTimeMs, endTimeMs := studioSoundRange()
+	queueRanges := object{
+		"type": "array", "maxItems": 32,
+		"items":       strictObject(nil, object{"startTimeMs": startTimeMs, "endTimeMs": endTimeMs}),
+		"description": "When present, one source range per queued Cast UUID in queue order. An empty object plays the full source. If omitted, all queued sounds play their full source.",
+	}
 	sound := strictObject([]string{"channel", "status", "queue", "volume", "pan", "muted", "loop", "timeSeconds", "revision"}, object{
 		"channel": studioSoundChannel(), "castId": studioUUID(), "timeSeconds": seconds,
+		"startTimeMs": startTimeMs, "endTimeMs": endTimeMs, "queueRanges": queueRanges,
 		"status": behaviorChoice("playing", "paused", "stopped", "ended"), "revision": behaviorInteger(0),
 		"queue":  object{"type": "array", "maxItems": 32, "items": studioUUID()},
 		"volume": volume, "pan": studioSoundPan(), "pendingPan": pendingPan, "fade": fade,
@@ -1008,7 +1030,7 @@ func studioScriptMedia() object {
 		"videos": behaviorArray(video),
 		"sounds": object{"type": "array", "maxItems": 8, "items": sound},
 	})
-	media["description"] = "Live media controlled by scripts. Logical status advances with the run clock during Score Hold or waits. Browser autoplay permission and monitor gain are separate. movieTime counts whole sixtieths of a second. Queued sounds are Cast UUIDs in playback order. Revision changes on explicit seeks or restarts and on queue and loop boundaries."
+	media["description"] = "Live media controlled by scripts. Logical status advances with the run clock during Score Hold or waits. Browser autoplay permission and monitor gain are separate. movieTime counts whole sixtieths of a second. Positions are relative to the original source even when a range is selected. Queued sounds are Cast UUIDs in playback order. Revision changes on explicit seeks or restarts and on queue and loop boundaries."
 	return media
 }
 

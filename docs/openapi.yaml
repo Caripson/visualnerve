@@ -41651,6 +41651,10 @@
             "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival.",
             "type": "boolean"
           },
+          "studioMediaRanges": {
+            "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds.",
+            "type": "boolean"
+          },
           "studioMediaTransport": {
             "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback.",
             "type": "boolean"
@@ -42431,7 +42435,7 @@
           },
           "media": {
             "additionalProperties": false,
-            "description": "Live media controlled by scripts. Logical status advances with the run clock during Score Hold or waits. Browser autoplay permission and monitor gain are separate. movieTime counts whole sixtieths of a second. Queued sounds are Cast UUIDs in playback order. Revision changes on explicit seeks or restarts and on queue and loop boundaries.",
+            "description": "Live media controlled by scripts. Logical status advances with the run clock during Score Hold or waits. Browser autoplay permission and monitor gain are separate. movieTime counts whole sixtieths of a second. Positions are relative to the original source even when a range is selected. Queued sounds are Cast UUIDs in playback order. Revision changes on explicit seeks or restarts and on queue and loop boundaries.",
             "properties": {
               "sounds": {
                 "items": {
@@ -42444,6 +42448,12 @@
                     "channel": {
                       "description": "Script sound channel, independent of Score channels and runtime sprite channels.",
                       "maximum": 8,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "endTimeMs": {
+                      "description": "Exclusive sound source position in whole milliseconds. Must follow startTimeMs. Defaults to the end of the source.",
+                      "maximum": 604800000,
                       "minimum": 1,
                       "type": "integer"
                     },
@@ -42506,8 +42516,37 @@
                       "maxItems": 32,
                       "type": "array"
                     },
+                    "queueRanges": {
+                      "description": "When present, one source range per queued Cast UUID in queue order. An empty object plays the full source. If omitted, all queued sounds play their full source.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "endTimeMs": {
+                            "description": "Exclusive sound source position in whole milliseconds. Must follow startTimeMs. Defaults to the end of the source.",
+                            "maximum": 604800000,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "startTimeMs": {
+                            "description": "Inclusive sound source position in whole milliseconds. Defaults to zero.",
+                            "maximum": 604800000,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "maxItems": 32,
+                      "type": "array"
+                    },
                     "revision": {
                       "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "startTimeMs": {
+                      "description": "Inclusive sound source position in whole milliseconds. Defaults to zero.",
+                      "maximum": 604800000,
                       "minimum": 0,
                       "type": "integer"
                     },
@@ -42570,6 +42609,12 @@
                       "format": "uuid",
                       "type": "string"
                     },
+                    "startTime": {
+                      "description": "Inclusive video source position in whole sixtieths of a second. Defaults to zero.",
+                      "maximum": 36288000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
                     "status": {
                       "enum": [
                         "playing",
@@ -42577,6 +42622,12 @@
                         "ended"
                       ],
                       "type": "string"
+                    },
+                    "stopTime": {
+                      "description": "Exclusive video source position in whole sixtieths of a second. Must follow startTime. Defaults to the end of the source.",
+                      "maximum": 36288000,
+                      "minimum": 1,
+                      "type": "integer"
                     },
                     "timeSeconds": {
                       "minimum": 0,
@@ -43992,7 +44043,7 @@
                 "type": "string"
               },
               "time": {
-                "description": "Sixtieths of a second. Playback clamps to the source duration.",
+                "description": "Sixtieths of a second. Playback clamps to the active source range.",
                 "maximum": 36288000,
                 "minimum": 0,
                 "type": "integer"
@@ -44021,6 +44072,12 @@
                 "minimum": 1,
                 "type": "integer"
               },
+              "endTimeMs": {
+                "description": "Exclusive sound source position in whole milliseconds. Must follow startTimeMs. Defaults to the end of the source.",
+                "maximum": 604800000,
+                "minimum": 1,
+                "type": "integer"
+              },
               "kind": {
                 "enum": [
                   "playSound"
@@ -44034,6 +44091,12 @@
               },
               "member": {
                 "type": "string"
+              },
+              "startTimeMs": {
+                "description": "Inclusive sound source position in whole milliseconds. Defaults to zero.",
+                "maximum": 604800000,
+                "minimum": 0,
+                "type": "integer"
               }
             },
             "required": [
@@ -44059,6 +44122,12 @@
                 "minimum": 1,
                 "type": "integer"
               },
+              "endTimeMs": {
+                "description": "Exclusive sound source position in whole milliseconds. Must follow startTimeMs. Defaults to the end of the source.",
+                "maximum": 604800000,
+                "minimum": 1,
+                "type": "integer"
+              },
               "kind": {
                 "enum": [
                   "queueSound"
@@ -44072,6 +44141,12 @@
               },
               "member": {
                 "type": "string"
+              },
+              "startTimeMs": {
+                "description": "Inclusive sound source position in whole milliseconds. Defaults to zero.",
+                "maximum": 604800000,
+                "minimum": 0,
+                "type": "integer"
               }
             },
             "required": [
@@ -46696,6 +46771,88 @@
               "channel",
               "volume",
               "durationMs"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setMovieStartTime"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              },
+              "time": {
+                "description": "Inclusive video source position in whole sixtieths of a second. Defaults to zero.",
+                "maximum": 36288000,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "time"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setMovieStopTime"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              },
+              "time": {
+                "description": "Exclusive video source position in whole sixtieths of a second. Must follow startTime. Defaults to the end of the source.",
+                "maximum": 36288000,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "time"
             ],
             "type": "object"
           }

@@ -228,20 +228,26 @@ All Studio handlers accept Hold, Play and tempo. Use steps in activation, pointe
 
 | Statement | Effect | Meaning |
 | --- | --- | --- |
-| `set movieTime of sprite screen to 180` | `setMovieTime` with `spriteId`, `time` | Seek to three seconds. Use 0–36,288,000 whole sixtieths. The position stops at the source end. |
+| `set movieTime of sprite screen to 180` | `setMovieTime` with `spriteId`, `time` | Seek to three seconds. Use 0–36,288,000 whole sixtieths. A seek outside the current range lands at the nearest endpoint. |
+| `set startTime of sprite screen to 60` | `setMovieStartTime` with `spriteId`, `time` | Set the in point to one second and seek there. Use 0–36,288,000 whole sixtieths. |
+| `set stopTime of sprite screen to 180` | `setMovieStopTime` with `spriteId`, `time` | End playback at three seconds. If the video has passed this point, move back to it. Use 1–36,288,000 whole sixtieths. |
 | `set movieRate of sprite screen to 1` | `setMovieRate` with `spriteId`, `rate` | Use 0 to pause or 0.0625–16 for forward playback. Seek back before playing a finished video. |
-| `play sound 1 member "Theme"` | `playSound` with `channel`, `member` | Replace playback and the queue. Start at zero, even on a repeated click. |
-| `queue sound 1 member "Outro"` | `queueSound` with `channel`, `member` | Start an idle channel or append up to 32 waiting sounds. Overflow faults at this line. |
+| `play sound 1 member "Theme" from 1000 ms to 2500 ms` | `playSound` with `channel`, `member`, optional `startTimeMs` and `endTimeMs` | Replace playback and the queue. Restart at the in point even on a repeated click. |
+| `queue sound 1 member "Theme" to 500 ms` | `queueSound` with `channel`, `member`, optional `startTimeMs` and `endTimeMs` | Start an idle channel or append up to 32 waiting sounds, each with its own range. Overflow faults at this line. |
 | `pause sound 1` | `pauseSound` with `channel` | Freeze this sound and keep its queue. |
 | `resume sound 1` | `resumeSound` with `channel` | Continue from pause or restart a stopped member. Use play after a natural end. |
-| `stop sound 1` | `stopSound` with `channel` | Return to zero and discard waiting members. Keep settings. |
+| `stop sound 1` | `stopSound` with `channel` | Return to the in point and discard waiting members. Keep settings. |
 | `set volume of sound 1 to 0.6` | `setSoundVolume` with `channel`, `volume` | Change channel gain within 0–1. |
 | `set pan of sound 1 to -100` | `setSoundPan` with `channel`, `pan` | Whole values from −100 for left through 0 for center to 100 for right. |
 | `fade in sound 1 over 2000 ms` | `fadeInSound` with `channel`, `durationMs` | Immediately set the level to zero and rise to the current level. |
 | `fade out sound 1` | `fadeOutSound` with `channel`, `durationMs` | Reduce the current level to zero. The channel continues playing. |
 | `fade sound 1 to 0.6 over 2000 ms` | `fadeSoundTo` with `channel`, `volume`, `durationMs` | Move from the current level to a level in 0–1. |
 | `set mute of sound 1 to true` | `setSoundMute` with `channel`, `enabled` | Silence the channel while its clock runs. |
-| `set loop of sound 1 to true` | `setSoundLoop` with `channel`, `enabled` | Repeat the current member. Set false to let the queue advance at the next end. |
+| `set loop of sound 1 to true` | `setSoundLoop` with `channel`, `enabled` | Repeat the current section. Set false to let the queue advance at the next out point. |
+
+[Play part of a recording](../hugo/content/help/visual-nerve-script.md#play-part-of-a-recording) with source positions measured from the beginning of each Cast original. The start is inclusive and the end exclusive. Each video assignment must leave a valid range. After a video ends, seek back and set `movieRate` to resume.
+
+`play sound` and `queue sound` accept `[from startTimeMs ms] [to endTimeMs ms]`. Use whole milliseconds, 0–604,800,000 for the start and 1–604,800,000 for the end. Each omitted endpoint defaults to the corresponding edge of the source. Empty or reversed ranges are invalid. Live playback also checks the duration of the original and rejects out-of-bounds endpoints.
 
 All fades accept an optional `over duration ms`. The default is 1,000 ms. Use a whole number from 1 through 604,800,000. A fresh fade samples the current level. A pan change waits for the active fade to finish. Replacing the fade or writing volume directly applies any waiting pan first. To restore sound after a complete fade out, use `fade sound 1 to 0.6` or set the level and fade in together. See [Pan and fade a sound](../hugo/content/help/visual-nerve-script.md#pan-and-fade-a-sound).
 

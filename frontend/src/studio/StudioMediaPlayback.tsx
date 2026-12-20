@@ -82,10 +82,13 @@ function attachMedia(
   let failed = false;
   let closed = false;
   let generation = 0;
+  let stopTimer: ReturnType<typeof setTimeout> | undefined;
+  let finishedKey: string | undefined;
   const retry = () => sync(true);
 
   function reportFailure() {
     if (closed || failed || !clip) return;
+    cancelStop();
     failed = true;
     onIssue({ name: clip.name });
   }
@@ -105,10 +108,34 @@ function attachMedia(
     return false;
   }
 
+  // The decoder keeps playing between worker snapshots. Stop the old
+  // interval even if the next snapshot arrives late. A loop or a queue
+  // handoff gets a new seek key, even when reusing the very same original.
+  function cancelStop() {
+    clearTimeout(stopTimer);
+    stopTimer = undefined;
+  }
+
   function sync(force = false) {
     if (closed || !clip || failed) return;
-    const duration = Number.isFinite(element.duration) ? element.duration : Infinity;
+    cancelStop();
+    const key = `${clip.id}:${clip.seekKey}:${clip.playbackRate}`;
+    const duration = Math.min(
+      Number.isFinite(element.duration) ? element.duration : Infinity,
+      clip.endTimeSeconds ?? Infinity,
+    );
+    // Seeking to the exact EOF of a WAV can make Firefox reject every
+    // later seek on the same element. Park inside the last packet while
+    // keeping the logical stop at the exact exclusive boundary.
+    const lastSeek =
+      asset.kind === 'video'
+        ? Math.max(0, duration - 0.001)
+        : duration === element.duration
+          ? Math.max(0, duration - 0.0001)
+          : duration;
     const time = Math.min(clip.timeSeconds, duration);
+    if (finishedKey === key && clip.playing && time < duration) return;
+    finishedKey = undefined;
     const shouldPlay = applyRate(clip.playbackRate) && clip.playing && time < duration;
     if (!shouldPlay && (pending || blocked || !element.paused)) {
       generation++;
@@ -118,13 +145,21 @@ function attachMedia(
       element.pause();
     }
 
+    let position = time;
     try {
       if (element.readyState >= 1) {
-        const key = `${clip.id}:${clip.seekKey}:${clip.playbackRate}`;
-        const tolerance = shouldPlay ? 0.125 : 0.002;
-        if (key !== seekKey || force || Math.abs(element.currentTime - time) > tolerance)
-          element.currentTime = time;
+        const tolerance = shouldPlay ? (clip.endTimeSeconds !== undefined ? 0.04 : 0.125) : 0.002;
+        if (key !== seekKey || force || Math.abs(element.currentTime - time) > tolerance) {
+          element.currentTime = Math.min(time, lastSeek);
+        } else if (!element.seeking) {
+          // A decoder may still report the previous interval while seeking
+          // backwards. Use its position only after the new seek has landed.
+          position = Math.max(time, element.currentTime);
+        }
         seekKey = key;
+      } else if (time > 0) {
+        // Wait for metadata so an excerpt never starts at the head of the file.
+        return;
       }
     } catch {
       element.pause();
@@ -132,7 +167,25 @@ function attachMedia(
       return;
     }
 
-    if (!shouldPlay || pending || !element.paused || (blocked && !force)) return;
+    if (!shouldPlay || (blocked && !force)) return;
+    if (clip.endTimeSeconds !== undefined) {
+      const remaining = duration - position;
+      stopTimer = setTimeout(
+        () => {
+          finishedKey = key;
+          generation++;
+          pending = false;
+          element.pause();
+          try {
+            element.currentTime = lastSeek;
+          } catch {
+            reportFailure();
+          }
+        },
+        Math.max(0, (remaining * 1000) / clip.playbackRate),
+      );
+    }
+    if (pending || !element.paused) return;
     const retrying = blocked;
     blocked = false;
     if (!retrying) onIssue();
@@ -147,6 +200,7 @@ function attachMedia(
       (error: unknown) => {
         if (closed || attempt !== generation) return;
         pending = false;
+        cancelStop();
         if (error instanceof DOMException && error.name === 'NotAllowedError' && clip) {
           blocked = true;
           onIssue({ name: clip.name, retry });
@@ -210,6 +264,7 @@ function attachMedia(
     },
     disconnect() {
       closed = true;
+      cancelStop();
       element.removeEventListener('loadedmetadata', loaded);
       element.removeEventListener('error', reportFailure);
       element.pause();

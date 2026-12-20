@@ -336,6 +336,8 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         break;
       case 'setSpriteConstraint':
       case 'setMovieRate':
+      case 'setMovieStartTime':
+      case 'setMovieStopTime':
       case 'setMovieTime':
         if (statement.target) targets.set(statement.target, 'sprites');
         break;

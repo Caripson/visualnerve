@@ -331,3 +331,76 @@ it('keeps sampled levels and reports centered playback when stereo output is una
   expect(screen.queryByRole('status')).toBeNull();
   unmount();
 });
+
+it('waits for metadata and stops a ranged clip even when the worker is late', async () => {
+  vi.useFakeTimers();
+  try {
+    const { play } = mediaBrowser();
+    const ready = vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(0);
+    const first = {
+      ...clip,
+      soundChannel: 1,
+      timeSeconds: 1.5,
+      endTimeSeconds: 1.75,
+      playbackRate: 1,
+    };
+    const view = (value: StudioMediaPlayback) => (
+      <StudioMediaScope>
+        <StudioScoreAudio clips={[value]} />
+      </StudioMediaScope>
+    );
+    const { container, rerender, unmount } = render(view(first));
+    const element = container.querySelector('audio')!;
+    expect(play).not.toHaveBeenCalled();
+    ready.mockReturnValue(2);
+    fireEvent.loadedMetadata(element);
+    expect(element.currentTime).toBe(1.5);
+    await vi.advanceTimersByTimeAsync(249);
+    expect(element.paused).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(element.paused).toBe(true);
+    expect(element.currentTime).toBe(1.75);
+    rerender(view({ ...first, timeSeconds: 1.745 }));
+    expect(play).toHaveBeenCalledTimes(1);
+
+    // A previous decoder position can survive until the backward seek has landed.
+    const seek = vi.spyOn(element, 'currentTime', 'get').mockReturnValue(1.75);
+    rerender(view({ ...first, timeSeconds: 0.125, endTimeSeconds: 0.375, seekKey: 'next' }));
+    seek.mockRestore();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(element.paused).toBe(false);
+    expect(play).toHaveBeenCalledTimes(2);
+    rerender(
+      view({
+        ...first,
+        timeSeconds: 0.135,
+        endTimeSeconds: 0.375,
+        seekKey: 'next',
+        playing: false,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(element.currentTime).toBe(0.135);
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('parks a finished WAV before EOF so the same decoder can start a new excerpt', () => {
+  mediaBrowser();
+  const view = (value: StudioMediaPlayback) => (
+    <StudioMediaScope>
+      <StudioScoreAudio clips={[value]} />
+    </StudioMediaScope>
+  );
+  const { container, rerender, unmount } = render(view(clip));
+  const audio = container.querySelector('audio')!;
+  rerender(view({ ...clip, playing: false, timeSeconds: 2 }));
+  expect(audio.currentTime).toBeLessThan(audio.duration);
+  expect(audio.currentTime).toBeCloseTo(audio.duration, 3);
+  rerender(view({ ...clip, timeSeconds: 0.9, endTimeSeconds: 1.1, seekKey: 'excerpt' }));
+  expect(audio.currentTime).toBe(0.9);
+  expect(audio.paused).toBe(false);
+  unmount();
+});

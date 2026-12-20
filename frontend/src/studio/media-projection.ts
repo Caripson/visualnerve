@@ -21,6 +21,8 @@ export interface StudioMediaPlayback {
   name: string;
   asset: StudioMediaAssetV1;
   timeSeconds: number;
+  /** Absolute stop in the original, independent of the run or Score clock. */
+  endTimeSeconds?: number;
   playing: boolean;
   playbackRate: number;
   volume: number;
@@ -184,6 +186,8 @@ export function projectStudioMedia(
       clip.volume,
       film?.pinned,
     );
+    const end = ((clip.offsetFrames ?? 0) + (clip.endFrame - clip.firstFrame)) / framesPerSecond;
+    if (end < entry.asset.durationMs / 1000) sound.endTimeSeconds = end;
     // Keep the element mounted, but force a seek even when a short loop
     // rewinds by less than the media player's normal drift allowance.
     if (film) sound.seekKey += `:cycle:${film.cycle}`;
@@ -212,6 +216,7 @@ export function projectStudioMedia(
           },
         }),
       timeSeconds: sound.timeSeconds,
+      ...(sound.endTimeMs !== undefined && { endTimeSeconds: sound.endTimeMs / 1000 }),
       playing: running && sound.status === 'playing',
       playbackRate: 1,
       volume: sound.muted ? 0 : sound.volume,
@@ -253,9 +258,18 @@ export function projectStudioMedia(
     const movie = movies?.get(sprite.id);
     if (movie) {
       clip.timeSeconds = movie.timeSeconds;
+      if (movie.stopTime !== undefined) {
+        clip.endTimeSeconds = movie.stopTime / 60;
+        // Hold the final included frame, also for still exports at a hard cut.
+        if (movie.status === 'ended') clip.timeSeconds = clip.endTimeSeconds - 0.001;
+      }
       clip.playing = running && movie.status === 'playing';
       clip.playbackRate = movie.movieRate || 1;
       clip.seekKey = 'movie:' + movie.revision;
+    } else if (span) {
+      const end =
+        ((span.sourceOffsetFrames ?? 0) + (span.endFrame - span.firstFrame)) / framesPerSecond;
+      if (end < entry.asset.durationMs / 1000) clip.endTimeSeconds = end;
     }
     videos.set(sprite.id, clip);
   }

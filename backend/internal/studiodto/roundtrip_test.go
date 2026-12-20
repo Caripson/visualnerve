@@ -114,6 +114,29 @@ func TestOptionalRunScalarsDistinguishZeroFromOmission(t *testing.T) {
 	}
 }
 
+func TestStudioMediaRangeRoundTrip(t *testing.T) {
+	const sprite = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const member = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	for _, effect := range []string{
+		`{"kind":"setMovieStartTime","spriteId":` + sprite + `,"time":0,"line":2,"column":3}`,
+		`{"kind":"setMovieStopTime","spriteId":` + sprite + `,"time":180,"line":3,"column":3}`,
+		`{"kind":"playSound","channel":1,"member":"Theme","startTimeMs":1000,"endTimeMs":3000,"line":4,"column":3}`,
+		`{"kind":"queueSound","channel":1,"member":"Theme","line":5,"column":3}`,
+		`{"kind":"queueSound","channel":1,"member":"Theme","endTimeMs":500,"line":6,"column":3}`,
+		`{"kind":"queueSound","channel":1,"member":"Theme","startTimeMs":0,"line":7,"column":3}`,
+	} {
+		roundTrip(t, []byte(effect), &StudioBehaviorTrialEffect{})
+	}
+	// Repeated Cast IDs retain independent ranges, including an untrimmed sound.
+	const snapshot = `{
+		"videos":[{"spriteId":` + sprite + `,"startTime":0,"stopTime":180,"movieTime":60,"movieRate":1,"timeSeconds":1,"status":"playing","revision":2}],
+		"sounds":[{"channel":1,"castId":` + member + `,"startTimeMs":1000,"endTimeMs":3000,
+			"queue":[` + member + `,` + member + `,` + member + `],"queueRanges":[{},{"endTimeMs":500},{"startTimeMs":0}],
+			"volume":1,"pan":0,"loop":false,"muted":false,"timeSeconds":2,"status":"playing","revision":3}]
+	}`
+	roundTrip(t, []byte(snapshot), &StudioBehaviorRunProjectionMedia{})
+}
+
 func TestReadyRunReplacementRoundTrip(t *testing.T) {
 	for _, payload := range []string{
 		`{"baseVersion":7,"replaceReady":{"runId":"254178ca-7c27-4403-a151-3a7be7459b0a","snapshotId":2,"resetRevision":0}}`,

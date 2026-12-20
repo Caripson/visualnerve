@@ -383,7 +383,12 @@ A new image, audio clip or video appears in Cast after its encrypted save. Durin
 
 - **Find where Cast artwork or audio is used.** Select the member in Cast and expand its usage list. Each timed placement opens its scene, channel and frame range in Score. An untimed sprite opens in Inspector. A member can be deleted after its sprites or audio clips are removed.
 - **Place audio in Score.** Drag an audio member from Cast onto a frame in the **Audio** row. To use the playhead with the keyboard, select the member and choose **Place audio at Score frame** in Cast. If audio rows are hidden, choose **Edit Score → Show Effects Lanes**.
-- **Edit an audio clip in Score.** Click or tap the clip, or focus it and press **Enter**, to edit its name, first frame, end frame and volume. The trash icon removes the clip from Score. **Escape** closes the editor and returns keyboard focus to the clip.
+- **Edit an audio clip in Score.** Click or tap the clip, or focus it and press **Enter**. Adjust its name, timing, source range or volume and choose **Save audio clip**. The trash icon removes the clip from Score. **Escape** closes the editor and returns keyboard focus to the clip.
+- **Edit a video in Score.** Select the video sprite's span. Adjust its source range or volume, then choose **Apply range**.
+
+**Choose which part plays.** In either editor, **Source in (frames)** skips part of the recording while keeping the same length on Score. **Source out (exclusive)** sets the first source frame to leave out and moves the end on Score. Changing the length on Score also updates the out point.
+
+Count 30 source frames per second. For example, set **Source in** to 30 and **Source out** to 90 to play two seconds starting one second into the original at normal tempo. A clip starting at Score frame 120 now ends at 180. The complete recording stays in Cast. You can also [choose a section in a script](/help/visual-nerve-script/#play-part-of-a-recording).
 
 If an audio placement fails, use **Retry audio placement** to try again at the original frame. If an edit or removal fails, the clip editor keeps your draft open. When another tab has saved changes to the same clip, close the dialog and reopen the saved clip to edit it again.
 
@@ -630,6 +635,8 @@ Mix two instruments on an editable reel-to-reel player. The eight-second bass an
 4. Choose **Fade out**. When the sound goes quiet, the reels keep moving. **Fade in** restores both tracks. Pause the run and choose **Verify replay**.
 
 Open **Tape start** to see how `on startMovie` places the two reel sprites from the same Cast member. The timer rotates each one. The six buttons share **Mix**. Select a button in Inspector and look at the **choice** parameter. Try [changing the fade duration](/help/visual-nerve-script/#pan-and-fade-a-sound) in **Mix**, then review the saved edit and start a new run.
+
+**Loop just two seconds.** Stop the run. In **Tape start**, replace `play sound 2 member "Bells"` with `play sound 2 member "Bells" from 2000 ms to 4000 ms`. Leave the two loop settings on. Save, review and allow the edit. Start a new run. Listen for the bell pattern to repeat four times over one eight-second bass phrase. [Queue two sections of one recording](/help/visual-nerve-script/#play-part-of-a-recording).
 
 ### Coast postcards
 

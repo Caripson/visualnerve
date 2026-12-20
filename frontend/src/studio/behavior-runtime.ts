@@ -1767,7 +1767,7 @@ export class StudioBehaviorRuntime {
     if (sceneChanged) {
       this.cancelDrag();
       this.puppets.clear();
-      this.media?.clear();
+      this.media?.clear(tick);
     }
     this.authored = arrival.authored ?? {
       position,

@@ -1,6 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { StudioAudioClip, StudioProjectV1 } from './document';
-import type { StudioMediaAssetV1, StudioMediaMime } from './media-definition';
+import {
+  studioMediaFrameCount,
+  type StudioMediaAssetV1,
+  type StudioMediaMime,
+} from './media-definition';
 import { useStudioMediaUrl } from './StudioMediaPlayback';
 
 const mediaFormats: Record<StudioMediaMime, string> = {
@@ -9,7 +13,10 @@ const mediaFormats: Record<StudioMediaMime, string> = {
   'video/webm': 'WebM video',
 };
 
-type ScoreMediaUse = Pick<StudioAudioClip, 'id' | 'name' | 'firstFrame' | 'endFrame' | 'volume'> & {
+type ScoreMediaUse = Pick<
+  StudioAudioClip,
+  'id' | 'name' | 'firstFrame' | 'endFrame' | 'volume' | 'offsetFrames'
+> & {
   scene: string;
   channel?: string;
 };
@@ -45,7 +52,15 @@ function reviewedOriginals(project: StudioProjectV1) {
   }
   const sprites = new Map(project.sprites.map((sprite) => [sprite.id, sprite]));
   const channels = new Map(project.channels.map((channel) => [channel.id, channel]));
-  for (const { id, channelId, spriteId, firstFrame, endFrame, mediaVolume } of project.spans) {
+  for (const {
+    id,
+    channelId,
+    spriteId,
+    firstFrame,
+    endFrame,
+    mediaVolume,
+    sourceOffsetFrames,
+  } of project.spans) {
     const sprite = sprites.get(spriteId);
     const channel = channels.get(channelId);
     if (!sprite || !channel) continue;
@@ -60,6 +75,7 @@ function reviewedOriginals(project: StudioProjectV1) {
         firstFrame,
         endFrame,
         volume: mediaVolume ?? 1,
+        offsetFrames: sourceOffsetFrames,
       });
     }
   }
@@ -75,6 +91,7 @@ function OriginalMedia({ asset, castNames, uses }: OriginalMediaReview) {
     media.current = element;
   }, []);
   const name = castNames.length ? castNames.join(', ') : asset.id;
+  const sourceFrames = studioMediaFrameCount(asset);
   const label = `Included original · ${name}`;
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -84,16 +101,25 @@ function OriginalMedia({ asset, castNames, uses }: OriginalMediaReview) {
       </summary>
       {open && uses.length > 0 && (
         <ul aria-label={asset.kind === 'audio' ? 'Score audio clips' : 'Score video spans'}>
-          {uses.map(({ id, name, scene, channel, firstFrame, endFrame, volume }) => (
-            <li key={id}>
-              <strong>{name}</strong>
-              <p>
-                {scene}
-                {channel && ` · ${channel}`} · Frames {firstFrame}–{endFrame - 1} · Volume{' '}
-                {volumePercent.format(volume)}
-              </p>
-            </li>
-          ))}
+          {uses.map(
+            ({ id, name, scene, channel, firstFrame, endFrame, volume, offsetFrames = 0 }) => (
+              <li key={id}>
+                <strong>{name}</strong>
+                <p>
+                  {scene}
+                  {channel && ` · ${channel}`} · Frames {firstFrame}–{endFrame - 1} · Volume{' '}
+                  {volumePercent.format(volume)}
+                </p>
+                <p>
+                  {offsetFrames >= sourceFrames
+                    ? asset.kind === 'audio'
+                      ? 'Past the end of the audio'
+                      : 'Final video frame only'
+                    : `Source frames ${offsetFrames}–${Math.min(sourceFrames, offsetFrames + (endFrame - firstFrame)) - 1} of ${sourceFrames}`}
+                </p>
+              </li>
+            ),
+          )}
         </ul>
       )}
       {open &&
@@ -133,7 +159,8 @@ export function StudioPlayerMediaReview({ project }: { project: StudioProjectV1 
       <summary>Included audio and video originals ({count})</summary>
       <p>
         The package includes the full original files, including any embedded audio and metadata.
-        Open an original to see its scheduled Score frames and playback volume in Player.
+        Open an original to see its Score placement, source frames and volume. Scripts can play
+        other parts of the file.
       </p>
       {open && (
         <ul>

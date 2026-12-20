@@ -899,6 +899,14 @@ Find channel 1 in `state.behaviors.media.sounds`. Match `castId` to **Theme** an
 
 Pause the run before comparing snapshots. Select a handled activation and request a captured trial. Compare its typed effects with the handler source and confirm that the live position and queue remain unchanged. Replay reproduces the logical media state.
 
+### Inspect media ranges
+
+Read `capabilities.studioMediaRanges`. Use the [two-second video and sound example](../hugo/content/help/visual-nerve-script.md#play-part-of-a-recording). After reviewing and allowing the saved source, start playback and inspect `state.behaviors.media` while Score holds the first frame.
+
+1. Match the video by `spriteId`. Expect `startTime` of 60 and `stopTime` of 180. During the first 4,500 ticks channel 1 has `startTimeMs` of 1000 and `endTimeMs` of 2500. Its `queue` contains the same Cast ID as the current sound. Its `queueRanges` is `[{"endTimeMs":500}]`.
+2. At 4,500 ticks the same WAV restarts from zero. The channel revision changes, the queue empties and `queueRanges` disappears. The current `endTimeMs` is now 500. At 6,000 ticks both entries report `ended`. The video reads `timeSeconds` of 3 and the sound reads 0.5. Both positions refer to the original recording.
+3. Pause and try the captured `movieStarted` handler. Check the `time` values on `setMovieStartTime` and `setMovieStopTime` and the millisecond endpoints on `playSound` and `queueSound`. Compare the [source ranges](STUDIO_DEV_CONTRACT.md#media-source-ranges) before and after replay.
+
 ### Inspect a stereo fade
 
 Read `capabilities.studioSoundMix`. Try [Pan and fade a sound](../hugo/content/help/visual-nerve-script.md#pan-and-fade-a-sound). Activate **Fade in** while Theme plays and find channel 1 in `state.behaviors.media.sounds`.
@@ -1487,6 +1495,8 @@ When a cut splits a video or Film Loop span, `span.sourceOffsetFrames` records h
 Use `cast.media.import {castId, name, mime, data}` with a new Cast ID, or `cast.media.replace {castId, mime, data}` with an existing media member. Supported MIME values are `audio/wav`, `video/mp4` and `video/webm`. Send the original as canonical padded standard base64. The browser verifies the declared type and decodes the original before saving. One file can contain up to 8 MiB and one project can hold up to 16 MiB of original audio and video. One batch still fits the 32 MiB transport envelope. An oversized file returns 413 `STUDIO_MEDIA_TOO_LARGE`. A malformed encoding or unsupported file returns 422. Replacement stays within the media kind and preserves placements and volume. The result gives `{type,id,assetId}`, and `GET /studio` returns the metadata under `project.mediaAssets` without `data`.
 
 Place video by its Cast ID using `sprite.place` or `sprite.placeAtPlayhead`. An omitted position dimension uses the video's saved original dimensions, scaled proportionally to fit within 480 × 480 pixels. An explicit width or height takes precedence on that axis. Use `span.upsert` to set `span.mediaVolume` from 0 to 1. A span defaults to volume 1 and retains its saved volume when later range changes omit the field. For audio use `audioClip.upsert` with `clip:{id,sceneId,castId,name,firstFrame,endFrame,volume}` and remove it with `audioClip.remove {clipId}`. Include an optional nonnegative integer `clip.offsetFrames` to skip that many WAV source frames at 30 frames per second. The default is zero. Retain the saved offset when editing an existing clip to preserve its start in the recording. These ranges include the first frame and exclude the end frame. They must fit the scene. These authored clips follow Score until a video script takes control. See [scripted media](#inspect-scripted-media) for independent sound channels. Read-only seek samples video silently.
+
+To reproduce a [Score source edit](../hugo/content/help/studio-templates.md#edit-on-score-stage-and-cast), use `clip.offsetFrames` for audio or `span.sourceOffsetFrames` for video. Each second of the original is 30 frames. Changing **Source in (frames)** keeps the same `firstFrame` and `endFrame`. For **Source out (exclusive)**, set `endFrame` to `firstFrame + (source out − source in)`. For example, a placement at frame 120 with an offset of 30 and an out point of 90 ends at frame 180.
 
 Use `keyframe.remove` with `trackId` and `keyframeId` to delete a key. Removing the last key deletes its track.
 

@@ -4,10 +4,13 @@ import type { StudioProjectV1 } from './document';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
 
 const movieUnit = studioScoreTicksPerSecond / 60;
+const ticksPerMs = studioScoreTicksPerSecond / 1000;
 export const studioSoundQueueLimit = 32;
 
 export function isMediaAction(action: BehaviorAction): action is StudioMediaAction {
   switch (action.kind) {
+    case 'setMovieStartTime':
+    case 'setMovieStopTime':
     case 'setMovieRate':
     case 'setMovieTime':
     case 'playSound':
@@ -37,14 +40,25 @@ interface Anchor {
 interface Movie extends Anchor {
   spriteId: string;
   duration: number;
+  startTime?: number;
+  stopTime?: number;
   movieRate: number;
+}
+
+interface SoundRange {
+  startTimeMs?: number;
+  endTimeMs?: number;
+}
+
+interface SoundClip extends SoundRange {
+  castId: string;
 }
 
 interface Sound extends Anchor {
   channel: number;
-  castId?: string;
+  clip?: SoundClip;
   status: 'playing' | 'paused' | 'stopped' | 'ended';
-  queue: string[];
+  queue: SoundClip[];
   volume: number;
   pan: number;
   pendingPan?: number;
@@ -56,13 +70,20 @@ interface Sound extends Anchor {
 export interface StudioMediaSnapshot {
   videos: {
     spriteId: string;
+    startTime?: number;
+    stopTime?: number;
     movieTime: number;
     movieRate: number;
     timeSeconds: number;
     status: 'playing' | 'paused' | 'ended';
     revision: number;
   }[];
-  sounds: (Omit<Sound, 'tick' | 'offset'> & { timeSeconds: number })[];
+  sounds: (Omit<Sound, 'tick' | 'offset' | 'clip' | 'queue'> &
+    Partial<SoundClip> & {
+      queue: string[];
+      queueRanges?: SoundRange[];
+      timeSeconds: number;
+    })[];
 }
 
 // A channel retains its stereo position until the fade ends, including when
@@ -73,9 +94,18 @@ function endFade(sound: Sound) {
   delete sound.fade;
 }
 
+function movieEnd(movie: Movie) {
+  return movie.stopTime === undefined ? movie.duration : movie.stopTime * movieUnit;
+}
+
 function movieAt(movie: Movie, tick: number): Movie {
-  const offset = Math.min(movie.duration, movie.offset + (tick - movie.tick) * movie.movieRate);
-  return { ...movie, tick, offset, movieRate: offset >= movie.duration ? 0 : movie.movieRate };
+  const end = movieEnd(movie);
+  const offset = Math.min(end, movie.offset + (tick - movie.tick) * movie.movieRate);
+  return { ...movie, tick, offset, movieRate: offset >= end ? 0 : movie.movieRate };
+}
+
+function soundStart(clip?: SoundClip) {
+  return (clip?.startTimeMs ?? 0) * ticksPerMs;
 }
 
 // Only commands write anchors. Sampling at different browser frame rates must
@@ -93,12 +123,16 @@ export class StudioMediaTransport {
     for (const { id, content } of project.cast) {
       if (content.kind !== 'media') continue;
       const asset = assets.get(content.assetId);
-      if (asset && asset.durationMs > 0)
-        this.durations.set(id, asset.durationMs * (studioScoreTicksPerSecond / 1000));
+      if (asset && asset.durationMs > 0) this.durations.set(id, asset.durationMs * ticksPerMs);
     }
   }
 
-  clear() {
+  clear(tick: number) {
+    // Loop turns and queue advances are computed when sampled. Carry the
+    // latest revision across scene changes even if the same channel and
+    // original are immediately reused before the next browser paint.
+    for (const sound of this.sounds.values())
+      this.revision = Math.max(this.revision, this.soundAt(sound, tick).revision);
     this.movies.clear();
     this.sounds.clear();
   }
@@ -130,8 +164,28 @@ export class StudioMediaTransport {
       };
     }
     const movie = movieAt(anchor, tick);
-    if (action.kind === 'setMovieTime') movie.offset = Math.min(duration, action.time * movieUnit);
-    else if (movie.offset < duration) movie.movieRate = action.rate;
+    const start = (movie.startTime ?? 0) * movieUnit;
+    switch (action.kind) {
+      case 'setMovieStartTime':
+        if (action.time * movieUnit >= movieEnd(movie))
+          throw new Error('Choose a startTime before the video ends or its stopTime.');
+        movie.startTime = action.time;
+        movie.offset = action.time * movieUnit;
+        break;
+      case 'setMovieStopTime':
+        if (action.time * movieUnit <= start || action.time * movieUnit > duration)
+          throw new Error('Choose a stopTime after startTime and within the video.');
+        movie.stopTime = action.time;
+        movie.offset = Math.min(movie.offset, movieEnd(movie));
+        break;
+      case 'setMovieTime':
+        movie.offset = Math.max(start, Math.min(movieEnd(movie), action.time * movieUnit));
+        break;
+      case 'setMovieRate':
+        if (movie.offset < movieEnd(movie)) movie.movieRate = action.rate;
+        break;
+    }
+    if (movie.offset >= movieEnd(movie)) movie.movieRate = 0;
     movie.revision = ++this.revision;
     this.movies.set(spriteId, movie);
     return spriteId + ' · ' + action.kind + ' ' + ('time' in action ? action.time : action.rate);
@@ -153,23 +207,27 @@ export class StudioMediaTransport {
     }
     if (sound.status !== 'playing') return sound;
     sound.offset += tick - anchor.tick;
-    while (sound.castId) {
-      const duration = this.durations.get(sound.castId)!;
-      if (sound.offset < duration) break;
+    while (sound.clip) {
+      const { castId, endTimeMs } = sound.clip;
+      const end = endTimeMs === undefined ? this.durations.get(castId)! : endTimeMs * ticksPerMs;
+      if (sound.offset < end) break;
+      const overrun = sound.offset - end;
       if (sound.loop) {
-        sound.revision += Math.floor(sound.offset / duration);
-        sound.offset %= duration;
+        const start = soundStart(sound.clip);
+        const length = end - start;
+        sound.revision += 1 + Math.floor(overrun / length);
+        sound.offset = start + (overrun % length);
         break;
       }
       const next = sound.queue.shift();
       if (!next) {
-        sound.offset = duration;
+        sound.offset = end;
         sound.status = 'ended';
         break;
       }
-      sound.castId = next;
+      sound.clip = next;
       sound.revision++;
-      sound.offset -= duration;
+      sound.offset = soundStart(next) + overrun;
     }
     return sound;
   }
@@ -195,7 +253,23 @@ export class StudioMediaTransport {
       case 'playSound':
       case 'queueSound': {
         const id = this.catalog.sounds.get(action.member)?.id;
-        if (!id || !this.durations.has(id)) throw new Error('Choose a unique audio Cast member.');
+        const duration = id && this.durations.get(id);
+        if (!id || !duration) throw new Error('Choose a unique audio Cast member.');
+        const { startTimeMs, endTimeMs } = action;
+        const clip = {
+          castId: id,
+          ...(startTimeMs !== undefined && { startTimeMs }),
+          ...(endTimeMs !== undefined && { endTimeMs }),
+        };
+        const end = endTimeMs === undefined ? duration : endTimeMs * ticksPerMs;
+        if (soundStart(clip) >= end || end > duration)
+          throw new Error(
+            'Choose a nonempty interval within “' +
+              action.member +
+              '” (0–' +
+              duration / ticksPerMs +
+              ' ms).',
+          );
         if (
           action.kind === 'queueSound' &&
           (sound.status === 'playing' || sound.status === 'paused')
@@ -204,11 +278,11 @@ export class StudioMediaTransport {
             throw new Error(
               'A sound channel can queue up to ' + studioSoundQueueLimit + ' sounds.',
             );
-          sound.queue.push(id);
+          sound.queue.push(clip);
         } else {
-          sound.castId = id;
+          sound.clip = clip;
           sound.status = 'playing';
-          sound.offset = 0;
+          sound.offset = soundStart(sound.clip);
           sound.queue = [];
           sound.revision = Math.max(sound.revision + 1, ++this.revision);
         }
@@ -218,11 +292,11 @@ export class StudioMediaTransport {
         if (sound.status === 'playing') sound.status = 'paused';
         break;
       case 'resumeSound':
-        if (sound.castId && sound.status !== 'ended') sound.status = 'playing';
+        if (sound.clip && sound.status !== 'ended') sound.status = 'playing';
         break;
       case 'stopSound':
         sound.status = 'stopped';
-        sound.offset = 0;
+        sound.offset = soundStart(sound.clip);
         sound.queue = [];
         sound.revision++;
         break;
@@ -249,7 +323,7 @@ export class StudioMediaTransport {
           from,
           to,
           startTick: tick,
-          endTick: tick + action.durationMs * (studioScoreTicksPerSecond / 1000),
+          endTick: tick + action.durationMs * ticksPerMs,
         };
         sound.volume = from;
         break;
@@ -271,19 +345,31 @@ export class StudioMediaTransport {
     if (!this.movies.size && !this.sounds.size) return;
     return {
       videos: Array.from(this.movies.values(), (anchor) => {
-        const { spriteId, offset, duration, movieRate, revision } = movieAt(anchor, tick);
+        const movie = movieAt(anchor, tick);
+        const { spriteId, offset, startTime, stopTime, movieRate, revision } = movie;
         return {
           spriteId,
+          ...(startTime !== undefined && { startTime }),
+          ...(stopTime !== undefined && { stopTime }),
           movieTime: Math.floor(offset / movieUnit),
           movieRate,
           revision,
           timeSeconds: offset / studioScoreTicksPerSecond,
-          status: offset >= duration ? 'ended' : movieRate ? 'playing' : 'paused',
+          status: offset >= movieEnd(movie) ? 'ended' : movieRate ? 'playing' : 'paused',
         };
       }),
       sounds: Array.from(this.sounds.values(), (anchor) => {
-        const { tick: _tick, offset, ...sound } = this.soundAt(anchor, tick);
-        return { ...sound, timeSeconds: offset / studioScoreTicksPerSecond };
+        const { tick: _tick, offset, clip, queue, ...sound } = this.soundAt(anchor, tick);
+        const ranged = queue.some(
+          ({ startTimeMs, endTimeMs }) => startTimeMs !== undefined || endTimeMs !== undefined,
+        );
+        return {
+          ...sound,
+          ...clip,
+          queue: queue.map(({ castId }) => castId),
+          ...(ranged && { queueRanges: queue.map(({ castId: _id, ...range }) => range) }),
+          timeSeconds: offset / studioScoreTicksPerSecond,
+        };
       }),
     };
   }

@@ -100,7 +100,29 @@ async function exercise(stage: Locator, controls: Locator) {
   await expect(held).toBeVisible();
   await expect(controls.getByText('Live frame 0', { exact: true })).toBeVisible();
 
+  // Two one-second excerpts of the same WAV run back-to-back while
+  // the video crosses the middle of the screen and stops at three seconds.
+  await press('1–3 s');
+  await expect(film).toHaveJSProperty('paused', false);
+  await expect(theme).toHaveJSProperty('paused', false);
+  expect(await time(film)).toBeGreaterThanOrEqual(1);
+  expect(await time(theme)).toBeGreaterThanOrEqual(3);
+  const original = await theme.getAttribute('src');
+  await expect.poll(() => time(theme), { intervals: [50] }).toBeLessThan(1.45);
+  expect(await time(theme)).toBeGreaterThanOrEqual(0.5);
+  await expect(theme).toHaveJSProperty('paused', false);
+  await expect(theme).toHaveAttribute('src', original!);
+  await position(3, 291);
+  await expect(theme).toHaveJSProperty('paused', true);
+  await expect.poll(() => time(theme)).toBeCloseTo(1.5, 2);
+  await expect(held).toBeVisible();
+  await press('1–3 s');
+  expect(await time(film)).toBeLessThan(2);
+  await press('Paus');
+  expect(await time(theme)).toBeGreaterThan(3);
   await press('Till start');
+  await position(0, 81);
+  await expect.poll(() => time(theme)).toBeCloseTo(0, 2);
   await press('Spela');
   await expect.poll(() => time(theme)).toBeGreaterThan(0.5);
   await button(stage, 'Om filmen').click();

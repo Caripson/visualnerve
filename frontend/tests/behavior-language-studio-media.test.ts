@@ -19,6 +19,11 @@ function program(source: string) {
   return result.program;
 }
 
+const ranges = `set startTime of sprite screen to 60
+  set stopTime of sprite screen to 180
+  play sound 1 member "Theme" from 1000 ms to 2500 ms
+  queue sound 1 member "Theme" to 500 ms`;
+
 const commands = `set movieTime of sprite screen to 180
   set movieRate of sprite screen to 1
   play sound 1 member "Theme"
@@ -71,10 +76,16 @@ it('retains the saved video and literal Cast references and separates sound from
 it('resolves event.spriteId without a geometry sample and keeps contextual variables assignable', () => {
   const code = program(`on spriteActivated
   local movieRate as number = 1
+  local startTime as number = 1
+  local stopTime as number = 2
   local sound as number = 7
   local mute as boolean = false
   set movieRate to 2
+  set startTime to startTime * 60
+  set stopTime to startTime + stopTime * 60
   set mute to true
+  set startTime of sprite event.spriteId to startTime
+  set stopTime of sprite event.spriteId to stopTime
   set movieRate of sprite event.spriteId to movieRate + 0.5
   set movieTime of sprite event.spriteId to 60 * 3
   play sound sound + 1 member "Title Music"
@@ -91,12 +102,63 @@ end`);
   expect(runBehavior(code, {}, event)).toMatchObject({
     ok: true,
     actions: [
+      { kind: 'setMovieStartTime', spriteId: screen, time: 60 },
+      { kind: 'setMovieStopTime', spriteId: screen, time: 180 },
       { kind: 'setMovieRate', spriteId: screen, rate: 2.5 },
       { kind: 'setMovieTime', spriteId: screen, time: 180 },
       { kind: 'playSound', channel: 8, member: 'Title Music' },
       { kind: 'setSoundMute', channel: 7, enabled: true },
     ],
   });
+});
+
+it('retains the range expressions and Cast references and only emits explicit endpoints', () => {
+  const code = program(
+    movie(`local ms as number = 500
+  play sound 1 member "Theme" from ms * 2 ms to ms * 3 ms
+  queue sound 1 member "Theme" to ms ms
+  play sound 2 member "Theme" from 0 ms
+  queue sound 2 member "Theme"`),
+  );
+  expect(code.handlers[0].body[1]).toMatchObject({
+    memberLocation: { line: 4, column: 23, value: 'Theme' },
+    startTimeMs: { line: 4 },
+    endTimeMs: { line: 4 },
+  });
+  const result = runBehavior(code, { screen }, start);
+  if (!result.ok) throw new Error(result.error.message);
+  expect(result.actions).toStrictEqual([
+    {
+      kind: 'playSound',
+      channel: 1,
+      member: 'Theme',
+      line: 4,
+      column: 3,
+      startTimeMs: 1000,
+      endTimeMs: 1500,
+    },
+    { kind: 'queueSound', channel: 1, member: 'Theme', line: 5, column: 3, endTimeMs: 500 },
+    { kind: 'playSound', channel: 2, member: 'Theme', line: 6, column: 3, startTimeMs: 0 },
+    { kind: 'queueSound', channel: 2, member: 'Theme', line: 7, column: 3 },
+  ]);
+});
+
+it('reports empty and inverted sound ranges at the out point and discards earlier effects', () => {
+  for (const command of ['play', 'queue']) {
+    const body = `${command} sound 1 member "Theme" from 500 ms to `;
+    const code = program(`parameter limit as number\n${movie(`hold score\n  ${body}limit ms`)}`);
+    for (const limit of [499, 500]) {
+      const error = { code: 'limit', column: body.length + 3 };
+      expect(compileStudioBehavior(movie(body + limit + ' ms'))).toMatchObject({
+        ok: false,
+        error: { ...error, line: 3 },
+      });
+      const result = runBehavior(code, { screen, limit }, start);
+      expect(result).toMatchObject({ ok: false, error: { ...error, line: 5 } });
+      expect(result).not.toHaveProperty('actions');
+    }
+    expect(runBehavior(code, { screen, limit: 501 }, start).ok).toBe(true);
+  }
 });
 
 it('evaluates per-channel pan, fade level and duration expressions and applies the one-second default', () => {
@@ -125,13 +187,17 @@ it('validates media literals and computed controls without returning partial act
   for (const [command, type, valid, invalid] of [
     ['set movieRate of sprite screen to', 'decimal', [0, 0.0625, 1, 16], [-1, 0.0624, 16.001]],
     ['set movieTime of sprite screen to', 'number', [0, 36_288_000], [-1, 36_288_001]],
+    ['set startTime of sprite screen to', 'number', [0, 36_288_000], [-1, 36_288_001]],
+    ['set stopTime of sprite screen to', 'number', [1, 36_288_000], [0, 36_288_001]],
+    ['play sound 1 member "Theme" from', 'number', [0, 604_800_000], [-1, 604_800_001]],
+    ['queue sound 1 member "Theme" to', 'number', [1, 604_800_000], [0, 604_800_001]],
     ['set volume of sound 1 to', 'decimal', [0, 0.5, 1], [-0.001, 1.01]],
     ['fade sound 8 to', 'decimal', [0, 0.5, 1], [-0.001, 1.01]],
     ['set pan of sound 1 to', 'number', [-100, 0, 100], [-101, 101]],
     ['pause sound', 'number', [1, 8], [0, 9]],
     ['fade in sound 1 over', 'number', [1, 604_800_000], [0, 604_800_001]],
   ] as const) {
-    const suffix = command.endsWith('over') ? ' ms' : '';
+    const suffix = command.endsWith('over') || command.includes(' member ') ? ' ms' : '';
     const source = movie(`hold score\n  ${command} value${suffix}`);
     const code = program(`parameter value as ${type}\n${source}`);
     for (const value of valid) expect(runBehavior(code, { screen, value }, start).ok).toBe(true);
@@ -159,6 +225,16 @@ it('rejects indirect members and sprites, fractional channels and invalid media 
     'local alias as text = screen\nset movieRate of sprite alias to 1',
     'set movieTime of sprite screen to 0.5',
     'set movieTime of sprite event.spriteId to 1',
+    'set startTime of sprite screen to 1.5',
+    'set stopTime of sprite "screen" to 10',
+    'play sound 1 member "Theme" from 0',
+    'play sound 1 member "Theme" from 1.5 ms',
+    'play sound 1 member "Theme" from 0 to 500 ms',
+    'play sound 1 member "Theme" to 500 ms from 0 ms',
+    'queue sound 1 member "Theme" from 1 ms from 2 ms',
+    'queue sound 1 member "Theme" to 1 ms to 2 ms',
+    'queue sound 1 member "Theme" to 1.5 ms',
+    'queue sound 1 member "Theme" to true ms',
     'set loop of sound 1 to 1',
     'set mute of sound 0 to true',
     'set volume of sound 1 to false',
@@ -179,11 +255,12 @@ it('rejects indirect members and sprites, fractional channels and invalid media 
 });
 
 it('offers all media actions to Studio handlers alone', () => {
+  const all = commands + '\n  ' + ranges;
   for (const event of Object.keys(studioBehaviorLanguageContract().events)) {
-    const source = `parameter screen as text\non ${event}\n  ${commands}\nend`;
+    const source = `parameter screen as text\non ${event}\n  ${all}\nend`;
     expect(compileStudioBehavior(source).ok, event).toBe(true);
   }
-  for (const command of commands.split('\n')) {
+  for (const command of all.split('\n')) {
     expect(compileBehavior(`parameter screen as text\non run\n${command}\nend`, 3).ok).toBe(false);
     expect(
       compileStudioBehavior(
@@ -198,11 +275,32 @@ it('suggests only legal movie targets and highlights sound commands without rese
   const choices = (command: string) =>
     behaviorCompletions(body + command, 4, body.length + command.length).map(({ label }) => label);
   expect(choices('set movieTime of sprite ')).toEqual(['event.spriteId', 'screen']);
+  expect(choices('set startTime of sprite ')).toEqual(['event.spriteId', 'screen']);
+  expect(choices('set stopTime of sprite ')).toEqual(['event.spriteId', 'screen']);
+  expect(choices('set stopTime of sprite screen to ')).toContain('60');
+  expect(choices('set stopTime of sprite screen to ')).not.toContain('0');
   expect(choices('set movieRate of sprite screen to ')).toContain('0.5');
   expect(choices('queue sound ')).toContain('1');
   expect(choices('queue sound ')).not.toContain('0');
   expect(choices('play sound 1 ')).toEqual(['member']);
   expect(choices('play sound 1 member ')).toEqual(['"member name"']);
+  expect(choices('play sound 1 member "Theme" ')).toEqual(['from', 'to']);
+  expect(choices('play sound 1 member "Theme" from ')).toContain('0');
+  expect(choices('play sound 1 member "Theme" from 100 + 50 ')).toEqual(['ms']);
+  expect(choices('play sound 1 member "Theme" from 100 ms ')).toEqual(['to']);
+  expect(choices('queue sound 1 member "Theme" to ')).toContain('1000');
+  expect(choices('play sound 1 member "Theme" from 1000 ms to ')).toContain('2000');
+  expect(choices('queue sound 1 member "Theme" to ')).not.toContain('0');
+  expect(choices('queue sound 1 member "Theme" to 100 ')).toEqual(['ms']);
+  expect(choices('queue sound 1 member "Theme" to 100 ms ')).toEqual([]);
+  const trimmed = highlightBehaviorSource(body + ranges + '\nend', 4);
+  expect(trimmed[3]).toContainEqual({ kind: 'keyword', text: 'startTime' });
+  expect(trimmed[4]).toContainEqual({ kind: 'keyword', text: 'stopTime' });
+  expect(trimmed[5].filter(({ text }) => text === 'ms')).toEqual([
+    { kind: 'keyword', text: 'ms' },
+    { kind: 'keyword', text: 'ms' },
+  ]);
+  expect(trimmed[6]).toContainEqual({ kind: 'keyword', text: 'ms' });
   expect(choices('set volume of sound 1 to ')).toContain('0.5');
   expect(choices('set pan of sound 1 to ')).toEqual(expect.arrayContaining(['-100', '0', '100']));
   expect(choices('fade ')).toEqual(['in', 'out', 'sound']);

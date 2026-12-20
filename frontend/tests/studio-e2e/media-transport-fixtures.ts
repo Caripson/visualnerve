@@ -270,12 +270,14 @@ export async function mediaTransport(page: Page) {
     104,
     36,
   );
-  label('FILM  +  MUSIK', '#ffab7c', 11, 15, 308, 200, 35);
-  label('BILD', '#ffab7c', 11, 369, 308, 110, 35);
-  label('SCORE', '#ffab7c', 11, 487, 308, 110, 35);
-  block('Filmspår', '#436070', 122, 325, 242, 1);
-  block('Bildspår', '#436070', 414, 325, 68, 1);
-  block('Tempospår', '#436070', 545, 325, 55, 1);
+  label('FILM  +  MUSIK', '#ffab7c', 11, 15, 308, 160, 35);
+  label('UTSNITT', '#ffab7c', 11, 309, 308, 100, 35);
+  label('BILD', '#ffab7c', 11, 407, 308, 85, 35);
+  label('SCORE', '#ffab7c', 11, 505, 308, 92, 35);
+  block('Filmspår', '#436070', 122, 325, 184, 1);
+  block('Klipp', '#fb916c', 378, 325, 26, 1);
+  block('Bildspår', '#436070', 452, 325, 50, 1);
+  block('Tempospår', '#436070', 563, 325, 37, 1);
   const opening = {
     id: randomUUID(),
     name: 'Filmstart',
@@ -288,9 +290,19 @@ export async function mediaTransport(page: Page) {
     ['Paus', 'set movieRate of sprite screen to 0', 'pause sound 1'],
     [
       'Till start',
-      'set movieTime of sprite screen to 0',
+      'set startTime of sprite screen to 0',
+      'set stopTime of sprite screen to 360',
       'set movieRate of sprite screen to 0',
+      'play sound 1 member "Theme"',
       'stop sound 1',
+    ],
+    [
+      '1–3 s',
+      'set startTime of sprite screen to 60',
+      'set stopTime of sprite screen to 180',
+      'set movieRate of sprite screen to 1',
+      'play sound 1 member "Theme" from 3000 ms to 4000 ms',
+      'queue sound 1 member "Theme" from 500 ms to 1500 ms',
     ],
     ['Bild 3 s', 'set movieTime of sprite screen to 180'],
     ['24 fps', 'puppetTempo 24'],
@@ -328,7 +340,7 @@ export async function mediaTransport(page: Page) {
     id: randomUUID(),
     definitionId: control.id,
     enabled: true,
-    spriteId: add(text, { kind: 'button', text }, 24 + i * 118, 343, 104, 42),
+    spriteId: add(text, { kind: 'button', text }, 24 + i * 98, 343, 86, 42),
     parameters: { screen, choice: text },
   }));
   const firstNotesChannel = studio.channels.length;
@@ -338,8 +350,8 @@ export async function mediaTransport(page: Page) {
   block('Linje', '#436070', 24, 65, 576, 1);
   label('01    FILMSTART', '#ffab7c', 13, 15, 79, 300, 35);
   label('Score står stilla medan filmen och musiken spelas.', '#fff1d2', 18, 15, 106, 600, 43);
-  label('02    BIOKNAPPAR', '#ffab7c', 13, 15, 158, 300, 35);
-  label('Musiken går på kanal 1. Knapparna klickar på kanal 2.', '#fff1d2', 18, 15, 185, 600, 43);
+  label('02    UTSNITT  /  1–3 S', '#ffab7c', 13, 15, 158, 300, 35);
+  label('Två klipp ur samma låt följer färjan i två sekunder.', '#fff1d2', 18, 15, 185, 600, 43);
   label('03    BILD 3 S', '#ffab7c', 13, 15, 237, 300, 35);
   label(
     '180 enheter i movieTime är tre sekunder även vid 24 fps.',

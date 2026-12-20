@@ -614,10 +614,13 @@ test('REST and MCP inspect scripted video and sound channels and replay captured
   project.cast.push(theme, next);
   fixture.definition.source = `parameter screen as text
 on spriteActivated
+  set startTime of sprite screen to 15
+  set stopTime of sprite screen to 50
   set movieTime of sprite screen to 30
   set movieRate of sprite screen to 0
-  play sound 1 member "Theme"
-  queue sound 1 member "Next"
+  play sound 1 member "Theme" from 125 ms to 750 ms
+  queue sound 1 member "Next" to 250 ms
+  queue sound 1 member "Theme"
   set volume of sound 1 to 0.5
   set mute of sound 1 to true
   set loop of sound 1 to true
@@ -645,7 +648,11 @@ end`;
     const mcp = client(request, 'mcp');
     const path = `/diagrams/${graph.diagram.id}/studio`;
     const { capabilities, baseVersion } = await rest<StudioDocument>(path);
-    expect(capabilities).toMatchObject({ studioMediaTransport: true, studioSoundMix: true });
+    expect(capabilities).toMatchObject({
+      studioMediaTransport: true,
+      studioSoundMix: true,
+      studioMediaRanges: true,
+    });
     expect((await mcp<StudioDocument>(path)).capabilities).toEqual(capabilities);
     const { id } = await mcp<Run>(
       path + '/runs',
@@ -668,6 +675,8 @@ end`;
         videos: [
           {
             spriteId: screen,
+            startTime: 15,
+            stopTime: 50,
             movieTime: 30,
             movieRate: 0,
             status: 'paused',
@@ -684,9 +693,12 @@ end`;
             fade: { from: 0.5, to: 0.6, startTick, endTick: startTick + fadeTicks },
             muted: true,
             loop: true,
-            queue: [next.id],
+            queue: [next.id, theme.id],
+            queueRanges: [{ endTimeMs: 250 }, {}],
             status: 'paused',
-            timeSeconds: 0,
+            startTimeMs: 125,
+            endTimeMs: 750,
+            timeSeconds: 0.125,
             revision: expect.any(Number),
           },
           { channel: 2, status: 'stopped', volume: 0.25, pan: -40 },
@@ -719,10 +731,13 @@ end`;
         ok: true,
         parameters: { screen },
         effects: [
+          { kind: 'setMovieStartTime', spriteId: screen, time: 15 },
+          { kind: 'setMovieStopTime', spriteId: screen, time: 50 },
           { kind: 'setMovieTime', spriteId: screen, time: 30 },
           { kind: 'setMovieRate', spriteId: screen, rate: 0 },
-          { kind: 'playSound', channel: 1, member: 'Theme' },
-          { kind: 'queueSound', channel: 1, member: 'Next' },
+          { kind: 'playSound', channel: 1, member: 'Theme', startTimeMs: 125, endTimeMs: 750 },
+          { kind: 'queueSound', channel: 1, member: 'Next', endTimeMs: 250 },
+          { kind: 'queueSound', channel: 1, member: 'Theme' },
           { kind: 'setSoundVolume', channel: 1, volume: 0.5 },
           { kind: 'setSoundMute', channel: 1, enabled: true },
           { kind: 'setSoundLoop', channel: 1, enabled: true },
@@ -20270,6 +20285,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
         expect(document.capabilities).toMatchObject({
           studioMediaTransport: true,
           studioSoundMix: true,
+          studioMediaRanges: true,
         });
         const { cast, sprites, mediaAssets, movieBehaviors, behaviorInstances } = document.project!;
         const tape = document.definitions.find(({ name }) => name === 'Tape start')!;

@@ -745,9 +745,10 @@ type ScoreTransport =
   | { kind: 'stepScoreForward' }
   | { kind: 'stepScoreBackward' };
 
+type SoundRange<N> = { startTimeMs?: N; endTimeMs?: N };
 type SoundCommand<N, B, Source = unknown> = { channel: N } & (
-  | ({ kind: 'playSound'; member: string } & Source)
-  | ({ kind: 'queueSound'; member: string } & Source)
+  | ({ kind: 'playSound'; member: string } & SoundRange<N> & Source)
+  | ({ kind: 'queueSound'; member: string } & SoundRange<N> & Source)
   | { kind: 'pauseSound' }
   | { kind: 'resumeSound' }
   | { kind: 'stopSound' }
@@ -763,6 +764,8 @@ export type StudioMediaAction = BehaviorLocation &
   (
     | { kind: 'setMovieRate'; spriteId: string; rate: number }
     | { kind: 'setMovieTime'; spriteId: string; time: number }
+    | { kind: 'setMovieStartTime'; spriteId: string; time: number }
+    | { kind: 'setMovieStopTime'; spriteId: string; time: number }
     | SoundCommand<number, boolean>
   );
 
@@ -1035,6 +1038,8 @@ type Statement = BehaviorLocation &
     | StudioPlacement<Expression, Expression, Expression>
     | { kind: 'setMovieRate'; target: MovieTarget; rate: Expression }
     | { kind: 'setMovieTime'; target: MovieTarget; time: Expression }
+    | { kind: 'setMovieStartTime'; target: MovieTarget; time: Expression }
+    | { kind: 'setMovieStopTime'; target: MovieTarget; time: Expression }
     | SoundCommand<
         Expression,
         Expression,
@@ -1606,8 +1611,42 @@ function soundChannel(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, 8, where, 'Sound channel', 1);
 }
 
-function movieTime(value: BehaviorValue, where: BehaviorLocation) {
-  return integerInRange(value, 7 * 24 * 60 * 60 * 60, where, 'Movie time in sixtieths of a second');
+function movieTime(value: BehaviorValue, where: BehaviorLocation, stop = false) {
+  return integerInRange(
+    value,
+    7 * 24 * 60 * 60 * 60,
+    where,
+    'Movie time in sixtieths of a second',
+    stop ? 1 : 0,
+  );
+}
+
+// Check each known literal at compile time. The same rules apply to the
+// evaluated range before the handler can emit a playback command.
+function soundRange(
+  { startTimeMs, endTimeMs }: SoundRange<Expression>,
+  read: (expression: Expression) => BehaviorValue | undefined,
+) {
+  const range: SoundRange<number> = {};
+  if (startTimeMs) {
+    const start = read(startTimeMs);
+    if (start !== undefined)
+      range.startTimeMs = integerInRange(
+        start,
+        604_800_000,
+        startTimeMs,
+        'Sound start in milliseconds',
+      );
+  }
+  if (endTimeMs) {
+    const end = read(endTimeMs);
+    if (end !== undefined) {
+      range.endTimeMs = integerInRange(end, 604_800_000, endTimeMs, 'Sound end in milliseconds', 1);
+      if (range.startTimeMs !== undefined && range.endTimeMs <= range.startTimeMs)
+        fail('limit', endTimeMs, 'The sound end must come after its start.');
+    }
+  }
+  return range;
 }
 
 function movieRate(value: BehaviorValue, where: BehaviorLocation) {
@@ -2783,9 +2822,22 @@ class Parser {
           line.expect('member');
           const literal = line.take();
           const member = memberLiteral(literal);
+          const range: SoundRange<Expression> = {};
+          if (line.accept('from')) {
+            range.startTimeMs = this.parseExpression(line, event, 'number');
+            line.expect('ms');
+          }
+          if (line.accept('to')) {
+            range.endTimeMs = this.parseExpression(line, event, 'number');
+            line.expect('ms');
+          }
           line.finish();
+          soundRange(range, (expression) =>
+            expression.kind === 'literal' ? expression.value : undefined,
+          );
           return {
             ...where,
+            ...range,
             kind,
             channel,
             member,
@@ -3544,8 +3596,21 @@ class Parser {
       const property = line.peek().text;
       if (property === 'pixel' && line.peek(1).text === 'of')
         return this.parseBitmapWrite(line, event, start);
-      if ((property === 'movieRate' || property === 'movieTime') && line.peek(1).text === 'of') {
-        const kind = property === 'movieRate' ? 'setMovieRate' : 'setMovieTime';
+      if (
+        (property === 'movieRate' ||
+          property === 'movieTime' ||
+          property === 'startTime' ||
+          property === 'stopTime') &&
+        line.peek(1).text === 'of'
+      ) {
+        const kind = (
+          {
+            movieRate: 'setMovieRate',
+            movieTime: 'setMovieTime',
+            startTime: 'setMovieStartTime',
+            stopTime: 'setMovieStopTime',
+          } as const
+        )[property];
         const args = this.actionArguments(kind, event, start);
         line.take();
         line.take();
@@ -3562,7 +3627,9 @@ class Parser {
           line.finish();
           return { ...location(start), kind, target, rate };
         }
-        const time = this.stageArgument(line, event, args.time, movieTime);
+        const time = this.stageArgument(line, event, args.time, (value, where) =>
+          movieTime(value, where, kind === 'setMovieStopTime'),
+        );
         line.finish();
         return { ...location(start), kind, target, time };
       }
@@ -6146,6 +6213,8 @@ export function runBehavior(
           break;
         }
         case 'setMovieRate':
+        case 'setMovieStartTime':
+        case 'setMovieStopTime':
         case 'setMovieTime': {
           const { target } = statement;
           const spriteId =
@@ -6165,7 +6234,11 @@ export function runBehavior(
               ...where,
               kind: statement.kind,
               spriteId,
-              time: movieTime(read(statement.time), statement.time),
+              time: movieTime(
+                read(statement.time),
+                statement.time,
+                statement.kind === 'setMovieStopTime',
+              ),
             });
           break;
         }
@@ -6184,7 +6257,13 @@ export function runBehavior(
           const channel = soundChannel(read(statement.channel), statement.channel);
           const { kind } = statement;
           if (kind === 'playSound' || kind === 'queueSound')
-            actions.push({ ...where, kind, channel, member: statement.member });
+            actions.push({
+              ...where,
+              kind,
+              channel,
+              member: statement.member,
+              ...soundRange(statement, read),
+            });
           else if (kind === 'setSoundPan')
             actions.push({
               ...where,

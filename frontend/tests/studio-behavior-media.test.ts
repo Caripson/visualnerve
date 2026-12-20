@@ -288,3 +288,53 @@ it('copies script-only audio into Cast collections and rewrites just the two sou
     copy.memberIds[0],
   );
 });
+
+it('validates reached range edits against the actual originals in isolated trials', () => {
+  function trial(command: string) {
+    const { project, definition, binding } = fixture(
+      'parameter screen as text\non startMovie\n  ' + command + '\nend',
+    );
+    return evaluateStudioBehaviorTrial({
+      project,
+      source: definition,
+      scope: 'movie',
+      event: defaultStudioBehaviorTrialEvent('movieStarted'),
+      parameters: binding.parameters,
+    });
+  }
+  for (const command of [
+    'play sound 1 member "Theme" from 4000 ms',
+    'queue sound 1 member "Outro" to 4001 ms',
+    'set startTime of sprite screen to 240',
+    'set stopTime of sprite screen to 241',
+  ])
+    expect(trial(command)).toMatchObject({ ok: false, stage: 'evaluate', diagnostic: { line: 3 } });
+  expect(
+    trial('set startTime of sprite screen to 60\n  set stopTime of sprite screen to 60'),
+  ).toMatchObject({ ok: false, stage: 'evaluate', diagnostic: { line: 4 } });
+  expect(
+    trial('if false then\n    play sound 1 member "Theme" from 4000 ms\n  end if'),
+  ).toMatchObject({ ok: true, effects: [] });
+});
+
+it('remaps a video referenced only by its startTime and keeps ranged sound entries in the Player', () => {
+  const { project, graph, binding, screen, theme, movie, outro, intro } =
+    fixture(`parameter screen as text
+on startMovie
+  set startTime of sprite screen to 120
+  play sound 1 member "Theme" from 1500 ms
+  queue sound 1 member "Outro" to 125 ms
+end`);
+  project.movieBehaviors = [binding];
+  const saved = withStudioProject(graph, project);
+  expect(() => removeStudioSprite(saved, screen.id)).toThrow(/Cinema/);
+  const copy = getStudioProject(remapStudioGraph(saved, new Map(), { clone: true }))!;
+  expect(copy.movieBehaviors![0].parameters.screen).toBe(copy.sprites[0].id);
+  expect(copy.sprites[0].id).not.toBe(screen.id);
+  const { dependencies } = projectStudioPlayer(
+    saved,
+    { sceneIds: [intro.id], controlIds: [], explainStepIds: [] },
+    { seed: 1, durationSeconds: 10 },
+  );
+  expect(dependencies.castIds).toEqual(expect.arrayContaining([movie.id, theme.id, outro.id]));
+});

@@ -72,10 +72,8 @@ export type StudioScoreSpanChange = {
   sceneId: string;
   originals: readonly ScoreSpan[];
   edits: readonly StudioSpanRangeEdit[];
-} & (
-  | { kind: 'range'; mediaVolume?: number; castReview?: string }
-  | { kind: 'scale'; tracks: readonly StudioTrack[] }
-);
+  mediaVolume?: number;
+} & ({ kind: 'range'; castReview?: string } | { kind: 'scale'; tracks: readonly StudioTrack[] });
 
 /** A span can stay unchanged while its base sprite or shared images are replaced. */
 export function reviewStudioCastExchange(
@@ -133,9 +131,7 @@ export function applyStudioScoreSpanEdit(graph: Graph, change: StudioScoreSpanCh
         409,
         'The saved keyframes changed. Discard the draft before scaling the animation.',
       );
-    return scaleStudioSpanRanges(graph, change.sceneId, change.edits);
-  }
-  if (change.castReview !== undefined) {
+  } else if (change.castReview !== undefined) {
     const [edit] = change.edits;
     const span = spans.get(edit?.spanId);
     if (
@@ -149,7 +145,8 @@ export function applyStudioScoreSpanEdit(graph: Graph, change: StudioScoreSpanCh
         'The sprite or a shared image changed. Reopen Exchange Cast Member.',
       );
   }
-  const changed = updateStudioSpanRanges(graph, change.sceneId, change.edits);
+  const applyRanges = change.kind === 'scale' ? scaleStudioSpanRanges : updateStudioSpanRanges;
+  const changed = applyRanges(graph, change.sceneId, change.edits);
   if (change.mediaVolume === undefined) return changed;
   if (change.edits.length !== 1)
     throw new StorageError(422, 'Choose one video span to edit its volume.');

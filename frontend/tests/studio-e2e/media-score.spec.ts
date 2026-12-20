@@ -589,3 +589,86 @@ test('authors WAV and video, and follows held, previewed, and reset Score positi
   await expect(scoreAudio).toHaveCount(0);
   expect(await exportStudio(page)).toEqual(saved);
 });
+
+test('edits source in and out on Score and plays the saved excerpts from the original Cast media', async ({
+  page,
+}) => {
+  const fixture = await mediaScoreFixture(true);
+  const { password, wav, saved } = await authorScoreMedia(page, fixture);
+  const before = authored(saved);
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const selected = score.getByRole('form', { name: 'Selected Score span', exact: true });
+  const sourceIn = selected.getByLabel('Source in (frames)', { exact: true });
+  const sourceOut = selected.getByLabel('Source out (exclusive)', { exact: true });
+  const end = selected.getByLabel('End frame (exclusive)', { exact: true });
+  await expect(sourceIn).toHaveValue('0');
+  await expect(sourceOut).toHaveValue('30');
+  await sourceIn.fill('12');
+  await expect(end).toHaveValue('36');
+  await sourceOut.fill('24');
+  await expect(end).toHaveValue('18');
+  await selected.getByLabel('Video volume (%)').fill('32');
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 1150, height: 800 });
+  const apply = selected.getByRole('button', { name: 'Apply range', exact: true });
+  await expect(apply).toBeInViewport({ ratio: 0.95 });
+  await apply.click();
+  await page.setViewportSize(viewport);
+  await expect(selected.getByRole('button', { name: 'Apply range', exact: true })).toBeDisabled();
+  const picture = authored(await exportStudio(page));
+  const span = (project: typeof picture) =>
+    project.spans.find(({ channelId }) => channelId === fixture.channelId);
+  expect(span(picture)).toEqual({
+    ...span(before),
+    sourceOffsetFrames: 12,
+    endFrame: 18,
+    mediaVolume: 0.32,
+  });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(before);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(picture);
+
+  await score
+    .getByRole('button', { name: `Audio clip ${wav.name}, frames 6 to 36`, exact: true })
+    .press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Edit Score audio clip', exact: true });
+  const first = dialog.getByLabel('Source in (frames)', { exact: true });
+  const out = dialog.getByLabel('Source out (exclusive)', { exact: true });
+  await first.fill('8');
+  await expect(dialog.getByLabel('Audio end frame (exclusive)')).toHaveValue('36');
+  await out.fill('20');
+  await expect(dialog.getByLabel('Audio end frame (exclusive)')).toHaveValue('18');
+  await dialog.getByLabel('Audio end frame (exclusive)').fill('19');
+  await expect(out).toHaveValue('21');
+  await dialog.getByRole('button', { name: 'Save audio clip', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const trimmed = authored(await exportStudio(page));
+  expect(trimmed).toEqual({
+    ...picture,
+    audioClips: [{ ...picture.audioClips![0], offsetFrames: 8, endFrame: 19 }],
+  });
+  expect(trimmed.mediaAssets).toEqual(before.mediaAssets);
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(trimmed);
+
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await controls.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(controls.getByText('Waiting for first-media', { exact: true })).toBeVisible();
+  const studio = page.getByRole('region', { name: 'Studio', exact: true });
+  const video = studio.locator(`[data-sprite-id="${span(trimmed)!.spriteId}"] video`);
+  await expect
+    .poll(() => sampleSwatchVideo(video))
+    .toMatchObject({
+      color: 'blue',
+      time: 0.6,
+      paused: true,
+      volume: 0.32,
+    });
+  const sound = studio.locator(':scope > audio');
+  await expect
+    .poll(() => sound.evaluate((element: HTMLAudioElement) => element.currentTime))
+    .toBeCloseTo(14 / 30, 2);
+  await expect(sound).toHaveJSProperty('paused', true);
+});

@@ -49,6 +49,7 @@ import {
   isStudioKeyEvent,
   isStudioPointerEvent,
 } from '../behaviors/language-contract';
+import { isMediaAction, StudioMediaTransport } from './media-transport';
 import { RuntimeBitmaps } from './runtime-bitmaps';
 import {
   studioBehaviorMediaCatalog,
@@ -1050,14 +1051,20 @@ export function evaluateStudioBehaviorTrial(
     budget: createBehaviorBudget(),
   });
   if (!result.ok) return { ok: false, stage: 'evaluate', diagnostic: result.error };
-  // Movie and frame inputs may hit the Stage background or a non-video sprite.
-  // An event target only needs a video when the handler actually addresses it.
-  if (catalog)
-    for (const action of result.actions)
-      if (
-        (action.kind === 'setMovieRate' || action.kind === 'setMovieTime') &&
-        !catalog.videoSprites.has(action.spriteId)
-      )
+  // Run only the reached commands against a private transport so a trial
+  // checks source lengths and the order of range edits without starting playback.
+  if (catalog) {
+    const transport = input.project && new StudioMediaTransport(input.project);
+    const members = new Map(input.project?.sprites.map(({ id, castId }) => [id, castId]));
+    for (const action of result.actions) {
+      if (!isMediaAction(action)) continue;
+      try {
+        if ('spriteId' in action) {
+          if (!catalog.videoSprites.has(action.spriteId))
+            throw new Error('Choose a video sprite for “event.spriteId”.');
+          transport?.video(action, 0, members.get(action.spriteId), () => ({ frame: 0, rate: 0 }));
+        } else transport?.sound(action, 0);
+      } catch (error) {
         return {
           ok: false,
           stage: 'evaluate',
@@ -1065,9 +1072,12 @@ export function evaluateStudioBehaviorTrial(
             code: 'binding',
             line: action.line,
             column: action.column,
-            message: 'Choose a video sprite for “event.spriteId”.',
+            message: error instanceof Error ? error.message : String(error),
           },
         };
+      }
+    }
+  }
   return {
     ok: true,
     event,

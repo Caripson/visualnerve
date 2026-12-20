@@ -608,6 +608,8 @@ With `capabilities.studioScoreTransport`, [inspect script tempo](STUDIO_DEV_MCP.
 
 With `capabilities.studioMediaTransport`, [inspect independent playback](STUDIO_DEV_MCP.md#inspect-scripted-media) in `state.behaviors.media`. A saved video sprite and the eight script sound channels can keep playing while Score waits. Read the queue in playback order and compare a captured handler trial with the original trace.
 
+With `capabilities.studioMediaRanges`, [inspect two sections of the same recording](STUDIO_DEV_MCP.md#inspect-media-ranges). Match each `queueRanges` entry to its Cast ID by index. Video in and out points use sixtieths of a second. Sounds use milliseconds.
+
 With `capabilities.studioSoundMix`, [inspect a stereo fade](STUDIO_DEV_MCP.md#inspect-a-stereo-fade). Use `pan` for the position in effect and `pendingPan` for the next position. A captured trial proposes the duration in milliseconds. The run reports progress in ticks.
 
 With `capabilities.studioFrameNavigation`, [inspect a repeating frame](STUDIO_DEV_MCP.md#inspect-a-repeating-frame) in a captured trial. Compare `gotoScoreFrame` and `loopScoreMarker` proposals with `frame` and `marker-loop` arrivals.

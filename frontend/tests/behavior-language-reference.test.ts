@@ -75,6 +75,7 @@ const exampleVersions = {
   'transport-buttons': 4,
   'opening-media': 4,
   'media-buttons': 4,
+  'media-ranges': 4,
   'sound-fades': 4,
   'wait-for-click': 4,
   'start-animation': 4,
@@ -135,6 +136,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
           ? 'parent'
           : id === 'opening-tempo' ||
               id === 'opening-media' ||
+              id === 'media-ranges' ||
               id === 'movie-id' ||
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
@@ -1197,6 +1199,19 @@ describe('published Visual Nerve Script reference', () => {
     ]);
     expect(press('Mute')).toMatchObject([{ kind: 'setSoundMute', channel: 1, enabled: true }]);
     expect(press('Unmute')).toMatchObject([{ kind: 'setSoundMute', channel: 1, enabled: false }]);
+  });
+
+  it('cuts a two-second video and queues separate sections of the same sound', () => {
+    const screen = '00000000-0000-4000-8000-000000000034';
+    const start = defaultStudioBehaviorTrialEvent('movieStarted');
+    expect(execute('media-ranges', { screen }, start).actions).toMatchObject([
+      { kind: 'holdScore' },
+      { kind: 'setMovieStartTime', spriteId: screen, time: 60 },
+      { kind: 'setMovieStopTime', spriteId: screen, time: 180 },
+      { kind: 'setMovieRate', spriteId: screen, rate: 1 },
+      { kind: 'playSound', channel: 1, member: 'Theme', startTimeMs: 1000, endTimeMs: 2500 },
+      { kind: 'queueSound', channel: 1, member: 'Theme', endTimeMs: 500 },
+    ]);
   });
 
   it('restores a nonzero level before fading in and schedules a pan after the fade', () => {

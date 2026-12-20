@@ -721,6 +721,7 @@ function readStudioSpanRangeGroup(
       endFrame,
       moveable,
       castFrames: edit.castFrames,
+      sourceOffsetFrames: edit.sourceOffsetFrames,
     });
   }
   return { scene, ranges };

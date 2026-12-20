@@ -314,6 +314,7 @@ export interface StudioBridgeProjection {
     studioPlaySequences?: boolean;
     studioMediaTransport?: boolean;
     studioSoundMix?: boolean;
+    studioMediaRanges?: boolean;
     studioScoreTransport?: boolean;
     studioFrameNavigation?: boolean;
     studioPlayContinuations?: boolean;
@@ -631,6 +632,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioPlaySequences: true,
       studioMediaTransport: true,
       studioSoundMix: true,
+      studioMediaRanges: true,
       studioScoreTransport: true,
       studioFrameNavigation: true,
       studioPlayContinuations: true,

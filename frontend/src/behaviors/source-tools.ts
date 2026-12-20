@@ -108,16 +108,25 @@ function sourceActions(contract: SourceContract) {
   return actions;
 }
 
-function actionParts(syntax: string) {
-  const [before, bracketed] = syntax.split(' [');
-  const prefix = words(before).map(({ text }) => text);
-  if (!bracketed) return { required: prefix };
-  const [optional, after = ''] = bracketed.split(']');
-  const suffix = words(after).map(({ text }) => text);
-  return {
-    required: [...prefix, ...suffix],
-    withOptional: [...prefix, ...words(optional).map(({ text }) => text), ...suffix],
-  };
+// Registry brackets are independent. In particular a sound can have just
+// an in point, just an out point, both or neither. Parse each spelling once.
+const formsBySyntax = new Map<string, string[][]>();
+function actionForms(syntax: string) {
+  const cached = formsBySyntax.get(syntax);
+  if (cached) return cached;
+  const [before, ...groups] = syntax.split(' [');
+  let forms = [words(before).map(({ text }) => text)];
+  for (const group of groups) {
+    const [optional, after = ''] = group.split(']');
+    const parts = words(optional).map(({ text }) => text);
+    const suffix = words(after).map(({ text }) => text);
+    forms = [
+      ...forms.map((form) => [...form, ...suffix]),
+      ...forms.map((form) => [...form, ...parts, ...suffix]),
+    ];
+  }
+  formsBySyntax.set(syntax, forms);
+  return forms;
 }
 
 /** Registry syntax names an argument at its last occurrence, e.g. "set status of target to status". */
@@ -348,12 +357,8 @@ export function highlightBehaviorSource(source: string, version: number) {
     if (event) {
       for (const command of actions) {
         if (!command.events.includes(event)) continue;
-        const { required, withOptional } = actionParts(command.syntax);
-        const parts =
-          (command === contract.actions.copyPixels || head?.text === 'fade') && withOptional
-            ? withOptional
-            : required;
-        const prefix = actionPrefix(parts, command.arguments);
+        const forms = actionForms(command.syntax);
+        const prefix = actionPrefix(forms[0], command.arguments);
         const vector = Object.hasOwn(command.arguments, 'vectorName');
         if (vector && head?.text === 'set' && content[2]?.text === 'to') continue;
         if (prefix.every((part, index) => content[index]?.text === part)) {
@@ -362,19 +367,16 @@ export function highlightBehaviorSource(source: string, version: number) {
             command === contract.actions.keyframePosition ||
             command === contract.actions.setMovieRate ||
             command === contract.actions.setMovieTime ||
+            command === contract.actions.setMovieStartTime ||
+            command === contract.actions.setMovieStopTime ||
             prefix.includes('sound') ||
             head?.text === 'place' ||
             (studio &&
               (head?.text === 'draw' || vector || Object.hasOwn(command.arguments, 'bitmapName')))
-          )
-            highlightAction(
-              content,
-              parts,
-              head?.text === 'fade'
-                ? { ...command.arguments, ...command.optionalArguments }
-                : command.arguments,
-              commandWords,
-            );
+          ) {
+            const args = { ...command.arguments, ...command.optionalArguments };
+            for (const parts of forms) highlightAction(content, parts, args, commandWords);
+          }
           if (
             command === contract.actions.startTimer ||
             command === contract.actions.setTimeout ||
@@ -646,7 +648,7 @@ function readScope(
       const declaration = Object.values(contract.actions).find(
         ({ events, syntax, arguments: args, result }) => {
           if (!result || !events.includes(scope.event!)) return false;
-          const parts = actionParts(syntax).required;
+          const [parts] = actionForms(syntax);
           const prefix = actionPrefix(parts, args);
           return (
             parts.at(-1) === result.name &&
@@ -1371,7 +1373,7 @@ function candidateList(
           return studioPrimarySlots
             .filter((slot) => !variables.has(slot))
             .map((slot) => choice(`set ${slot} to`, 'Choose a movie handler'));
-        const parts = actionParts(entry.syntax).required;
+        const [parts] = actionForms(entry.syntax);
         const arguments_ = entry.arguments;
         const prefix = actionPrefix(parts, arguments_);
         return choice(prefix.join(' '), entry.syntax);
@@ -1539,7 +1541,8 @@ function candidateList(
   if (first === 'return' && fn && !second) return operands(fn.result);
 
   const matchingActions = actions.flatMap((entry) => {
-    const { required, withOptional } = actionParts(entry.syntax);
+    let forms = actionForms(entry.syntax);
+    const [required] = forms;
     if (required[0] !== first) return [];
     if (entry === contract.actions.setPrimaryScript) {
       if (!second)
@@ -1575,7 +1578,6 @@ function candidateList(
       string,
       SourceType
     >;
-    let forms = withOptional ? [required, withOptional] : [required];
     if (entry === contract.actions.startTimer) {
       // Child objects must name a method. Movies and sprites can use the default handler.
       const receivers = [['to', 'sprite', 'target'], []];
@@ -1693,7 +1695,10 @@ function candidateList(
           };
         if (
           part === 'target' &&
-          (entry === contract.actions.setMovieRate || entry === contract.actions.setMovieTime)
+          (entry === contract.actions.setMovieRate ||
+            entry === contract.actions.setMovieTime ||
+            entry === contract.actions.setMovieStartTime ||
+            entry === contract.actions.setMovieStopTime)
         )
           return { type: 'text', identifier: true, preferred: spriteTargets() };
         if (entry === contract.actions.setTimeout && part === 'activity')
@@ -1728,6 +1733,22 @@ function candidateList(
         };
       });
       const options = completePattern(tokens, pattern, operands, extended);
+      if (last === 'to' && entry === contract.actions.setMovieStopTime)
+        return options.map((item) =>
+          item.label === '0' ? choice('60', 'One second in sixtieths') : item,
+        );
+      if (
+        last === 'to' &&
+        (entry === contract.actions.playSound || entry === contract.actions.queueSound)
+      ) {
+        const from = tokens.at(-3);
+        const start =
+          tokens.at(-4)?.text === 'from' && from?.kind === 'number' ? Number(from.text) : 0;
+        const end = Math.min(604_800_000, start + 1000);
+        return options.map((item) =>
+          item.label === '0' ? choice(String(end), 'Sound out point in milliseconds') : item,
+        );
+      }
       if (first === 'fade' && last === 'over')
         return options.map((item) =>
           item.label === '0' ? choice('1000', 'One second in milliseconds') : item,

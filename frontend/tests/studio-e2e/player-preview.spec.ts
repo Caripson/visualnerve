@@ -3257,7 +3257,15 @@ test('previews the complete included recordings before downloading the same orig
     opacity: 1,
   });
   project.spans.push(
-    { id: crypto.randomUUID(), channelId, spriteId, firstFrame: 15, endFrame: 21, mediaVolume: 0 },
+    {
+      id: crypto.randomUUID(),
+      channelId,
+      spriteId,
+      firstFrame: 15,
+      endFrame: 21,
+      mediaVolume: 0,
+      sourceOffsetFrames: 12,
+    },
     { id: crypto.randomUUID(), channelId, spriteId, firstFrame: 35, endFrame: 41 },
   );
   project.audioClips = [
@@ -3266,6 +3274,7 @@ test('previews the complete included recordings before downloading the same orig
       sceneId,
       castId: recordingId,
       name: 'Trimmed recording',
+      offsetFrames: 5,
       firstFrame: 10,
       endFrame: 20,
       volume: 0.3,
@@ -3324,6 +3333,7 @@ test('previews the complete included recordings before downloading the same orig
   await recordingDisclosure.press('Enter');
   const clips = included.getByRole('list', { name: 'Score audio clips', exact: true });
   await expect(clips.getByRole('listitem')).toHaveCount(2);
+  await expect(clips.getByText('Source frames 5–14 of 30', { exact: true })).toBeVisible();
   await expect(clips.getByText('Trimmed recording', { exact: true })).toBeVisible();
   await expect(
     clips.getByText('Published media · Frames 10–19 · Volume 30%', { exact: true }),
@@ -3363,6 +3373,7 @@ test('previews the complete included recordings before downloading the same orig
   await footageDisclosure.press('Enter');
   const videoSpans = included.getByRole('list', { name: 'Score video spans', exact: true });
   await expect(videoSpans.getByRole('listitem')).toHaveCount(2);
+  await expect(videoSpans.getByText('Source frames 12–17 of 30', { exact: true })).toBeVisible();
   await expect(
     videoSpans.getByText('Published media · Video · Frames 15–20 · Volume 0%', { exact: true }),
   ).toBeVisible();

@@ -510,6 +510,13 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	puppetSprite["description"] = "Pin an occupied Score channel or release it. An omitted scoreChannel targets the event sprite's saved placement. Releasing an existing empty channel has no effect."
 	setSpriteMoveable := effect("setSpriteMoveable", []string{"enabled"}, object{"scoreChannel": studioScoreChannelNumber(), "enabled": boolean})
 	setSpriteMoveable["description"] = "Allow or disable direct dragging for the active placement on a saved Score channel. Omit scoreChannel for the event sprite."
+	startTime, stopTime := studioMovieRange()
+	startTimeMs, endTimeMs := studioSoundRange()
+	soundEffect := func(kind string) object {
+		return effect(kind, []string{"channel", "member"}, object{
+			"channel": studioSoundChannel(), "member": text, "startTimeMs": startTimeMs, "endTimeMs": endTimeMs,
+		})
+	}
 	effects := []any{
 		move, constraint,
 		effect("setSpriteOpacity", []string{"spriteId", "percent"}, object{"spriteId": explicitID, "percent": object{"type": "integer", "minimum": 0, "maximum": 100}}),
@@ -526,9 +533,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("stepScoreForward", nil, object{}),
 		effect("stepScoreBackward", nil, object{}),
 		effect("setMovieRate", []string{"spriteId", "rate"}, object{"spriteId": explicitID, "rate": object{"type": "number", "minimum": 0, "maximum": 16, "not": object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 0.0625, "exclusiveMaximum": true}}}),
-		effect("setMovieTime", []string{"spriteId", "time"}, object{"spriteId": explicitID, "time": object{"type": "integer", "minimum": 0, "maximum": 36288000, "description": "Sixtieths of a second. Playback clamps to the source duration."}}),
-		effect("playSound", []string{"channel", "member"}, object{"channel": studioSoundChannel(), "member": text}),
-		effect("queueSound", []string{"channel", "member"}, object{"channel": studioSoundChannel(), "member": text}),
+		effect("setMovieTime", []string{"spriteId", "time"}, object{"spriteId": explicitID, "time": object{"type": "integer", "minimum": 0, "maximum": 36288000, "description": "Sixtieths of a second. Playback clamps to the active source range."}}),
+		soundEffect("playSound"), soundEffect("queueSound"),
 		effect("pauseSound", []string{"channel"}, object{"channel": studioSoundChannel()}),
 		effect("resumeSound", []string{"channel"}, object{"channel": studioSoundChannel()}),
 		effect("stopSound", []string{"channel"}, object{"channel": studioSoundChannel()}),
@@ -572,6 +578,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("fadeInSound", []string{"channel", "durationMs"}, object{"channel": studioSoundChannel(), "durationMs": fadeDuration}),
 		effect("fadeOutSound", []string{"channel", "durationMs"}, object{"channel": studioSoundChannel(), "durationMs": fadeDuration}),
 		effect("fadeSoundTo", []string{"channel", "volume", "durationMs"}, object{"channel": studioSoundChannel(), "volume": studioNumber(0, 1), "durationMs": fadeDuration}),
+		effect("setMovieStartTime", []string{"spriteId", "time"}, object{"spriteId": explicitID, "time": startTime}),
+		effect("setMovieStopTime", []string{"spriteId", "time"}, object{"spriteId": explicitID, "time": stopTime}),
 	)
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": effects}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{

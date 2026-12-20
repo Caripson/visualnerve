@@ -245,3 +245,18 @@ it('samples video on a pinned channel without freezing separate Score audio or a
     id: 'scheduled',
   });
 });
+
+it('guards the original out point of each trimmed Score clip at any playback rate', () => {
+  const project = fixture();
+  project.spans[0].sourceOffsetFrames = 7;
+  project.audioClips![0].offsetFrames = 20;
+  const state = clock(7, 575, 600);
+  const position = state.score.position;
+  const result = projectStudioMedia(project, { state, position });
+  expect(result.audio[0]).toMatchObject({ endTimeSeconds: 27 / 30, playbackRate: 2 });
+  expect(result.videos.get('scheduled')).toMatchObject({
+    endTimeSeconds: 14 / 30,
+    playbackRate: 2,
+  });
+  expect(result.videos.get('unscheduled')).not.toHaveProperty('endTimeSeconds');
+});

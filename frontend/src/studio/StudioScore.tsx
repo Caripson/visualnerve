@@ -49,6 +49,7 @@ import {
 } from './authoring';
 import {
   isStudioCastFrameContent,
+  type CastContent,
   type ScoreChannel,
   type ScoreSpan,
   type StudioAudioClip,
@@ -56,6 +57,7 @@ import {
   type StudioTrack,
 } from './document';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
+import { studioMediaFrameCount } from './media-definition';
 import { studioCastAudioDragType, studioCastDragType, studioLoopDragType } from './StudioCastPanel';
 import { StudioDockPanelVisibility } from './StudioDock';
 import type {
@@ -68,6 +70,8 @@ import {
   ScoreAudioClipEditor,
   ScoreCueForm,
   ScoreMarkerForm,
+  ScoreRangeFields,
+  scoreRangeDraft,
   useScoreDraftSave,
 } from './StudioScoreEventForms';
 import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
@@ -990,6 +994,12 @@ function ScoreSpanDraftError({
   );
 }
 
+function sourceFrameCount(project: StudioProjectV1, content?: CastContent) {
+  if (content?.kind !== 'media') return;
+  const asset = project.mediaAssets?.find(({ id }) => id === content.assetId);
+  return asset && studioMediaFrameCount(asset);
+}
+
 function ScoreRangeEditor({
   span,
   allowMoveable,
@@ -1001,7 +1011,7 @@ function ScoreRangeEditor({
   tracks,
   onEditSpans,
   onRemoveSpan,
-  video,
+  videoFrames,
   busy,
 }: {
   span: ScoreSpan;
@@ -1014,7 +1024,7 @@ function ScoreRangeEditor({
   tracks: readonly StudioTrack[];
   onEditSpans: SaveScoreSpans;
   onRemoveSpan?: StudioScoreProps['onRemoveSpan'];
-  video: boolean;
+  videoFrames?: number;
   busy: boolean;
 }) {
   const { alert, error, clearError, save, saving } = useScoreDraftSave();
@@ -1022,8 +1032,7 @@ function ScoreRangeEditor({
     original: span,
     tracks,
     channelId: span.channelId,
-    firstFrame: String(span.firstFrame),
-    endFrame: String(span.endFrame),
+    ...scoreRangeDraft(span, span.sourceOffsetFrames),
     volume: String((span.mediaVolume ?? 1) * 100),
   };
   const [draft, setDraft] = useState<typeof base>();
@@ -1034,14 +1043,18 @@ function ScoreRangeEditor({
   }>();
   const fields = draft ?? base;
   const disabled = busy || saving;
+  const video = videoFrames !== undefined;
+  const offset = Number(fields.sourceIn);
+  const offsetChanged = video && offset !== (fields.original.sourceOffsetFrames ?? 0);
   const range = {
     channelId: fields.channelId,
     firstFrame: Number(fields.firstFrame),
     endFrame: Number(fields.endFrame),
+    ...(offsetChanged && { sourceOffsetFrames: offset }),
   };
   const volume = Number(fields.volume) / 100;
-  const volumeChanged = video && volume !== (fields.original.mediaVolume ?? 1);
-  const changed = !sameRange(fields.original, range) || volumeChanged;
+  const volumeChanged = video && Number(fields.volume) !== (fields.original.mediaVolume ?? 1) * 100;
+  const changed = !sameRange(fields.original, range) || volumeChanged || offsetChanged;
   const hasAnimation = hasSpanAnimation([fields.original], fields.tracks);
   const canScale =
     fields.firstFrame !== '' &&
@@ -1057,11 +1070,10 @@ function ScoreRangeEditor({
       sceneId,
       originals: [fields.original],
       edits: [{ spanId: span.id, ...range }],
+      ...(volumeChanged && { mediaVolume: volume }),
     };
     const change: StudioScoreSpanChange =
-      kind === 'scale'
-        ? { ...target, kind, tracks: fields.tracks }
-        : { ...target, kind, ...(volumeChanged && { mediaVolume: volume }) };
+      kind === 'scale' ? { ...target, kind, tracks: fields.tracks } : { ...target, kind };
     void save(
       () => onEditSpans(change),
       () => setDraft(undefined),
@@ -1075,7 +1087,7 @@ function ScoreRangeEditor({
       className="studio-score-range"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled && changed) commit('range');
+        if (!disabled && changed && event.currentTarget.checkValidity()) commit('range');
       }}
     >
       <label>
@@ -1097,30 +1109,14 @@ function ScoreRangeEditor({
           ))}
         </select>
       </label>
-      <label>
-        First frame
-        <input
-          type="number"
-          min={0}
-          max={frameCount - 1}
-          required
-          disabled={disabled}
-          value={fields.firstFrame}
-          onChange={(event) => setDraft({ ...fields, firstFrame: event.target.value })}
-        />
-      </label>
-      <label>
-        End frame (exclusive)
-        <input
-          type="number"
-          min={1}
-          max={frameCount}
-          required
-          disabled={disabled}
-          value={fields.endFrame}
-          onChange={(event) => setDraft({ ...fields, endFrame: event.target.value })}
-        />
-      </label>
+      <ScoreRangeFields
+        fields={fields}
+        frameCount={frameCount}
+        sourceFrames={videoFrames}
+        offset={fields.original.sourceOffsetFrames}
+        onChange={(next) => setDraft({ ...fields, ...next })}
+        disabled={disabled}
+      />
       {video && (
         <label>
           Video volume (%)
@@ -1181,7 +1177,9 @@ function ScoreRangeEditor({
           type="button"
           disabled={disabled || !canScale}
           title="Fit keyframes and Cast exchanges to the new span duration"
-          onClick={() => commit('scale')}
+          onClick={(event) => {
+            if (event.currentTarget.form?.reportValidity()) commit('scale');
+          }}
         >
           Scale animation
         </button>
@@ -3999,6 +3997,10 @@ export function StudioScore({
             key={editedAudio.id}
             clip={editedAudio}
             frameCount={frameCount}
+            sourceFrames={sourceFrameCount(
+              project,
+              project.cast.find(({ id }) => id === editedAudio.castId)?.content,
+            )}
             onSave={(point) =>
               onEditScoreEntry({ kind: 'audio', edit: { original: editedAudio, point } })
             }
@@ -4111,7 +4113,7 @@ export function StudioScore({
             tracks={keyframeTracks}
             onEditSpans={onEditSpans}
             onRemoveSpan={onRemoveSpan}
-            video={selectedSpanCast?.content.kind === 'media'}
+            videoFrames={sourceFrameCount(project, selectedSpanCast?.content)}
             busy={spanMovementSave.saving}
           />
         ))}

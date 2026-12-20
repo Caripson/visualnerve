@@ -131,6 +131,7 @@ const compiledAlphaCases = new RegExp(
     'movie and sprite scripts operate native video and sound channels in Studio and the offline Player',
     'scripted stereo panning and fades reach the speakers in Studio and the offline Player',
     'movie and sprite scripts operate Score transport and tempo in Studio and the offline Player',
+    'edits source in and out on Score and plays the saved excerpts from the original Cast media',
     'drags Cast audio to an exact Score frame without creating a Stage sprite',
     'edits an audio clip directly from Score without changing the paused run',
     'mixes Score and video through one master volume without editing the project',
