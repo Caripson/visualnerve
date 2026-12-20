@@ -1086,6 +1086,7 @@ function candidateList(
       event &&
       entry.events.includes(event) &&
       (entry !== contract.actions.setFieldFocus || !variables.has('fieldFocus')) &&
+      (entry !== contract.actions.setItemDelimiter || !variables.has('itemDelimiter')) &&
       (entry !== contract.actions.setEditShortCutsEnabled ||
         !variables.has('editShortCutsEnabled')),
   );

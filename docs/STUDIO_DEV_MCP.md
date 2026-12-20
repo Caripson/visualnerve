@@ -917,6 +917,27 @@ A 409 can also indicate a [journal reservation](STUDIO_DEV_CONTRACT.md#stage-poi
 
 For explicit trials include `sceneId`, `frame`, `arrivalOrdinal`, `tick`, the four IDs (`spriteId`, `castId`, `spanId`, `bodyId`) and all pointer fields. Use empty strings for inapplicable IDs and zeros for all three text indices when the pointer missed text. [Event order, positions and text hits](STUDIO_DEV_CONTRACT.md#stage-pointer-input)
 
+### Select field text under the pointer
+
+Check `capabilities.studioTextHits`. Create two editable text sprites containing `A,red pen` and `B|blue ball`. Add this movie script in **Window > Code > Movie**, review it and allow execution. Choose **Play**.
+
+```text
+on moviePointer
+  if event.phase == "down" and mouseChar() > 0 then
+    select mouseItem
+    if itemDelimiter() == "," then
+      set itemDelimiter to "|"
+    end if
+  end if
+end
+```
+
+1. Read `state.behaviors.fields`. Use the [Stage pointer control](#inspect-a-stage-pointer-event) above with the first sprite ID and the Stage coordinates of the **p** in **pen**. Add `"charIndex":7,"wordIndex":2,"lineIndex":1` and set `observedRevision` to the current `fields.revision`. On `down` the script selects **red pen** at offsets 2 through 9, end exclusive. It then changes `state.behaviors.itemDelimiter` from a comma to `|`. Send `up` at the same position.
+2. Repeat on the **b** in **ball** in the second field using `"charIndex":8,"wordIndex":2,"lineIndex":1`. The selection covers **blue ball** at offsets 2 through 11. Inspect `state.behaviors.inputState` and the matching `fields.values` entry. If the field text changed since sampling, 409 means you need to read it and measure again. A mismatched index or a revision on a miss returns 422.
+3. Pause and run a captured trial on the second handled `moviePointer` down event. Check the entry `itemDelimiter` and the proposed `setFieldSelection` effect. Repeat with `"itemDelimiter":","` beside `source`. The trial now selects the entire second field and proposes `setItemDelimiter` with `delimiter: "|"`. Replay uses the original hits and delimiter. Reset restores the comma.
+
+For a different unit, try `select mouseChar`, `select mouseWord`, `select mouseLine`, `select mouseParagraph` or `select mouseField`. The readers `mouseChar()`, `mouseWord()`, `mouseLine()` and `mouseItem()` count from one and return zero on a miss. Count UTF-16 units from the start of the field for characters, whitespace-separated words for words and explicit breaks for lines. Omit the indices and revision when no character is hit. Use a single Unicode scalar for an item delimiter. Tab is the only allowed control character.
+
 ### Try Constellation
 
 1. Create a freeform copy with `POST /diagrams` and `{"name":"My stars","template":"studio-constellation"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioPrimaryScripts`.

@@ -2202,6 +2202,174 @@ test('Studio, REST and MCP synchronize editable fields, validated paste, trial o
   }
 });
 
+test('REST and MCP select field text at pointer hits, reject stale samples and replay delimiter changes', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, decorativeId, definition } = fixture;
+  const project = getStudioProject(graph)!;
+  const cast = (id: string) => project.sprites.find((s) => s.id === id)!.castId;
+  for (const [id, text] of [
+    [spriteId, 'A,red pen'],
+    [decorativeId, 'B|blue ball'],
+  ] as const) {
+    project.cast.find((m) => m.id === cast(id))!.content = { kind: 'text', text, editable: true };
+  }
+  definition.name = 'Pick an item';
+  definition.source = `property picked as number = 0
+on moviePointer
+  if event.phase == "down" and mouseChar() > 0 then
+    set picked to mouseItem()
+    select mouseItem
+    if itemDelimiter() == "," then
+      set itemDelimiter to "|"
+    end if
+  end if
+end`;
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveMovieSource(page, definition.id);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    const original = await mcp<StudioDocument>(path);
+    expect(original.capabilities.studioTextHits).toBe(true);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: original.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const current = async () => (await rest<Run>(run)).state!.behaviors!;
+    await rest(controls, 'POST', { kind: 'play' });
+    const before = await current();
+    expect(before.itemDelimiter).toBe(',');
+    const hit = (id: string, charIndex: number, y: number) => ({
+      kind: 'stage-pointer',
+      spriteId: id,
+      hitSpriteId: id,
+      inside: true,
+      phase: 'down',
+      pointerType: 'mouse',
+      button: 'primary',
+      x: 65,
+      y,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+      charIndex,
+      wordIndex: 2,
+      lineIndex: 1,
+      observedRevision: before.fields!.revision,
+    });
+    const first = hit(spriteId, 7, 45);
+    await mcp(controls, 'POST', { ...first, wordIndex: 1 }, 422);
+    await rest(controls, 'POST', first);
+    await expect.poll(current).toMatchObject({
+      itemDelimiter: '|',
+      inputState: { spriteId, castId: cast(spriteId), charIndex: 7, wordIndex: 2, lineIndex: 1 },
+      fields: { values: [{ spriteId, start: 2, end: 9 }, { spriteId: decorativeId }] },
+    });
+    await mcp(controls, 'POST', { ...first, phase: 'up' });
+    await rest(controls, 'POST', {
+      kind: 'stage-field',
+      spriteId,
+      action: 'focus',
+      start: 9,
+      end: 9,
+    });
+    await mcp(controls, 'POST', {
+      kind: 'stage-field',
+      spriteId,
+      action: 'insert',
+      input: 'composition',
+      text: '!',
+    });
+    await expect.poll(current).toMatchObject({
+      fields: { values: [{ text: 'A,red pen!' }, { text: 'B|blue ball' }] },
+    });
+    await rest(controls, 'POST', first, 409);
+    // The original revision still describes the second field.
+    const second = hit(decorativeId, 8, 120);
+    await mcp(controls, 'POST', second);
+    const observed = {
+      spriteId: decorativeId,
+      castId: cast(decorativeId),
+      charIndex: 8,
+      wordIndex: 2,
+      lineIndex: 1,
+    };
+    await expect.poll(current).toMatchObject({
+      inputState: observed,
+      fields: { values: [{ text: 'A,red pen!' }, { spriteId: decorativeId, start: 2, end: 11 }] },
+    });
+    await rest(controls, 'POST', { ...second, phase: 'up' });
+    const paused = await mcp<Run>(controls, 'POST', { kind: 'pause' });
+    const view = paused.state!.behaviors!;
+    const traceIndex = view.trace.findIndex(
+      ({ event, outcome }) =>
+        event.kind === 'moviePointer' &&
+        event.phase === 'down' &&
+        event.spriteId === decorativeId &&
+        outcome === 'handled',
+    );
+    expect(view.trace[traceIndex]).toMatchObject({ itemDelimiter: '|', inputState: observed });
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    const selection = { kind: 'setFieldSelection', spriteId: decorativeId, start: 2, end: 11 };
+    expect(await mcp(trials, 'POST', { source })).toMatchObject({
+      result: {
+        ok: true,
+        itemDelimiter: '|',
+        inputState: observed,
+        properties: { picked: 2 },
+        effects: [selection],
+      },
+    });
+    expect(await rest(trials, 'POST', { source, itemDelimiter: ',' })).toMatchObject({
+      result: {
+        ok: true,
+        itemDelimiter: ',',
+        properties: { picked: 1 },
+        effects: [
+          { ...selection, start: 0 },
+          { kind: 'setItemDelimiter', delimiter: '|' },
+        ],
+      },
+    });
+    const verified = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(verified.state?.behaviors).toEqual(view);
+    expect(verified.lastReplay).toMatchObject({
+      tick: paused.state!.tick,
+      inputCount: paused.state!.inputs.length,
+    });
+    await rest(controls, 'POST', { kind: 'reset' });
+    expect((await current()).itemDelimiter).toBe(',');
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP enforce movie clipboard settings across editable fields and replay', async ({
   page,
   playwright,

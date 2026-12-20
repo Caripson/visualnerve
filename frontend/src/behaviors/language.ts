@@ -18,6 +18,9 @@ import {
   studioInputReaders,
   studioTimerReaders,
   studioFieldReaders,
+  studioMouseSelections,
+  type StudioMouseChunk,
+  isStudioItemDelimiter,
   isStudioFieldText,
   isStartMovieAlias,
   studioKeyPhases,
@@ -62,7 +65,7 @@ export {
   isStudioInputState,
   type StudioInputState,
 } from './input-state';
-import { readSelectionStyle, selectionAttributes } from './field-text';
+import { mouseFieldRange, readSelectionStyle, selectionAttributes } from './field-text';
 import {
   isStudioTextOffset as isStudioFieldOffset,
   isStudioTextRuns,
@@ -99,6 +102,7 @@ export {
   BEHAVIOR_STUDIO_VERSION,
   BEHAVIOR_WORKFLOW_VERSION,
   isStudioFieldText,
+  isStudioItemDelimiter,
 } from './language-contract';
 export type { BehaviorContext, BehaviorParameterType } from './language-contract';
 export type BehaviorValue = string | number | boolean;
@@ -691,6 +695,7 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'setSpriteColor'; spriteId: string; color: string }
     | { kind: 'setFieldFocus'; targetId: string }
     | { kind: 'setEditShortCutsEnabled'; enabled: boolean }
+    | { kind: 'setItemDelimiter'; delimiter: string }
     | { kind: 'setSpriteEditable'; spriteId: string; editable: boolean }
     | { kind: 'setMemberEditable'; spriteId: string; editable: boolean }
     | { kind: 'setFieldText'; spriteId: string; text: string }
@@ -749,6 +754,8 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   fields?: StudioFieldState;
   editShortCutsEnabled?: boolean;
   onReadEditShortCutsEnabled?: () => void;
+  itemDelimiter?: string;
+  onReadItemDelimiter?: () => void;
   onReadField?: (spriteId: string) => void;
   onReadFieldFocus?: () => void;
   allocateNodeId?: () => string;
@@ -813,6 +820,7 @@ interface StudioFunction {
   usesKeyboard?: true;
   usesFields?: true;
   usesEditShortCuts?: true;
+  usesItemDelimiter?: true;
   usesPointer?: true;
   usesKeyActivity?: true;
 }
@@ -821,6 +829,7 @@ type ReaderFlag =
   | 'usesKeyboard'
   | 'usesFields'
   | 'usesEditShortCuts'
+  | 'usesItemDelimiter'
   | 'usesPointer'
   | 'usesKeyActivity';
 
@@ -916,6 +925,8 @@ type Statement = BehaviorLocation &
     | { kind: 'setSpriteColor'; color: Expression }
     | { kind: 'setFieldFocus'; target: Expression }
     | { kind: 'setEditShortCutsEnabled'; enabled: Expression }
+    | { kind: 'setItemDelimiter'; delimiter: Expression }
+    | { kind: 'selectMouse'; chunk: StudioMouseChunk }
     | { kind: 'setSpriteEditable' | 'setMemberEditable'; enabled: Expression }
     | { kind: 'setFieldText' | 'setSelectedText'; text: Expression }
     | { kind: 'setFieldSelection'; start: Expression; end: Expression }
@@ -1035,6 +1046,8 @@ export interface BehaviorProgram {
   readonly fieldReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesEditShortCuts?: true;
   readonly editShortCutsReaderEvents?: readonly BehaviorStudioEvent['kind'][];
+  readonly usesItemDelimiter?: true;
+  readonly itemDelimiterReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly functions?: readonly StudioFunction[];
   readonly parameters: readonly BehaviorParameter[];
   readonly properties?: readonly BehaviorProperty[];
@@ -1245,6 +1258,13 @@ function fieldText(value: BehaviorValue, where: BehaviorLocation): string {
     );
   if (!isStudioFieldText(value))
     fail('type', where, 'Expected valid field text with LF line breaks.');
+  return value;
+}
+
+const delimiterError =
+  'Use one Unicode character for itemDelimiter. Tab is the only allowed control character.';
+function checkedDelimiter(value: BehaviorValue, where: BehaviorLocation): string {
+  if (!isStudioItemDelimiter(value)) fail('type', where, delimiterError);
   return value;
 }
 
@@ -1462,6 +1482,7 @@ class Parser {
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
   private readonly editShortCutsReaders = new Set<StateReader>();
+  private readonly itemDelimiterReaders = new Set<StateReader>();
   private readonly pointerReaders = new Set<StateReader>();
   private readonly keyActivityReaders = new Set<StateReader>();
   private readonly localCallers = new Map<string, Set<StateReader>>();
@@ -1592,6 +1613,10 @@ class Parser {
       this.editShortCutsReaders,
       'usesEditShortCuts',
     );
+    const itemDelimiterReaderEvents = this.readerEvents(
+      this.itemDelimiterReaders,
+      'usesItemDelimiter',
+    );
     const pointer = this.readerEvents(this.pointerReaders, 'usesPointer').length > 0;
     const keyActivity = this.readerEvents(this.keyActivityReaders, 'usesKeyActivity').length > 0;
     return {
@@ -1606,6 +1631,10 @@ class Parser {
       ...(editShortCutsReaderEvents.length && {
         usesEditShortCuts: true as const,
         editShortCutsReaderEvents,
+      }),
+      ...(itemDelimiterReaderEvents.length && {
+        usesItemDelimiter: true as const,
+        itemDelimiterReaderEvents,
       }),
       ...((pointer || keyActivity) && { usesInputState: true as const }),
       ...(pointer && { usesPointer: true as const }),
@@ -2023,6 +2052,11 @@ class Parser {
         invokesReader(owner, method, args, 'usesEditShortCuts')
       )
         this.editShortCutsReaders.add(event);
+      if (
+        !this.itemDelimiterReaders.has(event) &&
+        invokesReader(owner, method, args, 'usesItemDelimiter')
+      )
+        this.itemDelimiterReaders.add(event);
       if (invokesReader(owner, method, args, 'usesPointer')) this.pointerReaders.add(event);
       if (invokesReader(owner, method, args, 'usesKeyActivity')) this.keyActivityReaders.add(event);
     }
@@ -2311,6 +2345,24 @@ class Parser {
           ...(instance && { instance }),
           ...(handler && { handler }),
         };
+      }
+      case 'select': {
+        if (!this.studio) break;
+        const token = line.take();
+        const chunk = Object.values(studioMouseSelections).find(
+          ({ chunk }) => chunk === token.text,
+        )?.chunk;
+        if (token.kind !== 'word' || !chunk)
+          fail(
+            'syntax',
+            token,
+            'Expected mouseChar, mouseWord, mouseLine, mouseParagraph, mouseItem or mouseField.',
+          );
+        line.finish();
+        this.pointerReaders.add(event);
+        this.fieldReaders.add(event);
+        if (chunk === 'mouseItem') this.itemDelimiterReaders.add(event);
+        return { ...where, kind: 'selectMouse', chunk };
       }
       case 'flushInputEvents':
         this.actionArguments('flushInputEvents', event, start);
@@ -3216,6 +3268,14 @@ class Parser {
       line.finish();
       return { ...location(start), kind: 'setEditShortCutsEnabled', enabled };
     }
+    if (this.studio && name.text === 'itemDelimiter' && !mutable) {
+      const args = this.actionArguments('setItemDelimiter', event, start);
+      line.expect('to');
+      const delimiter = this.parseExpression(line, event, args.delimiter);
+      if (delimiter.kind === 'literal') checkedDelimiter(delimiter.value, delimiter);
+      line.finish();
+      return { ...location(start), kind: 'setItemDelimiter', delimiter };
+    }
     if (this.studio && name.text === 'fieldFocus' && !mutable) {
       const args = this.actionArguments('setFieldFocus', event, start);
       line.expect('to');
@@ -3459,6 +3519,7 @@ class Parser {
         if (definition.usesKeyboard) this.keyboardReaders.add(caller);
         if (definition.usesFields) this.fieldReaders.add(caller);
         if (definition.usesEditShortCuts) this.editShortCutsReaders.add(caller);
+        if (definition.usesItemDelimiter) this.itemDelimiterReaders.add(caller);
         if (definition.usesPointer) this.pointerReaders.add(caller);
         if (definition.usesKeyActivity) this.keyActivityReaders.add(caller);
       } else {
@@ -3475,9 +3536,13 @@ class Parser {
         signature.args.some((type, i) => type !== args[i].type)
       )
         fail('type', token, `Expected ${name}(${signature.args.join(', ')}).`);
-      // Reading the movie switch alone needs neither keyboard input nor a field snapshot.
-      if (name === 'editShortCutsEnabled') {
-        this.editShortCutsReaders.add(caller);
+      if (name === 'itemDelimiter' || name === 'mouseItem' || name === 'editShortCutsEnabled') {
+        if (name === 'editShortCutsEnabled') this.editShortCutsReaders.add(caller);
+        else this.itemDelimiterReaders.add(caller);
+        if (name === 'mouseItem') {
+          this.pointerReaders.add(caller);
+          this.fieldReaders.add(caller);
+        }
         return {
           ...location(token),
           kind: 'call',
@@ -4307,6 +4372,20 @@ export function runBehavior(
       },
     };
   let readEditShortCutsEnabled = false;
+  let { itemDelimiter = ',' } = options;
+  if (!isStudioItemDelimiter(itemDelimiter))
+    return {
+      ok: false,
+      error: { ...location(handler), code: 'type', message: delimiterError },
+    };
+  let readItemDelimiter = false;
+  function currentDelimiter() {
+    if (!readItemDelimiter) {
+      readItemDelimiter = true;
+      options.onReadItemDelimiter?.();
+    }
+    return itemDelimiter;
+  }
   if (
     'message' in event &&
     ((event.payload !== undefined &&
@@ -4501,14 +4580,19 @@ export function runBehavior(
     return fieldSnapshot;
   }
 
-  function fieldAtEntry(id: BehaviorValue, where: BehaviorLocation) {
+  function findFieldAtEntry(id: BehaviorValue, where: BehaviorLocation) {
     const snapshot = getFields(where);
     const value = typeof id === 'string' ? snapshot.values.get(id) : undefined;
-    if (!value) fail('binding', where, 'The field sprite is not available for this event.');
-    if (!snapshot.read.has(value.spriteId)) {
+    if (value && !snapshot.read.has(value.spriteId)) {
       snapshot.read.add(value.spriteId);
       options.onReadField?.(value.spriteId);
     }
+    return value;
+  }
+
+  function fieldAtEntry(id: BehaviorValue, where: BehaviorLocation) {
+    const value = findFieldAtEntry(id, where);
+    if (!value) fail('binding', where, 'The field sprite is not available for this event.');
     return value;
   }
 
@@ -4729,6 +4813,32 @@ export function runBehavior(
   }
 
   let observedInput: StudioInputState | undefined;
+  function inputAtEntry(where: BehaviorLocation) {
+    if (!observedInput) {
+      if (!('tick' in event)) fail('context', where, 'Input reads need a Studio clock.');
+      const sample = options.inputState ?? defaultStudioInputState(event);
+      if (!isStudioInputState(sample, event.tick))
+        fail('type', where, 'Invalid Stage input state or activity tick.');
+      observedInput = sample;
+      options.onReadInputState?.(sample);
+    }
+    return observedInput;
+  }
+  function fieldUnderPointer(where: BehaviorLocation, chunk: StudioMouseChunk, writing: boolean) {
+    const { spriteId, charIndex } = inputAtEntry(where);
+    if (!charIndex) return;
+    const entry = findFieldAtEntry(spriteId, where);
+    if (!entry) return;
+    // Explicit text writes can only target the event sprite. A movie or frame
+    // handler can also select a field independently of its event target.
+    const current =
+      writing && 'spriteId' in event && event.spriteId === spriteId && proposedField
+        ? proposedField
+        : entry;
+    const range = mouseFieldRange(current.text, charIndex, chunk, currentDelimiter);
+    if (range) return { ...range, spriteId, text: current.text };
+  }
+
   function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     chargeCall(expression);
     if (expression.builtin && expression.name === 'editShortCutsEnabled') {
@@ -4738,16 +4848,12 @@ export function runBehavior(
       }
       return editShortCutsEnabled;
     }
+    if (expression.builtin && expression.name === 'itemDelimiter') return currentDelimiter();
+    if (expression.builtin && expression.name === 'mouseItem')
+      return fieldUnderPointer(expression, 'mouseItem', false)?.item ?? 0;
     if (expression.input) {
       if (!('tick' in event)) fail('context', expression, 'Input reads need a Studio clock.');
-      if (!observedInput) {
-        const sample = options.inputState ?? defaultStudioInputState(event);
-        if (!isStudioInputState(sample, event.tick))
-          fail('type', expression, 'Invalid Stage input state or activity tick.');
-        observedInput = sample;
-        options.onReadInputState?.(sample);
-      }
-      return readStudioInput(observedInput, expression.input, event.tick);
+      return readStudioInput(inputAtEntry(expression), expression.input, event.tick);
     }
     if (expression.timer) return timerCall(expression.timer, expression.args, expression);
     if (expression.field) return fieldCall(expression);
@@ -5315,6 +5421,20 @@ export function runBehavior(
             fail('type', statement.enabled, 'Field clipboard commands require a boolean.');
           editShortCutsEnabled = enabled;
           actions.push({ ...where, kind: statement.kind, enabled });
+          break;
+        }
+        case 'setItemDelimiter': {
+          itemDelimiter = checkedDelimiter(read(statement.delimiter), statement.delimiter);
+          actions.push({ ...where, kind: statement.kind, delimiter: itemDelimiter });
+          break;
+        }
+        case 'selectMouse': {
+          const hit = fieldUnderPointer(where, statement.chunk, true);
+          if (!hit) break;
+          const { spriteId, text, start, end } = hit;
+          if ('spriteId' in event && event.spriteId === spriteId)
+            proposedField = { text, start, end };
+          actions.push({ ...where, kind: 'setFieldSelection', spriteId, start, end });
           break;
         }
         case 'setSpriteEditable':

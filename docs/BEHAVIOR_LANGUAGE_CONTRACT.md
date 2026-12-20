@@ -235,6 +235,8 @@ The worker starts each field with the authored text and a collapsed caret at off
 | `set fieldFocus to target` | Choose an active editable sprite. `"score"` releases the field and allows future entry. `"disabled"` prevents field entry. |
 | `editShortCutsEnabled()` | Read the movie's clipboard switch. An earlier assignment in this handler is visible immediately. |
 | `set editShortCutsEnabled to enabled` | Enable or disable cut, copy and paste for all Stage fields for this run. Accept a boolean expression in any Studio handler. |
+| `itemDelimiter()`, `set itemDelimiter to delimiter` | Read or set the run's item separator. The default is a comma. A change is immediately visible to later calls in the same handler. |
+| `select mouseChar`, `select mouseWord`, `select mouseLine`, `select mouseParagraph`, `select mouseItem`, `select mouseField` | In any Studio handler, select the indicated range in the live field under the pointer. The selection command leaves focus unchanged. |
 | `set editable of sprite to enabled` | Override the event sprite's editability until its Score span ends or the run resets. In `spriteExited`, record a conflict and leave the next span alone. |
 | `set editable of member to enabled` | Change the default for all placements of the event sprite's Cast member for this run. |
 | `set fieldSelection of sprite to start, end` | Select a valid half-open range on the event sprite. Equal offsets place the caret. Focus stays unchanged. |
@@ -275,10 +277,20 @@ The worker holds the last delivered Stage observation for the run. A reachable p
 | Position | `mouseLoc()`, `mouseH()`, `mouseV()`, `mouseInside()` | A point, its whole Stage pixel coordinates and whether the last observation hit the picture. |
 | Held button | `mouseDown()`, `mouseUp()`, `mouseButton()` | Complementary booleans and one of `primary`, `middle`, `secondary` or `none`. Cancellation and pause release the button. |
 | Current hit | `mouseSprite()`, `mouseMember()` | Sprite and Cast IDs under the pointer. Both are empty on a background hit or outside the picture. |
+| Text hit | `mouseChar()`, `mouseWord()`, `mouseLine()` | One-based UTF-16 position, whitespace-delimited word and explicit line of the last observed glyph. A miss returns zero for all three. |
+| Field item | `mouseItem()` | One-based item containing that position in the field at handler entry, using the current delimiter. Returns zero on a separator, outside a live field or without a valid text hit. |
 | Last press | `clickLoc()`, `clickOn()`, `clickMember()` | Point, sprite ID and Cast ID from the last down. Releasing over another sprite preserves these values. |
 | Elapsed time | `lastClickTicks()`, `lastRollTicks()`, `lastKeyTicks()`, `lastEventTicks()` | Ticks since a press, movement, non-repeat key down or the most recent of the three. Before the first occurrence, count from run start. Divide by 50 for Director ticks or by 3,000 for seconds. `lastKey()` still returns text. |
 
 The initial points are (0, 0), IDs empty, pointer outside and button up. Hold advances the clocks. Pause freezes time. Reset clears the sample. Replay reads the recorded input, including a drag's actual hit independently of the recipient. For the wire format and trial bounds see [Stage pointer input](STUDIO_DEV_CONTRACT.md#stage-pointer-input). Try the [drag guide](../hugo/content/help/visual-nerve-script.md#read-the-pointer-from-another-script).
+
+### Select text under the pointer
+
+Studio v4 follows the mouse chunk and item delimiter commands in the Director MX *Lingo Dictionary* (pp. 325–326, 390, 395, 397, 403). A text hit adds `charIndex`, `wordIndex` and `lineIndex` to `inputState` together. Each is an integer from 1 through 1,000,000. The sample must be inside Stage with a sprite ID and a Cast ID. A miss, `leave`, `upOutside`, `cancel` or a captured event over another sprite drops all three. Older samples without indices remain valid. Reading these numbers requires no field text. CR, LF and CRLF each start a new source line. Wrapping and changes of style leave the counts alone.
+
+The six selection commands resolve the sampled character on the hit field even in movie or frame handlers. They emit the existing `setFieldSelection` effect with that `spriteId`, zero-based half-open UTF-16 offsets `start` and `end`, and the source `line` and `column`. A missing field, a whitespace hit or an invalid character boundary leaves the previous selection intact. A character spans one Unicode scalar. A word extends to whitespace. A field uses LF, so a line ends before LF and a paragraph joins consecutive nonblank lines including the intervening LFs. A whole-field selection includes all text. Selection respects earlier writes to the same field.
+
+Items span the entire field. Each occurrence of the delimiter advances the item number, including consecutive separators. The delimiter belongs to no item. The delimiter must be one Unicode scalar. Tab is the only allowed control character. An assignment emits `setItemDelimiter` with `delimiter`, `line` and `column`. A trial can supply `itemDelimiter`. A trace records the entry value on first use, including a read reached through a helper or child method. Invalid assignments discard the handler's pending changes. [Try the selection example](../hugo/content/help/visual-nerve-script.md#select-text-under-the-pointer).
 
 ### Stage pointer handlers
 

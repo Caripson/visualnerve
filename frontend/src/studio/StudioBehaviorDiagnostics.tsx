@@ -151,6 +151,9 @@ const inputLabels: Record<keyof StudioInputState, string> = {
   button: 'Held button',
   spriteId: 'Hit sprite ID',
   castId: 'Hit Cast member ID',
+  charIndex: 'Hit character number',
+  wordIndex: 'Hit word number',
+  lineIndex: 'Hit line number',
   clickX: 'Press X (px)',
   clickY: 'Press Y (px)',
   clickSpriteId: 'Pressed sprite ID',
@@ -675,6 +678,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               inputState: result.inputState,
               fields: result.fields,
               editShortCutsEnabled: result.editShortCutsEnabled,
+              itemDelimiter: result.itemDelimiter,
               timers: result.timers,
             },
             null,
@@ -725,6 +729,7 @@ function HandlerTrial({
   const [argumentEdits, setArgumentEdits] = useState<ArgumentDraft[]>();
   const [listenerEdits, setListenerEdits] = useState<string>();
   const [fieldEdits, setFieldEdits] = useState<StudioFieldState>();
+  const [delimiterEdit, setDelimiterEdit] = useState<string>();
   const [clipboardEdit, setClipboardEdit] = useState<boolean>();
   const [timerEdits, setTimerEdits] = useState<StudioTimerSnapshot[]>();
   const [inputEdits, setInputEdits] = useState<Partial<Record<keyof StudioInputState, string>>>({});
@@ -801,7 +806,7 @@ function HandlerTrial({
   const inputFields =
     inputState &&
     (Object.keys(inputLabels) as (keyof StudioInputState)[]).map((name) =>
-      trialField(name, inputState[name], inputEdits[name]),
+      trialField(name, inputState[name] ?? 0, inputEdits[name]),
     );
   const editInput = (name: keyof StudioInputState, value: string) => {
     const edits = { ...inputEdits, [name]: value };
@@ -815,6 +820,8 @@ function HandlerTrial({
         edits[name === 'spriteId' ? 'castId' : 'clickCastId'] = sprite?.castId ?? '';
       if (name === 'spriteId' && value) edits.inside = 'true';
     }
+    if (name === 'spriteId' || (name === 'inside' && value === 'false'))
+      edits.charIndex = edits.wordIndex = edits.lineIndex = '0';
     setInputEdits(edits);
     setResult(undefined);
   };
@@ -826,6 +833,12 @@ function HandlerTrial({
   const keyEvent = initialEvent && 'code' in initialEvent ? initialEvent : undefined;
   const keyboard = fromCapture?.event.kind === kind ? fromCapture?.keyboard : undefined;
   const capturedFields = fromCapture?.event.kind === kind ? fromCapture?.fields : undefined;
+  const capturedDelimiter =
+    fromCapture?.event.kind === kind ? fromCapture?.itemDelimiter : undefined;
+  const itemDelimiter =
+    kind && (capturedDelimiter !== undefined || program?.itemDelimiterReaderEvents?.includes(kind))
+      ? (delimiterEdit ?? capturedDelimiter ?? ',')
+      : undefined;
   const capturedClipboard =
     fromCapture?.event.kind === kind ? fromCapture?.editShortCutsEnabled : undefined;
   const editShortCutsEnabled =
@@ -925,6 +938,7 @@ function HandlerTrial({
     setInputEdits({});
     setFieldEdits(undefined);
     setClipboardEdit(undefined);
+    setDelimiterEdit(undefined);
     setTimerEdits(undefined);
     setResult(undefined);
   };
@@ -966,12 +980,19 @@ function HandlerTrial({
             parameters,
             fields,
             editShortCutsEnabled,
+            itemDelimiter,
             timers,
             timerBindingId: fromCapture?.timerBindingId,
             inputState:
               inputFields &&
               Object.fromEntries(
-                inputFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
+                inputFields.flatMap(({ name, value, type }) => {
+                  const parsed = trialValue(value, type);
+                  return parsed === 0 &&
+                    (name === 'charIndex' || name === 'wordIndex' || name === 'lineIndex')
+                    ? []
+                    : [[name, parsed]];
+                }),
               ),
             keyboard: keyboardFields && {
               ...keyboardFields,
@@ -1071,6 +1092,7 @@ function HandlerTrial({
               setInputEdits({});
               setFieldEdits(undefined);
               setClipboardEdit(undefined);
+              setDelimiterEdit(undefined);
               setTimerEdits(undefined);
               setEventEdits({});
               setArgumentEdits(undefined);
@@ -1156,6 +1178,17 @@ function HandlerTrial({
             ))}
           </div>
         </fieldset>
+      )}
+      {itemDelimiter !== undefined && (
+        <ValueField
+          label="Item delimiter at handler entry"
+          type="text"
+          value={itemDelimiter}
+          onChange={(value) => {
+            setDelimiterEdit(value);
+            setResult(undefined);
+          }}
+        />
       )}
       {editShortCutsEnabled !== undefined && (
         <label>
@@ -1284,7 +1317,8 @@ function HandlerTrial({
             <small>
               The pointer can move away from the pressed sprite. Leave both hit IDs empty on the
               background or outside Stage. Enter each input time between zero and the event tick.
-              Studio runs at 3,000 ticks per second.
+              Studio runs at 3,000 ticks per second. Count characters, words and hard lines from
+              one. Use three zeros for a miss.
             </small>
             <datalist id={spriteList}>
               {project?.sprites.map(({ id, name }) => (
@@ -1606,6 +1640,9 @@ export function StudioBehaviorDiagnostics({
         )}
         {capture && <KeyboardCapture capture={capture} />}
         {capture?.state?.behaviors?.fields && (
+          <p>Item delimiter · {JSON.stringify(capture.state.behaviors.itemDelimiter ?? ',')}</p>
+        )}
+        {capture?.state?.behaviors?.fields && (
           <p>
             Cut, copy and paste on Stage ·{' '}
             {capture.state.behaviors.editShortCutsEnabled === false ? 'Off' : 'On'}
@@ -1765,6 +1802,11 @@ export function StudioBehaviorDiagnostics({
                         <InputTraceDetails inputState={row.inputState} tick={event.tick} />
                       )}
                       {row.fields && <FieldTraceDetails fields={row.fields} />}
+                      {row.itemDelimiter !== undefined && (
+                        <small>
+                          Item delimiter at handler entry · {JSON.stringify(row.itemDelimiter)}
+                        </small>
+                      )}
                       {row.editShortCutsEnabled !== undefined && (
                         <small>
                           Clipboard at handler entry · {row.editShortCutsEnabled ? 'On' : 'Off'}

@@ -504,6 +504,7 @@ end`,
     run.reset();
     expect(run.state().behaviors).toEqual({
       editShortCutsEnabled: true,
+      itemDelimiter: ',',
       spriteOpacity: [],
       spriteColor: [],
       instanceProperties: [

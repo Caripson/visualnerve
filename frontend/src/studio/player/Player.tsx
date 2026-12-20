@@ -390,6 +390,7 @@ function PlayerSession({
     // The package session remounts on switch. Each new run or confirmed reset
     // advances this revision for both Explore controls and Stage gestures.
     state.exploreRevision,
+    stageFields?.editor,
   );
   return (
     <section className="standalone-player" aria-label="Studio Player">

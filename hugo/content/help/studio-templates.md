@@ -455,6 +455,8 @@ In Inspector, review **Digits only** on **Postal code** and choose **Allow saved
 
 For labels that sit over the scene without a box, use **Edit content → Text background → Transparent**. To make your own field, select text in Cast, choose **Edit content** and enable **Editable during playback**. Use **Tab moves to the next field** to follow Score channel order or turn it off to insert a tab. Scripts, replay and authorized readers can see what you type. Use sample data. [How the digit filter works](/help/visual-nerve-script/#validate-an-editable-field)
 
+To [select an item with a click](/help/visual-nerve-script/#select-text-under-the-pointer), add the movie script from **Select text under the pointer**. Enter `Red|Blue sky|Green` in **City** and click a letter in **Blue**. The script selects **Blue sky**. Type a replacement and pause to verify replay. Long fields keep their scroll position when you resume.
+
 To control both fields together, [add a movie script that switches cut, copy and paste on and off](/help/visual-nerve-script/#control-cut-copy-and-paste). Press **Shift+Enter** in either field and check **Window → Behavior diagnostics → Trace**. Typing and selection stay available.
 
 ### Matte lab

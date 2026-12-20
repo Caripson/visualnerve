@@ -134,6 +134,8 @@ The **Included Stage text** review shows editable fields, their Tab setting, the
 
 Editable text members start with the authored value each time a fresh run starts. Playing **Parcel label** demonstrates a digits-only field and a second field that accepts ordinary text. Approve the bundled script to use the filter. An editable field without a script can accept text directly. Each sprite keeps its own value. Input history, field edits and caret positions stay in the current run. Reset restores the authored content. [Validation and focus](BEHAVIOR_LANGUAGE_CONTRACT.md#editable-text)
 
+[Select text under the pointer](BEHAVIOR_LANGUAGE_CONTRACT.md#select-text-under-the-pointer) works in plain and formatted fields. For example, use `select mouseWord` on pointer release. The player remembers each field’s scroll position through Pause and Play. Reset returns to the first line. Manual scrolling stays on the device. **Verify replay** checks the recorded text hits and edits independently of the current window size.
+
 Movie scripts can switch cut, copy and paste on or off for every editable field with `set editShortCutsEnabled to false` or `true`. With the commands off, the player cancels clipboard shortcuts and menu commands while keeping selection and typing available. The switch starts on for each new run. Replay uses recorded edits without accessing the system clipboard. [Test the switch in two fields](STUDIO_DEV_MCP.md#control-clipboard-commands)
 
 A selection must retain editable fields referenced by the included scripts. A direct field reference can bring the target's scheduled scenes into the export. For computed field targets, explicitly select the scenes with editable field placements. Review which scenes will be included before downloading.

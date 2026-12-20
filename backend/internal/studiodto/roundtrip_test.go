@@ -517,6 +517,18 @@ func TestStudioPointerRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"pointerTargets":[""],"pointerPhases":["upOutside","drag"]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioTextHitRoundTrip(t *testing.T) {
+	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const hit = `"spriteId":` + id + `,"x":35,"y":50,"button":"primary","charIndex":9,"wordIndex":3,"lineIndex":2`
+	const sample = `"itemDelimiter":"|","inputState":{` + hit + `,"castId":` + id + `,"inside":true,"clickX":35,"clickY":50,"clickSpriteId":` + id + `,"clickCastId":` + id + `,"clickTick":60,"rollTick":60,"keyTick":0}`
+	const event = `{"kind":"framePrepared","sceneId":` + id + `,"frame":1,"arrivalOrdinal":1,"tick":120}`
+	const row = `{"instanceId":` + id + `,"definitionId":"hit","name":"Hit","event":` + event + `,"outcome":"handled","line":2,"column":1,` + sample + `}`
+	roundTrip(t, []byte(`{"kind":"stage-pointer","phase":"down","pointerType":"mouse","shift":false,"ctrl":false,"alt":false,"meta":false,"observedRevision":0,`+hit+`}`), &StudioRunControl{})
+	roundTrip(t, []byte(`{"source":{"kind":"captured","runId":`+id+`,"snapshotId":7,"traceIndex":0},`+sample+`}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},"initialProperties":{},"properties":{},`+sample+`,"effects":[{"kind":"setItemDelimiter","delimiter":"🪐","line":3,"column":3}],"handler":{"line":2,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[`+row+`],`+sample+`}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioEditShortCutsRoundTrip(t *testing.T) {
 	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const event = `{"kind":"movieStarted","sceneId":` + id + `,"frame":0,"arrivalOrdinal":1,"tick":0}`

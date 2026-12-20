@@ -471,6 +471,18 @@ func TestStudioRuntimeBitmapsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioTextHitMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioTextHits", "observedRevision", "state.behaviors.itemDelimiter",
+		"mouseChar()", "mouseLine()", "mouseWord()", "mouseItem()", "select mouseParagraph", "select mouseField",
+		`set itemDelimiter to "|"`, "itemDelimiter()", "setItemDelimiter", "setFieldSelection",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing field hit guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioEditShortCutsMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioEditShortCuts", "state.behaviors.editShortCutsEnabled",

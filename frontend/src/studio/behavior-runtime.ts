@@ -460,6 +460,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   keyboard?: StudioKeyboardState;
   fields?: StudioFieldState;
   editShortCutsEnabled?: boolean;
+  itemDelimiter?: string;
   propagation?: StudioMessagePropagation;
   message?: StudioSpriteMessageTrace;
   timerOutcome?: 'inactive' | 'unhandled' | 'limit';
@@ -539,6 +540,7 @@ export interface StudioBehaviorSnapshot {
   keyboard?: StudioKeyboardState;
   fields?: StudioFieldSnapshot;
   editShortCutsEnabled?: boolean;
+  itemDelimiter?: string;
   trace: StudioBehaviorTrace[];
 }
 
@@ -620,6 +622,8 @@ export class StudioBehaviorRuntime {
   private liveSceneId = '';
   private keyboard?: StudioKeyboardState;
   editShortCutsEnabled = true;
+  private itemDelimiter = ',';
+  private hitTextRevision?: number;
   readonly fields: StudioFields;
   private readonly textCasts = new Set<string>();
   private readonly fixedColorCasts = new Set<string>();
@@ -1098,6 +1102,7 @@ export class StudioBehaviorRuntime {
   }
 
   snapshot(tick = this.previousTick, opening?: StudioScoreSnapshot): StudioBehaviorSnapshot {
+    const inputState = this.currentInputState();
     const spriteHighlights = this.highlights.size
       ? [...this.highlights.values()].filter(({ untilTick }) => tick < untilTick)
       : undefined;
@@ -1109,6 +1114,7 @@ export class StudioBehaviorRuntime {
       ...(this.drawings.size && { drawings: structuredClone([...this.drawings.values()]) }),
       ...(this.fields.size || this.fields.state.revision ? { fields: this.fields.state } : {}),
       editShortCutsEnabled: this.editShortCutsEnabled,
+      itemDelimiter: this.itemDelimiter,
       ...(this.keyboard && {
         keyTargets: this.currentKeyTargets(opening),
         keyboard: structuredClone(this.keyboard),
@@ -1117,7 +1123,7 @@ export class StudioBehaviorRuntime {
       ...(this.primaryScripts && { primaryScripts: { ...this.primaryScripts } }),
       ...(this.observePointer && { observePointer: true }),
       ...(this.observeKeyActivity && { observeKeyActivity: true }),
-      ...(this.inputState && { inputState: { ...this.inputState } }),
+      ...(inputState && { inputState: { ...inputState } }),
       ...this.timers.snapshot(),
       ...(spriteHighlights?.length ? { spriteHighlights: structuredClone(spriteHighlights) } : {}),
       ...(this.globals && { globals: structuredClone(this.globals) }),
@@ -1402,6 +1408,23 @@ export class StudioBehaviorRuntime {
     );
   }
 
+  // Preserve the press and coordinates across edits and channel changes.
+  // Copy the sample so old traces and snapshot frequency cannot affect replay.
+  private withoutTextHit(sample: StudioInputState) {
+    const next = { ...sample };
+    delete next.charIndex;
+    delete next.wordIndex;
+    delete next.lineIndex;
+    return next;
+  }
+
+  private currentInputState() {
+    const sample = this.inputState;
+    return sample?.charIndex && !this.fields.textUnchanged(sample.spriteId, this.hitTextRevision)
+      ? this.withoutTextHit(sample)
+      : sample;
+  }
+
   releasePointer() {
     this.cancelDrag();
     if (this.inputState && this.inputState.button !== 'none')
@@ -1475,6 +1498,10 @@ export class StudioBehaviorRuntime {
   }
 
   private restoreSpan(spriteId: string) {
+    if (this.inputState?.charIndex && this.inputState.spriteId === spriteId) {
+      this.inputState = this.withoutTextHit(this.inputState);
+      this.hitTextRevision = undefined;
+    }
     if (this.drag?.spriteId === spriteId) this.drag = undefined;
     this.moveable.delete(spriteId);
     this.opacity.delete(spriteId);
@@ -1998,7 +2025,11 @@ export class StudioBehaviorRuntime {
     input: StudioPointerData & StudioPointerHit & { spriteId: string },
     tick: number,
     score: StudioScoreSnapshot,
+    pointerTextRevision?: number,
   ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
+    // Edits queued ahead of this sample invalidate the glyph, never the release.
+    if (!this.fields.textUnchanged(input.spriteId, pointerTextRevision))
+      input = { ...input, charIndex: 0, wordIndex: 0, lineIndex: 0 };
     const {
       spriteId,
       phase,
@@ -2022,6 +2053,8 @@ export class StudioBehaviorRuntime {
       const under = hit === spriteId ? placement : this.stagePlacement(hit, tick, score);
       const member = hit && this.canPointAt(hit, false) ? (under?.castId ?? '') : '';
       this.inputState = sampleStudioPointer(this.inputState, input, tick, member);
+      this.hitTextRevision =
+        this.inputState.charIndex && this.fields.has(hit) ? this.fields.state.revision : undefined;
       // The letterbox is observable but isn't the Stage background.
       if (input.inside === false && phase === 'move' && !spriteId) return { signals: [] };
     }
@@ -2315,6 +2348,7 @@ export class StudioBehaviorRuntime {
       let timers: readonly StudioTimerSnapshot[] | undefined;
       let inputState: StudioInputState | undefined;
       let editShortCutsEnabled: boolean | undefined;
+      let itemDelimiter: string | undefined;
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
       let spriteHits: StudioBehaviorTrace['spriteHits'];
       const child = studioInstanceCallback(entry.program, event)?.definition;
@@ -2345,6 +2379,7 @@ export class StudioBehaviorRuntime {
           ...(spriteHits && { spriteHits }),
           ...(keyboard && { keyboard }),
           ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),
+          ...(itemDelimiter !== undefined && { itemDelimiter }),
           ...(fields && { fields }),
           event,
           outcome,
@@ -2388,13 +2423,17 @@ export class StudioBehaviorRuntime {
         globalDeclarations: this.globalDeclarations,
         timers: () => (timers ??= this.timers.registered()),
         timerBindingId: identity.instanceId,
-        inputState: this.inputState,
+        inputState: this.currentInputState(),
         onReadInputState: (sample) => {
           inputState = sample;
         },
         keyboard,
         fields: fieldState,
         editShortCutsEnabled: this.editShortCutsEnabled,
+        itemDelimiter: this.itemDelimiter,
+        onReadItemDelimiter: () => {
+          itemDelimiter = this.itemDelimiter;
+        },
         onReadEditShortCutsEnabled: () => {
           editShortCutsEnabled = this.editShortCutsEnabled;
         },
@@ -2438,7 +2477,14 @@ export class StudioBehaviorRuntime {
           !!this.liveSpanIds &&
           this.activeSpans.get(event.spriteId) !== event.spanId);
       for (const effect of evaluation.actions) {
-        if (effect.kind === 'setEditShortCutsEnabled') {
+        if (effect.kind === 'setItemDelimiter') {
+          this.itemDelimiter = effect.delimiter;
+          record(
+            'applied',
+            effect,
+            'Set item delimiter to ' + JSON.stringify(effect.delimiter) + '.',
+          );
+        } else if (effect.kind === 'setEditShortCutsEnabled') {
           this.editShortCutsEnabled = effect.enabled;
           record(
             'applied',

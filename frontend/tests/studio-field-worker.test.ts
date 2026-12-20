@@ -4,10 +4,15 @@ import type {
   StudioRuntimeIntent,
   StudioStageFieldIntent,
   StudioStageKeyIntent,
+  StudioStagePointerIntent,
 } from '../src/simulation/protocol';
 import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import {
+  evaluateStudioBehaviorTrial,
+  studioBehaviorTraceTrialSeed,
+} from '../src/studio/behavior-diagnostics';
 import { emptyStudioProject } from '../src/studio/document';
 import { isStudioStageFieldIntent } from '../src/studio/field-input';
 
@@ -90,6 +95,23 @@ function key(
     alt: false,
     repeat: false,
     ...options,
+  };
+}
+
+function pointer(overrides: Partial<StudioStagePointerIntent> = {}): StudioStagePointerIntent {
+  return {
+    kind: 'stage-pointer',
+    spriteId: first,
+    phase: 'down',
+    pointerType: 'mouse',
+    button: 'primary',
+    x: 5,
+    y: 5,
+    shift: false,
+    ctrl: false,
+    alt: false,
+    meta: false,
+    ...overrides,
   };
 }
 
@@ -965,6 +987,185 @@ end`,
   verify();
 });
 
+it('validates field glyphs against live UTF-16 text, words and hard lines before admission', () => {
+  const { run, send, fields, verify } = start(
+    fixture('a\n🚀 ok', { movie: 'on moviePointer\n  select mouseChar\nend' }),
+  );
+  const hit = pointer({ charIndex: 3, wordIndex: 2, lineIndex: 2, observedRevision: 0 });
+  for (const invalid of [
+    { charIndex: 2 }, // Line break
+    { charIndex: 4 }, // Low surrogate
+    { charIndex: 5 }, // Space
+    { charIndex: 8 }, // Past the end
+    { wordIndex: 1 },
+    { lineIndex: 1 },
+    { lineIndex: undefined },
+    { charIndex: 0, wordIndex: 0, lineIndex: 0 },
+    { hitSpriteId: second, inside: true },
+    { spriteId: '' },
+    { observedRevision: -1 },
+    { observedRevision: 0.5 },
+  ]) {
+    expect(() => send({ ...hit, ...invalid })).toThrow(expect.objectContaining({ status: 422 }));
+  }
+  expect(() => send({ ...hit, observedRevision: 1 })).toThrow(
+    expect.objectContaining({ status: 409 }),
+  );
+  send(hit);
+  run.advance(1);
+  expect(run.state().inputs).toHaveLength(1);
+  expect(fields().values[0]).toMatchObject({ start: 2, end: 4 });
+  send(pointer({ phase: 'up', charIndex: 0, wordIndex: 0, lineIndex: 0 }));
+  run.advance(2);
+  expect(fields().values[0]).toMatchObject({ start: 2, end: 4 });
+  expect(run.state().behaviors!.inputState).not.toHaveProperty('charIndex');
+  verify();
+});
+
+it.each([0, undefined])(
+  'delivers a queued release without stale glyphs after an earlier insert at the same tick (revision %s)',
+  (observedRevision) => {
+    const { run, send, fields, verify } = start(
+      fixture('abcd', {
+        movie: `on moviePointer
+  if event.phase == "up" then
+    select mouseWord
+  end if
+end`,
+      }),
+    );
+    const down = pointer({
+      charIndex: 2,
+      wordIndex: 1,
+      lineIndex: 1,
+      ...(observedRevision !== undefined && { observedRevision }),
+    });
+    send(selection());
+    send(down);
+    run.advance(1);
+    expect(run.state().behaviors!.inputState).toMatchObject({ button: 'primary', charIndex: 2 });
+    const up = { ...down, phase: 'up' } as const;
+    expect(send(insert('X'))).toBe(2);
+    expect(send(up)).toBe(2);
+    run.advance(2);
+    expect(fields().values[0]).toMatchObject({ text: 'Xabcd', start: 1, end: 1 });
+    const { inputs, behaviors } = run.state();
+    expect(inputs.at(-1)?.intent).toEqual(up);
+    expect(behaviors!.inputState).toMatchObject({ button: 'none', spriteId: first });
+    expect(behaviors!.trace.at(-1)).toMatchObject({
+      outcome: 'handled',
+      event: { kind: 'moviePointer', phase: 'up', charIndex: 0, wordIndex: 0, lineIndex: 0 },
+    });
+    for (const index of ['charIndex', 'wordIndex', 'lineIndex'])
+      expect(behaviors!.inputState).not.toHaveProperty(index);
+    verify();
+  },
+);
+
+it('invalidates only the edited placement’s current glyph while preserving the original press and trace', () => {
+  const { run, send, fields, verify } = start(
+    fixture('one two', {
+      movie: 'property ordinal as number = 0\non moviePointer\n  set ordinal to mouseWord()\nend',
+    }),
+  );
+  const hit = pointer({ charIndex: 5, wordIndex: 2, lineIndex: 1, observedRevision: 0 });
+  send(hit);
+  run.advance(1);
+  const sample = run.state().behaviors!.inputState!;
+  expect(sample).toMatchObject({
+    spriteId: first,
+    clickSpriteId: first,
+    charIndex: 5,
+    wordIndex: 2,
+  });
+  send(selection(0, 0, second));
+  send({ ...insert('A'), spriteId: second });
+  run.advance(2);
+  expect(run.state().behaviors!.inputState).toEqual(sample);
+  send(selection(7));
+  send(insert('B'));
+  run.advance(3);
+  const current = run.state().behaviors!;
+  expect(fields().values.map((v) => v.text)).toEqual(['one twoB', 'Aone two']);
+  expect(current.inputState).toMatchObject({
+    spriteId: first,
+    clickSpriteId: first,
+    clickTick: 1,
+    button: 'primary',
+    x: 5,
+    y: 5,
+  });
+  for (const index of ['charIndex', 'wordIndex', 'lineIndex'])
+    expect(current.inputState).not.toHaveProperty(index);
+  const press = current.trace.find(({ event }) => event.kind === 'moviePointer');
+  expect(press?.inputState).toMatchObject({ charIndex: 5, wordIndex: 2, lineIndex: 1 });
+  expect(() => send(hit)).toThrow(expect.objectContaining({ status: 409 }));
+  send({ ...hit, phase: 'up', observedRevision: fields().revision });
+  run.advance(4);
+  expect(run.state().behaviors!.inputState).toMatchObject({ button: 'none', charIndex: 5 });
+  verify();
+});
+
+it('reuses the hit and delimiter sampled by a keyboard handler on another placement in isolated trials', () => {
+  const capture = fixture('A🪐Bb', {
+    movie: `on startMovie
+  set itemDelimiter to "🪐"
+end
+on movieKey
+  if event.phase == "down" then
+    select mouseItem
+    set itemDelimiter to "|"
+  end if
+end`,
+  });
+  const { run, send, press, fields, verify } = start(capture);
+  send(selection(0, 0, second));
+  send(pointer({ charIndex: 4, wordIndex: 1, lineIndex: 1 }));
+  run.advance(1);
+  expect(run.state().behaviors!.itemDelimiter).toBe('🪐');
+  press(key('F2', 'F2', { spriteId: second }));
+  run.advance(2);
+  const view = run.state().behaviors!;
+  expect(view.itemDelimiter).toBe('|');
+  expect(fields().values).toMatchObject([
+    { spriteId: first, start: 3, end: 5 },
+    { spriteId: second, start: 0, end: 0 },
+  ]);
+  const entry = view.trace.find(
+    ({ event, outcome }) =>
+      event.kind === 'movieKey' && event.phase === 'down' && outcome === 'handled',
+  )!;
+  const seed = studioBehaviorTraceTrialSeed(entry, capture.behaviorSources![0], 1, {});
+  expect(seed).toMatchObject({
+    event: { spriteId: second },
+    inputState: { spriteId: first, charIndex: 4 },
+    itemDelimiter: '🪐',
+  });
+  const selectionEffect = { kind: 'setFieldSelection', spriteId: first, start: 3, end: 5 };
+  const change = { kind: 'setItemDelimiter', delimiter: '|' };
+  expect(evaluateStudioBehaviorTrial(seed)).toMatchObject({
+    ok: true,
+    itemDelimiter: '🪐',
+    effects: [selectionEffect, change],
+  });
+  expect(evaluateStudioBehaviorTrial({ ...seed, itemDelimiter: '\t' })).toMatchObject({
+    ok: true,
+    itemDelimiter: '\t',
+    effects: [{ ...selectionEffect, start: 0 }, change],
+  });
+  for (const itemDelimiter of ['', 'ab', '\n', '\u0080', '\udfff']) {
+    expect(evaluateStudioBehaviorTrial({ ...seed, itemDelimiter })).toMatchObject({
+      ok: false,
+      stage: 'parameters',
+      path: 'itemDelimiter',
+    });
+  }
+  expect(run.state().behaviors).toEqual(view);
+  verify();
+  run.reset();
+  expect(run.state().behaviors!.itemDelimiter).toBe(',');
+});
+
 it('releases the previous field’s keys even if a pending focus change is invalidated by a lock', () => {
   const { run, send, press, fields, verify } = start(
     fixture('Shared', { sprite: ['on spritePointer\n  set editable of sprite to false\nend'] }),
@@ -973,19 +1174,7 @@ it('releases the previous field’s keys even if a pending focus change is inval
   send(key('a', 'KeyA', { spriteId: second }));
   run.advance(1);
   expect(run.state().behaviors!.keyboard!.heldCodes).toEqual(['KeyA']);
-  send({
-    kind: 'stage-pointer',
-    spriteId: first,
-    phase: 'down',
-    pointerType: 'mouse',
-    button: 'primary',
-    x: 5,
-    y: 5,
-    shift: false,
-    ctrl: false,
-    alt: false,
-    meta: false,
-  });
+  send(pointer());
   send(selection());
   run.advance(2);
   expect(fields().focus).toBe(second);

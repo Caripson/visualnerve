@@ -89,6 +89,8 @@ export type StudioStagePointerIntent = StudioPointerData &
     kind: 'stage-pointer';
     /** Empty on the Stage background. */
     spriteId: string;
+    /** Snapshot used to measure a positive field text hit. */
+    observedRevision?: number;
   };
 export type StudioStageKeyIntent = StudioKeyData & {
   kind: 'stage-key';

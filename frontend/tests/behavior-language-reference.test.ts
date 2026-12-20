@@ -70,6 +70,7 @@ const exampleVersions = {
   'pointer-release': 4,
   'primary-stamp': 4,
   'pointer-monitor': 4,
+  'select-item': 4,
   'held-keys': 4,
   'digits-only': 4,
   'field-clipboard': 4,
@@ -117,6 +118,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'watch-clock' ||
               id === 'child-clock' ||
               id === 'pointer-monitor' ||
+              id === 'select-item' ||
               id === 'primary-stamp' ||
               id === 'field-clipboard' ||
               id === 'draw-on-start' ||
@@ -510,6 +512,37 @@ describe('published Visual Nerve Script reference', () => {
     expect(on(['KeyA', 'KeyB'], 'down', 'KeyB')).toMatchObject([{ percent: 80 }]);
     expect(on(['KeyB'], 'up', 'KeyA')).toMatchObject([{ percent: 80 }]);
     expect(on([], 'up', 'KeyB')).toMatchObject([{ percent: 100 }]);
+  });
+
+  it('selects the third field item on release with the published movie script', () => {
+    const start = execute('select-item', {}, defaultStudioBehaviorTrialEvent('movieStarted'));
+    expect(start.actions).toMatchObject([{ kind: 'setItemDelimiter', delimiter: '|' }]);
+    const pointer = defaultStudioBehaviorTrialEvent('primaryPointer');
+    if (pointer.kind !== 'primaryPointer') throw Error('Expected primaryPointer');
+    const spriteId = crypto.randomUUID();
+    const text = 'Red||Blue sky|Green';
+    const click = (charIndex: number) =>
+      execute(
+        'select-item',
+        {},
+        {
+          ...pointer,
+          phase: 'up',
+          spriteId,
+          castId: crypto.randomUUID(),
+          charIndex,
+          wordIndex: 1,
+          lineIndex: 1,
+        },
+        {
+          itemDelimiter: '|',
+          fields: { focus: spriteId, values: [{ spriteId, text, start: 0, end: 0 }] },
+        },
+      );
+    expect(click(6).actions).toMatchObject([
+      { kind: 'setFieldSelection', spriteId, start: 5, end: 13 },
+    ]);
+    expect(click(4)).toMatchObject({ actions: [], propagation: 'pass' });
   });
 
   it('publishes the tested Proof sheet script', () => {

@@ -122,6 +122,13 @@ export function InputTraceDetails({
             : spriteId
               ? `Hit sprite ${spriteId} · Cast ${castId}`
               : 'Stage background'}
+          {inputState.charIndex !== undefined && (
+            <>
+              {' '}
+              · Character {inputState.charIndex} · Word {inputState.wordIndex} · Line{' '}
+              {inputState.lineIndex}
+            </>
+          )}
         </small>
       </div>
       <div>
@@ -205,6 +212,7 @@ export function StudioBehaviorTrace({
                 inputState,
                 fields,
                 editShortCutsEnabled,
+                itemDelimiter,
               },
               index,
             ) => (
@@ -230,6 +238,9 @@ export function StudioBehaviorTrace({
                 {keyboard && <KeyboardTraceDetails keyboard={keyboard} />}
                 {inputState && <InputTraceDetails inputState={inputState} tick={event.tick} />}
                 {fields && <FieldTraceDetails fields={fields} />}
+                {itemDelimiter !== undefined && (
+                  <small>Item delimiter at handler entry · {JSON.stringify(itemDelimiter)}</small>
+                )}
                 {editShortCutsEnabled !== undefined && (
                   <small>Clipboard at handler entry · {editShortCutsEnabled ? 'On' : 'Off'}</small>
                 )}

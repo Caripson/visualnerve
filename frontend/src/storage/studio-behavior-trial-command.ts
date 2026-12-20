@@ -50,6 +50,7 @@ export function studioBehaviorTrialCommand(
     keyboard,
     inputState,
     editShortCutsEnabled,
+    itemDelimiter,
     fields,
     timers,
   } = record(input, 'body', [
@@ -62,6 +63,7 @@ export function studioBehaviorTrialCommand(
     'keyboard',
     'inputState',
     'editShortCutsEnabled',
+    'itemDelimiter',
     'fields',
     'timers',
   ]);
@@ -110,6 +112,7 @@ export function studioBehaviorTrialCommand(
         keyboard,
         inputState,
         editShortCutsEnabled,
+        itemDelimiter,
         fields,
         timers,
       }),
@@ -184,6 +187,7 @@ export function studioBehaviorTrialCommand(
       spriteHits: spriteHits === undefined ? seed.spriteHits : spriteHits,
       keyboard: keyboard === undefined ? seed.keyboard : keyboard,
       inputState: inputState === undefined ? seed.inputState : inputState,
+      itemDelimiter: itemDelimiter === undefined ? seed.itemDelimiter : itemDelimiter,
       editShortCutsEnabled:
         editShortCutsEnabled === undefined ? seed.editShortCutsEnabled : editShortCutsEnabled,
       fields: fields === undefined ? seed.fields : fields,

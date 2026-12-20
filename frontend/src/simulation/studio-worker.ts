@@ -98,6 +98,7 @@ type QueuedInput = {
   pauseRelease?: true;
   /** Private admission metadata. No clipboard contents enter the journal. */
   cutRevision?: number;
+  pointerTextRevision?: number;
   fieldModeRevision?: number;
   releaseFieldKeys?: true;
 };
@@ -481,6 +482,39 @@ export class StudioWorkerRun {
           422,
           'Choose a captured Stage pointer target and valid pointer data.',
         );
+      const field = this.behaviors?.fields.get(intent.spriteId);
+      const { observedRevision } = intent;
+      const textHit = (intent.charIndex ?? 0) > 0;
+      if (
+        observedRevision !== undefined &&
+        (!field || !textHit || !Number.isSafeInteger(observedRevision) || observedRevision < 0)
+      )
+        throw new StorageError(
+          422,
+          'Only a positive field text hit can carry an observed revision.',
+        );
+      if (field && textHit) {
+        if (intent.hitSpriteId !== undefined && intent.hitSpriteId !== intent.spriteId)
+          throw new StorageError(422, 'The text hit must belong to the pointer target.');
+        if (!this.behaviors!.fields.textUnchanged(intent.spriteId, observedRevision))
+          throw new StorageError(
+            409,
+            'Measure the current Stage field text before sending a pointer hit.',
+          );
+        const offset = intent.charIndex! - 1;
+        const prefix = field.text.slice(0, offset + 1);
+        if (
+          !isStudioFieldOffset(field.text, offset) ||
+          offset === field.text.length ||
+          /\s/.test(field.text[offset]) ||
+          prefix.match(/\S+/g)?.length !== intent.wordIndex ||
+          1 + (prefix.match(/\r\n?|\n/g)?.length ?? 0) !== intent.lineIndex
+        )
+          throw new StorageError(
+            422,
+            'Use matching character, word and line numbers for a visible field character.',
+          );
+      }
       // Capture only the bounded input. Position, scope and ownership come from the Worker.
       const {
         kind,
@@ -511,6 +545,7 @@ export class StudioWorkerRun {
         alt,
         meta,
         ...(charIndex !== undefined && { charIndex, wordIndex, lineIndex }),
+        ...(observedRevision !== undefined && { observedRevision }),
         ...(intent.inside !== undefined && {
           inside: intent.inside,
           hitSpriteId: intent.hitSpriteId,
@@ -738,6 +773,12 @@ export class StudioWorkerRun {
       entry.fieldModeRevision = this.behaviors!.fields.modeRevision(entry.intent.spriteId);
     if (entry.intent.kind === 'stage-field' && entry.intent.action === 'cut')
       entry.cutRevision = this.behaviors!.fields.scriptRevision(entry.intent.spriteId);
+    if (
+      entry.intent.kind === 'stage-pointer' &&
+      entry.intent.charIndex &&
+      this.behaviors!.fields.has(entry.intent.spriteId)
+    )
+      entry.pointerTextRevision = this.behaviors!.fields.state.revision;
     pending.push(entry);
     this.pending = pending.sort((left, right) => left.tick - right.tick);
     return tick;
@@ -1630,7 +1671,7 @@ export class StudioWorkerRun {
       stageScore ??= this.score.snapshot();
       const effects =
         intent.kind === 'stage-pointer'
-          ? behaviors.deliverPointer(intent, tick, stageScore)
+          ? behaviors.deliverPointer(intent, tick, stageScore, item.pointerTextRevision)
           : intent.kind === 'stage-field'
             ? behaviors.deliverField(intent, tick, stageScore, cutRevision)
             : behaviors.deliverKey(intent, tick, stageScore);

@@ -367,7 +367,11 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       return { kind: 'studio-input', intent: { ...input, kind: 'stage-key', spriteId } };
     }
     case 'stage-pointer': {
-      fields(payload, ['kind', 'spriteId', ...pointerFields], 'a Stage pointer event');
+      fields(
+        payload,
+        ['kind', 'spriteId', 'observedRevision', ...pointerFields],
+        'a Stage pointer event',
+      );
       const spriteId = input.spriteId === '' ? '' : entityId(input.spriteId, 'spriteId');
       if (Object.hasOwn(input, 'inside') || Object.hasOwn(input, 'hitSpriteId')) {
         if (
@@ -380,6 +384,18 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
             'Supply inside and hitSpriteId together. Use an empty hit outside the Stage.',
           );
         if (input.hitSpriteId !== '') entityId(input.hitSpriteId, 'hitSpriteId');
+      }
+      if (input.observedRevision !== undefined) {
+        nonnegative(input.observedRevision, 'Observed field revision');
+        if (
+          typeof input.charIndex !== 'number' ||
+          input.charIndex <= 0 ||
+          (input.hitSpriteId !== undefined && input.hitSpriteId !== spriteId)
+        )
+          throw new StorageError(
+            422,
+            'Only a positive field text hit can carry an observed revision.',
+          );
       }
       if (!isStudioPointerData(input))
         throw new StorageError(

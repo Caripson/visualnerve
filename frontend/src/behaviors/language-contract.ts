@@ -60,6 +60,9 @@ export const studioInputReaders = {
   mouseLoc: { args: [], result: 'point' },
   mouseSprite: { args: [], result: 'text' },
   mouseMember: { args: [], result: 'text' },
+  mouseChar: { args: [], result: 'number' },
+  mouseWord: { args: [], result: 'number' },
+  mouseLine: { args: [], result: 'number' },
   clickOn: { args: [], result: 'text' },
   clickMember: { args: [], result: 'text' },
   clickLoc: { args: [], result: 'point' },
@@ -70,6 +73,8 @@ export const studioInputReaders = {
 } as const;
 export const studioStateReaders = {
   editShortCutsEnabled: { args: [], result: 'boolean' },
+  itemDelimiter: { args: [], result: 'text' },
+  mouseItem: { args: [], result: 'number' },
   ...studioInputReaders,
   ...studioKeyboardReaders,
   ...studioFieldReaders,
@@ -151,6 +156,10 @@ export function isStudioFieldText(value: unknown): value is string {
     value.length <= BEHAVIOR_LIMITS.sourceLength &&
     !/[\r\uD800-\uDFFF]/u.test(value)
   );
+}
+
+export function isStudioItemDelimiter(value: unknown): value is string {
+  return typeof value === 'string' && (value === '\t' || /^[^\p{Cc}\p{Cs}]$/u.test(value));
 }
 
 const contexts = ['editor', 'simulation'] as const;
@@ -320,6 +329,8 @@ export type BehaviorActionKind =
   | 'setSpriteColor'
   | 'setFieldFocus'
   | 'setEditShortCutsEnabled'
+  | 'setItemDelimiter'
+  | keyof typeof studioMouseSelections
   | 'setSpriteEditable'
   | 'setMemberEditable'
   | 'setFieldText'
@@ -421,6 +432,7 @@ interface ActionArguments {
   setSpriteColor: 'color';
   setFieldFocus: 'target';
   setEditShortCutsEnabled: 'enabled';
+  setItemDelimiter: 'delimiter';
   setSpriteEditable: 'enabled';
   setMemberEditable: 'enabled';
   setFieldText: 'text';
@@ -750,6 +762,26 @@ const studioEvents = [
   'frameKey',
   'movieKey',
 ] as const;
+function selectAction<const Chunk extends string>(chunk: Chunk) {
+  return {
+    chunk,
+    syntax: `select ${chunk}`,
+    events: studioEvents,
+    arguments: {},
+    unavailable: 'Mouse selection is only available during a Studio event.',
+  } as const;
+}
+export const studioMouseSelections = {
+  selectMouseChar: selectAction('mouseChar'),
+  selectMouseWord: selectAction('mouseWord'),
+  selectMouseLine: selectAction('mouseLine'),
+  selectMouseParagraph: selectAction('mouseParagraph'),
+  selectMouseItem: selectAction('mouseItem'),
+  selectMouseField: selectAction('mouseField'),
+};
+export type StudioMouseChunk =
+  (typeof studioMouseSelections)[keyof typeof studioMouseSelections]['chunk'];
+
 const timersUnavailable = 'Timers are only available during a Studio event.';
 const drawingUnavailable = 'Stage drawings are only available during a Studio event.';
 const placementUnavailable = 'Runtime sprites are only available during a Studio event.';
@@ -1199,6 +1231,13 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       arguments: { enabled: 'boolean' },
       unavailable: 'Field clipboard commands are only available during a Studio event.',
     },
+    setItemDelimiter: {
+      syntax: 'set itemDelimiter to delimiter',
+      events: studioEvents,
+      arguments: { delimiter: 'text' },
+      unavailable: 'The item delimiter is only available during a Studio event.',
+    },
+    ...studioMouseSelections,
     setSpriteEditable: {
       syntax: 'set editable of sprite to enabled',
       events: studioSpriteEvents,

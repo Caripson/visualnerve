@@ -1253,6 +1253,7 @@ type StudioAuthoringCapabilities struct {
 	StudioSpriteRegistration        *bool    `json:"studioSpriteRegistration,omitempty"`
 	StudioSpriteTrails              *bool    `json:"studioSpriteTrails,omitempty"`
 	StudioSpriteTransforms          *bool    `json:"studioSpriteTransforms,omitempty"`
+	StudioTextHits                  *bool    `json:"studioTextHits,omitempty"`
 	StudioTextRuns                  *bool    `json:"studioTextRuns,omitempty"`
 	StudioTimerObjects              *bool    `json:"studioTimerObjects,omitempty"`
 	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
@@ -1417,6 +1418,7 @@ type StudioBehaviorRunProjection struct {
 	Inactivity           *StudioInactivitySnapshot                           `json:"inactivity,omitempty"`
 	InputState           *StudioInputState                                   `json:"inputState,omitempty"`
 	InstanceProperties   []StudioBehaviorRunProjectionInstancePropertiesItem `json:"instanceProperties"`
+	ItemDelimiter        *string                                             `json:"itemDelimiter,omitempty"`
 	KeyTargets           *[]string                                           `json:"keyTargets,omitempty"`
 	Keyboard             *StudioKeyboardState                                `json:"keyboard,omitempty"`
 	MoveableSprites      *[]string                                           `json:"moveableSprites,omitempty"`
@@ -1663,6 +1665,7 @@ func (*StudioBehaviorTrialEffectPuppetSprite) isStudioBehaviorTrialEffectVariant
 func (*StudioBehaviorTrialEffectSetSpriteMoveable) isStudioBehaviorTrialEffectVariant()       {}
 func (*StudioBehaviorTrialEffectSetSpriteRect) isStudioBehaviorTrialEffectVariant()           {}
 func (*StudioBehaviorTrialEffectSetEditShortCutsEnabled) isStudioBehaviorTrialEffectVariant() {}
+func (*StudioBehaviorTrialEffectSetItemDelimiter) isStudioBehaviorTrialEffectVariant()        {}
 func (*StudioBehaviorTrialEffectCreateVector) isStudioBehaviorTrialEffectVariant()            {}
 func (*StudioBehaviorTrialEffectCopyVector) isStudioBehaviorTrialEffectVariant()              {}
 func (*StudioBehaviorTrialEffectAddVectorPath) isStudioBehaviorTrialEffectVariant()           {}
@@ -1720,6 +1723,7 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"setSpriteMoveable"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "left", "top", "right", "bottom"}, path: []string{"kind"}, values: []string{"setSpriteRect"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"setEditShortCutsEnabled"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "delimiter"}, path: []string{"kind"}, values: []string{"setItemDelimiter"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "vector", "width", "height"}, path: []string{"kind"}, values: []string{"createVector"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "vector", "source"}, path: []string{"kind"}, values: []string{"copyVector"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "vector", "start", "end"}, path: []string{"kind"}, values: []string{"addVectorPath"}},
@@ -1829,26 +1833,28 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	case 43:
 		decoded = new(StudioBehaviorTrialEffectSetEditShortCutsEnabled)
 	case 44:
-		decoded = new(StudioBehaviorTrialEffectCreateVector)
+		decoded = new(StudioBehaviorTrialEffectSetItemDelimiter)
 	case 45:
-		decoded = new(StudioBehaviorTrialEffectCopyVector)
+		decoded = new(StudioBehaviorTrialEffectCreateVector)
 	case 46:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
+		decoded = new(StudioBehaviorTrialEffectCopyVector)
 	case 47:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
 	case 48:
-		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
 	case 49:
-		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
 	case 50:
-		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
+		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
 	case 51:
-		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
+		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
 	case 52:
-		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
+		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
 	case 53:
-		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
+		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
 	case 54:
+		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
+	case 55:
 		decoded = new(StudioBehaviorTrialEffectPlaceVector)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1949,28 +1955,30 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 42
 	case *StudioBehaviorTrialEffectSetEditShortCutsEnabled:
 		expected = 43
-	case *StudioBehaviorTrialEffectCreateVector:
+	case *StudioBehaviorTrialEffectSetItemDelimiter:
 		expected = 44
-	case *StudioBehaviorTrialEffectCopyVector:
+	case *StudioBehaviorTrialEffectCreateVector:
 		expected = 45
-	case *StudioBehaviorTrialEffectAddVectorPath:
+	case *StudioBehaviorTrialEffectCopyVector:
 		expected = 46
-	case *StudioBehaviorTrialEffectAddVectorPoint:
+	case *StudioBehaviorTrialEffectAddVectorPath:
 		expected = 47
-	case *StudioBehaviorTrialEffectDeleteVectorPoint:
+	case *StudioBehaviorTrialEffectAddVectorPoint:
 		expected = 48
-	case *StudioBehaviorTrialEffectSetVectorPoint:
+	case *StudioBehaviorTrialEffectDeleteVectorPoint:
 		expected = 49
-	case *StudioBehaviorTrialEffectSetVectorHandle:
+	case *StudioBehaviorTrialEffectSetVectorPoint:
 		expected = 50
-	case *StudioBehaviorTrialEffectSetVectorClosed:
+	case *StudioBehaviorTrialEffectSetVectorHandle:
 		expected = 51
-	case *StudioBehaviorTrialEffectSetVectorStroke:
+	case *StudioBehaviorTrialEffectSetVectorClosed:
 		expected = 52
-	case *StudioBehaviorTrialEffectSetVectorFill:
+	case *StudioBehaviorTrialEffectSetVectorStroke:
 		expected = 53
-	case *StudioBehaviorTrialEffectPlaceVector:
+	case *StudioBehaviorTrialEffectSetVectorFill:
 		expected = 54
+	case *StudioBehaviorTrialEffectPlaceVector:
+		expected = 55
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -2050,6 +2058,7 @@ type StudioBehaviorTrialInput struct {
 	Event                *StudioBehaviorTrialEvent                           `json:"event,omitempty"`
 	Fields               *StudioFieldState                                   `json:"fields,omitempty"`
 	InputState           *StudioInputState                                   `json:"inputState,omitempty"`
+	ItemDelimiter        *string                                             `json:"itemDelimiter,omitempty"`
 	Keyboard             *StudioKeyboardState                                `json:"keyboard,omitempty"`
 	ListenerSpriteIDs    *StudioMessageListeners                             `json:"listenerSpriteIds,omitempty"`
 	Parameters           *map[string]StudioBehaviorTrialInputParametersValue `json:"parameters,omitempty"`
@@ -2154,6 +2163,7 @@ type StudioBehaviorTrialSuccess struct {
 	InitialGlobals       *StudioBehaviorProperties                            `json:"initialGlobals,omitempty"`
 	InitialProperties    StudioBehaviorProperties                             `json:"initialProperties"`
 	InputState           *StudioInputState                                    `json:"inputState,omitempty"`
+	ItemDelimiter        *string                                              `json:"itemDelimiter,omitempty"`
 	Keyboard             *StudioKeyboardState                                 `json:"keyboard,omitempty"`
 	ListenerSpriteIDs    *StudioMessageListeners                              `json:"listenerSpriteIds,omitempty"`
 	Ok                   bool                                                 `json:"ok"`
@@ -2800,10 +2810,11 @@ type StudioInactivitySnapshot struct {
 	PeriodMs  StudioTimerPeriod     `json:"periodMs"`
 }
 
-// StudioInputState. Current observed Stage position, held button and hit IDs, plus the last press position and IDs. Both IDs in a pair are empty together for no hit. Current IDs are empty outside the Stage. clickTick, rollTick and keyTick are absolute run ticks for the last press, movement and keyboard activity, from 0 through the current tick. Zero denotes the start before activity. A trial uses its event tick as the upper bound. There are 3000 ticks per second.
+// StudioInputState. Current observed Stage position, held button and hit IDs, plus the last press position and IDs. Both IDs in a pair are empty together for no hit. Current IDs are empty outside the Stage. Only text hits include charIndex, wordIndex and lineIndex, all one-based with both current IDs. clickTick, rollTick and keyTick are absolute run ticks for the last press, movement and keyboard activity, from 0 through the current tick. Zero denotes the start before activity. A trial uses its event tick as the upper bound. There are 3000 ticks per second.
 type StudioInputState struct {
 	Button        string `json:"button"`
 	CastID        string `json:"castId"`
+	CharIndex     *int64 `json:"charIndex,omitempty"`
 	ClickCastID   string `json:"clickCastId"`
 	ClickSpriteID string `json:"clickSpriteId"`
 	ClickTick     int64  `json:"clickTick"`
@@ -2811,8 +2822,10 @@ type StudioInputState struct {
 	ClickY        int64  `json:"clickY"`
 	Inside        bool   `json:"inside"`
 	KeyTick       int64  `json:"keyTick"`
+	LineIndex     *int64 `json:"lineIndex,omitempty"`
 	RollTick      int64  `json:"rollTick"`
 	SpriteID      string `json:"spriteId"`
+	WordIndex     *int64 `json:"wordIndex,omitempty"`
 	X             int64  `json:"x"`
 	Y             int64  `json:"y"`
 }
@@ -5066,6 +5079,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	Fields               *StudioFieldState            `json:"fields,omitempty"`
 	InputState           *StudioInputState            `json:"inputState,omitempty"`
 	InstanceID           string                       `json:"instanceId"`
+	ItemDelimiter        *string                      `json:"itemDelimiter,omitempty"`
 	Keyboard             *StudioKeyboardState         `json:"keyboard,omitempty"`
 	Line                 int64                        `json:"line"`
 	ListenerSpriteIDs    *StudioMessageListeners      `json:"listenerSpriteIds,omitempty"`
@@ -5594,6 +5608,13 @@ type StudioBehaviorTrialEffectSetEditShortCutsEnabled struct {
 	Enabled bool   `json:"enabled"`
 	Kind    string `json:"kind"`
 	Line    int64  `json:"line"`
+}
+
+type StudioBehaviorTrialEffectSetItemDelimiter struct {
+	Column    int64  `json:"column"`
+	Delimiter string `json:"delimiter"`
+	Kind      string `json:"kind"`
+	Line      int64  `json:"line"`
 }
 
 // StudioBehaviorTrialEffectCreateVector. Create or reset the named vector. Replacing an existing entry retains its castId.
@@ -6783,24 +6804,25 @@ type StudioRunControlSignal struct {
 	Signal         string `json:"signal"`
 }
 
-// StudioRunControlStagePointer. Live Stage observation. Use a sprite UUID or an empty string for the background. Keep spriteId on the original recipient through a drag. With capabilities.studioInputState, include hitSpriteId and inside together for the actual hit. A background hit uses an empty hitSpriteId with inside true. Outside Stage use an empty hitSpriteId with inside false. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal.
+// StudioRunControlStagePointer. Live Stage observation. Use a sprite UUID or an empty string for the background. Keep spriteId on the original recipient through a drag. With capabilities.studioInputState, include hitSpriteId and inside together for the actual hit. A background hit uses an empty hitSpriteId with inside true. Outside Stage use an empty hitSpriteId with inside false. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Use the UTF-16 offset plus one at the start of a non-whitespace character, count words separated by whitespace and count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal.
 type StudioRunControlStagePointer struct {
-	Alt         bool               `json:"alt"`
-	Button      string             `json:"button"`
-	CharIndex   *int64             `json:"charIndex,omitempty"`
-	Ctrl        bool               `json:"ctrl"`
-	HitSpriteID *string            `json:"hitSpriteId,omitempty"`
-	Inside      *bool              `json:"inside,omitempty"`
-	Kind        string             `json:"kind"`
-	LineIndex   *int64             `json:"lineIndex,omitempty"`
-	Meta        bool               `json:"meta"`
-	Phase       StudioPointerPhase `json:"phase"`
-	PointerType string             `json:"pointerType"`
-	Shift       bool               `json:"shift"`
-	SpriteID    string             `json:"spriteId"`
-	WordIndex   *int64             `json:"wordIndex,omitempty"`
-	X           int64              `json:"x"`
-	Y           int64              `json:"y"`
+	Alt              bool               `json:"alt"`
+	Button           string             `json:"button"`
+	CharIndex        *int64             `json:"charIndex,omitempty"`
+	Ctrl             bool               `json:"ctrl"`
+	HitSpriteID      *string            `json:"hitSpriteId,omitempty"`
+	Inside           *bool              `json:"inside,omitempty"`
+	Kind             string             `json:"kind"`
+	LineIndex        *int64             `json:"lineIndex,omitempty"`
+	Meta             bool               `json:"meta"`
+	ObservedRevision *int64             `json:"observedRevision,omitempty"`
+	Phase            StudioPointerPhase `json:"phase"`
+	PointerType      string             `json:"pointerType"`
+	Shift            bool               `json:"shift"`
+	SpriteID         string             `json:"spriteId"`
+	WordIndex        *int64             `json:"wordIndex,omitempty"`
+	X                int64              `json:"x"`
+	Y                int64              `json:"y"`
 }
 
 // StudioRunControlStageKey. Use an exact keyTargets entry on a live run. Only down can repeat. A repeated down or an up requires a held physical code. Cancel releases all codes at once with empty spriteId, key and code and all flags false. The journal reserves release capacity and rejects excess inputs with 409.
@@ -8359,24 +8381,25 @@ type StudioRunStateInputsItemIntentStageActivity struct {
 	Kind  string `json:"kind"`
 }
 
-// StudioRunStateInputsItemIntentStagePointer. Live Stage observation. Use a sprite UUID or an empty string for the background. Keep spriteId on the original recipient through a drag. With capabilities.studioInputState, include hitSpriteId and inside together for the actual hit. A background hit uses an empty hitSpriteId with inside true. Outside Stage use an empty hitSpriteId with inside false. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal.
+// StudioRunStateInputsItemIntentStagePointer. Live Stage observation. Use a sprite UUID or an empty string for the background. Keep spriteId on the original recipient through a drag. With capabilities.studioInputState, include hitSpriteId and inside together for the actual hit. A background hit uses an empty hitSpriteId with inside true. Outside Stage use an empty hitSpriteId with inside false. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Use the UTF-16 offset plus one at the start of a non-whitespace character, count words separated by whitespace and count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal.
 type StudioRunStateInputsItemIntentStagePointer struct {
-	Alt         bool               `json:"alt"`
-	Button      string             `json:"button"`
-	CharIndex   *int64             `json:"charIndex,omitempty"`
-	Ctrl        bool               `json:"ctrl"`
-	HitSpriteID *string            `json:"hitSpriteId,omitempty"`
-	Inside      *bool              `json:"inside,omitempty"`
-	Kind        string             `json:"kind"`
-	LineIndex   *int64             `json:"lineIndex,omitempty"`
-	Meta        bool               `json:"meta"`
-	Phase       StudioPointerPhase `json:"phase"`
-	PointerType string             `json:"pointerType"`
-	Shift       bool               `json:"shift"`
-	SpriteID    string             `json:"spriteId"`
-	WordIndex   *int64             `json:"wordIndex,omitempty"`
-	X           int64              `json:"x"`
-	Y           int64              `json:"y"`
+	Alt              bool               `json:"alt"`
+	Button           string             `json:"button"`
+	CharIndex        *int64             `json:"charIndex,omitempty"`
+	Ctrl             bool               `json:"ctrl"`
+	HitSpriteID      *string            `json:"hitSpriteId,omitempty"`
+	Inside           *bool              `json:"inside,omitempty"`
+	Kind             string             `json:"kind"`
+	LineIndex        *int64             `json:"lineIndex,omitempty"`
+	Meta             bool               `json:"meta"`
+	ObservedRevision *int64             `json:"observedRevision,omitempty"`
+	Phase            StudioPointerPhase `json:"phase"`
+	PointerType      string             `json:"pointerType"`
+	Shift            bool               `json:"shift"`
+	SpriteID         string             `json:"spriteId"`
+	WordIndex        *int64             `json:"wordIndex,omitempty"`
+	X                int64              `json:"x"`
+	Y                int64              `json:"y"`
 }
 
 // StudioRunStateInputsItemIntentStageKey. Use an exact keyTargets entry on a live run. Only down can repeat. A repeated down or an up requires a held physical code. Cancel releases all codes at once with empty spriteId, key and code and all flags false. The journal reserves release capacity and rejects excess inputs with 409.

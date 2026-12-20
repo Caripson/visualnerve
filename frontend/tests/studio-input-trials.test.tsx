@@ -70,7 +70,8 @@ end`,
 };
 const definitions = [owner, child, observer, movie];
 
-function capture(childOnly = false) {
+function capture(childOnly = false, fieldScript?: typeof movie) {
+  const behaviorSources = fieldScript ? [fieldScript] : definitions;
   const project = emptyStudioProject();
   project.scenes = [{ id: 'opening', name: 'Opening', frameCount: 60 }];
   project.cast = ['red', 'blue'].map((id) => ({
@@ -92,13 +93,16 @@ function capture(childOnly = false) {
     parameters: {},
   });
   project.movieBehaviors = [binding(owner)];
-  if (!childOnly) {
+  if (fieldScript) {
+    project.cast[0].content = { kind: 'text', text: 'red||blue', editable: true };
+    project.movieBehaviors = [binding(fieldScript)];
+  } else if (!childOnly) {
     project.movieBehaviors.push(binding(movie));
     project.frameBehaviors = [{ ...binding(observer), sceneId: 'opening', frame: 1 }];
   }
   const options = { durationSeconds: 1, seed: 1, runId: crypto.randomUUID() };
   const model = createEmptySimulationModel();
-  const run = new StudioWorkerRun({ project, model, behaviorSources: definitions, options });
+  const run = new StudioWorkerRun({ project, model, behaviorSources, options });
   run.play();
   run.advance(0);
   const down: StudioStagePointerIntent = {
@@ -114,7 +118,7 @@ function capture(childOnly = false) {
     alt: false,
     meta: false,
   };
-  run.input(down);
+  run.input(fieldScript ? { ...down, charIndex: 6, wordIndex: 1, lineIndex: 1 } : down);
   run.advance(5);
   const dragged = { ...down, x: 145, inside: true, hitSpriteId: second };
   run.input({ ...dragged, phase: 'drag' });
@@ -127,7 +131,7 @@ function capture(childOnly = false) {
   const view: StudioSimulationView = {
     project,
     model,
-    behaviorSources: definitions,
+    behaviorSources,
     options,
     state,
     id: options.runId,
@@ -140,6 +144,113 @@ function capture(childOnly = false) {
   };
   return { view, state, trace: state.behaviors!.trace };
 }
+
+it('replays a field hit with the captured delimiter and isolates changes in saved and UI trials', () => {
+  const script = {
+    ...movie,
+    source: `property ordinal as number = 0
+on movieStarted
+  set itemDelimiter to "|"
+end
+on moviePointer
+  if event.phase == "down" then
+    set ordinal to mouseItem()
+    select mouseItem
+    set itemDelimiter to ","
+  end if
+end`,
+  };
+  const { view, state, trace } = capture(false, script);
+  const traceIndex = trace.findIndex((t) => t.itemDelimiter === '|');
+  const entry = trace[traceIndex];
+  const hit = { spriteId: first, castId: 'red', charIndex: 6, wordIndex: 1, lineIndex: 1 };
+  expect(entry).toMatchObject({
+    inputState: hit,
+    fields: { values: [{ spriteId: first, text: 'red||blue' }] },
+  });
+  expect(state.behaviors?.itemDelimiter).toBe(',');
+  const graph = blankGraph('Field trial');
+  graph.diagram.settings.behaviors = { definitions: [script], bindings: [] };
+  const captured = { kind: 'captured', runId: view.id, snapshotId: view.snapshotId, traceIndex };
+  const saved = {
+    kind: 'saved',
+    scope: 'movie',
+    definitionId: script.id,
+    baseVersion: graph.diagram.version,
+  };
+  for (const trial of [
+    { source: captured },
+    {
+      source: saved,
+      event: entry.event,
+      inputState: entry.inputState,
+      fields: entry.fields,
+      itemDelimiter: '|',
+    },
+  ]) {
+    expect(studioBehaviorTrialCommand(graph, trial, () => view).result).toMatchObject({
+      ok: true,
+      itemDelimiter: '|',
+      properties: { ordinal: 3 },
+      inputState: hit,
+      effects: [
+        { kind: 'setFieldSelection', spriteId: first, start: 5, end: 9 },
+        { kind: 'setItemDelimiter', delimiter: ',' },
+      ],
+    });
+  }
+  render(
+    <StudioBehaviorDiagnostics
+      open
+      definitions={[script]}
+      run={view}
+      project={view.project}
+      onOpenTarget={vi.fn()}
+    />,
+  );
+  const row = screen.getAllByText('Item delimiter at handler entry · "|"')[0].closest('li')!;
+  fireEvent.click(within(row).getByRole('button', { name: 'Use event in trial' }));
+  fireEvent.click(screen.getByText('Input at handler entry', { selector: 'summary' }));
+  const delimiter = screen.getByLabelText('Item delimiter at handler entry');
+  const character = screen.getByLabelText('Hit character number');
+  expect(delimiter).toHaveValue('|');
+  expect(character).toHaveValue(6);
+  expect(screen.getByLabelText('Hit word number')).toHaveValue(1);
+  expect(screen.getByLabelText('Hit line number')).toHaveValue(1);
+  expect(screen.getByLabelText('Text in red')).toHaveValue('red||blue');
+  const trial = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Run isolated trial' }));
+    return screen.getByRole('region', { name: 'Trial result' });
+  };
+  expect(trial()).toHaveTextContent('"ordinal": 3');
+  fireEvent.change(delimiter, { target: { value: ',' } });
+  expect(trial()).toHaveTextContent('"ordinal": 1');
+  fireEvent.change(delimiter, { target: { value: '|' } });
+  fireEvent.change(character, { target: { value: '5' } });
+  expect(trial()).toHaveTextContent('"ordinal": 0');
+  fireEvent.change(screen.getByLabelText('Inside Stage'), { target: { value: 'false' } });
+  for (const name of ['Hit character number', 'Hit word number', 'Hit line number'])
+    expect(screen.getByLabelText(name)).toHaveValue(0);
+  const miss = trial();
+  expect(miss).toHaveTextContent('Handler completed');
+  expect(miss).not.toHaveTextContent('setFieldSelection');
+  expect(entry).toMatchObject({ inputState: hit, itemDelimiter: '|' });
+  expect(state.behaviors?.itemDelimiter).toBe(',');
+  for (const itemDelimiter of [null, 1, '', '||', '\r']) {
+    expect(
+      evaluateStudioBehaviorTrial({
+        source: script,
+        event: entry.event,
+        scope: 'movie',
+        itemDelimiter,
+      }),
+    ).toMatchObject({
+      ok: false,
+      stage: 'parameters',
+      path: 'itemDelimiter',
+    });
+  }
+});
 
 it('infers a fresh sample for pointer, key and frame handlers and omits it for scripts without readers', () => {
   const event = {

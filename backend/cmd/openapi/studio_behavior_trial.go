@@ -28,25 +28,53 @@ func studioPointerControl() object {
 	fields["spriteId"] = object{"oneOf": []any{studioUUID(), empty}}
 	fields["hitSpriteId"] = fields["spriteId"]
 	fields["inside"] = object{"type": "boolean"}
+	revision := behaviorInteger(0)
+	revision["description"] = "Optional on a positive editable field text hit. Pass state.behaviors.fields.revision for the displayed text. A future revision or text changed in this field returns 409. An invalid target or inconsistent indices return 422. If text changes after admission the event still arrives with zero indices."
+	fields["observedRevision"] = revision
 	schema := studioShape("stage-pointer", []string{"spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}, fields)
 	schema["oneOf"] = []any{
 		object{"not": object{"anyOf": []any{object{"required": []string{"inside"}}, object{"required": []string{"hitSpriteId"}}}}},
 		object{"required": []string{"inside", "hitSpriteId"}, "properties": object{"inside": object{"enum": []bool{true}}}},
 		object{"required": []string{"inside", "hitSpriteId"}, "properties": object{"inside": object{"enum": []bool{false}}, "hitSpriteId": empty}},
 	}
-	schema["description"] = "Live Stage observation. Use a sprite UUID or an empty string for the background. Keep spriteId on the original recipient through a drag. With capabilities.studioInputState, include hitSpriteId and inside together for the actual hit. A background hit uses an empty hitSpriteId with inside true. Outside Stage use an empty hitSpriteId with inside false. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal."
+	schema["anyOf"] = studioTextHitVariants(true)
+	schema["description"] = "Live Stage observation. Use a sprite UUID or an empty string for the background. Keep spriteId on the original recipient through a drag. With capabilities.studioInputState, include hitSpriteId and inside together for the actual hit. A background hit uses an empty hitSpriteId with inside true. Outside Stage use an empty hitSpriteId with inside false. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Use the UTF-16 offset plus one at the start of a non-whitespace character, count words separated by whitespace and count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal."
 	return schema
+}
+
+// Pointer events allow three zeros for a miss. The retained input state omits them.
+func studioTextHitVariants(pointer bool) []any {
+	keys := []string{"charIndex", "wordIndex", "lineIndex"}
+	var absent []any
+	hit, miss := object{"spriteId": object{"minLength": 1}}, object{}
+	for _, key := range keys {
+		absent = append(absent, object{"required": []string{key}})
+		hit[key] = object{"minimum": 1}
+		miss[key] = object{"maximum": 0}
+	}
+	var variants []any
+	if pointer {
+		revision := object{"required": []string{"observedRevision"}}
+		absent = append(absent, revision)
+		variants = append(variants, object{"required": keys, "properties": miss, "not": revision})
+	} else {
+		hit["castId"] = object{"minLength": 1}
+	}
+	return append(variants, object{"not": object{"anyOf": absent}}, object{"required": keys, "properties": hit})
 }
 
 func studioInputState() object {
 	coordinate := studioPointerCoordinate()
+	index := object{"type": "integer", "minimum": 1, "maximum": 1000000}
 	tick := behaviorInteger(0)
 	id := object{"type": "string", "maxLength": 200, "pattern": `^$|\S`}
 	schema := strictObject([]string{"x", "y", "inside", "button", "spriteId", "castId", "clickX", "clickY", "clickSpriteId", "clickCastId", "clickTick", "rollTick", "keyTick"}, object{
 		"x": coordinate, "y": coordinate, "inside": object{"type": "boolean"}, "button": studioPointerButton(),
 		"spriteId": id, "castId": id, "clickX": coordinate, "clickY": coordinate, "clickSpriteId": id, "clickCastId": id,
 		"clickTick": tick, "rollTick": tick, "keyTick": tick,
+		"charIndex": index, "wordIndex": index, "lineIndex": index,
 	})
+	schema["anyOf"] = studioTextHitVariants(false)
 	empty := object{"maxLength": 0}
 	present := object{"minLength": 1}
 	schema["not"] = object{"anyOf": []any{
@@ -56,7 +84,7 @@ func studioInputState() object {
 		object{"properties": object{"clickSpriteId": empty, "clickCastId": present}},
 		object{"properties": object{"clickSpriteId": present, "clickCastId": empty}},
 	}}
-	schema["description"] = "Current observed Stage position, held button and hit IDs, plus the last press position and IDs. Both IDs in a pair are empty together for no hit. Current IDs are empty outside the Stage. clickTick, rollTick and keyTick are absolute run ticks for the last press, movement and keyboard activity, from 0 through the current tick. Zero denotes the start before activity. A trial uses its event tick as the upper bound. There are 3000 ticks per second."
+	schema["description"] = "Current observed Stage position, held button and hit IDs, plus the last press position and IDs. Both IDs in a pair are empty together for no hit. Current IDs are empty outside the Stage. Only text hits include charIndex, wordIndex and lineIndex, all one-based with both current IDs. clickTick, rollTick and keyTick are absolute run ticks for the last press, movement and keyboard activity, from 0 through the current tick. Zero denotes the start before activity. A trial uses its event tick as the upper bound. There are 3000 ticks per second."
 	return schema
 }
 
@@ -66,6 +94,14 @@ func studioFieldOffset() object {
 
 func studioEditShortCutsSample() object {
 	return object{"type": "boolean", "description": "Movie-wide cut, copy and paste permission at handler entry, included when the script reads it."}
+}
+
+func studioItemDelimiter(description string) object {
+	return object{"type": "string", "minLength": 1, "maxLength": 1, "pattern": `^[^\x00-\x08\x0a-\x1f\x7f-\x9f]+$`, "description": description + " Use one Unicode scalar. Tab is the only allowed control character."}
+}
+
+func studioItemDelimiterSample() object {
+	return studioItemDelimiter("Movie item delimiter at handler entry, included when the script reads it.")
 }
 
 func studioFieldControl() object {
@@ -294,6 +330,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"source":               object{"oneOf": []any{ref("StudioBehaviorTrialSavedSelector"), ref("StudioBehaviorTrialCapturedSelector")}},
 		"fields":               ref("StudioFieldState"),
 		"editShortCutsEnabled": object{"type": "boolean", "description": "Set movie-wide field clipboard permission at handler entry in this trial only. Omit to use the captured value if recorded, otherwise true."},
+		"itemDelimiter":        studioItemDelimiter("Override the delimiter at handler entry for this trial. Omit to use the recorded value or a comma."),
 		"event":                ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 		"inputState": ref("StudioInputState"),
 	})
@@ -437,6 +474,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("setSpriteText", []string{"channel", "text"}, object{"channel": channel, "text": fieldText}),
 		puppetSprite, setSpriteMoveable, resize,
 		effect("setEditShortCutsEnabled", []string{"enabled"}, object{"enabled": boolean}),
+		effect("setItemDelimiter", []string{"delimiter"}, object{"delimiter": studioItemDelimiter("Proposed movie-wide item delimiter.")}),
 	}
 	vectors := studioVectorTrialEffects(schemas, effect, drawingColor, channel, coordinate, dimension)
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": append(effects, vectors...)}
@@ -449,6 +487,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"listenerSpriteIds":    ref("StudioMessageListeners"),
 		"fields":               ref("StudioFieldState"),
 		"editShortCutsEnabled": studioEditShortCutsSample(),
+		"itemDelimiter":        studioItemDelimiterSample(),
 		"spriteGeometry":       ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 		"inputState":     ref("StudioInputState"),
 		"propagation":    behaviorChoice("pass", "stopEvent"),

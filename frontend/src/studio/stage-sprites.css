@@ -17,6 +17,9 @@
 
 .studio-stage-sprite > .studio-stage-field {
   display: block;
+  /* Centering a shape also centers Chromium's internal textarea box. Keep
+     text aligned with the authored padding and our character measurements. */
+  place-items: normal;
   box-sizing: border-box;
   width: 100%;
   height: 100%;
@@ -37,6 +40,12 @@
   -webkit-user-select: text;
   touch-action: auto;
   cursor: text;
+}
+
+.studio-stage-sprite > .studio-stage-field[data-stage-field-preview] {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .studio-stage-sprite > .studio-stage-field:focus {

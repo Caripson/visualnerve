@@ -297,6 +297,13 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite fill or tint with a supported hex color. |
 | `set fieldFocus to target` | All Studio handlers | Focus an active editable sprite by ID. Use `"score"` to release it or `"disabled"` to suspend field entry. |
 | `set editShortCutsEnabled to enabled` | All Studio handlers | Allow or block cut, copy and paste in all Stage fields during this run. |
+| `set itemDelimiter to delimiter` | All Studio handlers | Choose one character to separate field items for this run. |
+| `select mouseChar` | All Studio handlers | Select the character under the pointer, including both halves of a surrogate pair. |
+| `select mouseWord` | All Studio handlers | Select the word between whitespace boundaries. |
+| `select mouseLine` | All Studio handlers | Select one source line, excluding its line break. |
+| `select mouseParagraph` | All Studio handlers | Select consecutive nonblank lines around the pointer. |
+| `select mouseItem` | All Studio handlers | Select the item between delimiters, excluding the separators. |
+| `select mouseField` | All Studio handlers | Select all text in the field under the pointer. |
 | `set editable of sprite to enabled` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Allow or block typing in the event sprite until its Score span ends or the film resets. |
 | `set editable of member to enabled` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set the default for all placements of the event sprite’s Cast member for this run. |
 | `set fieldSelection of sprite to start, end` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set the selection or caret with zero-based UTF-16 offsets. The end is exclusive. |
@@ -971,12 +978,38 @@ end
 | Where is the pointer? | `mouseLoc()` returns a point. `mouseH()` and `mouseV()` give its x and y in whole Stage pixels. Check `mouseInside()` before drawing. |
 | Is the button held? | `mouseDown()` and `mouseUp()` return opposite booleans. `mouseButton()` gives `primary`, `middle`, `secondary` or `none`. |
 | What is under the pointer? | `mouseSprite()` and `mouseMember()` give the sprite and Cast IDs from the latest hit. Both are empty on the background and outside the picture. |
+| Which part of the text? | `mouseChar()`, `mouseWord()` and `mouseLine()` give the latest character, word and line numbers. `mouseItem()` gives the item in a live field. Positions start at 1. A miss returns 0. |
 | Where did this press start? | `clickLoc()`, `clickOn()` and `clickMember()` keep the position, sprite ID and Cast ID of the last press, even after release. Pressing the background clears both IDs. |
 | How long since input? | `lastClickTicks()` measures time since a press, `lastRollTicks()` since pointer motion and `lastKeyTicks()` since a fresh key down on Stage. `lastEventTicks()` measures time since the most recent of those three. |
 
 A drag from A to B can still deliver `upOutside` to A. In that handler `event.spriteId` and `clickOn()` identify A while `mouseSprite()` identifies B. The sample stays fixed during a handler. Before the first input, both points are (0, 0), the IDs are empty and the button is up. Reading elapsed key time alone records the input category. Use `lastKey()` when you need the actual text.
 
 Each clock starts at zero when the run starts. Divide by 3,000 for seconds or by 50 for Director ticks (60 per second). A key repeat or release leaves the key clock alone. **Hold** keeps time running, **Pause** freezes time and releases the button, and **Reset** clears the sample. In **Behavior diagnostics**, select a recorded handler that reads input to inspect its sample or change a copy for a trial.
+
+### Select text under the pointer
+
+Place an editable text field on Stage and enter `Red||Blue sky|Green`. Add this movie script in **Code**, review and allow it, then choose **Preview Stage → Play**. Click a letter in `Blue`. The selection covers `Blue sky`. This is item 3 because the two adjacent bars leave an empty second item.
+
+<!-- vn-script: select-item v4 -->
+```text
+on startMovie
+  set itemDelimiter to "|"
+end
+
+on primaryPointer
+  if event.phase == "up" and mouseItem() > 0 then
+    select mouseItem
+  else
+    pass
+  end if
+end
+```
+
+Try replacing `select mouseItem` with `select mouseWord` to select only `Blue`. Use `select mouseChar` for one character, `select mouseLine` for the whole source line or `select mouseField` for all text. `select mouseParagraph` includes adjacent lines up to a blank line. Wrapping a long line on screen leaves it in the same paragraph and source line.
+
+Each run starts with a comma separator. `itemDelimiter()` returns the current separator, including a change made earlier in this handler. Choose a single Unicode character. To separate items with a tab, use `set itemDelimiter to "\t"`. Other control characters, including line breaks, are invalid. The separator itself has item number 0. Selecting on a miss leaves the field selection alone.
+
+Any Studio handler can use the latest pointer hit. A frame or timer can read `mouseChar()` even when the sprite has no pointer handler. The index counts UTF-16 units from 1. A selection keeps both halves of an emoji together. `mouseWord()` counts groups of non-whitespace characters, and `mouseLine()` counts explicit lines. These three calls also work on static Cast text. Item numbers and selection require a live field. Editing the field's text or dragging over another sprite clears the text hit until the next sample.
 
 ### Use the keyboard on Stage
 

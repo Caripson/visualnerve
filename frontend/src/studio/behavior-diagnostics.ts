@@ -13,6 +13,7 @@ import {
   isStudioKeyData,
   isStudioKeyboardState,
   isStudioInputState,
+  isStudioItemDelimiter,
   isStudioFieldState,
   type StudioFieldState,
   type StudioKeyboardState,
@@ -70,6 +71,7 @@ export interface StudioBehaviorTrialInput {
   inputState?: unknown;
   fields?: unknown;
   editShortCutsEnabled?: unknown;
+  itemDelimiter?: unknown;
   timers?: unknown;
   /** Private to a captured trial. Fresh trials start timers as "trial". */
   timerBindingId?: string;
@@ -89,6 +91,7 @@ export interface StudioBehaviorTrialSeed {
   inputState?: StudioInputState;
   fields?: StudioFieldState;
   editShortCutsEnabled?: boolean;
+  itemDelimiter?: string;
   timers?: readonly StudioTimerSnapshot[];
   timerBindingId?: string;
 }
@@ -127,6 +130,7 @@ export function studioBehaviorTraceTrialSeed(
     ...(row.editShortCutsEnabled !== undefined && {
       editShortCutsEnabled: row.editShortCutsEnabled,
     }),
+    ...(row.itemDelimiter !== undefined && { itemDelimiter: row.itemDelimiter }),
     ...(row.timers && { timers: row.timers }),
     timerBindingId: row.instanceId,
   };
@@ -144,6 +148,7 @@ export type StudioBehaviorTrialResult =
       inputState?: StudioInputState;
       fields?: StudioFieldState;
       editShortCutsEnabled?: boolean;
+      itemDelimiter?: string;
       timers?: readonly StudioTimerSnapshot[];
       propagation?: StudioMessagePropagation;
       initialProperties: BehaviorInstanceState;
@@ -799,7 +804,7 @@ function trialInputState(input: unknown, event: BehaviorStudioEvent, usesInputSt
   if (!isStudioInputState(state, event.tick))
     throw new TrialInputError(
       'inputState',
-      'Use whole Stage coordinates, a held button, paired sprite and Cast IDs and timestamps from zero through the event tick. Leave both hit IDs empty outside the Stage.',
+      'Use whole Stage coordinates, a held button, paired sprite and Cast IDs and timestamps from zero through the event tick. Leave both hit IDs empty outside the Stage. Supply character, word and line numbers together for a text hit.',
     );
   return { ...state };
 }
@@ -897,6 +902,7 @@ export function evaluateStudioBehaviorTrial(
   let inputState: StudioInputState | undefined;
   let fields: StudioFieldState | undefined;
   let editShortCutsEnabled: boolean | undefined;
+  let itemDelimiter: string | undefined;
   let timers: StudioTimerSnapshot[] | undefined;
   const child = studioInstanceCallback(program, event)?.definition;
   try {
@@ -910,6 +916,14 @@ export function evaluateStudioBehaviorTrial(
       !!(program.usesInputState || child?.usesPointer || child?.usesKeyActivity),
     );
     timers = readTimers(input.timers);
+    if (input.itemDelimiter !== undefined) {
+      if (!isStudioItemDelimiter(input.itemDelimiter))
+        throw new TrialInputError(
+          'itemDelimiter',
+          'Use a single character or a tab as the item delimiter.',
+        );
+      itemDelimiter = input.itemDelimiter;
+    }
     if (input.editShortCutsEnabled !== undefined) {
       if (typeof input.editShortCutsEnabled !== 'boolean')
         throw new TrialInputError(
@@ -957,6 +971,10 @@ export function evaluateStudioBehaviorTrial(
     inputState,
     fields,
     editShortCutsEnabled,
+    itemDelimiter,
+    onReadItemDelimiter: () => {
+      itemDelimiter ??= ',';
+    },
     onReadEditShortCutsEnabled: () => {
       editShortCutsEnabled ??= true;
     },
@@ -983,6 +1001,7 @@ export function evaluateStudioBehaviorTrial(
     ...(keyboard && { keyboard }),
     ...(inputState && { inputState }),
     ...(fields && { fields }),
+    ...(itemDelimiter !== undefined && { itemDelimiter }),
     ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),
     ...(timers && { timers }),
     ...(observedGeometry.size > 0 && { spriteGeometry: [...observedGeometry.values()] }),

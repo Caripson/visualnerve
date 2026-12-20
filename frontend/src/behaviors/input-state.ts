@@ -14,6 +14,9 @@ export interface StudioInputState {
   button: StudioPointerData['button'];
   spriteId: string;
   castId: string;
+  charIndex?: number;
+  wordIndex?: number;
+  lineIndex?: number;
   clickX: number;
   clickY: number;
   clickSpriteId: string;
@@ -41,15 +44,32 @@ export function initialStudioInputState(): StudioInputState {
   };
 }
 
+const textIndices = ['charIndex', 'wordIndex', 'lineIndex'] as const;
+type TextIndices = Pick<StudioPointerData, (typeof textIndices)[number]>;
 const inputFields = Object.keys(initialStudioInputState());
+const textHitFields = [...inputFields, ...textIndices];
+
+function hasTextHit(data: TextIndices) {
+  return textIndices.every((key) => {
+    const n = data[key];
+    return (
+      typeof n === 'number' &&
+      Number.isInteger(n) &&
+      n > 0 &&
+      n <= BEHAVIOR_LIMITS.studioPointerCoordinate
+    );
+  });
+}
+
 export function isStudioInputState(value: unknown, tick: number): value is StudioInputState {
+  if (!value || typeof value !== 'object') return false;
+  const textHit = Object.hasOwn(value, 'charIndex');
+  const fields = textHit ? textHitFields : inputFields;
   if (
-    !value ||
-    typeof value !== 'object' ||
     Array.isArray(value) ||
     ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
-    Reflect.ownKeys(value).length !== inputFields.length ||
-    !inputFields.every((key) => {
+    Reflect.ownKeys(value).length !== fields.length ||
+    !fields.every((key) => {
       const field = Object.getOwnPropertyDescriptor(value, key);
       return field?.enumerable && 'value' in field;
     })
@@ -69,6 +89,7 @@ export function isStudioInputState(value: unknown, tick: number): value is Studi
       (id) => typeof id === 'string' && id.length <= 200 && (id === '' || !!id.trim()),
     ) &&
     (state.inside || !state.spriteId) &&
+    (!textHit || (!!state.spriteId && hasTextHit(state))) &&
     !!state.spriteId === !!state.castId &&
     !!state.clickSpriteId === !!state.clickCastId
   );
@@ -81,6 +102,7 @@ export type StudioPointerHit = { hitSpriteId?: string; inside?: boolean };
 export function sampleStudioPointer(
   previous: StudioInputState,
   input: Pick<StudioPointerData, 'phase' | 'button' | 'x' | 'y'> &
+    TextIndices &
     StudioPointerHit & { spriteId: string },
   tick: number,
   castId: string,
@@ -95,7 +117,7 @@ export function sampleStudioPointer(
     phase === 'move' ||
     phase === 'drag' ||
     ((phase === 'enter' || phase === 'leave') && (previous.x !== x || previous.y !== y));
-  return {
+  const next: StudioInputState = {
     ...previous,
     x,
     y,
@@ -112,6 +134,18 @@ export function sampleStudioPointer(
     }),
     ...(moved && { rollTick: tick }),
   };
+  if (
+    spriteId &&
+    spriteId === input.spriteId &&
+    phase !== 'leave' &&
+    phase !== 'upOutside' &&
+    hasTextHit(input)
+  ) {
+    for (const key of textIndices) next[key] = input[key];
+  } else {
+    for (const key of textIndices) delete next[key];
+  }
+  return next;
 }
 
 export function defaultStudioInputState(event: BehaviorStudioEvent): StudioInputState {
@@ -145,6 +179,12 @@ export function readStudioInput(
       return state.spriteId;
     case 'mouseMember':
       return state.castId;
+    case 'mouseChar':
+      return state.charIndex ?? 0;
+    case 'mouseWord':
+      return state.wordIndex ?? 0;
+    case 'mouseLine':
+      return state.lineIndex ?? 0;
     case 'clickOn':
       return state.clickSpriteId;
     case 'clickMember':

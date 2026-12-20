@@ -56,7 +56,10 @@ export class StageFieldEditor {
   private expiry?: ReturnType<typeof setTimeout>;
   private send: Send = () => {};
 
-  constructor(private readonly warn: (message: string) => void) {}
+  constructor(
+    private readonly warn: (message: string) => void,
+    private readonly scrollTops = new Map<string, number>(),
+  ) {}
 
   register(id: string, field: Field) {
     this.elements.set(id, field);
@@ -75,8 +78,18 @@ export class StageFieldEditor {
         }
       }
     }
+    // Manual scrolling is local to the playback surface, not a movie edit.
+    const saveScroll = () => this.scrollTops.set(id, field.scrollTop);
+    // A reset can reuse the same native element before values are projected.
+    if (!value || this.scrollTops.has(id)) field.scrollTop = this.scrollTops.get(id) ?? 0;
+    field.addEventListener('scroll', saveScroll);
     return () => {
-      if (this.composing === field) this.composing = undefined;
+      field.removeEventListener('scroll', saveScroll);
+      if (field.isConnected && field.clientHeight) saveScroll();
+      if (this.composing === field) {
+        this.composing = undefined;
+        delete field.dataset.stageComposing;
+      }
       this.elements.delete(id);
     };
   }
@@ -105,6 +118,7 @@ export class StageFieldEditor {
     }
     this.inputCount = inputs.length;
     if (this.confirmed?.revision === snapshot.revision && previous === this.pending.length) return;
+    const initial = !this.confirmed;
     this.confirmed = snapshot;
     if (snapshot.focus === 'disabled') this.pending = [];
     else if (this.pending.length) {
@@ -115,6 +129,11 @@ export class StageFieldEditor {
     }
     if (!this.pending.length) clearTimeout(this.expiry);
     this.project(snapshot);
+    // Initial value projection and focus may both scroll the native editor.
+    if (initial) {
+      for (const [id, element] of this.elements)
+        if (this.scrollTops.has(id)) element.scrollTop = this.scrollTops.get(id)!;
+    }
   }
 
   private project(snapshot: StudioFieldSnapshot) {
@@ -183,6 +202,7 @@ export class StageFieldEditor {
   selection(field: Field, action: 'focus' | 'select' | 'blur') {
     if (action === 'blur' && this.composing === field) {
       this.composing = undefined;
+      delete field.dataset.stageComposing;
       this.restore(field);
     }
     if (
@@ -200,6 +220,10 @@ export class StageFieldEditor {
       (action !== 'focus' && this.focus !== spriteId)
     )
       return;
+    // A rich field shares the document selection. On keyboard re-entry it
+    // must recover its own range before the browser reports a caret at zero.
+    if (action === 'focus' && !(field instanceof HTMLTextAreaElement) && value.start !== value.end)
+      syncStageField(field, value);
     const { start, end } = stageFieldSelection(field) ?? value;
     if (action === 'select' && value.start === start && value.end === end) return;
     if (!isStudioFieldOffset(value.text, start) || !isStudioFieldOffset(value.text, end)) {
@@ -207,6 +231,11 @@ export class StageFieldEditor {
       return;
     }
     this.submit({ kind: 'stage-field', spriteId, action, start, end });
+  }
+
+  commitNativeSelection(id: string) {
+    const field = this.elements.get(id);
+    if (field && field.ownerDocument.activeElement === field) this.selection(field, 'select');
   }
 
   beforeKey(field: Field, intent: StudioStageKeyIntent) {
@@ -219,6 +248,7 @@ export class StageFieldEditor {
   beginComposition(field: Field) {
     this.selection(field, 'select');
     this.composing = field;
+    field.dataset.stageComposing = 'true';
   }
 
   restore(field: Field) {
@@ -230,6 +260,7 @@ export class StageFieldEditor {
     if (input === 'composition') {
       if (this.composing !== field) return;
       this.composing = undefined;
+      delete field.dataset.stageComposing;
       this.restore(field);
       if (!raw) return;
     } else this.selection(field, 'select');
@@ -303,9 +334,11 @@ export function useStageFields(
     !state.preview &&
     !state.behaviorFault;
   const [warning, setWarning] = useState('');
+  // Both hosts advance the session on a new run or a confirmed reset.
+  const scrollTops = useMemo(() => new Map<string, number>(), [session]);
   const editor = useMemo(
-    () => (active ? new StageFieldEditor(setWarning) : undefined),
-    [active, session],
+    () => (active ? new StageFieldEditor(setWarning, scrollTops) : undefined),
+    [active, scrollTops],
   );
   useLayoutEffect(() => {
     if (snapshot && state)
@@ -318,6 +351,7 @@ export function useStageFields(
   return snapshot
     ? {
         editor,
+        scrollTops,
         disabled: snapshot.focus === 'disabled',
         values: new Map(snapshot.values.map((value) => [value.spriteId, value])),
         warning,

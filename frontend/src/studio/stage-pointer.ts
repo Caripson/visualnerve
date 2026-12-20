@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import type { StudioRunState, StudioStagePointerIntent } from '../simulation/protocol';
+import type { StageFieldEditor } from './stage-fields';
+import type { StudioFieldSnapshot } from './field-runtime';
 import { stagePointerHit, stagePointerSurface, stagePointerTextHit } from './stage-pointer-hit';
 import type { StudioStageCoordinates } from './StudioStageViewport';
 
@@ -14,6 +16,8 @@ export type StagePointerRoute = {
   moveable?: ReadonlySet<string>;
   phases?: ReadonlySet<Phase>;
   observePointer?: boolean;
+  fields?: StudioFieldSnapshot;
+  editor?: StageFieldEditor;
   send: (intent: StudioStagePointerIntent) => void;
 };
 
@@ -21,6 +25,7 @@ export function studioStagePointers(
   state: StudioRunState | undefined,
   send: StagePointerRoute['send'],
   session: StagePointerRoute['session'] | undefined,
+  editor?: StageFieldEditor,
 ): StagePointerRoute | undefined {
   const targets = state?.behaviors?.pointerTargets;
   if (
@@ -39,6 +44,8 @@ export function studioStagePointers(
     targets: new Set(targets),
     phases: phases && new Set(phases),
     observePointer: state.behaviors?.observePointer,
+    fields: state.behaviors?.fields,
+    editor,
     send,
     ...(moveable?.length && { moveable: new Set(moveable) }),
   };
@@ -68,7 +75,7 @@ function typeOfPointer(event: MouseEvent): PointerKind {
 type Press = {
   pointerId: number;
   target: HTMLElement;
-  owner: HTMLElement;
+  owner?: HTMLElement;
   button: Button;
   interrupted?: StudioStagePointerIntent;
   origin?: { x: number; y: number };
@@ -94,6 +101,9 @@ function observePointers(
   let movement: number | undefined;
   let within: number | undefined;
   let suppressClick: HTMLElement | undefined;
+  let fieldRelease:
+    | { intent: StudioStagePointerIntent; timer: number; interrupted?: StudioStagePointerIntent }
+    | undefined;
   let lastClickType: PointerKind | undefined;
   let lastMove = -Infinity;
 
@@ -144,11 +154,22 @@ function observePointers(
       phase === 'upOutside' ||
       (phase === 'drag' && hover !== target)
         ? undefined
-        : stagePointerTextHit(target, event.clientX, event.clientY)),
+        : stagePointerTextHit(target, event.clientX, event.clientY, route.fields)),
     };
   }
 
+  function finishFieldRelease() {
+    if (!fieldRelease) return;
+    const { intent, timer } = fieldRelease;
+    fieldRelease = undefined;
+    view.clearTimeout(timer);
+    const route = current().route;
+    route?.editor?.commitNativeSelection(intent.spriteId);
+    route?.send(intent);
+  }
+
   function send(phase: Phase, target: HTMLElement, event: MouseEvent, button: Button = 'none') {
+    finishFieldRelease();
     const intent = observation(phase, target, event, button);
     if (intent) current().route?.send(intent);
   }
@@ -233,9 +254,15 @@ function observePointers(
   function down(event: PointerEvent) {
     if (!event.isPrimary || press || buttonOf(event) === 'none') return;
     suppressClick = undefined;
-    if (event.target instanceof HTMLTextAreaElement) return;
     const target = hit(event);
     if (!target) return;
+    const field = target.hasAttribute('data-stage-field-pointer');
+    if (
+      !field &&
+      event.target instanceof Element &&
+      event.target.closest('textarea, [data-stage-text-field], [contenteditable="true"]')
+    )
+      return;
     flush();
     changeHover(target, event);
     lastMove = -Infinity;
@@ -246,8 +273,10 @@ function observePointers(
       event.target instanceof Element
         ? event.target.closest<HTMLElement>('button[data-stage-activation]')
         : null;
-    const owner = action ?? canvas;
-    owner.setPointerCapture(event.pointerId);
+    // Native editors own focus, selection, touch scrolling and implicit capture.
+    // Only observe their gestures, including a release elsewhere in the document.
+    const owner = field ? undefined : (action ?? canvas);
+    owner?.setPointerCapture(event.pointerId);
     const button = buttonOf(event);
     // Freeze the original Stage coordinates before a preview can move the camera.
     press = {
@@ -256,7 +285,8 @@ function observePointers(
       owner,
       button,
       interrupted: observation('cancel', target, event, button),
-      ...(button === 'primary' &&
+      ...(owner &&
+        button === 'primary' &&
         current().route?.moveable?.has(target.dataset.spriteId ?? '') && {
           origin: { x: event.clientX, y: event.clientY },
         }),
@@ -267,7 +297,7 @@ function observePointers(
   function release() {
     const active = press;
     press = undefined;
-    if (active && active.owner.hasPointerCapture(active.pointerId))
+    if (active?.owner?.hasPointerCapture(active.pointerId))
       active.owner.releasePointerCapture(active.pointerId);
   }
 
@@ -276,7 +306,22 @@ function observePointers(
     flush();
     changeHover(hit(event), event);
     const inside = hover === press.target;
-    send(inside ? 'up' : 'upOutside', press.target, event, press.button);
+    if (inside && !press.owner && current().route?.editor && event.pointerType === 'mouse') {
+      // A click inside an existing native selection collapses it after click,
+      // later than pointerup. Measure now but let that caret change reach the
+      // worker first. Flush before the next gesture, even on a double click.
+      const intent = observation('up', press.target, event, press.button);
+      if (intent)
+        fieldRelease = {
+          intent,
+          interrupted: press.interrupted,
+          timer: view.setTimeout(finishFieldRelease, 0),
+        };
+    } else {
+      if (!press.owner)
+        current().route?.editor?.commitNativeSelection(press.target.dataset.spriteId!);
+      send(inside ? 'up' : 'upOutside', press.target, event, press.button);
+    }
     lastClickType = typeOfPointer(event);
     if (
       !inside ||
@@ -315,27 +360,44 @@ function observePointers(
   }
 
   function context(event: MouseEvent) {
-    if (event.target instanceof Element && stagePointerHit(event.target)) event.preventDefault();
+    if (
+      event.target instanceof Element &&
+      !event.target.closest('[data-stage-text-field]') &&
+      stagePointerHit(event.target)
+    )
+      event.preventDefault();
+  }
+
+  function outsideFieldGesture(listener: (event: PointerEvent) => void) {
+    return (event: PointerEvent) => {
+      if (press && !press.owner && !event.composedPath().includes(canvas)) listener(event);
+    };
   }
 
   const signal = new AbortController();
   const options = { capture: true, signal: signal.signal };
-  canvas.addEventListener('pointerover', over, options);
-  canvas.addEventListener('pointermove', move, options);
+  const passive = { ...options, passive: true };
+  canvas.addEventListener('pointerover', over, passive);
+  canvas.addEventListener('pointermove', move, passive);
   canvas.addEventListener('pointerleave', leave, { signal: signal.signal });
-  canvas.addEventListener('pointerdown', down, options);
-  canvas.addEventListener('pointerup', up, options);
-  canvas.addEventListener('pointercancel', cancel, options);
+  canvas.addEventListener('pointerdown', down, passive);
+  canvas.addEventListener('pointerup', up, passive);
+  canvas.addEventListener('pointercancel', cancel, passive);
   canvas.addEventListener('contextmenu', context, options);
   canvas.addEventListener('click', click, options);
   canvas.addEventListener('dblclick', doubleClick, options);
+  doc.addEventListener('pointermove', outsideFieldGesture(move), passive);
+  doc.addEventListener('pointerup', outsideFieldGesture(up), passive);
+  doc.addEventListener('pointercancel', outsideFieldGesture(cancel), passive);
   doc.addEventListener('lostpointercapture', cancel, options);
+  doc.addEventListener('keydown', finishFieldRelease, options);
   view.addEventListener('blur', () => cancel(), { signal: signal.signal });
   return () => {
     signal.abort();
     view.clearTimeout(within);
     view.clearTimeout(movement);
-    const interrupted = press?.interrupted;
+    view.clearTimeout(fieldRelease?.timer);
+    const interrupted = press?.interrupted ?? fieldRelease?.interrupted;
     release();
     return interrupted;
   };

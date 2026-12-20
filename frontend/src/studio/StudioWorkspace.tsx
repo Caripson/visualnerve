@@ -4756,7 +4756,12 @@ function StudioWorkspaceView({
     stageSession,
     stageFields?.editor,
   );
-  const stagePointers = studioStagePointers(stageInput, observeStage, stageSession);
+  const stagePointers = studioStagePointers(
+    stageInput,
+    observeStage,
+    stageSession,
+    stageFields?.editor,
+  );
   const stage = (
     <div
       ref={stageCanvas}

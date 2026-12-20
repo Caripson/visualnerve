@@ -54,6 +54,7 @@ beforeEach(() => {
 
 function Stage({
   model = project,
+  session = 1,
   snapshot = initial,
   accepted = 0,
   paused = false,
@@ -63,6 +64,7 @@ function Stage({
   editShortCutsEnabled,
 }: {
   model?: typeof project;
+  session?: number;
   snapshot?: StudioFieldSnapshot;
   accepted?: number;
   paused?: boolean;
@@ -85,8 +87,8 @@ function Stage({
         },
       } as StudioRunState)
     : undefined;
-  const fields = useStageFields(state, send, 1);
-  const keyboard = useStageKeyboard(state, send, 1, fields?.editor);
+  const fields = useStageFields(state, send, session);
+  const keyboard = useStageKeyboard(state, send, session, fields?.editor);
   return (
     <>
       <input aria-label="Outside" />
@@ -144,7 +146,11 @@ it('offers one accessible field per active placement, preserving visual layers a
   expect(first.closest('[data-sprite-id]')).toHaveStyle({ zIndex: '1' });
   expect(second.closest('[data-sprite-id]')).toHaveStyle({ zIndex: '0' });
   expect(screen.queryByRole('button', { name: 'Activate postal' })).toBeNull();
-  expect(stagePointerHit(first)).toBeUndefined();
+  const sprite = first.closest('[data-sprite-id]');
+  expect(stagePointerHit(first)).toBe(sprite);
+  expect(sprite).toHaveAttribute('data-stage-field-pointer');
+  expect(sprite).not.toHaveAttribute('data-stage-pointer-sprite');
+  expect(sprite).not.toHaveAttribute('data-stage-moveable');
   expect(fireEvent.pointerDown(first, { isPrimary: true, button: 0 })).toBe(true);
   expect(sent).toEqual([]);
   first.focus();
@@ -168,6 +174,32 @@ it('offers one accessible field per active placement, preserving visual layers a
   }
 });
 
+it('keeps separate viewport offsets for two placements of the same text through pause and clears both on reset', () => {
+  const model = structuredClone(project);
+  model.cast[0].content = { kind: 'text', text: 'Line\n'.repeat(20), editable: true };
+  const snapshot = new StudioFields(model).state;
+  const props = { model, snapshot };
+  const { rerender, container } = render(<Stage {...props} />);
+  for (const [id, y] of [
+    ['postal', 132],
+    ['city', 58],
+  ] as const) {
+    const element = field(id);
+    element.scrollTop = y;
+    fireEvent.scroll(element);
+  }
+  rerender(<Stage {...props} paused />);
+  expect(container.querySelector('[data-stage-field-preview="postal"]')?.scrollTop).toBe(132);
+  expect(container.querySelector('[data-stage-field-preview="city"]')?.scrollTop).toBe(58);
+  rerender(<Stage {...props} />);
+  expect(field('postal').scrollTop).toBe(132);
+  expect(field('city').scrollTop).toBe(58);
+  rerender(<Stage {...props} session={2} />);
+  expect(field('postal').scrollTop).toBe(0);
+  expect(field('city').scrollTop).toBe(0);
+  expect(sent).toEqual([]);
+});
+
 it('projects script selection across formatted nodes, only moves the focused caret, and restores after IME', () => {
   const model = structuredClone(project);
   model.cast[0].content = {
@@ -188,7 +220,7 @@ it('projects script selection across formatted nodes, only moves the focused car
   const city = screen.getByRole('textbox', { name: 'city' });
   expect(postal).toHaveFocus();
   expect(postal.querySelector('span')).toHaveStyle({ fontWeight: 'bold' });
-  expect(stagePointerHit(postal.querySelector('span'))).toBeUndefined();
+  expect(stagePointerHit(postal.querySelector('span'))).toBe(postal.closest('[data-sprite-id]'));
   expect(document.getSelection()?.toString()).toBe('b😀de\nf');
   worker.setSelection('city', 0, 2);
   rerender(view());
@@ -202,10 +234,12 @@ it('projects script selection across formatted nodes, only moves the focused car
   worker.setSelection('city', 2, 6);
   rerender(view());
   fireEvent.compositionStart(city);
+  expect(city).toHaveAttribute('data-stage-composing');
   city.textContent = 'partial';
   fireEvent.input(city);
   expect(sent).toEqual([]);
   fireEvent.compositionEnd(city, { data: '愛' });
+  expect(city).not.toHaveAttribute('data-stage-composing');
   expect(sent).toMatchObject([{ action: 'insert', text: '愛', input: 'composition' }]);
   expect(city.textContent).toBe('ab😀de\nfg');
   deliver(worker, sent[0]);
@@ -222,6 +256,7 @@ it('projects script selection across formatted nodes, only moves the focused car
   rerender(view());
   expect(city).not.toHaveFocus();
   expect(city).toHaveAttribute('contenteditable', 'false');
+  expect(stagePointerHit(city)).toBeUndefined();
 });
 
 it('keeps script-rejected keys out of the DOM without losing the next queued edit', () => {

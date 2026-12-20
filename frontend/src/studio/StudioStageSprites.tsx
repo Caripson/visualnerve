@@ -389,6 +389,25 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
         style={appearance}
       />
     );
+  if (field && live && (live.editable !== false || field.route.scrollTops.has(field.sprite.id))) {
+    // A paused or locked editor keeps its wrapping, formatting and visible lines.
+    const { scrollTops } = field.route;
+    const { id } = field.sprite;
+    return (
+      <div
+        className="studio-stage-shape studio-stage-field studio-stage-text-content"
+        data-styled={content.kind === 'text' && content.runs ? true : undefined}
+        data-stage-field-preview={id}
+        tabIndex={-1}
+        style={appearance}
+        ref={(element) => {
+          if (element) element.scrollTop = scrollTops.get(id) ?? 0;
+        }}
+      >
+        {runs ? <StudioStyledText text={live.text} runs={runs} /> : live.text}
+      </div>
+    );
+  }
   if (button && onActivate)
     return (
       <StageActivationButton
@@ -1244,9 +1263,10 @@ export function StudioStageSprites({
             offFrame ||
             opacity <= 0 ||
             ink?.outline?.ink.length === 0;
+          const available = buttonAvailable?.(sprite.id) !== false;
           const pointerTarget =
             !interactive &&
-            !fieldEditor &&
+            (!fieldEditor || (!field?.disabled && available)) &&
             !invisible &&
             scale > 0 &&
             (pointerTargets?.has('') || pointerTargets?.has(sprite.id));
@@ -1301,7 +1321,6 @@ export function StudioStageSprites({
                 }
               : undefined;
           const hiddenArtwork = edgeOn || (audienceArtwork && invisible);
-          const available = buttonAvailable?.(sprite.id) !== false;
           const inputVisible = !interactive && !invisible && available && scale > 0;
           const keyTarget = inputVisible && keyTargets?.has(sprite.id) ? sprite.id : undefined;
           const focusArtwork = !!keyTarget && !activate && !fieldEditor;
@@ -1357,10 +1376,13 @@ export function StudioStageSprites({
               tabIndex={focusArtwork ? 0 : undefined}
               role={focusArtwork ? 'group' : undefined}
               aria-label={focusArtwork ? `Keyboard input for ${sprite.name}` : undefined}
-              data-stage-pointer-sprite={pointerTarget || undefined}
+              data-stage-pointer-sprite={(pointerTarget && !fieldEditor) || undefined}
+              data-stage-field-pointer={(pointerTarget && fieldEditor) || undefined}
               data-stage-ink={sprite.ink?.kind}
               data-stage-matte={!!ink?.outline || sprite.matte || undefined}
-              data-stage-moveable={(pointerTarget && moveableSprites?.has(sprite.id)) || undefined}
+              data-stage-moveable={
+                (pointerTarget && !fieldEditor && moveableSprites?.has(sprite.id)) || undefined
+              }
               data-stage-pointer-text={(pointerTarget && content.kind === 'text') || undefined}
               data-stage-pointer-angle={
                 pointerTarget && content.kind === 'text' && rotationRad ? rotationRad : undefined

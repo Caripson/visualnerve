@@ -1,16 +1,31 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import { isStudioTextOffset } from '../behaviors/text-runs';
 import { isSpriteEdgeOn, spriteMatrix, type SpriteMatrix } from './sprite-registration';
 import { inverseQuad } from './sprite-quad';
 import type { SpriteQuad } from './document';
+import type { StudioFieldSnapshot } from './field-runtime';
 
 /** Use the rendered sprite as the hit area, including Matte, transform, z order
  * and the Stage frame's CSS clip. During pointer capture the dispatched target
  * is the capture owner, so callers use elementFromPoint for the underlying hit. */
 export function stagePointerSurface(target: Element | null): HTMLElement | 'letterbox' | undefined {
+  const field = target?.closest<HTMLElement>('[data-stage-text-field]');
+  if (field) {
+    // Only the active editor can opt in. Its wrapper must not receive the
+    // touch-action:none or pointer capture used by ordinary pointer sprites.
+    const sprite = field.closest<HTMLElement>('[data-stage-field-pointer][data-sprite-id]');
+    if (
+      sprite &&
+      sprite.dataset.spriteId === field.dataset.stageTextField &&
+      !field.matches(':disabled,[aria-disabled="true"]')
+    )
+      return sprite;
+    return;
+  }
   if (
     !target ||
     target.closest(
-      '.react-flow__controls, .studio-stage-impulse, input, textarea, select, [data-stage-text-field], [contenteditable="true"]',
+      '.react-flow__controls, .studio-stage-impulse, input, textarea, select, [contenteditable="true"]',
     )
   )
     return;
@@ -31,13 +46,84 @@ export function stagePointerHit(target: Element | null): HTMLElement | undefined
 /** Only send indices, never the text itself. A transparent activation button may
  * cover the text, making caretPositionFromPoint report a different DOM node.
  * Probe ranges of the Cast text directly, narrowing to the glyph under the pointer. */
-export function stagePointerTextHit(sprite: HTMLElement, x: number, y: number) {
+export function stagePointerTextHit(
+  sprite: HTMLElement,
+  x: number,
+  y: number,
+  fields?: StudioFieldSnapshot,
+) {
   if (!sprite.hasAttribute('data-stage-pointer-text')) return;
+  if (sprite.hasAttribute('data-stage-field-pointer')) {
+    const field = sprite.querySelector<HTMLElement>('[data-stage-text-field]');
+    if (
+      !field ||
+      !fields ||
+      fields.focus === 'disabled' ||
+      field.hasAttribute('data-stage-composing')
+    )
+      return;
+    const value = fields.values.find(({ spriteId }) => spriteId === sprite.dataset.spriteId);
+    const label = field instanceof HTMLTextAreaElement ? field.value : field.textContent;
+    if (!label || value?.text !== label || value.editable === false) return;
+    const mirror = field instanceof HTMLTextAreaElement ? textareaMirror(field) : undefined;
+    try {
+      const hit = measureText(sprite, mirror ?? field, label, x, y);
+      return hit && { ...hit, observedRevision: fields.revision };
+    } finally {
+      mirror?.remove();
+    }
+  }
   const content =
     sprite.querySelector('.studio-stage-text-content') ??
     sprite.querySelector('.studio-stage-shape');
   const label = content?.textContent;
-  if (!content || !label || label.length > BEHAVIOR_LIMITS.studioPointerCoordinate) return;
+  if (content && label) return measureText(sprite, content, label, x, y);
+}
+
+/** Ranges cannot address textarea.value. Match the textarea's scrolled padding
+ * box inside its positioned sprite so Stage zoom, flips and deformations apply
+ * to the measured glyphs too. clientWidth excludes any vertical scrollbar. */
+function textareaMirror(field: HTMLTextAreaElement) {
+  const style = getComputedStyle(field);
+  // Stage fields use border-box sizing. Restore the subpixel part rounded off
+  // by clientWidth or one glyph can wrap onto the wrong line after a resize.
+  const width = parseFloat(style.width) || field.offsetWidth;
+  const paddingWidth = width - (field.offsetWidth - field.clientWidth);
+  const mirror = field.ownerDocument.createElement('div');
+  mirror.setAttribute('aria-hidden', 'true');
+  mirror.inert = true;
+  Object.assign(mirror.style, {
+    position: 'absolute',
+    visibility: 'hidden',
+    pointerEvents: 'none',
+    boxSizing: 'border-box',
+    left: field.offsetLeft + field.clientLeft - field.scrollLeft + 'px',
+    top: field.offsetTop + field.clientTop - field.scrollTop + 'px',
+    width: paddingWidth + 'px',
+    padding: style.padding,
+    fontFamily: style.fontFamily,
+    fontStyle: style.fontStyle,
+    fontWeight: style.fontWeight,
+    fontSize: style.fontSize,
+    lineHeight: style.lineHeight,
+    letterSpacing: style.letterSpacing,
+    wordSpacing: style.wordSpacing,
+    textAlign: style.textAlign,
+    textIndent: style.textIndent,
+    textTransform: style.textTransform,
+    direction: style.direction,
+    tabSize: style.tabSize,
+    whiteSpace: style.whiteSpace,
+    overflowWrap: style.overflowWrap,
+    wordBreak: style.wordBreak,
+  });
+  mirror.textContent = field.value;
+  field.after(mirror);
+  return mirror;
+}
+
+function measureText(sprite: HTMLElement, content: Element, label: string, x: number, y: number) {
+  if (label.length > BEHAVIOR_LIMITS.studioPointerCoordinate) return;
   const rotationRad = Number(sprite.dataset.stagePointerAngle ?? 0);
   const skewDeg = Number(sprite.dataset.stagePointerSkew ?? 0);
   if (isSpriteEdgeOn({ skewDeg })) return;
@@ -155,7 +241,13 @@ function hitCharacter(text: Text, x: number, y: number, { a, b, c, d }: SpriteMa
   let start = 0;
   let end = text.length;
   while (end - start > 1) {
-    const mid = (start + end) >>> 1;
+    let mid = (start + end) >>> 1;
+    // Keep probes on UTF-16 code point boundaries. A hit anywhere on a
+    // surrogate pair reports the position of its first unit.
+    if (!isStudioTextOffset(text.data, mid)) {
+      if (end - start === 2) break;
+      mid++;
+    }
     if (hits(start, mid)) end = mid;
     else start = mid;
   }

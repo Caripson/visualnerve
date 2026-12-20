@@ -864,8 +864,20 @@ func TestStudioInputStateContract(t *testing.T) {
 	}
 	state := schemas["StudioInputState"].(object)
 	fields := props("StudioInputState")
-	if state["additionalProperties"] != false || len(fields) != 13 || len(state["required"].([]any)) != len(fields) {
-		t.Fatal("Input state must include every observation")
+	if state["additionalProperties"] != false || len(fields) != 16 || len(state["required"].([]any)) != 13 {
+		t.Fatal("Only the three text hit indices may be omitted")
+	}
+	for _, key := range []string{"charIndex", "wordIndex", "lineIndex"} {
+		if fields[key].(object)["minimum"] != float64(1) || fields[key].(object)["maximum"] != float64(1000000) ||
+			slices.Contains(state["required"].([]any), any(key)) {
+			t.Fatalf("Expected optional positive text index %s", key)
+		}
+	}
+	hit := state["anyOf"].([]any)[1].(object)
+	if !reflect.DeepEqual(hit["required"], []any{"charIndex", "wordIndex", "lineIndex"}) ||
+		hit["properties"].(object)["spriteId"].(object)["minLength"] != float64(1) ||
+		hit["properties"].(object)["castId"].(object)["minLength"] != float64(1) {
+		t.Fatal("A retained text hit needs the full triple and both current IDs")
 	}
 	for _, key := range []string{"x", "y", "clickX", "clickY"} {
 		if fields[key].(object)["minimum"] != float64(-1000000) || fields[key].(object)["maximum"] != float64(1000000) {
@@ -1715,6 +1727,14 @@ func TestStudioActivationContractSeparatesRequestAndJournal(t *testing.T) {
 	}
 	pointer := findActivation(controls, "stage-pointer")
 	pointerIntent := findActivation(properties(inputs)["intent"].(map[string]any), "stage-pointer")
+	pointerRevision := properties(pointer)["observedRevision"].(object)
+	textHits := pointer["anyOf"].([]any)
+	if pointerRevision["type"] != revision["type"] || pointerRevision["minimum"] != revision["minimum"] ||
+		pointerRevision["maximum"] != revision["maximum"] || len(textHits) != 3 ||
+		properties(textHits[2].(object))["spriteId"].(object)["minLength"] != float64(1) ||
+		!reflect.DeepEqual(textHits[0].(object)["not"].(object)["required"], []any{"observedRevision"}) {
+		t.Fatal("Only positive field hits can include the observed revision")
+	}
 	if !reflect.DeepEqual(pointer, pointerIntent) || pointer["additionalProperties"] != false ||
 		!reflect.DeepEqual(properties(pointer)["hitSpriteId"], properties(pointer)["spriteId"]) ||
 		properties(pointer)["inside"].(object)["type"] != "boolean" ||
@@ -2315,6 +2335,36 @@ func TestStudioDrawingContract(t *testing.T) {
 			if field["type"] != "integer" || field["minimum"] != float64(minimum) || field["maximum"] != float64(maximum) {
 				t.Errorf("Unexpected %s.%s limits", kind, arg)
 			}
+		}
+	}
+}
+
+func TestStudioTextHitContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if props("StudioAuthoringCapabilities")["studioTextHits"].(object)["type"] != "boolean" {
+		t.Fatal("Missing text hit capability")
+	}
+	run := props("StudioBehaviorRunProjection")
+	trace := run["trace"].(object)["items"].(object)["properties"].(object)
+	input := props("StudioBehaviorTrialInput")
+	result := props("StudioBehaviorTrialSuccess")
+	if run["itemDelimiter"].(object)["default"] != "," || input["itemDelimiter"].(object)["default"] != nil ||
+		!reflect.DeepEqual(trace["itemDelimiter"], result["itemDelimiter"]) {
+		t.Fatal("A new run uses a comma, a captured trial uses the sampled entry delimiter")
+	}
+	effect := studioTrialEffectsByKind(schemas)["setItemDelimiter"]
+	if !reflect.DeepEqual(effect["required"], []any{"kind", "line", "column", "delimiter"}) || effect["additionalProperties"] != false {
+		t.Fatal("A delimiter effect must carry a value and source location")
+	}
+	for _, field := range []any{run["itemDelimiter"], input["itemDelimiter"], trace["itemDelimiter"], effect["properties"].(object)["delimiter"]} {
+		value := field.(object)
+		if value["type"] != "string" || value["minLength"] != float64(1) || value["maxLength"] != float64(1) {
+			t.Fatal("The item delimiter must be one Unicode scalar", value)
+		}
+		allowed := regexp.MustCompile(value["pattern"].(string))
+		if !allowed.MatchString("\t") || !allowed.MatchString("🪐") || allowed.MatchString("\n") || allowed.MatchString("\u0080") {
+			t.Fatal("Tab must be the only allowed control character")
 		}
 	}
 }
