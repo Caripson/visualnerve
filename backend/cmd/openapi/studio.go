@@ -269,11 +269,12 @@ func addStudioSchemas(schemas object) {
 			studioFilmLoopContent(),
 			studioVectorContent(schemas, hexColor),
 			studioGIFContent(schemas),
+			studioPanoramaContent(schemas, name),
 		}},
 	})
 	dimensions := object{"xPx": number, "yPx": number, "widthPx": positive, "heightPx": positive}
 	schemas["StudioPlacement"] = strictObject([]string{"xPx", "yPx"}, dimensions)
-	schemas["StudioPlacement"].(object)["description"] = "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds. A GIF defaults to the dimensions of its frames."
+	schemas["StudioPlacement"].(object)["description"] = "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds. A GIF defaults to the dimensions of its frames. A panorama defaults to its saved viewport dimensions."
 	transform := clone(dimensions)
 	transform["rotationRad"] = number
 	transform["flipH"] = object{"type": "boolean", "description": "Reflect the artwork horizontally in local coordinates."}
@@ -346,7 +347,7 @@ func addStudioSchemas(schemas object) {
 			"ink":   object{"type": "object"},
 		},
 	}
-	trails := object{"type": "boolean", "default": false, "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video and animated GIFs. Requires capabilities.studioSpriteTrails."}
+	trails := object{"type": "boolean", "default": false, "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video, animated GIFs and panoramas. Requires capabilities.studioSpriteTrails."}
 	matte := object{"type": "boolean", "default": false, "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites use Matte, Mask or Background Transparent, intersects and within use the visible contours. Otherwise they compare transformed boxes."}
 	schemas["StudioSprite"] = strictObject([]string{"id", "castId", "name", "transform", "opacity"}, object{
 		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean, "trails": trails, "matte": matte, "ink": ref("StudioSpriteInk"),
@@ -379,7 +380,7 @@ func addStudioSchemas(schemas object) {
 		"pivot":    pivotChange,
 		"gif":      studioGIFPlaybackChange(schemas),
 		"ink":      ink(true),
-		"trails":   object{"type": "boolean", "description": "True enables Trails for this sprite, except on video and animated GIFs. False clears the flag. Omit to keep the current setting. Ink and Matte are independent."},
+		"trails":   object{"type": "boolean", "description": "True enables Trails for this sprite, except on video, animated GIFs and panoramas. False clears the flag. Omit to keep the current setting. Ink and Matte are independent."},
 		"matte":    object{"type": "boolean", "description": "Enable or disable Matte on a shape or PNG placement. True clears Ink. Omission preserves the setting unless the edit selects Ink or unsupported Cast content."},
 		"editable": object{"type": "boolean", "nullable": true, "description": "Set true for an editable text field or false for a read-only field. Null restores the Cast default. Omitting editable preserves the override unless castId changes."},
 		"color":    spriteColorChange, "castId": spriteCastChange, "nodeId": spriteNodeChange,
@@ -707,7 +708,7 @@ func addStudioSchemas(schemas object) {
 	setPropertyBinding := behaviorAction("propertyBinding.upsert", []string{"binding"}, object{"binding": ref("StudioPropertyBinding")})
 	setPropertyBinding["description"] = "Create or edit a read-only sprite property binding by UUID. An unknown Work node or physics body returns 422 STUDIO_INVALID. Duplicate targets and overlap with physics transform ownership or an animation track return 422 STUDIO_PROPERTY_BINDING_CONFLICT. Reusing an ID on a different sprite returns 409 STUDIO_ID_CONFLICT. The result id is the binding UUID. Existing run captures keep their saved bindings."
 	enablePhysics := behaviorAction("physics.enable", []string{"spriteId"}, object{"spriteId": id, "bodyId": id})
-	enablePhysics["description"] = "Enable physics on a saved shape, image or animated GIF sprite and return its body UUID. GIFs use a rectangular image collider. With capabilities.physicsEnableBodyId, supply an optional bodyId to reference the body in later actions in the same batch. Omitting the ID or supplying the matching linked ID preserves an existing link. A different existing link or a body ID already in the project returns 409 STUDIO_ID_CONFLICT. Use physics.link to share a saved body explicitly."
+	enablePhysics["description"] = "Enable physics on a saved shape, image, vector, animated GIF or panorama sprite and return its body UUID. GIFs and panoramas use a rectangular image collider. With capabilities.physicsEnableBodyId, supply an optional bodyId to reference the body in later actions in the same batch. Omitting the ID or supplying the matching linked ID preserves an existing link. A different existing link or a body ID already in the project returns 409 STUDIO_ID_CONFLICT. Use physics.link to share a saved body explicitly."
 	linkedBodyID := studioUUID()
 	linkedBodyID["nullable"] = true
 	setPhysicsLink := behaviorAction("physics.link", []string{"spriteId", "bodyId"}, object{"spriteId": id, "bodyId": linkedBodyID})
@@ -728,6 +729,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
 		behaviorAction("cast.image.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioImageData")}),
 		behaviorAction("cast.image.replace", []string{"castId", "data"}, object{"castId": id, "data": ref("StudioImageData")}),
+		behaviorAction("cast.panorama.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioPanoramaData")}),
 		behaviorAction("cast.gif.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioGifData")}),
 		behaviorAction("cast.media.import", []string{"castId", "name", "mime", "data"}, object{"castId": id, "name": name, "mime": mediaMime, "data": ref("StudioMediaData")}),
 		behaviorAction("cast.media.replace", []string{"castId", "mime", "data"}, object{"castId": id, "mime": mediaMime, "data": ref("StudioMediaData")}),
@@ -863,6 +865,7 @@ func addStudioSchemas(schemas object) {
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
 		"studioPrimaryScripts":     object{"type": "boolean", "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback."},
 		"studioInputState":         object{"type": "boolean", "description": "Studio v4 can read the last Stage hit, pointer position, held button, press origin and elapsed input ticks from other scripts. Inspect state.behaviors.inputState, observePointer and observeKeyActivity. Captured trials can reuse an inputState snapshot."},
+		"studioPanoramas":          object{"type": "boolean", "description": "Use cast.panorama.import for a supported QuickTime VR movie or cast.upsert for a panorama referencing saved 2:1 images. Each sprite navigates independently."},
 		"studioAnimatedGifs":       object{"type": "boolean", "description": "Use cast.gif.import to save an animatedGif Cast member and reuse it across sprites. Set gif on sprite.place or sprite.placeAtPlayhead, or replace changes.gif on sprite.update. Live state.score.gifFrames lists active sprite IDs, zero-based image indices and playback status. VNS 4 supports pause gif sprite, resume gif sprite, rewind gif sprite and set gifFrame of sprite."},
 		"studioAudioFormats": object{
 			"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": len(audioFormats), "items": behaviorChoice(audioFormats...),

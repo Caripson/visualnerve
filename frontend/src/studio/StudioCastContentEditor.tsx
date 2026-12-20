@@ -20,7 +20,6 @@ import { Field } from '../components/Field';
 import { stableJson } from '../history/codec';
 import {
   studioCastStyleLimits,
-  type CastContent,
   type CastMember,
   type Scene,
   type StudioMarker,
@@ -28,15 +27,8 @@ import {
 } from './document';
 import { StudioStyledText } from './StudioStyledText';
 import { scoreMarkerOptions } from './score-marker-options';
+import { isEditableStudioCastContent, type StudioEditableCastContent } from './cast-content';
 import './cast-content-editor.css';
-
-export type StudioEditableCastContent = Extract<CastContent, { kind: 'text' | 'shape' | 'button' }>;
-
-export function isEditableStudioCastContent(
-  content: CastContent,
-): content is StudioEditableCastContent {
-  return content.kind === 'text' || content.kind === 'shape' || content.kind === 'button';
-}
 
 interface StudioCastContentEditorProps {
   member: CastMember;

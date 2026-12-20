@@ -918,6 +918,12 @@ Place a sprite before setting its properties. A new occupant starts with a fresh
 
 `state.behaviors.runtimeSprites` lists occupied channels by ascending layer, breaking ties by ascending channel. It omits the array when empty. Visible placements appear above authored sprites and below script drawings, including in [run SVG and PNG exports](STUDIO_DEV_MCP.md#export-a-stage-frame). Reset clears the channels. The optional `channel` on each `spriteGeometry` sample supplies the result of `spriteChannel(id)` at handler entry. An omitted channel defaults to zero. Authored sprites and the Stage background both return zero. A background hit needs no geometry sample for `spriteChannel(event.spriteId)`.
 
+### Panorama sprites
+
+A [panorama](STUDIO_QTVR.md) keeps up to 32 linked views in a single Cast member. The world wraps horizontally. Each projected pixel and each pointer sample use the same camera ray. The angular hit test returns the first enabled link or 0. The projected bounds clip to the viewport, including the longitude seam. An offscreen or missing hotspot has empty bounds. The visible arrow is also a target. Every placement keeps its own transient camera. Entering a view resets to that node's authored direction and vertical field of view. A saved camera changes only through a Cast edit.
+
+The canvas dispatches bubbling DOM events with prefix `vn-panorama:`. Each detail includes `spriteId`, `nodeId`, `pan`, `tilt` and `fieldOfView`. Pointer or keyboard focus emits `hotspot-enter` and `hotspot-exit` with `hotspotId`. Activating a link emits `trigger` with both `hotspotId` and `targetNodeId`, followed by `node-exit` with `targetNodeId`. A host can prevent either action with `preventDefault()`. A successful transition clears the old highlight and emits `node-enter` for the destination. Camera interactions belong to the viewer. Worker replay and VNS do not record these DOM events. See *Director MX Lingo Dictionary*, pp. 212, 231, 267, 293–294, 433–434, 458, 509, 666 and 687.
+
 ### Animated GIF sprites
 
 * **Cast.** `cast.gif.import` turns a single GIF into one `animatedGif` member. Its ordered `frames` reference composited PNG assets with the same dimensions, plus each `delayMs`. Identical PNGs can be shared. Import saves the visual content and timing, without retaining source GIF bytes. The separate PNG sequence workflow still creates a Cast member per selected image.

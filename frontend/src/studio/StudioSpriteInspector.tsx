@@ -973,29 +973,37 @@ export function StudioSpriteInspector({
         )}
         {propertySaveError('ink')}
         {propertySaveError('matte')}
-        {member.content.kind !== 'media' && member.content.kind !== 'animatedGif' && (
-          <>
-            <label className="studio-appearance-toggle">
-              <input
-                type="checkbox"
-                checked={!!sprite.trails}
-                disabled={disabled || isSaving('trails') || isSaving('castId')}
-                aria-describedby={sprite.trails ? trailsHint : undefined}
-                onChange={(event) => {
-                  const value = event.currentTarget.checked;
-                  changeProperty('trails', 'Trails', value, !!sprite.trails, value ? 'On' : 'Off');
-                }}
-              />
-              Trails
-            </label>
-            {sprite.trails && (
-              <p id={trailsHint}>
-                Play to leave a trail. Pause to inspect it. Reset or stop the run to clear it.
-              </p>
-            )}
-            {propertySaveError('trails')}
-          </>
-        )}
+        {member.content.kind !== 'media' &&
+          member.content.kind !== 'animatedGif' &&
+          member.content.kind !== 'panorama' && (
+            <>
+              <label className="studio-appearance-toggle">
+                <input
+                  type="checkbox"
+                  checked={!!sprite.trails}
+                  disabled={disabled || isSaving('trails') || isSaving('castId')}
+                  aria-describedby={sprite.trails ? trailsHint : undefined}
+                  onChange={(event) => {
+                    const value = event.currentTarget.checked;
+                    changeProperty(
+                      'trails',
+                      'Trails',
+                      value,
+                      !!sprite.trails,
+                      value ? 'On' : 'Off',
+                    );
+                  }}
+                />
+                Trails
+              </label>
+              {sprite.trails && (
+                <p id={trailsHint}>
+                  Play to leave a trail. Pause to inspect it. Reset or stop the run to clear it.
+                </p>
+              )}
+              {propertySaveError('trails')}
+            </>
+          )}
         {member.content.kind === 'text' && (
           <>
             <Field title="Playback editing">
@@ -1163,7 +1171,9 @@ export function StudioSpriteInspector({
           bitmapId={
             member.content.kind === 'asset'
               ? member.content.assetId
-              : member.content.kind === 'vector' || member.content.kind === 'animatedGif'
+              : member.content.kind === 'vector' ||
+                  member.content.kind === 'animatedGif' ||
+                  member.content.kind === 'panorama'
                 ? member.id
                 : undefined
           }

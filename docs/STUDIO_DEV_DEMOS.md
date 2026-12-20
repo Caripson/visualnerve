@@ -193,6 +193,13 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 
 [Using Director MX 2004, s. 21–22](https://manualmachine.com/macromedia/directormx2004/22628981-use-manual/) beskriver markering från linjalen och tre sätt att klistra in. Studio använder samma längd för alla valda rader när en kopia kortas till en lucka.
 
+## Navigera mellan hamnen och fyren
+
+1. Välj **Blank Studio → Cast → Add panorama**. Öppna [archipelago.mov](../frontend/tests/fixtures/studio/archipelago.mov). I den här provfilen finns två vyer och en länk i vardera riktningen.
+2. Välj **Test links**. Dra för att se dig omkring, skrolla för att zooma och tryck Home för att återställa kameran. Klicka på fyren och använd Tab och Enter för att återvända till hamnen.
+3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
+4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
+
 ## Spela en GIF på tre sprites
 
 1. Välj **Blank Studio** och öppna **Cast → Add image**. Importera [dial.gif](../frontend/tests/fixtures/studio/dial.gif) med **Import as → Animated GIF**. Välj ett spann på 180 rutor. Dra samma medlem från Cast till Stage två gånger till och lägg uren bredvid varandra.

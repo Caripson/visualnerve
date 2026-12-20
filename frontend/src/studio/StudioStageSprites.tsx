@@ -18,6 +18,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { StudioSpriteActivationInput } from '../behaviors/language';
+import type { PanoramaView } from './panorama';
 import type { Graph } from '../model/types';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
@@ -535,6 +536,7 @@ export const FilmLoopArtwork = memo(function FilmLoopArtwork({
   );
 });
 
+const Panorama = lazy(() => import('./StudioPanorama'));
 const StudioStageCorners = lazy(() => import('./StudioStageCorners'));
 
 export function StudioStageSprites({
@@ -574,6 +576,7 @@ export function StudioStageSprites({
   onRecordMotion,
   onDropBehavior,
   spriteActivationIds,
+  panoramaViews,
   pointerTargets,
   moveableSprites,
   keyTargets,
@@ -624,6 +627,7 @@ export function StudioStageSprites({
   onRecordMotion?: (spriteId: string) => void;
   onDropBehavior?: (definitionId: string, spriteId: string) => void;
   spriteActivationIds?: ReadonlySet<string>;
+  panoramaViews?: Map<string, PanoramaView>;
   pointerTargets?: ReadonlySet<string>;
   moveableSprites?: ReadonlySet<string>;
   keyTargets?: ReadonlySet<string>;
@@ -1106,6 +1110,22 @@ export function StudioStageSprites({
         })),
     [project.sprites, cast, hasVisibleArtwork, trails],
   );
+  const [inkViews, setInkViews] = useState<Map<string, PanoramaView>>();
+  const cameraChange = useCallback(
+    (spriteId: string, view?: PanoramaView) => {
+      if (view) panoramaViews?.set(spriteId, view);
+      else panoramaViews?.delete(spriteId);
+      if (usesBackdrop)
+        setInkViews((before) => {
+          if (!view && !before?.has(spriteId)) return before;
+          const next = new Map(before);
+          if (view) next.set(spriteId, view);
+          else next.delete(spriteId);
+          return next;
+        });
+    },
+    [panoramaViews, usesBackdrop],
+  );
   // The Build surface extends past the frame. Only its visible world-space
   // rectangle needs a backdrop, even on an unframed or negative canvas.
   const unbounded = usesBackdrop && !audienceFrame;
@@ -1160,6 +1180,7 @@ export function StudioStageSprites({
       origin,
       chart: { diagramName: graph.diagram.name, nodeTitles },
       project: visible,
+      panoramaViews: inkViews,
       trails,
       animation: poses,
       boundProperties,
@@ -1172,6 +1193,7 @@ export function StudioStageSprites({
   }, [
     project,
     trails,
+    inkViews,
     usesBackdrop,
     camera,
     viewportW,
@@ -1349,6 +1371,7 @@ export function StudioStageSprites({
             interactive && (selectedSprites?.has(sprite.id) ?? selection === sprite.id);
           if (
             distort &&
+            content.kind !== 'panorama' &&
             allowResize &&
             editGeometry &&
             isSelected &&
@@ -1524,7 +1547,30 @@ export function StudioStageSprites({
                   : { clipPath: matteClip }),
               }}
             >
-              {layer ? null : content.kind === 'filmLoop' ? (
+              {layer ? null : content.kind === 'panorama' ? (
+                <Suspense fallback={null}>
+                  <Panorama
+                    key={
+                      sprite.id +
+                      ':' +
+                      member.id +
+                      ':' +
+                      (pose?.spanId ?? '') +
+                      ':' +
+                      String(interactive)
+                    }
+                    spriteId={sprite.id}
+                    content={content}
+                    assets={assets}
+                    label={sprite.name}
+                    width={widthPx}
+                    height={heightPx}
+                    enabled={inputVisible}
+                    onView={cameraChange}
+                    onActivate={activate ? (input) => activate(sprite.id, input) : undefined}
+                  />
+                </Suspense>
+              ) : content.kind === 'filmLoop' ? (
                 <FilmLoopArtwork
                   loop={content}
                   frame={filmFrame!}
@@ -1557,7 +1603,7 @@ export function StudioStageSprites({
                   available={available}
                 />
               )}
-              {activate && !button && !invisible && (
+              {activate && content.kind !== 'panorama' && !button && !invisible && (
                 <StageActivationButton
                   label={`Activate ${sprite.name}`}
                   keyTarget={keyTarget}

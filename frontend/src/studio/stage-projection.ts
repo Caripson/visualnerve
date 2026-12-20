@@ -221,6 +221,7 @@ export function captureStudioStageFrameExport(
     chart,
     animation,
     layerPosition,
+    panoramaViews,
     effects,
     themeSource,
   }: {
@@ -228,6 +229,7 @@ export function captureStudioStageFrameExport(
     chart: StudioStageChart;
     animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
     layerPosition?: StudioScorePosition;
+    panoramaViews?: StudioStageFrameExportSource['panoramaViews'];
     effects: ReturnType<typeof projectStudioStageEffects>;
     themeSource?: HTMLElement;
   },
@@ -235,6 +237,7 @@ export function captureStudioStageFrameExport(
   return {
     frame,
     chart,
+    panoramaViews,
     project: withRuntimeSprites(
       projectStudioStage(project, animation, undefined, layerPosition),
       effects.behavior?.runtimeSprites,

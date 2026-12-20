@@ -34,6 +34,7 @@ import {
   emptyStudioProject,
   getStudioProject,
   studioCastImageIds,
+  studioCastImageReferences,
   studioFilmLoopCastIds,
   studioBehaviorInstances,
   type CastMember,
@@ -676,9 +677,8 @@ export function importStudioCastCollection(
   const media = copyOriginals(collection.mediaAssets, used.mediaAssets, mediaAssets, nextId);
   const cast = preview.members.map(({ source, name }): CastMember => {
     const content = structuredClone(source.content);
-    if (content.kind === 'asset') content.assetId = images.get(content.assetId)!;
-    if (content.kind === 'animatedGif')
-      for (const frame of content.frames) frame.assetId = images.get(frame.assetId)!;
+    for (const reference of studioCastImageReferences(content))
+      reference.assetId = images.get(reference.assetId)!;
     if (content.kind === 'media') content.assetId = media.get(content.assetId)!;
     if (content.kind === 'button' && content.action)
       content.action.markerId = assignedMarkers.get(source.id)!;

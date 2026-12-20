@@ -1,0 +1,156 @@
+.modal.panorama-editor.has-views {
+  width: 940px;
+  font-variant-numeric: tabular-nums;
+}
+.panorama-editor .modal-heading {
+  margin-bottom: 16px;
+}
+.panorama-editor .modal-content .panorama-layout {
+  grid-template-columns: minmax(0, 1.65fr) minmax(262px, 1fr);
+  align-items: start;
+  gap: 16px 20px;
+  border: none;
+  padding: 0;
+  background: none;
+}
+.panorama-editor p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.panorama-editor p[role='alert'] {
+  color: var(--danger);
+}
+.panorama-main,
+.panorama-links {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+}
+.panorama-editor .panorama-row {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+}
+.panorama-editor .panorama-title {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 2fr)) repeat(2, minmax(96px, 1fr));
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+}
+.panorama-editor .field {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  gap: 4px;
+}
+.panorama-editor .field :is(input, select) {
+  width: 100%;
+}
+.panorama-row > button {
+  min-height: 38px;
+  flex: none;
+}
+.panorama-editor .panorama-map {
+  position: relative;
+  min-width: 0;
+  aspect-ratio: 2;
+  overflow: hidden;
+  border-radius: 6px;
+  isolation: isolate;
+  background: var(--surface-alt);
+}
+.panorama-map button.panorama-surface {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  background: none;
+  padding: 0;
+  border: 0;
+  cursor: crosshair;
+}
+.panorama-surface img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.panorama-map .panorama-camera,
+.panorama-map button.panorama-spot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+.panorama-map button.panorama-spot {
+  display: grid;
+  place-content: center;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  background: #051d3199;
+  border: 2px solid white;
+  border-radius: 3px;
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 0 0 1px #11273488;
+  text-shadow: 0 0 4px black;
+}
+.panorama-map button.panorama-spot[data-disabled] {
+  border-style: dashed;
+}
+.panorama-map button.panorama-spot:is([aria-pressed='true'], :hover) {
+  border-color: #65ffdd;
+  background: #005849bd;
+}
+.panorama-map button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -4px;
+}
+.panorama-map .panorama-camera {
+  color: #ffcd5f;
+  filter: drop-shadow(0 1px 2px black);
+  pointer-events: none;
+}
+.panorama-tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.panorama-tools button {
+  font-size: 12px;
+  gap: 5px;
+}
+.panorama-tools button[aria-pressed='true'] {
+  background: var(--accent-bg);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+@media (max-width: 760px) {
+  .panorama-editor .modal-content .panorama-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .panorama-editor .panorama-title {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .panorama-editor .panorama-row {
+    flex-wrap: wrap;
+  }
+  .panorama-row .field {
+    flex-basis: 110px;
+  }
+}
+.panorama-editor .test-links {
+  margin-right: auto;
+}
+.panorama-editor .panorama-preview {
+  position: relative;
+  margin-inline: auto;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.panorama-map:not([data-tool='add']) button.panorama-spot {
+  pointer-events: none;
+}

@@ -181,7 +181,10 @@ export function resolveStudioSpriteProperties(
       (isStudioSpriteColorEditable(content) ? sprite.color : undefined) ??
       (content.kind === 'shape' ? content.style?.fill : undefined),
     colorFallback:
-      content.kind === 'asset' || content.kind === 'media' || content.kind === 'vector'
+      content.kind === 'asset' ||
+      content.kind === 'media' ||
+      content.kind === 'vector' ||
+      content.kind === 'panorama'
         ? 'original'
         : 'theme',
     opacity:

@@ -368,7 +368,7 @@ func TestStudioCastFramesMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioCastFrames", "span.upsert with span.castFrames", "256 entries",
 		"relative to firstFrame", "strictly increasing", "castFrames: []", "Matte requires PNG",
-		"sprite.pivot", "Cast to Time", "capabilities.studioAnimatedGifs", "cast.gif.import", "lockStep", "changes.gif", "state.score.gifFrames",
+		"capabilities.studioPanoramas", "cast.panorama.import", "sprite.pivot", "Cast to Time", "capabilities.studioAnimatedGifs", "cast.gif.import", "lockStep", "changes.gif", "state.score.gifFrames",
 		"pause gif sprite light", "resume gif sprite light", "rewind gif sprite light", "set gifFrame of sprite light to 1", "widthScale", "heightScale", "mix shapes and images",
 	} {
 		if !strings.Contains(mcpAPIGuide, phrase) {

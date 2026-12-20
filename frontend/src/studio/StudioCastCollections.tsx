@@ -17,6 +17,7 @@ import {
 } from './cast-collections';
 import type { CastMember, StudioMarker, StudioProjectV1 } from './document';
 import { CastMediaPreview } from './StudioCastPanel';
+import { StudioPanoramaReview } from './StudioPanoramaReview';
 import { StudioStyledText } from './StudioStyledText';
 import './cast-collections.css';
 
@@ -49,6 +50,7 @@ const emptySelection: StudioCastCollectionSelection = { memberIds: [], behaviorI
 const memberKinds: Record<CastMember['content']['kind'], string> = {
   asset: 'Image',
   animatedGif: 'Animated GIF',
+  panorama: 'Panorama',
   media: 'Audio or video',
   filmLoop: 'Film Loop',
   vector: 'Vector shape',
@@ -127,6 +129,20 @@ function EntryList({
 
 function MemberArtwork({ member, originals }: { member: CastMember; originals: Originals }) {
   const { content, name } = member;
+  if (content.kind === 'panorama') {
+    const first = content.nodes.find((node) => node.id === content.startNodeId);
+    const image = originals.assets.find(({ id }) => id === first?.assetId);
+    return (
+      <>
+        {image && (
+          <div className="studio-cast-collection-artwork">
+            <img src={`data:${image.mime};base64,${image.data}`} alt={first?.name ?? name} />
+          </div>
+        )}
+        <StudioPanoramaReview content={content} />
+      </>
+    );
+  }
   if (content.kind === 'asset' || content.kind === 'animatedGif') {
     const assetId = content.kind === 'asset' ? content.assetId : content.frames[0].assetId;
     const asset = originals.assets.find(({ id }) => id === assetId);

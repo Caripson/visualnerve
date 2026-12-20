@@ -1530,6 +1530,35 @@ export class Workspace {
       },
     );
   }
+  async saveStudioPanorama(
+    destination: StudioEditDestination & { workspaceIdentity: string | undefined },
+    version: number,
+    prepared: import('../studio/panorama-authoring').PreparedStudioPanorama,
+    replaceCastId?: string,
+  ): Promise<string> {
+    const { applyStudioPanorama } = await import('../studio/panorama-authoring');
+    return this.commitStudioGraphEdit(
+      destination,
+      {
+        label: replaceCastId ? 'Edit Cast panorama' : 'Add panorama to Cast',
+        recovery: 'Reopen the panorama editor.',
+        action: 'saving a Cast panorama',
+        conflict: 'The project changed while the panorama was being saved. Review the saved Cast.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        if (graph.diagram.version !== version)
+          throw new StorageError(409, 'This project changed. Reopen the panorama editor.');
+        const saved = applyStudioPanorama(
+          graph,
+          prepared,
+          replaceCastId,
+          replaceCastId !== undefined,
+        );
+        return { graph: saved.graph, result: saved.castId };
+      },
+    );
+  }
   async saveStudioCastAsset(
     destination: StudioEditDestination & { workspaceIdentity: string | undefined },
     asset: StudioPreparedCastAsset,

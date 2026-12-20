@@ -160,6 +160,7 @@ export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: 
       ? !sprite.trails && videoIds.has(content.assetId)
       : !hasVideoVolume &&
         (!sprite.trails || content.kind !== 'animatedGif') &&
+        (content.kind !== 'panorama' || (!sprite.trails && !sprite.transform.quad)) &&
         (!hasSourceOffset || content.kind === 'filmLoop' || content.kind === 'animatedGif') &&
         (content.kind !== 'chartNode' || !!sprite.nodeId) &&
         (!hasColor || isStudioSpriteColorEditable(content)),
@@ -427,6 +428,7 @@ export function placeStudioMember(
     cast.content.kind === 'filmLoop'
       ? cast.content.bounds
       : (intrinsicSize ?? reference?.transform);
+  if (cast.content.kind === 'panorama') size = cast.content;
   if (cast.content.kind === 'animatedGif') {
     const first = cast.content.frames[0].assetId;
     size = studio.assets.find(({ id }) => id === first);

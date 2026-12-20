@@ -13,6 +13,7 @@ import {
   type StudioTrack,
 } from './document';
 import { studioGifPlays } from './gif-time';
+import { StudioPanoramaReview } from './StudioPanoramaReview';
 import { isSpriteEdgeOn, registeredTransform, spriteRegistration } from './sprite-registration';
 import { stageSpriteIntersectsFrame } from './stage-sprite-rendering';
 import { studioKeyframeEasingLabels, studioKeyframePropertyLabels } from './StudioKeyframesPanel';
@@ -395,6 +396,8 @@ function SavedTextStyle({ content }: { content: Extract<CastContent, { kind: 'te
 
 function artworkKind(content: ArtworkMember['content']) {
   switch (content.kind) {
+    case 'panorama':
+      return 'Panorama';
     case 'animatedGif':
       return 'Animated GIF';
     case 'vector':
@@ -481,6 +484,7 @@ function ArtworkCastReview({
       <summary>
         {artworkKind(content)} · {name}
       </summary>
+      {open && content.kind === 'panorama' && <StudioPanoramaReview content={content} />}
       {open && <StageMemberPlacements member={member} frame={frame} placements={placements} />}
     </details>
   );

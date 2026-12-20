@@ -12,14 +12,21 @@ export interface SpriteRegistration {
   bitmap: boolean;
 }
 
+export function usesBitmapRegistration(content?: CastContent) {
+  return (
+    content?.kind === 'asset' ||
+    content?.kind === 'vector' ||
+    content?.kind === 'animatedGif' ||
+    content?.kind === 'panorama'
+  );
+}
+
 export function spriteRegistration(
   sprite: Pick<SpriteInstance, 'pivot'>,
   content?: CastContent,
 ): SpriteRegistration | undefined {
-  const bitmap =
-    content?.kind === 'asset' || content?.kind === 'vector' || content?.kind === 'animatedGif';
   const point = sprite.pivot ?? (content && 'regPoint' in content ? content.regPoint : undefined);
-  return point && { point, bitmap };
+  return point && { point, bitmap: usesBitmapRegistration(content) };
 }
 
 /** A tiny sine at a full turn can move a half-pixel bound across Math.round.

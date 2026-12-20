@@ -127,11 +127,7 @@ import { useStageKeyboard } from './stage-keyboard';
 import { useStageFields } from './stage-fields';
 import { studioStagePointers } from './stage-pointer';
 import { importStudioCastCollection } from './cast-collections';
-import {
-  StudioCastContentEditor,
-  isEditableStudioCastContent,
-  type StudioEditableCastContent,
-} from './StudioCastContentEditor';
+import { isEditableStudioCastContent, type StudioEditableCastContent } from './cast-content';
 import { StudioChartInteractions } from './StudioChartInteractions';
 import type { StudioLinkedSpritePlacement } from './StudioLinkedSprites';
 import {
@@ -177,6 +173,7 @@ import {
   type StudioStageCoordinates,
 } from './StudioStageViewport';
 import type { StudioStageLayerChange } from './stage-frame-authoring';
+import type { PanoramaView } from './panorama';
 import type { StudioStageFrameExportSource } from './stage-frame-export';
 import {
   stageSpriteArrangementTarget,
@@ -447,6 +444,11 @@ const StudioMotionRecorder = lazy(() => import('./StudioMotionRecorder'));
 const StudioPositionTweenDialog = lazy(() => import('./StudioPositionTweenDialog'));
 const StudioSpaceToTime = lazy(() => import('./StudioSpaceToTime'));
 const StudioImageSequence = lazy(() => import('./StudioImageSequence'));
+const StudioCastContentEditor = lazy(() =>
+  import('./StudioCastContentEditor').then(({ StudioCastContentEditor }) => ({
+    default: StudioCastContentEditor,
+  })),
+);
 const StudioVectorPanel = lazy(() => import('./StudioVectorPanel'));
 const StudioPaintPanel = lazy(() =>
   import('./StudioPaintPanel').then(({ StudioPaintPanel }) => ({ default: StudioPaintPanel })),
@@ -834,6 +836,7 @@ function StudioWorkspaceView({
   const [openedFromExplore] = useState(() => openingExploreDiagram === diagramId);
   const [exploreMode, setExploreMode] = useState(openedFromExplore);
   const [creatingExploreExample, setCreatingExploreExample] = useState(false);
+  const panoramaViews = useRef(new Map<string, PanoramaView>());
   const [stageExport, setStageExport] = useState<StudioStageFrameExportSource>();
   const [duplicateSession, setDuplicateSession] = useState<number>();
   const [playerExport, setPlayerExport] = useState<
@@ -4926,6 +4929,7 @@ function StudioWorkspaceView({
                     : undefined
                 }
                 spriteActivationIds={visibleActivationIds}
+                panoramaViews={panoramaViews.current}
                 pointerTargets={stagePointers?.targets}
                 moveableSprites={stagePointers?.moveable}
                 keyTargets={stageKeyboard.targets}
@@ -5074,6 +5078,7 @@ function StudioWorkspaceView({
 
   const castPanel = (
     <StudioCastPanel
+      canEditPanorama={editable && !run}
       graph={graph}
       runtimeSprites={livePlacements}
       project={project}
@@ -5717,25 +5722,27 @@ function StudioWorkspaceView({
               }
             />
           ) : (
-            <StudioCastContentEditor
-              key={`${documentSession}:${editableCastMember.id}`}
-              member={editableCastMember}
-              playbackOverrides={playbackOverrides}
-              markers={project.markers}
-              scenes={project.scenes}
-              disabled={!editable || !!run}
-              onSave={(content) =>
-                trackPlaybackAuthoringWrite(
-                  workspace.saveStudioCastContent(
-                    { diagramId, documentSession },
-                    editableCastMember.id,
-                    editableCastMember.content,
-                    content,
-                    playbackOverrides,
-                  ),
-                )
-              }
-            />
+            <Suspense fallback={<p role="status">Loading Cast editor…</p>}>
+              <StudioCastContentEditor
+                key={`${documentSession}:${editableCastMember.id}`}
+                member={editableCastMember}
+                playbackOverrides={playbackOverrides}
+                markers={project.markers}
+                scenes={project.scenes}
+                disabled={!editable || !!run}
+                onSave={(content) =>
+                  trackPlaybackAuthoringWrite(
+                    workspace.saveStudioCastContent(
+                      { diagramId, documentSession },
+                      editableCastMember.id,
+                      editableCastMember.content,
+                      content,
+                      playbackOverrides,
+                    ),
+                  )
+                }
+              />
+            </Suspense>
           )}
         </div>
       )}
@@ -7029,21 +7036,25 @@ function StudioWorkspaceView({
         </Suspense>
       )}
       {activeStageMemberDraft?.settingsOpen && (
-        <Modal
-          title={`Add ${activeStageMemberDraft.member.name.toLowerCase()} to Stage`}
-          close={() => setStageMemberDraft({ ...activeStageMemberDraft, settingsOpen: false })}
-          dismissible={!stageMemberSaving}
-        >
-          <StudioCastContentEditor
-            member={activeStageMemberDraft.member}
-            create
-            markers={project?.markers}
-            scenes={project?.scenes ?? []}
-            disabled={stageMemberSaving}
-            onSave={createStageMember}
-            onCancel={() => setStageMemberDraft({ ...activeStageMemberDraft, settingsOpen: false })}
-          />
-        </Modal>
+        <Suspense fallback={<p role="status">Loading Cast editor…</p>}>
+          <Modal
+            title={`Add ${activeStageMemberDraft.member.name.toLowerCase()} to Stage`}
+            close={() => setStageMemberDraft({ ...activeStageMemberDraft, settingsOpen: false })}
+            dismissible={!stageMemberSaving}
+          >
+            <StudioCastContentEditor
+              member={activeStageMemberDraft.member}
+              create
+              markers={project?.markers}
+              scenes={project?.scenes ?? []}
+              disabled={stageMemberSaving}
+              onSave={createStageMember}
+              onCancel={() =>
+                setStageMemberDraft({ ...activeStageMemberDraft, settingsOpen: false })
+              }
+            />
+          </Modal>
+        </Suspense>
       )}
       {templateGuideOpen && template && (
         <Modal title={`${template.name} guide`} close={() => setTemplateGuideOpen(false)}>
@@ -7572,6 +7583,7 @@ function StudioWorkspaceView({
                     onClick={() =>
                       setStageExport(
                         captureStudioStageFrameExport(stageSource, {
+                          panoramaViews: new Map(panoramaViews.current),
                           frame: stageFrame,
                           chart: capturedChart ?? captureStudioStageChart(graph, stageSource),
                           animation: stagePose,

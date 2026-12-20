@@ -27,7 +27,12 @@ export function StudioPlayerImageReview({ project }: { project: StudioProjectV1 
     if (!open) return names;
     for (const { content, name } of project.cast) {
       for (const [i, id] of studioCastImageIds(content).entries()) {
-        const label = content.kind === 'animatedGif' ? name + ' · frame ' + (i + 1) : name;
+        const label =
+          content.kind === 'animatedGif'
+            ? name + ' · frame ' + (i + 1)
+            : content.kind === 'panorama'
+              ? name + ' · ' + content.nodes[i].name
+              : name;
         const current = names.get(id);
         if (current) current.push(label);
         else names.set(id, [label]);
@@ -45,6 +50,12 @@ export function StudioPlayerImageReview({ project }: { project: StudioProjectV1 
       )}
       {project.cast.some(({ content }) => content.kind === 'animatedGif') && (
         <p>Animated GIFs share individual PNG frames. The package omits the original GIF file.</p>
+      )}
+      {project.cast.some(({ content }) => content.kind === 'panorama') && (
+        <p>
+          Panoramas include every full 360° image and its metadata. Converted views omit the
+          QuickTime VR file.
+        </p>
       )}
       {open && (
         <ul>

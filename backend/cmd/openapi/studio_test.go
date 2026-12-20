@@ -67,7 +67,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 74 {
+	if len(actions) != 75 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -107,6 +107,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		"transition.remove":          {"type", "pointId"},
 		"propertyBinding.upsert":     {"type", "binding"},
 		"propertyBinding.remove":     {"type", "bindingId"},
+		"cast.panorama.import":       {"type", "castId", "name", "data"},
 		"cast.gif.import":            {"type", "castId", "name", "data"},
 		"cast.media.import":          {"type", "castId", "name", "mime", "data"},
 		"cast.media.replace":         {"type", "castId", "mime", "data"},
@@ -282,6 +283,9 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 				(props["point"].(map[string]any)["$ref"] != "#/components/schemas/StudioTransitionPoint" ||
 					!strings.Contains(action["description"].(string), "STUDIO_TRANSITION_OVERLAP")) {
 				t.Fatal("Score transitions must expose their strict point and overlap error", action)
+			}
+			if name == "cast.panorama.import" && props["data"].(object)["$ref"] != "#/components/schemas/StudioPanoramaData" {
+				t.Fatal("Panorama import must reference a local QTVR upload", action)
 			}
 			if name == "cast.gif.import" && props["data"].(object)["$ref"] != "#/components/schemas/StudioGifData" {
 				t.Error("GIF import must use the dedicated original byte limit")

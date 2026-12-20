@@ -67,6 +67,7 @@ import type { captureStudioStageTheme, StudioStageChart } from './stage-projecti
 export type { StageInkLayer } from './stage-ink-raster';
 
 export interface StudioStageFrameExportSource {
+  panoramaViews?: ReadonlyMap<string, import('./panorama').PanoramaView>;
   /** Optional top-left world coordinate of a live editing viewport. */
   origin?: { x: number; y: number };
   trails?: readonly StudioTrailLayer[];
@@ -282,11 +283,11 @@ function styledLines(
 /** Snapshot the authored frame in world units. The editor camera and its controls are never sampled. */
 export function studioStageFrameSVG(
   source: StudioStageFrameExportSource,
-  videoFrames?: ReadonlyMap<string, string>,
+  rasterFrames?: ReadonlyMap<string, string>,
 ): string {
   if (needsInk(source))
     throw new Error('Backdrop Ink and Trails need the asynchronous Stage renderer.');
-  const snapshot = stageFrameLayers('snapshot', source, videoFrames);
+  const snapshot = stageFrameLayers('snapshot', source, rasterFrames);
   let layer = snapshot.next();
   while (!layer.done) layer = snapshot.next(tiledStageQuad(layer.value));
   return layer.value;
@@ -372,7 +373,7 @@ interface InkBatch {
 function* stageFrameLayers(
   mode: 'snapshot' | 'download',
   source: StudioStageFrameExportSource,
-  videoFrames?: ReadonlyMap<string, string>,
+  rasterFrames?: ReadonlyMap<string, string>,
   inkLayers?: ReadonlyMap<string, StageInkLayer>,
   batch?: InkBatch,
 ): Generator<StageQuadArtwork, string, string> {
@@ -546,14 +547,20 @@ function* stageFrameLayers(
           );
         }
       }
-    } else if (content.kind === 'media') {
+    } else if (content.kind === 'panorama' || content.kind === 'media') {
       if (transitionOpacity <= 0) return;
-      const asset = mediaAssets.get(content.assetId);
-      if (!asset) throw new Error('A visible Stage video is missing.');
-      if (asset.kind === 'audio') return;
-      const png = videoFrames?.get(sprite.id);
+      if (content.kind === 'media') {
+        const asset = mediaAssets.get(content.assetId);
+        if (!asset) throw new Error('A visible Stage video is missing.');
+        if (asset.kind === 'audio') return;
+      }
+      const png = rasterFrames?.get(sprite.id);
       if (!png || !/^data:image\/png;base64,[a-z\d+/]+={0,2}$/i.test(png))
-        throw new Error('A visible Stage video has no decoded frame.');
+        throw new Error(
+          content.kind === 'panorama'
+            ? 'A visible Stage panorama has no decoded frame.'
+            : 'A visible Stage video has no decoded frame.',
+        );
       raster = assetReference(png, () => png);
     }
 
@@ -815,16 +822,39 @@ async function sampleVideoFrame(
   }
 }
 
-async function sampleVisibleVideos(
+async function sampleVisibleFrames(
   source: StudioStageFrameExportSource,
   guard?: ExportGuard,
   layers: Iterable<Artwork> = visibleArtwork(source),
 ) {
-  if (!source.project.mediaAssets?.length || (source.transitionOpacity ?? 1) <= 0) return;
-  const assets = new Map(source.project.mediaAssets.map((asset) => [asset.id, asset]));
+  if (
+    (!source.project.mediaAssets?.length &&
+      !source.project.cast.some((m) => m.content.kind === 'panorama')) ||
+    (source.transitionOpacity ?? 1) <= 0
+  )
+    return;
+  const assets = new Map(source.project.mediaAssets?.map((asset) => [asset.id, asset]));
   const samples = new Map<string, string>();
   const frames = new Map<string, string>();
-  for (const { sprite, content } of layers) {
+  for (const { sprite, content, w, h } of layers) {
+    if (content.kind === 'panorama') {
+      const [{ panoramaNode, panoramaView }, { panoramaPng }] = await waitForExport(
+        Promise.all([import('./panorama'), import('./panorama-render')]),
+        guard,
+      );
+      const view = source.panoramaViews?.get(sprite.id) ?? panoramaView(panoramaNode(content));
+      const node = panoramaNode(content, view.nodeId);
+      const asset = source.project.assets.find((a) => a.id === node.assetId);
+      if (!asset) throw new Error('A visible Stage panorama is missing.');
+      const key = JSON.stringify([asset.id, view, w, h]);
+      let frame = samples.get(key);
+      if (!frame) {
+        frame = await waitForExport(panoramaPng(asset, view, w, h), guard);
+        samples.set(key, frame);
+      }
+      frames.set(sprite.id, frame);
+      continue;
+    }
     if (content.kind !== 'media') continue;
     const asset = assets.get(content.assetId);
     if (!asset) throw new Error('A visible Stage video is missing.');
@@ -872,7 +902,7 @@ async function downloadSVG(
 
 async function composeInk(
   source: StudioStageFrameExportSource,
-  videoFrames?: ReadonlyMap<string, string>,
+  rasterFrames?: ReadonlyMap<string, string>,
   guard?: ExportGuard,
   cache?: ReturnType<typeof liveTrailRaster>,
 ) {
@@ -977,7 +1007,7 @@ async function composeInk(
     Array.from(stageArtwork(source, casts), prepareLayer),
     (layers, bounds) =>
       downloadSVG(
-        stageFrameLayers('download', source, videoFrames, undefined, { layers, bounds }),
+        stageFrameLayers('download', source, rasterFrames, undefined, { layers, bounds }),
         guard,
       ),
     guard,
@@ -1003,7 +1033,10 @@ export async function renderStudioInkLayers(
   // Videos above the last affected sprite play in their own media elements.
   // Film Loop contents are isolated, so they don't read Stage video either.
   let frames: ReadonlyMap<string, string> | undefined;
-  if (source.project.mediaAssets?.length) {
+  if (
+    source.project.mediaAssets?.length ||
+    source.project.cast.some((m) => m.content.kind === 'panorama')
+  ) {
     const visible: Artwork[] = [];
     let end = 0;
     for (const item of stageArtwork(source)) {
@@ -1015,7 +1048,7 @@ export async function renderStudioInkLayers(
         visible.push(item);
       }
     }
-    if (end) frames = await sampleVisibleVideos(source, guard, visible.slice(0, end));
+    if (end) frames = await sampleVisibleFrames(source, guard, visible.slice(0, end));
   }
   const cache = guard && liveTrailRaster(source, guard.signal);
   const layers = await composeInk(source, frames, guard, cache);
@@ -1035,12 +1068,15 @@ export async function renderStudioStageFrame(
 ): Promise<Blob> {
   assertExportActive(guard);
   const { width, height } = frameSize(source.frame);
-  const videoFrames = await sampleVisibleVideos(source, guard);
+  const rasterFrames = await sampleVisibleFrames(source, guard);
   assertExportActive(guard);
-  const inkLayers = needsInk(source) ? await composeInk(source, videoFrames, guard) : undefined;
+  const inkLayers = needsInk(source) ? await composeInk(source, rasterFrames, guard) : undefined;
   let markup: string;
   try {
-    markup = await downloadSVG(stageFrameLayers('download', source, videoFrames, inkLayers), guard);
+    markup = await downloadSVG(
+      stageFrameLayers('download', source, rasterFrames, inkLayers),
+      guard,
+    );
   } finally {
     if (inkLayers) for (const { canvas } of inkLayers.values()) canvas.width = canvas.height = 0;
   }

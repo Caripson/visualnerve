@@ -22,7 +22,7 @@ import { alignRegisteredBodies } from './sprite-registration';
 
 type StudioCastOriginalReference = Extract<
   CastContent,
-  { kind: 'asset' | 'media' | 'animatedGif' }
+  { kind: 'asset' | 'media' | 'animatedGif' | 'panorama' }
 >;
 
 export interface StudioCastOriginalBatch {
@@ -140,6 +140,7 @@ function saveCastMember(
   }
   if (
     original?.kind === 'animatedGif' ||
+    original?.kind === 'panorama' ||
     ((original?.kind === 'asset' || original?.kind === 'media') &&
       (member.content.kind !== original.kind || member.content.assetId !== original.assetId))
   ) {
@@ -159,7 +160,7 @@ export function upsertStudioCastMember(
   if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
   const { content } = member;
   // Replacement and removal can release an original before a later action reuses it.
-  if (batch && (content.kind === 'asset' || content.kind === 'animatedGif')) {
+  if (batch && content.kind !== 'media') {
     let assets = project.assets;
     for (const id of new Set(studioCastImageIds(content)))
       assets = reuseBatchOriginal(assets, id, () => batch.source()?.assets);
@@ -283,7 +284,10 @@ export function deleteStudioCastMember(graph: Graph, id: string): Graph {
   const next = { ...project, cast };
   return withStudioProject(
     graph,
-    content.kind === 'asset' || content.kind === 'media' || content.kind === 'animatedGif'
+    content.kind === 'asset' ||
+      content.kind === 'media' ||
+      content.kind === 'animatedGif' ||
+      content.kind === 'panorama'
       ? releaseStudioCastOriginals(next, [content])
       : next,
   );

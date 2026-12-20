@@ -22121,3 +22121,90 @@ test('REST and MCP share one animated GIF between timed and untimed sprites', as
     await request.dispose();
   }
 });
+
+test('REST and MCP convert a local panorama and validate editable linked nodes', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { sceneId } = fixture;
+  const project = emptyStudioProject();
+  project.scenes.push({ id: sceneId, name: 'Islands', frameCount: 300 });
+  project.cues = [
+    { id: randomUUID(), sceneId, frame: 0, action: { kind: 'wait', signal: 'continue' } },
+  ];
+  graph.diagram.settings.studio = project;
+  delete graph.diagram.settings.behaviors;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest'),
+      mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio',
+      commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioPanoramas).toBe(true);
+    expect(initial.capabilities.authoringActions).toContain('cast.panorama.import');
+    const data = (
+      await readFile(new URL('../fixtures/studio/archipelago.mov', import.meta.url))
+    ).toString('base64');
+    const castId = randomUUID(),
+      spriteId = randomUUID();
+    const add = { type: 'cast.panorama.import', castId, name: 'Archipelago', data };
+    const place = { type: 'sprite.place', spriteId, castId, position: { xPx: 0, yPx: 0 } };
+    const invalid = {
+      baseVersion: initial.baseVersion,
+      actions: [{ ...add, data: data.slice(0, 128) }, place],
+    };
+    const error = await mcp(commands + '/validate', 'POST', invalid, 422);
+    expect(await rest(commands, 'POST', invalid, 422)).toEqual(error);
+    expect(await rest(path)).toEqual(initial);
+    const batch = { baseVersion: initial.baseVersion, actions: [add, place] };
+    await rest(commands + '/validate', 'POST', batch);
+    const receipt = await mcp<AuthoringResult>(commands, 'POST', batch);
+    expect(receipt.results[0].id).toBe(castId);
+    const saved = await rest<StudioDocument>(path);
+    expect(saved).toEqual(await mcp(path));
+    const { cast, sprites, assets } = saved.project!;
+    expect(assets).toHaveLength(2);
+    for (const asset of assets) expect(asset).not.toHaveProperty('data');
+    expect(sprites[0]).toMatchObject({
+      castId,
+      id: spriteId,
+      transform: { widthPx: 640, heightPx: 360 },
+    });
+    const content = cast[0].content;
+    expect(content).toMatchObject({
+      kind: 'panorama',
+      startNodeId: 1,
+      nodes: [
+        { id: 1, hotspots: [{ targetNodeId: 2 }] },
+        { id: 2, hotspots: [{ targetNodeId: 1 }] },
+      ],
+    });
+    if (content.kind !== 'panorama') throw new Error('Panorama missing');
+    const update = (startNodeId: number) => ({
+      baseVersion: receipt.baseVersion,
+      actions: [
+        {
+          type: 'cast.upsert',
+          member: { id: castId, name: 'Islands', content: { ...content, startNodeId } },
+        },
+      ],
+    });
+    await mcp(commands, 'POST', update(3), 422);
+    await rest(commands, 'POST', update(2));
+    expect((await mcp<StudioDocument>(path)).project!.cast[0].content).toMatchObject({
+      startNodeId: 2,
+    });
+  } finally {
+    await request.dispose();
+  }
+});

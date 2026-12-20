@@ -39028,6 +39028,35 @@
                 "type": "string"
               },
               "data": {
+                "$ref": "#/components/schemas/StudioPanoramaData"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "cast.panorama.import"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "castId",
+              "name",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "data": {
                 "$ref": "#/components/schemas/StudioGifData"
               },
               "name": {
@@ -39183,7 +39212,7 @@
               },
               "trails": {
                 "default": false,
-                "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video and animated GIFs. Requires capabilities.studioSpriteTrails.",
+                "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video, animated GIFs and panoramas. Requires capabilities.studioSpriteTrails.",
                 "type": "boolean"
               },
               "type": {
@@ -39293,7 +39322,7 @@
               },
               "trails": {
                 "default": false,
-                "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video and animated GIFs. Requires capabilities.studioSpriteTrails.",
+                "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video, animated GIFs and panoramas. Requires capabilities.studioSpriteTrails.",
                 "type": "boolean"
               },
               "type": {
@@ -40388,7 +40417,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Enable physics on a saved shape, image or animated GIF sprite and return its body UUID. GIFs use a rectangular image collider. With capabilities.physicsEnableBodyId, supply an optional bodyId to reference the body in later actions in the same batch. Omitting the ID or supplying the matching linked ID preserves an existing link. A different existing link or a body ID already in the project returns 409 STUDIO_ID_CONFLICT. Use physics.link to share a saved body explicitly.",
+            "description": "Enable physics on a saved shape, image, vector, animated GIF or panorama sprite and return its body UUID. GIFs and panoramas use a rectangular image collider. With capabilities.physicsEnableBodyId, supply an optional bodyId to reference the body in later actions in the same batch. Omitting the ID or supplying the matching linked ID preserves an existing link. A different existing link or a body ID already in the project returns 409 STUDIO_ID_CONFLICT. Use physics.link to share a saved body explicitly.",
             "properties": {
               "bodyId": {
                 "format": "uuid",
@@ -41467,6 +41496,7 @@
                 "cast.remove",
                 "cast.image.import",
                 "cast.image.replace",
+                "cast.panorama.import",
                 "cast.gif.import",
                 "cast.media.import",
                 "cast.media.replace",
@@ -41762,6 +41792,10 @@
           },
           "studioMoveableSprites": {
             "description": "Score spans can allow direct dragging during playback. In Studio v4 read moveableSprite(event.spriteId) and spriteConstraint(event.spriteId). Use set moveableSprite of sprite to enabled or set moveableSprite of channel 2 to true.",
+            "type": "boolean"
+          },
+          "studioPanoramas": {
+            "description": "Use cast.panorama.import for a supported QuickTime VR movie or cast.upsert for a panorama referencing saved 2:1 images. Each sprite navigates independently.",
             "type": "boolean"
           },
           "studioPlayContinuations": {
@@ -48621,7 +48655,8 @@
               "chartNode",
               "filmLoop",
               "vector",
-              "animatedGif"
+              "animatedGif",
+              "panorama"
             ],
             "type": "string"
           },
@@ -49112,6 +49147,48 @@
                 "required": [
                   "kind",
                   "frames"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "heightPx": {
+                    "maximum": 2048,
+                    "minimum": 64,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "enum": [
+                      "panorama"
+                    ],
+                    "type": "string"
+                  },
+                  "nodes": {
+                    "items": {
+                      "$ref": "#/components/schemas/StudioPanoramaNode"
+                    },
+                    "maxItems": 32,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "startNodeId": {
+                    "maximum": 2147483647,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "widthPx": {
+                    "maximum": 2048,
+                    "minimum": 64,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "widthPx",
+                  "heightPx",
+                  "startNodeId",
+                  "nodes"
                 ],
                 "type": "object"
               }
@@ -51709,6 +51786,121 @@
         ],
         "type": "object"
       },
+      "StudioPanoramaData": {
+        "description": "Canonical padded standard base64 of a self-contained QuickTime VR panorama movie up to 8 MiB. The browser converts supported cubic nodes, view angles and links into editable Cast content and verifies the local still images. No MOV file or external references are retained.",
+        "format": "byte",
+        "maxLength": 11184812,
+        "minLength": 4,
+        "not": {
+          "pattern": "[^A-Za-z0-9+/=]"
+        },
+        "pattern": "^([A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+        "type": "string"
+      },
+      "StudioPanoramaHotspot": {
+        "additionalProperties": false,
+        "description": "Angular rectangle centered on pan and tilt. Width and height in degrees. Its ID is unique within this node. The target must belong to this panorama.",
+        "properties": {
+          "disabled": {
+            "type": "boolean"
+          },
+          "height": {
+            "maximum": 180,
+            "minimum": 0.1,
+            "type": "number"
+          },
+          "id": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "pan": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "targetNodeId": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "tilt": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "width": {
+            "maximum": 180,
+            "minimum": 0.1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "pan",
+          "tilt",
+          "width",
+          "height",
+          "targetNodeId"
+        ],
+        "type": "object"
+      },
+      "StudioPanoramaNode": {
+        "additionalProperties": false,
+        "description": "One saved 2:1 full-sphere PNG or JPEG asset. Angles in degrees, pan increases to the right from the image center, tilt increases up. The field of view is vertical.",
+        "properties": {
+          "assetId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "fieldOfView": {
+            "maximum": 110,
+            "minimum": 20,
+            "type": "number"
+          },
+          "hotspots": {
+            "items": {
+              "$ref": "#/components/schemas/StudioPanoramaHotspot"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "id": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "pan": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "tilt": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "assetId",
+          "pan",
+          "tilt",
+          "fieldOfView",
+          "hotspots"
+        ],
+        "type": "object"
+      },
       "StudioPhysicsBody": {
         "oneOf": [
           {
@@ -52711,7 +52903,7 @@
       },
       "StudioPlacement": {
         "additionalProperties": false,
-        "description": "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds. A GIF defaults to the dimensions of its frames.",
+        "description": "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds. A GIF defaults to the dimensions of its frames. A panorama defaults to its saved viewport dimensions.",
         "properties": {
           "heightPx": {
             "exclusiveMinimum": true,
@@ -57170,7 +57362,7 @@
           },
           "trails": {
             "default": false,
-            "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video and animated GIFs. Requires capabilities.studioSpriteTrails.",
+            "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for video, animated GIFs and panoramas. Requires capabilities.studioSpriteTrails.",
             "type": "boolean"
           },
           "transform": {
@@ -57755,7 +57947,7 @@
             "type": "object"
           },
           "trails": {
-            "description": "True enables Trails for this sprite, except on video and animated GIFs. False clears the flag. Omit to keep the current setting. Ink and Matte are independent.",
+            "description": "True enables Trails for this sprite, except on video, animated GIFs and panoramas. False clears the flag. Omit to keep the current setting. Ink and Matte are independent.",
             "type": "boolean"
           },
           "transform": {

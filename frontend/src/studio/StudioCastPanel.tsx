@@ -8,6 +8,7 @@ import {
   FilePlus2,
   Film,
   FolderOpen,
+  Globe,
   Image,
   ImagePlus,
   Library,
@@ -73,7 +74,7 @@ import {
   type StudioProjectV1,
 } from './document';
 import { StudioBehaviorRemovalImpact } from './StudioBehaviorRemovalImpact';
-import { isEditableStudioCastContent } from './StudioCastContentEditor';
+import { isEditableStudioCastContent } from './cast-content';
 import { StudioDockPanelVisibility } from './StudioDock';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import { StudioVectorArtwork } from './StudioVectorArtwork';
@@ -81,6 +82,7 @@ import './cast-panel.css';
 
 const StudioCastMediaPreview = lazy(() => import('./StudioCastMediaPreview'));
 const StudioCastGifPreview = lazy(() => import('./StudioCastGifPreview'));
+const StudioPanoramaEditor = lazy(() => import('./StudioPanoramaEditor'));
 type MediaContent = Extract<CastContent, { kind: 'media' }>;
 
 export const studioLoopDragType = 'application/x-visual-nerve-film-loop-selection';
@@ -103,6 +105,7 @@ type CastFileRequest = { documentSession: number; castId?: string; originalKey?:
 const appearances = {
   asset: { icon: Image, type: 'Image' },
   animatedGif: { icon: Film, type: 'Animated GIF' },
+  panorama: { icon: Globe, type: 'Panorama' },
   filmLoop: { icon: Film, type: 'Film Loop' },
   vector: { icon: PenTool, type: 'Vector shape' },
   media: { icon: Video, type: 'Media' },
@@ -126,6 +129,7 @@ const castTypes = {
   all: 'All types',
   asset: 'Images',
   animatedGif: 'Animated GIFs',
+  panorama: 'Panoramas',
   media: 'Audio and video',
   filmLoop: 'Film Loops',
   vector: 'Vector shapes',
@@ -210,6 +214,7 @@ interface StudioCastPanelProps {
   onSelect: (id: string) => void;
   onImport: (file: File, media?: boolean) => void;
   onSequence?: (source: string | File[]) => void;
+  canEditPanorama?: boolean;
   onReplace: (id: string, file: File, media?: boolean) => void;
   assetSavePending?: boolean;
   onPlace: (id: string) => void;
@@ -294,6 +299,7 @@ export function StudioCastPanel({
   onSelect,
   onImport,
   onSequence,
+  canEditPanorama,
   onReplace,
   assetSavePending,
   onPlace,
@@ -358,6 +364,35 @@ export function StudioCastPanel({
   const [sort, setSort] = useState<CastSort>('project');
   const [compactRows, setCompactRows] = useState(false);
   const [previewAsset, setPreviewAsset] = useState<string>();
+  const [panorama, setPanorama] = useState<{
+    documentSession: number;
+    diagramId: string;
+    version: number;
+    project?: StudioProjectV1;
+    member?: CastMember;
+    file?: File;
+  }>();
+  const activePanorama =
+    canEditPanorama &&
+    panorama?.documentSession === documentSession &&
+    panorama.diagramId === graph?.diagram.id
+      ? panorama
+      : undefined;
+  useEffect(() => {
+    if (panorama && !activePanorama) setPanorama(undefined);
+  }, [panorama, activePanorama]);
+  function openPanorama(member?: CastMember, file?: File) {
+    if (!graph || !canEditPanorama || fileControlsDisabled) return;
+    setRename(undefined);
+    setPanorama({
+      documentSession,
+      diagramId: graph.diagram.id,
+      version: graph.diagram.version,
+      project,
+      member,
+      file,
+    });
+  }
   const [behaviorRemoval, setBehaviorRemoval] = useState<{
     documentSession: number;
     diagramId: string;
@@ -658,6 +693,10 @@ export function StudioCastPanel({
         }
         setDropError('');
         const file = files[0];
+        if (canEditPanorama && /\.mov$/i.test(file.name)) {
+          openPanorama(undefined, file);
+          return;
+        }
         if (
           /^(audio|video)\//.test(file.type) ||
           /\.(wav|mp3|ogg|oga|opus|flac|mp4|webm)$/i.test(file.name)
@@ -742,6 +781,18 @@ export function StudioCastPanel({
               if (selection) importImages(selection.files);
             }}
           />
+          {canEditPanorama && graph && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Add panorama"
+              title="Add panorama · 360° images or QuickTime VR"
+              disabled={fileControlsDisabled}
+              onClick={() => openPanorama()}
+            >
+              <Globe size={16} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             className="studio-action-icon"
@@ -831,7 +882,11 @@ export function StudioCastPanel({
             const { content } = member;
             const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
             const poster =
-              content.kind === 'animatedGif' ? assets.get(content.frames[0].assetId) : asset;
+              content.kind === 'animatedGif'
+                ? assets.get(content.frames[0].assetId)
+                : content.kind === 'panorama'
+                  ? assets.get(content.nodes.find((n) => n.id === content.startNodeId)!.assetId)
+                  : asset;
             const original = content.kind === 'media' ? media.get(content.assetId) : undefined;
             const audio = original?.kind === 'audio';
             const needsNode = content.kind === 'chartNode' && !chartPlacementNode(member.id);
@@ -872,18 +927,22 @@ export function StudioCastPanel({
                       ? 'Double-click to edit vector shape'
                       : content.kind === 'filmLoop' && onEditFilmLoop
                         ? 'Double-click to edit Film Loop'
-                        : asset && onPaint
-                          ? 'Double-click to edit in Paint'
-                          : undefined
+                        : content.kind === 'panorama' && canEditPanorama
+                          ? 'Double-click to edit panorama'
+                          : asset && onPaint
+                            ? 'Double-click to edit in Paint'
+                            : undefined
                   }
                   onDoubleClick={
                     content.kind === 'vector' && onVector
                       ? () => onVector(member.id)
                       : content.kind === 'filmLoop' && onEditFilmLoop
                         ? () => onEditFilmLoop(member.id)
-                        : asset && onPaint && !fileControlsDisabled
-                          ? () => onPaint(member.id)
-                          : undefined
+                        : content.kind === 'panorama' && canEditPanorama
+                          ? () => openPanorama(member)
+                          : asset && onPaint && !fileControlsDisabled
+                            ? () => onPaint(member.id)
+                            : undefined
                   }
                   onClick={() => {
                     setRename(undefined);
@@ -952,6 +1011,8 @@ export function StudioCastPanel({
                     <small id={descriptionId}>
                       {asset?.mime ?? type}
                       {content.kind === 'animatedGif' && ` · ${content.frames.length} frames`}
+                      {content.kind === 'panorama' &&
+                        ` · ${content.nodes.length} ${content.nodes.length === 1 ? 'view' : 'views'}`}
                       {(count > 0 || !occupied) && ` · ${count} ${count === 1 ? 'use' : 'uses'}`}
                       {occupied > 0 &&
                         ` · ${occupied} script ${occupied === 1 ? 'channel' : 'channels'}`}
@@ -1288,6 +1349,18 @@ export function StudioCastPanel({
               <Film size={16} aria-hidden="true" />
             </button>
           )}
+          {canEditPanorama && selected?.content.kind === 'panorama' && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Edit panorama"
+              title="Edit panorama"
+              disabled={fileControlsDisabled}
+              onClick={() => openPanorama(selected)}
+            >
+              <Globe size={16} aria-hidden="true" />
+            </button>
+          )}
           {onSequence && selected?.content.kind === 'asset' && (
             <button
               type="button"
@@ -1480,6 +1553,18 @@ export function StudioCastPanel({
             </button>
           )}
         </footer>
+      )}
+      {activePanorama && (
+        <Suspense fallback={<p role="status">Loading panorama…</p>}>
+          <StudioPanoramaEditor
+            {...activePanorama}
+            close={() => setPanorama(undefined)}
+            onSaved={(id) => {
+              setPanorama(undefined);
+              onSelect(id);
+            }}
+          />
+        </Suspense>
       )}
       {graph &&
         removingBehavior &&

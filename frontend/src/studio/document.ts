@@ -233,8 +233,41 @@ export interface StudioGifPlayback {
   paused?: boolean;
 }
 
+/** A spherical rectangle, centred at (pan, tilt). All angles are in degrees. */
+export interface StudioPanoramaHotspot {
+  id: number;
+  name: string;
+  pan: number;
+  tilt: number;
+  width: number;
+  height: number;
+  targetNodeId: number;
+  disabled?: boolean;
+}
+
+export interface StudioPanoramaNode {
+  id: number;
+  name: string;
+  assetId: UUID;
+  pan: number;
+  tilt: number;
+  /** Vertical angle of the camera when entering the node. */
+  fieldOfView: number;
+  hotspots: StudioPanoramaHotspot[];
+}
+
+/** Node and hotspot IDs belong to the panorama, independent of Chart node IDs. */
+export interface StudioPanorama {
+  kind: 'panorama';
+  widthPx: number;
+  heightPx: number;
+  startNodeId: number;
+  nodes: StudioPanoramaNode[];
+}
+
 export type CastContent =
   | StudioAnimatedGif
+  | StudioPanorama
   | StudioFilmLoop
   | StudioVector
   | { kind: 'asset'; assetId: UUID; regPoint?: StudioRegistrationPoint }
@@ -274,13 +307,24 @@ export function isStudioSpriteColorEditable(content: CastContent): boolean {
 }
 
 export function supportsStudioColorAnimation(content: CastContent): boolean {
-  return content.kind !== 'filmLoop' && content.kind !== 'vector' && content.kind !== 'animatedGif';
+  return (
+    content.kind !== 'filmLoop' &&
+    content.kind !== 'vector' &&
+    content.kind !== 'animatedGif' &&
+    content.kind !== 'panorama'
+  );
 }
 
-/** Repeated GIF frames may use a single original, also shared by still images. */
+/** Remap these references only on cloned content. Node IDs and hotspot links
+ * stay local to the panorama, even across Studio and Cast collection copies. */
+export function studioCastImageReferences(content: CastContent): readonly { assetId: UUID }[] {
+  if (content.kind === 'animatedGif') return content.frames;
+  if (content.kind === 'panorama') return content.nodes;
+  return content.kind === 'asset' ? [content] : [];
+}
+
 export function studioCastImageIds(content: CastContent): string[] {
-  if (content.kind === 'animatedGif') return content.frames.map(({ assetId }) => assetId);
-  return content.kind === 'asset' ? [content.assetId] : [];
+  return studioCastImageReferences(content).map(({ assetId }) => assetId);
 }
 
 /** Compare the selected mask original when saving an Inspector draft across tabs. */
@@ -1310,6 +1354,84 @@ function mediaCuePoints(value: unknown, path: string, fields: FieldCheck) {
   }
 }
 
+function panoramaContent(content: Record<string, unknown>, path: string, fields: FieldCheck) {
+  const { nodes, startNodeId } = fields(content, path, [
+    'kind',
+    'widthPx',
+    'heightPx',
+    'startNodeId',
+    'nodes',
+  ]);
+  for (const key of ['widthPx', 'heightPx'] as const) {
+    const size = content[key];
+    integer(size, 64, path + '.' + key);
+    requireValue(
+      size <= 2048,
+      path + '.' + key,
+      'Choose a panorama viewport of at most 2048 pixels per side.',
+    );
+  }
+  requireValue(
+    Array.isArray(nodes) && nodes.length > 0,
+    path + '.nodes',
+    'Include at least one panorama node.',
+  );
+  if (nodes.length > 32) limit(path + '.nodes', 'Use up to 32 panorama nodes.');
+  const directions = ['id', 'name', 'pan', 'tilt'];
+  function checkDirection(item: Record<string, unknown>, at: string, ids: Set<number>) {
+    const { id } = item;
+    integer(id, 1, at + '.id');
+    requireValue(
+      id <= 2147483647 && !ids.has(id),
+      at + '.id',
+      'Use distinct IDs from 1 to 2147483647.',
+    );
+    ids.add(id);
+    name(item.name, at + '.name');
+    physicalValue(item.pan, at + '.pan', [-180, 180]);
+    physicalValue(item.tilt, at + '.tilt', [-90, 90]);
+  }
+  const nodeIds = new Set<number>();
+  const views = Array.from(nodes, (node, i) => {
+    const at = path + '.nodes.' + i;
+    const item = fields(node, at, [...directions, 'assetId', 'fieldOfView', 'hotspots']);
+    checkDirection(item, at, nodeIds);
+    identity(item.assetId, at + '.assetId');
+    physicalValue(item.fieldOfView, at + '.fieldOfView', [20, 110]);
+    const { hotspots } = item;
+    requireValue(
+      Array.isArray(hotspots),
+      at + '.hotspots',
+      'Expected a list of panorama hotspots.',
+    );
+    if (hotspots.length > 64) limit(at + '.hotspots', 'Use up to 64 hotspots per panorama node.');
+    return { at, hotspots };
+  });
+  function checkDestination(id: unknown, at: string) {
+    integer(id, 1, at);
+    requireValue(nodeIds.has(id), at, 'Choose a node in this panorama.');
+  }
+  checkDestination(startNodeId, path + '.startNodeId');
+  for (const { at, hotspots } of views) {
+    const hotspotIds = new Set<number>();
+    for (const [j, hotspot] of hotspots.entries()) {
+      const key = at + '.hotspots.' + j;
+      const item = fields(
+        hotspot,
+        key,
+        [...directions, 'width', 'height', 'targetNodeId'],
+        ['disabled'],
+      );
+      checkDirection(item, key, hotspotIds);
+      physicalValue(item.width, key + '.width', [0.1, 180]);
+      physicalValue(item.height, key + '.height', [0.1, 180]);
+      checkDestination(item.targetNodeId, key + '.targetNodeId');
+      if (Object.hasOwn(item, 'disabled'))
+        requireValue(typeof item.disabled === 'boolean', key + '.disabled', 'Choose on or off.');
+    }
+  }
+}
+
 export function validateStudioCastContent(
   content: unknown,
   path: string,
@@ -1322,6 +1444,9 @@ export function validateStudioCastContent(
     'Only Cast images and vectors can define a registration point.',
   );
   switch (content.kind) {
+    case 'panorama':
+      panoramaContent(content, path, fields);
+      return;
     case 'animatedGif': {
       fields(content, path, ['kind', 'frames'], ['loopCount']);
       if (Object.hasOwn(content, 'loopCount')) {
@@ -3019,7 +3144,7 @@ function validateFilmLoopReferences(
           content.kind === 'vector' ||
           (content.kind === 'text' && content.editable === undefined),
         path,
-        'Choose shapes, vectors, images or static text. Film Loops cannot contain fields, buttons, Charts or other Film Loops.',
+        'Choose shapes, vectors, images or static text. Film Loops cannot contain fields, buttons, Charts, panoramas or other Film Loops.',
       );
     }
     local.cast.set(member.id, member);
@@ -3207,6 +3332,17 @@ function readStudioProject(
         `${projectPath}.cast.${index}.content.assetId`,
         'Choose an asset in this project.',
       );
+    if (member.content.kind === 'panorama') {
+      for (const [i, node] of member.content.nodes.entries()) {
+        const image = assets.get(node.assetId);
+        requireValue(
+          (image?.mime === 'image/png' || image?.mime === 'image/jpeg') &&
+            image.widthPx === 2 * image.heightPx,
+          `${projectPath}.cast.${index}.content.nodes.${i}.assetId`,
+          'Choose a 2:1 equirectangular PNG or JPEG from this project for each panorama node.',
+        );
+      }
+    }
     if (member.content.kind === 'animatedGif') {
       const path = `${projectPath}.cast.${index}.content.frames`;
       const { frames } = member.content;
@@ -3321,7 +3457,9 @@ function readStudioProject(
           ? 'Change color on the vector Cast member.'
           : member.content.kind === 'animatedGif'
             ? 'Animated GIF sprites do not support color overrides.'
-            : 'Change color on the artwork inside the Film Loop.';
+            : member.content.kind === 'panorama'
+              ? 'Panorama sprites do not support color overrides.'
+              : 'Change color on the artwork inside the Film Loop.';
       colorRestrictions.set(item.id, message);
       requireValue(item.color === undefined, path + '.color', message);
     }
@@ -3354,6 +3492,14 @@ function readStudioProject(
         path + '.filmLoop',
         'Only Film Loop sprites have playback settings.',
       );
+    if (member.content.kind === 'panorama') {
+      requireValue(!item.trails, path + '.trails', 'Panorama sprites do not support Trails.');
+      requireValue(
+        !item.transform.quad,
+        path + '.transform.quad',
+        'A panorama needs a rectangular viewport. Reset its corners.',
+      );
+    }
     if (member.content.kind === 'animatedGif') {
       requireValue(
         (item.gif?.startFrame ?? 0) < member.content.frames.length,

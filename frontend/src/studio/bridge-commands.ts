@@ -178,6 +178,7 @@ import {
 const actionFields = {
   'cast.upsert': ['member'],
   'cast.remove': ['castId'],
+  'cast.panorama.import': ['castId', 'name', 'data'],
   'cast.gif.import': ['castId', 'name', 'data'],
   'cast.image.import': ['castId', 'name', 'data'],
   'cast.image.replace': ['castId', 'data'],
@@ -326,6 +327,7 @@ export interface StudioBridgeProjection {
     studioMediaCues?: boolean;
     studioMediaWaits?: boolean;
     studioMediaCueReads?: boolean;
+    studioPanoramas?: boolean;
     studioAnimatedGifs?: boolean;
     studioAudioFormats?: StudioAudioMime[];
     studioScoreTransport?: boolean;
@@ -649,6 +651,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMediaCues: true,
       studioMediaWaits: true,
       studioMediaCueReads: true,
+      studioPanoramas: true,
       studioAnimatedGifs: true,
       studioAudioFormats: [...studioAudioMimes],
       studioScoreTransport: true,
@@ -717,9 +720,13 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
   });
 }
 
-type OriginalMime = StudioMediaMime | 'image/gif';
+type OriginalMime = StudioMediaMime | 'image/gif' | 'video/quicktime';
 type PreparedStudioOriginal =
-  | { kind: 'gif'; data: string; apply: (graph: Graph, name: string, castId: string) => Graph }
+  | {
+      kind: 'panorama' | 'gif';
+      data: string;
+      apply: (graph: Graph, name: string, castId: string) => Graph;
+    }
   | { kind: 'image'; asset: PreparedStudioImage }
   | { kind: 'media'; asset: PreparedStudioMedia };
 
@@ -852,10 +859,17 @@ function applyAction(
       if (settings !== null) validateStudioSpriteFilmLoop(settings, `${path}.settings`, fields);
       return done(setStudioSpriteFilmLoop(graph, id, settings, path), id);
     }
+    case 'cast.panorama.import':
     case 'cast.gif.import': {
       const id = stableId(input.castId, path + '.castId');
-      if (original?.kind !== 'gif' || original.data !== input.data)
-        invalid(path + '.data', 'Read and verify a local GIF before applying this action.');
+      const panorama = type === 'cast.panorama.import';
+      if (original?.kind !== (panorama ? 'panorama' : 'gif') || original.data !== input.data)
+        invalid(
+          path + '.data',
+          panorama
+            ? 'Read and verify a local QTVR movie before applying this action.'
+            : 'Read and verify a local GIF before applying this action.',
+        );
       if (project.cast.some((member) => member.id === id))
         throw new StudioBridgeCommandError(
           409,
@@ -874,7 +888,7 @@ function applyAction(
       const isMedia = type.startsWith('cast.media.');
       if (
         !original ||
-        original.kind === 'gif' ||
+        'apply' in original ||
         original.asset.data !== input.data ||
         (isMedia
           ? original.kind !== 'media' || original.asset.mime !== input.mime
@@ -1848,6 +1862,7 @@ export function studioBridgeOriginalRequests(actions: readonly unknown[]) {
     const type: unknown =
       raw && typeof raw === 'object' && Object.getOwnPropertyDescriptor(raw, 'type')?.value;
     if (
+      type !== 'cast.panorama.import' &&
       type !== 'cast.gif.import' &&
       type !== 'cast.image.import' &&
       type !== 'cast.image.replace' &&
@@ -1862,9 +1877,11 @@ export function studioBridgeOriginalRequests(actions: readonly unknown[]) {
     if (typeof input.data !== 'string')
       invalid(`${path}.data`, 'Provide original bytes as base64.');
     const mime =
-      type === 'cast.gif.import'
-        ? 'image/gif'
-        : studioMediaMimes.find((value) => value === input.mime);
+      type === 'cast.panorama.import'
+        ? 'video/quicktime'
+        : type === 'cast.gif.import'
+          ? 'image/gif'
+          : studioMediaMimes.find((value) => value === input.mime);
     if (type.startsWith('cast.media.') && !mime)
       invalid(
         `${path}.mime`,
@@ -1929,7 +1946,22 @@ export async function prepareStudioBridgeOriginals(
     if (!original) {
       try {
         const bytes = readOriginalBase64(data, path, mime);
-        if (mime === 'image/gif') {
+        if (mime === 'video/quicktime') {
+          const [{ prepareStudioPanorama }, { applyStudioPanorama }] = await Promise.all([
+            import('./panorama-import'),
+            import('./panorama-authoring'),
+          ]);
+          const prepared = await prepareStudioPanorama(
+            new File([bytes], 'Panorama.mov', { type: mime }),
+            signal,
+          );
+          original = {
+            kind: 'panorama',
+            data,
+            apply: (graph, name, castId) =>
+              applyStudioPanorama(graph, { ...prepared, name }, castId).graph,
+          };
+        } else if (mime === 'image/gif') {
           const { prepareStudioAnimatedGif, applyStudioAnimatedGif } =
             await import('./image-sequence');
           const animation = await prepareStudioAnimatedGif(

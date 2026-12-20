@@ -198,6 +198,8 @@ Allow the reviewed [transport scripts](../hugo/content/help/visual-nerve-script.
 
 Score clips follow the live tempo relative to 30 fps. Some browsers mute audio at extreme rates. If the browser rejects or clamps a requested speed, Player pauses continuous playback and seeks the medium to the current Score position. It retries playback on a supported rate change.
 
+A [panorama](STUDIO_QTVR.md) includes the complete node list and all referenced still images. Review every destination, including unreachable nodes, before sharing. Each placement can pan, zoom and follow links offline using the mouse, touch or keyboard. Camera movement stays local to the viewer. Stage still export samples the visible camera and omits the navigation controls.
+
 An [animated GIF](../hugo/content/help/studio-templates.md#play-one-gif-on-several-sprites) travels as one Cast member with composited PNG frames, delays and repeat metadata. Identical images share the same verified asset. Playback uses the run clock and the sprite’s own settings. File timing and fixed fps keep moving during a Score hold. Frame-locked sprites follow the playhead. Pausing the entire run freezes all three. Test each copy in the Player and run **Verify replay** after trying the [GIF commands](../hugo/content/help/visual-nerve-script.md#control-two-copies-of-an-animated-gif).
 
 A reviewed [video and soundtrack script](../hugo/content/help/visual-nerve-script.md#play-a-video-and-queue-a-soundtrack) can start a video and queue audio members during Score Hold. The eight script channels and controlled video sprites follow the run clock. Their positions stay fixed during global Pause. Leaving the scene releases them. A read-only seek previews the authored video silently.

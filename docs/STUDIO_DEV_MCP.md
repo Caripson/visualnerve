@@ -2049,6 +2049,29 @@ In Inspector, the editor applies the same binding validation and updates the lis
 
 Saved changes apply to the next run. While a run exists, Stage, Stage frame export and Inspector use the captured binding and published source value. Score preview uses the same paused source snapshot. Missing source values fall back to the authored sprite value. The run projection continues to report its original source data under `state.model` and `state.physics`. A binding projects presentation artwork through those snapshots without creating a runtime input. [Property ownership](STUDIO_DEV_CONTRACT.md#presentation-property-bindings) · [Player dependencies](STUDIO_PLAYER_PACKAGE.md#review-and-download)
 
+## Import a linked panorama
+
+Open a project with **Read + write** access. Check `capabilities.studioPanoramas` on `GET /diagrams/{diagramId}/studio` and use the returned `baseVersion`. Here is a batch for the [two-node test movie](../frontend/tests/fixtures/studio/archipelago.mov).
+
+```js
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+const castId = randomUUID();
+const actions = [
+  {
+    type: 'cast.panorama.import', castId, name: 'Islands',
+    data: readFileSync('frontend/tests/fixtures/studio/archipelago.mov').toString('base64'),
+  },
+  {
+    type: 'sprite.place', castId, spriteId: randomUUID(),
+    position: { xPx: 0, yPx: 0, widthPx: 640, heightPx: 360 },
+  },
+];
+```
+
+Validate `{baseVersion, actions}` at `/commands/validate`, then send the same batch to `/commands`. Read the project again. The panorama starts at node 1. Its lighthouse link leads to node 2, whose harbor link returns to node 1. The two assets appear as metadata. To start at the lighthouse, preserve the member and all nodes, set `member.content.startNodeId` to 2 and send `cast.upsert` at the new version. See [conversion limits](STUDIO_QTVR.md).
+
 ## Play one GIF on two sprites
 
 Start with an unlocked Studio project and **Read + write**. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioAnimatedGifs`. Set `STUDIO_BASE_VERSION` to its `baseVersion`. This example imports the three-color test file once, then places two copies on Stage. Save the generated batch so validation and commit use the same UUIDs.

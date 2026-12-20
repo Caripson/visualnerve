@@ -263,6 +263,22 @@ Each saved PNG can be up to 2 MiB, 4096 pixels per side and 16 million pixels in
 
 When you import a single GIF, **Import as** offers two workflows. Choose **Animated GIF** to reuse one animation with independent playback on each sprite. Choose **PNG sequence** to edit individual images in Paint and exchange them on Score.
 
+### Link two views in a panorama
+
+Turn two 360° images into a tour. One Cast member holds all the views. Each sprite can look around independently.
+
+1. In **Cast**, choose **Add panorama** (the compass). Select one or more full-sphere PNG or JPEG files. Each image must be twice as wide as it is high. You can also start from one supported local QuickTime VR movie.
+2. Give the views names such as *Harbor* and *Lighthouse*. Choose **Harbor** as the **Start view**. In the **View** list, choose **Harbor**.
+3. Choose **Add hotspot** and click the lighthouse on the map. Give the link a name and choose **Lighthouse** under **Destination**. Adjust the width and height in degrees. Use **Move hotspot** to reposition it. Clear **Enabled during playback** to keep a link in the editor while hiding it from visitors.
+4. Go to the destination and add a return link on the harbor. Choose **Test links**. Drag to turn around, scroll to zoom, then click the arrow. **Use this camera** saves the current direction and zoom for that view. **Back to map** returns without changing the saved camera.
+5. Choose **Save panorama**. Drag the member to Stage or choose **Place at Score frame**. In **Preview Stage**, move between the views. To edit them, double-click the member in Cast.
+
+**Keyboard.** Focus the panorama. Arrow keys turn by 5°. Hold Shift for 30° steps. Use + or − to zoom and Home to restore the current view's camera. Tab reaches the visible links. Press Enter to open one.
+
+**Sharing.** Export Stage to save the current view as a still without the arrows or name badge. A Player package includes all views and links, even a view with no links leading to it. Review them before sharing.
+
+**Import limits.** Use up to 32 views and 64 hotspots per view. A single image can take up to 2 MiB. All images in a project share 8 MiB. The QuickTime VR importer accepts a subset of self-contained cubic movies up to 8 MiB with six square JPEG or PNG faces per view and optional rectangular link masks. It converts the pictures and links into editable views. Keep the original movie separately. Older cylindrical panoramas, object movies and scripts need separate conversion.
+
 ### Play one GIF on several sprites
 
 1. Choose **Cast → Add image**, select a GIF and set **Import as** to **Animated GIF**. Inspect the preview and pick the frames to keep.

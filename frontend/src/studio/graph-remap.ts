@@ -19,6 +19,7 @@ import {
   getStudioProject,
   readStudioRemapSource,
   StudioDocumentError,
+  studioCastImageReferences,
   studioCollections,
   studioIdentityCollections,
   validateStudioProject,
@@ -192,10 +193,8 @@ export function remapStudioGraph(
   for (const scenario of studio.physicsScenarios ?? [])
     scenario.initialBodyIds = scenario.initialBodyIds.map((id) => remap('bodies', id));
   for (const member of studio.cast) {
-    if (member.content.kind === 'asset')
-      member.content.assetId = remap('assets', member.content.assetId);
-    if (member.content.kind === 'animatedGif')
-      for (const frame of member.content.frames) frame.assetId = remap('assets', frame.assetId);
+    for (const reference of studioCastImageReferences(member.content))
+      reference.assetId = remap('assets', reference.assetId);
     if (member.content.kind === 'media')
       member.content.assetId = remap('mediaAssets', member.content.assetId);
     if (member.content.kind === 'filmLoop') remapFilmLoopCast(member.content.source, remapCast);

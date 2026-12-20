@@ -1,4 +1,8 @@
-import { registeredTransform, spriteRegistration } from './sprite-registration';
+import {
+  registeredTransform,
+  spriteRegistration,
+  usesBitmapRegistration,
+} from './sprite-registration';
 import { projectStudioBodySprite } from './sprite-properties';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { compileStudioBehavior, type BehaviorProgram } from '../behaviors/language';
@@ -148,8 +152,7 @@ export function drawStudioShape(graph: Graph, shape: StudioShape, bounds: Bounds
 export function studioSpritePhysicsShape(
   content: CastMember['content'] | undefined,
 ): StudioPhysicsShape | undefined {
-  if (content?.kind === 'asset' || content?.kind === 'vector' || content?.kind === 'animatedGif')
-    return 'image';
+  if (usesBitmapRegistration(content)) return 'image';
   if (content?.kind === 'shape') return content.shape === 'ellipse' ? 'circle' : 'rectangle';
 }
 
