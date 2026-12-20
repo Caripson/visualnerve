@@ -820,6 +820,7 @@ func addStudioSchemas(schemas object) {
 		"studioTextRuns":           object{"type": "boolean", "description": "Cast text and editable fields support inline character styles. Studio v4 scripts can read, select and replace the selected text."},
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
 		"studioPointerEvents":      object{"type": "boolean", "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers."},
+		"studioTimerObjects":       object{"type": "boolean", "description": "Studio v4 scripts can inspect named timers in registration order, set a custom handler and target a movie-owned child instance. Supply timers at handler entry in isolated trials."},
 		"studioTimers":             object{"type": "boolean", "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity."},
 		"studioMessagePropagation": object{"type": "boolean", "description": "Custom messages reach sprite scripts, the Cast member, the current frame and the movie. Use pass or stopEvent to control forwarding. Trace and trial results report explicit propagation."},
 		"studioMessageBroadcast":   object{"type": "boolean", "description": "Studio v4 can send to all active sprite listeners in Score order. An optional into clause reports whether any targeted sprite currently listens."},
@@ -1005,10 +1006,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"spriteId": id, "spanId": spriteReference, "instanceId": id,
 		"color": object{"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}, "untilTick": highlightEnd,
 	})
-	schemas["StudioTimerSnapshot"] = strictObject([]string{"name", "periodMs", "dueTick", "iteration", "repeating", "persistent", "senderBindingId", "senderSpriteId"}, object{
-		"name": signal, "periodMs": ref("StudioTimerPeriod"), "dueTick": ordinal, "iteration": ordinal, "repeating": boolean, "persistent": boolean,
-		"spriteId": id, "senderBindingId": id, "senderSpriteId": spriteReference,
-	})
+	schemas["StudioTimerSnapshot"] = studioTimerSnapshot(id, spriteReference)
 	schemas["StudioInactivitySnapshot"] = strictObject([]string{"periodMs", "dueTick", "iteration", "activity"}, object{
 		"periodMs": ref("StudioTimerPeriod"), "dueTick": ordinal, "iteration": ordinal, "activity": ref("StudioTimeoutActivity"),
 	})
@@ -1057,6 +1055,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"message": ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "fields": ref("StudioFieldState"),
 			"propagation":  behaviorChoice("pass", "stopEvent"),
 			"timerOutcome": behaviorChoice("inactive", "unhandled", "limit"),
+			"timers":       object{"type": "array", "maxItems": 128, "items": ref("StudioTimerSnapshot"), "description": "Named timers in registration order at handler entry for captured trials."},
 		})),
 	})
 	physicsEventTick := clone(count)

@@ -415,10 +415,13 @@ on timer
     expect(options('start timer "blink" every ')).toContain('event.periodMs');
     expect(options('start timer "blink" after ')).not.toContain('0');
     expect(options('start timer "blink" after max(100, delayMs) * 2 ')).toEqual(['ms']);
-    expect(options('start timer label after 500 ms ')).toEqual(['to', 'persistent']);
+    expect(options('start timer label after 500 ms ')).toEqual(['to', 'handler', 'persistent']);
     expect(options('start timer label after 500 ms to ')).toEqual(['sprite']);
     expect(options('start timer label every 500 ms to sprite ')).toEqual(['recipient']);
-    expect(options('start timer label every 500 ms to sprite recipient ')).toEqual(['persistent']);
+    expect(options('start timer label every 500 ms to sprite recipient ')).toEqual([
+      'handler',
+      'persistent',
+    ]);
     expect(options('start timer label after 500 ms persistent ')).toEqual([]);
     expect(options('cancel timer event.timer')).toEqual(['event.timerName']);
     expect(options('set period of timer event.timerName ')).toEqual(['to']);
@@ -432,6 +435,79 @@ on timer
     expect(suggestions('on frameEntered\n  start ', 4)).toEqual(['timer']);
     expect(suggestions('function f() as number\n  start ', 4)).toEqual([]);
     expect(suggestions('on run\n  start ', 3)).toEqual([]);
+  });
+
+  it('suggests one-based timer lookups, typed readers and named movie or sprite handlers', () => {
+    const source = 'on timer "update"\n  ';
+    const options = (tail: string) => suggestions(source + tail, 4);
+    expect(options('signal score timerNa')).toEqual(['timerName()']);
+    expect(options('signal score timerName(')).toContain('1');
+    expect(options('signal score timerName(')).not.toContain('0');
+    expect(options('signal score event.h')).toEqual(['event.handler']);
+    expect(options('signal score timerHandler(')).toContain('"blink"');
+    expect(options('if timerA')).toEqual(['timerActive()']);
+    expect(options('set period of timer timerName(1) to timer')).toEqual([
+      'timerCount()',
+      'timerPeriodMs()',
+      'timerDueTick()',
+      'timerRemainingMs()',
+      'timerIteration()',
+    ]);
+    expect(options('set handler of timer timerName(1) ')).toEqual(['to']);
+    expect(options('set handler of timer timerName(1) to ')).toContain('"pulse"');
+    expect(options('start timer "x" every 10 ms handler "on" ')).toEqual(['persistent']);
+    expect(options('start timer "x" every 10 ms to sprite art handler ')).toContain(
+      'event.handler',
+    );
+    expect(suggestions('on timer ', 4)).toEqual(['"pulse"']);
+    expect(suggestions('on spriteTimer ', 4)).toEqual(['"pulse"']);
+    expect(suggestions('on timeOut ', 4)).toEqual([]);
+    expect(suggestions('on run\n  if timerA', 3)).toEqual([]);
+  });
+
+  it('suggests child instance methods only for movie scripts and compatible parameters', () => {
+    const parent = {
+      id: 'bell',
+      version: 4,
+      source: `parent
+function ring() as number
+  return 1
+end function
+function snooze(name as text) as text
+  return name
+end function
+function delay(ticks as number) as number
+  return ticks
+end function`,
+    };
+    const options = (tail: string, scope: 'movie' | 'sprite' = 'movie') => {
+      const event = scope === 'movie' ? 'startMovie' : 'spriteEntered';
+      const source = `instance clock = new "bell"\non ${event}\n  start timer "tick" every 50 ms to ${tail}`;
+      return behaviorCompletions(source, 4, source.length, scope, [parent]).map(
+        ({ label }) => label,
+      );
+    };
+    expect(options('')).toEqual(['sprite', 'instance']);
+    expect(options('', 'sprite')).toEqual(['sprite']);
+    expect(options('instance ')).toEqual(['clock']);
+    expect(options('instance clock ')).toEqual(['handler']);
+    expect(options('instance clock handler ')).toEqual(
+      expect.arrayContaining(['"snooze"', '"ring"']),
+    );
+    expect(options('instance clock handler ')).not.toContain('"delay"');
+    expect(options('instance clock handler ')).not.toContain('"pulse"');
+    expect(options('instance clock handler "ring" ')).toEqual(['persistent']);
+    const [opening, start, change] = highlightBehaviorSource(
+      `on timer "wake"
+  start timer "tick" every 50 ms to instance clock handler concat("pu", "lse") persistent
+  set handler of timer event.timerName to event.handler`,
+      4,
+    );
+    expect(opening).toContainEqual({ kind: 'event', text: 'timer' });
+    for (const text of ['instance', 'handler', 'persistent'])
+      expect(start).toContainEqual({ kind: 'keyword', text });
+    expect(start).toContainEqual({ kind: 'word', text: 'clock' });
+    expect(change).toContainEqual({ kind: 'field', text: 'event.handler' });
   });
 
   it('highlights timer command words without reserving them in assignment or parameter positions', () => {

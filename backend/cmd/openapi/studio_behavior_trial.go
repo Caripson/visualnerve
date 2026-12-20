@@ -63,6 +63,44 @@ func studioKeyControl() object {
 	return control
 }
 
+func timerText() object {
+	return object{
+		"type": "string", "minLength": 1, "maxLength": 80, "pattern": `\S`,
+		"not":         object{"pattern": `[\x00-\x1f\x7f-\x9f]`},
+		"description": "A nonblank, case-sensitive timer or handler name. Up to 80 UTF-16 units without control characters.",
+	}
+}
+
+func timerInstance() object {
+	return object{
+		"type": "string", "minLength": 1, "maxLength": 200, "pattern": `^[\p{L}_][\p{L}\p{N}_]*$`,
+		"description": "Child instance alias local to its movie binding.",
+	}
+}
+
+func withTimerTarget(schema object) object {
+	fields := schema["properties"].(object)
+	fields["handler"] = timerText()
+	fields["instance"] = timerInstance()
+	fields["spriteId"] = studioUUID()
+	schema["not"] = object{"required": []string{"spriteId", "instance"}}
+	schema["anyOf"] = []any{
+		object{"not": object{"required": []string{"instance"}}},
+		object{"required": []string{"handler"}},
+	}
+	schema["description"] = "Omit both spriteId and instance for the movie. Default handlers are timer and spriteTimer. A child instance requires an explicit handler method."
+	return schema
+}
+
+func studioTimerSnapshot(senderID, senderSpriteID object) object {
+	return withTimerTarget(strictObject([]string{"name", "periodMs", "dueTick", "iteration", "repeating", "persistent", "senderBindingId", "senderSpriteId"}, object{
+		"name": timerText(), "periodMs": ref("StudioTimerPeriod"), "dueTick": behaviorInteger(1),
+		"iteration": object{"type": "integer", "minimum": 1, "maximum": 10001, "description": "One-based ordinal of the next callback. Live runs stop at the 10,000 firing limit."},
+		"repeating": object{"type": "boolean"}, "persistent": object{"type": "boolean"},
+		"senderBindingId": senderID, "senderSpriteId": senderSpriteID,
+	}))
+}
+
 func withStudioEventFields(schema object) object {
 	fields := schema["properties"].(object)
 	for key, field := range studioPointerFields() {
@@ -72,7 +110,9 @@ func withStudioEventFields(schema object) object {
 		fields[key] = field
 	}
 	// Key phases are a subset of the shared event phase enumeration.
-	fields["timerName"] = object{"type": "string", "minLength": 1, "maxLength": 80}
+	fields["timerName"] = timerText()
+	fields["handler"] = timerText()
+	fields["instance"] = timerInstance()
 	fields["periodMs"] = ref("StudioTimerPeriod")
 	fields["dueTick"] = behaviorInteger(1)
 	fields["iteration"] = behaviorInteger(1)
@@ -145,6 +185,11 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"line": ordinal, "column": ordinal,
 	})
 	schemas["StudioTimerPeriod"] = object{"type": "integer", "minimum": 1, "maximum": 86400000, "description": "Milliseconds on the run clock. One millisecond is three Studio ticks."}
+	schemas["StudioTrialTimerSnapshot"] = studioTimerSnapshot(explicitID, optionalID)
+	schemas["StudioTrialTimers"] = object{
+		"type": "array", "maxItems": 128, "items": ref("StudioTrialTimerSnapshot"),
+		"description": "Active timers at handler entry in registration order. Names must be unique. For a saved trial the list defaults to empty. A captured trial uses the recorded list unless overridden. Entries never schedule work.",
+	}
 	schemas["StudioTimeoutActivity"] = behaviorChoice("both", "keyboard", "pointer")
 	fieldText := object{"type": "string", "maxLength": 16384, "description": "Valid Unicode with LF line breaks, at most 16,384 UTF-16 units."}
 	schemas["StudioFieldValue"] = strictObject([]string{"spriteId", "text", "start", "end"}, object{
@@ -175,7 +220,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"colliderId": explicitID, "otherBodyId": explicitID, "otherColliderId": explicitID, "contactId": explicitID,
 		"contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
 	})))
-	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background."
+	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named callback. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background."
 
 	schemas["StudioBehaviorTrialSavedSelector"] = studioShape("saved", []string{"baseVersion", "definitionId", "scope"}, object{
 		"baseVersion": revision, "definitionId": behaviorID(), "scope": scope,
@@ -186,7 +231,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialInput"] = strictObject([]string{"source"}, object{
 		"source": object{"oneOf": []any{ref("StudioBehaviorTrialSavedSelector"), ref("StudioBehaviorTrialCapturedSelector")}},
 		"fields": ref("StudioFieldState"),
-		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"),
+		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 	})
 	schemas["StudioBehaviorTrialInput"].(object)["description"] = "Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides."
 
@@ -310,9 +355,10 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		withStudioMessageData(effect("spriteSend", []string{"name", "spriteId"}, object{"name": signal, "spriteId": id, "delayTicks": ordinal})),
 		withStudioMessageData(effect("spriteBroadcast", []string{"name", "spriteIds"}, object{"name": signal, "spriteIds": object{"type": "array", "uniqueItems": true, "maxItems": 128, "items": id}, "delayTicks": ordinal})),
 		effect("gotoScoreMarker", []string{"markerId"}, object{"markerId": id}),
-		effect("startTimer", []string{"name", "periodMs", "repeating", "persistent"}, object{"name": signal, "periodMs": ref("StudioTimerPeriod"), "repeating": boolean, "persistent": boolean, "spriteId": id}),
-		effect("setTimerPeriod", []string{"name", "periodMs"}, object{"name": signal, "periodMs": ref("StudioTimerPeriod")}),
-		effect("cancelTimer", []string{"name"}, object{"name": signal}),
+		withTimerTarget(effect("startTimer", []string{"name", "periodMs", "repeating", "persistent"}, object{"name": timerText(), "periodMs": ref("StudioTimerPeriod"), "repeating": boolean, "persistent": boolean})),
+		effect("setTimerHandler", []string{"name", "handler"}, object{"name": timerText(), "handler": timerText()}),
+		effect("setTimerPeriod", []string{"name", "periodMs"}, object{"name": timerText(), "periodMs": ref("StudioTimerPeriod")}),
+		effect("cancelTimer", []string{"name"}, object{"name": timerText()}),
 		effect("setTimeout", []string{"periodMs", "activity"}, object{"periodMs": ref("StudioTimerPeriod"), "activity": ref("StudioTimeoutActivity")}),
 		effect("cancelTimeout", nil, object{}),
 		spriteEditable, memberEditable,
@@ -335,7 +381,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"ok": object{"type": "boolean", "enum": []bool{true}}, "event": ref("StudioBehaviorTrialEvent"), "parameters": values,
 		"listenerSpriteIds": ref("StudioMessageListeners"),
 		"fields":            ref("StudioFieldState"),
-		"spriteGeometry":    ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"),
+		"spriteGeometry":    ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 		"propagation":    behaviorChoice("pass", "stopEvent"),
 		"initialGlobals": ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),
 		"initialProperties": ref("StudioBehaviorProperties"), "properties": ref("StudioBehaviorProperties"), "effects": behaviorArray(ref("StudioBehaviorTrialEffect")), "handler": location,

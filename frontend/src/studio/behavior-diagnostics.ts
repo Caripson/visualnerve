@@ -20,6 +20,7 @@ import {
   type StudioSpriteHit,
   isStudioSpriteId,
   runBehavior,
+  studioInstanceCallback,
   validateBehaviorBindings,
   type BehaviorBindings,
   type BehaviorDiagnostic,
@@ -47,6 +48,7 @@ import {
 import { RuntimeBitmaps } from './runtime-bitmaps';
 import { RuntimeVectors } from './runtime-vectors';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
+import type { StudioTimerSnapshot } from './timers';
 
 export type StudioBehaviorTrialEventKind = BehaviorStudioEvent['kind'];
 type TrialSpriteGeometry = StudioSpriteGeometry & { spriteId: string };
@@ -63,6 +65,9 @@ export interface StudioBehaviorTrialInput {
   spriteHits?: unknown;
   keyboard?: unknown;
   fields?: unknown;
+  timers?: unknown;
+  /** Private to a captured trial. Fresh trials start timers as "trial". */
+  timerBindingId?: string;
 }
 
 export interface StudioBehaviorTrialSeed {
@@ -77,6 +82,8 @@ export interface StudioBehaviorTrialSeed {
   spriteHits?: readonly StudioSpriteHit[];
   keyboard?: StudioKeyboardState;
   fields?: StudioFieldState;
+  timers?: readonly StudioTimerSnapshot[];
+  timerBindingId?: string;
 }
 
 export function studioBehaviorTracePointsToSender(row: StudioBehaviorTrace) {
@@ -97,7 +104,10 @@ export function studioBehaviorTraceTrialSeed(
   return {
     ...(definitions && { definitions }),
     source,
-    scope: studioBehaviorEventScope(row.event.kind),
+    scope:
+      'instance' in row.event && row.event.instance
+        ? 'movie'
+        : studioBehaviorEventScope(row.event.kind),
     revision,
     event: row.event,
     parameters,
@@ -106,6 +116,8 @@ export function studioBehaviorTraceTrialSeed(
     ...(row.spriteHits && { spriteHits: row.spriteHits }),
     ...(row.keyboard && { keyboard: row.keyboard }),
     ...(row.fields && { fields: row.fields }),
+    ...(row.timers && { timers: row.timers }),
+    timerBindingId: row.instanceId,
   };
 }
 
@@ -119,6 +131,7 @@ export type StudioBehaviorTrialResult =
       spriteHits?: readonly StudioSpriteHit[];
       keyboard?: StudioKeyboardState;
       fields?: StudioFieldState;
+      timers?: readonly StudioTimerSnapshot[];
       propagation?: StudioMessagePropagation;
       initialProperties: BehaviorInstanceState;
       properties: BehaviorInstanceState;
@@ -186,17 +199,17 @@ function readObject(input: unknown, path: string): Record<string, unknown> {
   return Object.fromEntries(entries);
 }
 
-function eventText(value: unknown, field: string, allowEmpty = false): string {
+function eventText(value: unknown, field: string, allowEmpty = false, path = 'event'): string {
   if (typeof value !== 'string' || (!value.trim() && !(allowEmpty && value === '')))
-    throw new TrialInputError(`event.${field}`, `Enter text for ${field}.`);
+    throw new TrialInputError(`${path}.${field}`, `Enter text for ${field}.`);
   if (value.length > BEHAVIOR_LIMITS.sourceLength)
-    throw new TrialInputError(`event.${field}`, `The ${field} value is too long.`, 'limit');
+    throw new TrialInputError(`${path}.${field}`, `The ${field} value is too long.`, 'limit');
   return value;
 }
 
-function eventNumber(value: unknown, field: string): number {
+function eventNumber(value: unknown, field: string, path = 'event'): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
-    throw new TrialInputError(`event.${field}`, `Enter a nonnegative safe integer for ${field}.`);
+    throw new TrialInputError(`${path}.${field}`, `Enter a nonnegative safe integer for ${field}.`);
   return value;
 }
 
@@ -256,12 +269,17 @@ function pointerFields(record: Record<string, unknown>, requireSprite: boolean) 
   return { ...record, ...indices, spriteId, castId, spanId, bodyId };
 }
 
-function timerNumber(record: Record<string, unknown>, field: string, maximum: number) {
-  const value = eventNumber(record[field], field);
+function timerNumber(
+  record: Record<string, unknown>,
+  path: string,
+  field: string,
+  maximum: number,
+) {
+  const value = eventNumber(record[field], field, path);
   if (value < 1 || value > maximum)
     throw new TrialInputError(
-      `event.${field}`,
-      field === 'dueTick'
+      `${path}.${field}`,
+      field === 'dueTick' && path === 'event'
         ? 'Enter a positive due tick no later than the event tick.'
         : `Enter a whole number from 1 through ${maximum} for ${field}.`,
       'limit',
@@ -269,32 +287,96 @@ function timerNumber(record: Record<string, unknown>, field: string, maximum: nu
   return value;
 }
 
-function timerFields(record: Record<string, unknown>, tick: number) {
+function timerFields(record: Record<string, unknown>, tick: number, path = 'event') {
   return {
-    periodMs: timerNumber(record, 'periodMs', BEHAVIOR_LIMITS.studioTimerPeriodMs),
-    dueTick: timerNumber(record, 'dueTick', tick),
-    iteration: timerNumber(record, 'iteration', BEHAVIOR_LIMITS.studioTimerFirings),
+    periodMs: timerNumber(record, path, 'periodMs', BEHAVIOR_LIMITS.studioTimerPeriodMs),
+    dueTick: timerNumber(record, path, 'dueTick', tick),
+    // The last permitted callback may leave a repeating timer scheduled one step ahead.
+    iteration: timerNumber(
+      record,
+      path,
+      'iteration',
+      BEHAVIOR_LIMITS.studioTimerFirings + (path === 'event' ? 0 : 1),
+    ),
+  };
+}
+
+function timerInstance(record: Record<string, unknown>, path: string) {
+  if (!Object.hasOwn(record, 'instance')) return {};
+  const { instance } = record;
+  if (
+    typeof instance !== 'string' ||
+    instance.length > BEHAVIOR_LIMITS.parameterNameLength ||
+    !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(instance)
+  )
+    throw new TrialInputError(`${path}.instance`, 'Enter a child instance alias.');
+  return { instance };
+}
+
+function timerName(value: unknown, path: string) {
+  if (!isBehaviorMessageName(value))
+    throw new TrialInputError(
+      path,
+      `Use 1–${BEHAVIOR_LIMITS.messageLength} printable characters for the name.`,
+    );
+  return value;
+}
+
+function namedTimerFields(record: Record<string, unknown>, tick: number, path = 'event') {
+  if (typeof record.repeating !== 'boolean')
+    throw new TrialInputError(`${path}.repeating`, 'Choose whether the timer repeats.');
+  if (typeof record.persistent !== 'boolean')
+    throw new TrialInputError(
+      `${path}.persistent`,
+      'Choose whether the timer persists after Stop.',
+    );
+  const target = timerInstance(record, path);
+  return {
+    ...timerFields(record, tick, path),
+    ...target,
+    ...((target.instance || Object.hasOwn(record, 'handler')) && {
+      handler: timerName(record.handler, `${path}.handler`),
+    }),
+    repeating: record.repeating,
+    persistent: record.persistent,
+    senderSpriteId: eventText(record.senderSpriteId, 'senderSpriteId', true, path),
+    senderBindingId: eventText(record.senderBindingId, 'senderBindingId', false, path),
   };
 }
 
 function namedTimer(record: Record<string, unknown>, tick: number) {
-  if (!isBehaviorMessageName(record.timerName))
-    throw new TrialInputError(
-      'event.timerName',
-      `Use 1–${BEHAVIOR_LIMITS.messageLength} printable characters for the timer name.`,
-    );
-  if (typeof record.repeating !== 'boolean')
-    throw new TrialInputError('event.repeating', 'Choose whether the timer repeats.');
-  if (typeof record.persistent !== 'boolean')
-    throw new TrialInputError('event.persistent', 'Choose whether the timer persists after Stop.');
   return {
-    ...timerFields(record, tick),
-    timerName: record.timerName,
-    repeating: record.repeating,
-    persistent: record.persistent,
-    senderSpriteId: eventText(record.senderSpriteId, 'senderSpriteId', true),
-    senderBindingId: eventText(record.senderBindingId, 'senderBindingId'),
+    timerName: timerName(record.timerName, 'event.timerName'),
+    ...namedTimerFields(record, tick),
   };
+}
+
+function readTimers(input: unknown): StudioTimerSnapshot[] | undefined {
+  if (input === undefined) return;
+  const names = new Set<string>();
+  return readList(input, 'timers', BEHAVIOR_LIMITS.studioTimers).map((value, index) => {
+    const path = `timers.${index}`;
+    if (!value || typeof value !== 'object')
+      throw new TrialInputError(path, 'Enter a timer object.');
+    const row = readObject(value, path);
+    const name = timerName(row.name, `${path}.name`);
+    if (names.has(name))
+      throw new TrialInputError(`${path}.name`, 'Use each timer name only once.');
+    names.add(name);
+    const timer: StudioTimerSnapshot = {
+      name,
+      ...namedTimerFields(row, Number.MAX_SAFE_INTEGER, path),
+    };
+    if (Object.hasOwn(row, 'spriteId')) {
+      if (timer.instance || !isStudioSpriteId(row.spriteId))
+        throw new TrialInputError(`${path}.spriteId`, 'Use one sprite UUID or a child instance.');
+      timer.spriteId = row.spriteId;
+    }
+    for (const key of Object.keys(row))
+      if (!Object.hasOwn(timer, key))
+        throw new TrialInputError(`${path}.${key}`, 'Unknown timer field.');
+    return timer;
+  });
 }
 
 /** Read ordinary dense arrays without evaluating indexed getters in untrusted trial data. */
@@ -542,12 +624,32 @@ export function defaultStudioBehaviorTrialEvent(
 
 function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEvent {
   const record = readObject(input, 'event');
-  const kind = studioBehaviorTrialEventKinds(scope).find((value) => value === record.kind);
+  // Timed child objects receive frame callbacks on their owning movie binding.
+  const childFrame =
+    Object.hasOwn(record, 'instance') &&
+    (record.kind === 'framePrepared' || record.kind === 'frameExited')
+      ? record.kind
+      : undefined;
+  const kind =
+    childFrame && scope === 'movie'
+      ? childFrame
+      : studioBehaviorTrialEventKinds(scope).find((value) => value === record.kind);
   if (!kind)
     throw new TrialInputError('event.kind', `Choose a Studio event for ${scope} scope.`, 'context');
   const shape = defaultStudioBehaviorTrialEvent(kind);
   for (const field of Object.keys(record)) {
     if (isStudioMessageEvent(kind) && (field === 'payload' || field === 'args')) continue;
+    if (field === 'handler' && (kind === 'timer' || kind === 'spriteTimer')) continue;
+    if (
+      field === 'instance' &&
+      scope === 'movie' &&
+      (kind === 'timer' ||
+        kind === 'moviePrepared' ||
+        kind === 'movieStarted' ||
+        kind === 'movieStopped' ||
+        childFrame)
+    )
+      continue;
     if (!Object.hasOwn(shape, field))
       throw new TrialInputError(`event.${field}`, `The ${kind} event has no ${field} field.`);
   }
@@ -558,7 +660,7 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
     tick: eventNumber(record.tick, 'tick'),
     arrivalOrdinal: eventNumber(record.arrivalOrdinal, 'arrivalOrdinal'),
   };
-  if (isStudioPositionEvent(kind)) return { ...position, kind };
+  if (isStudioPositionEvent(kind)) return { ...position, kind, ...timerInstance(record, 'event') };
   if (isStudioKeyEvent(kind)) {
     const target = stageTargetFields(record, kind === 'spriteKey' || kind === 'castKey');
     if (!isStudioKeyData(record))
@@ -761,11 +863,14 @@ export function evaluateStudioBehaviorTrial(
   let hits: Map<string, StudioSpriteHit>;
   let keyboard: StudioKeyboardState | undefined;
   let fields: StudioFieldState | undefined;
+  let timers: StudioTimerSnapshot[] | undefined;
+  const child = studioInstanceCallback(program, event)?.definition;
   try {
     parameters = readParameters(input.parameters);
     listeners = listenerList(input.listenerSpriteIds);
     geometry = readSpriteGeometry(input.spriteGeometry);
     hits = readSpriteHits(input.spriteHits);
+    timers = readTimers(input.timers);
     if (input.fields !== undefined) {
       if (!isStudioFieldState(input.fields))
         throw new TrialInputError(
@@ -773,13 +878,13 @@ export function evaluateStudioBehaviorTrial(
           'Use a field focus and unique field values with valid text and zero-based UTF-16 selection offsets.',
         );
       fields = input.fields;
-    } else if (program.fieldReaderEvents?.includes(event.kind)) {
+    } else if (child?.usesFields || program.fieldReaderEvents?.includes(event.kind)) {
       fields = { focus: 'score', values: [] };
     }
     keyboard = trialKeyboard(
       input.keyboard,
       event,
-      !!program.keyboardReaderEvents?.includes(event.kind),
+      !!(child?.usesKeyboard || program.keyboardReaderEvents?.includes(event.kind)),
     );
   } catch (error) {
     if (!(error instanceof TrialInputError)) throw error;
@@ -803,6 +908,8 @@ export function evaluateStudioBehaviorTrial(
     spriteMessageListeners: () => listeners,
     keyboard,
     fields,
+    timers,
+    timerBindingId: input.timerBindingId,
     spriteHit: (a, b) => {
       const hit = hits.get(a + ':' + b);
       if (hit) observedHits.push(hit);
@@ -823,6 +930,7 @@ export function evaluateStudioBehaviorTrial(
     ...(result.listenerSpriteIds && { listenerSpriteIds: result.listenerSpriteIds }),
     ...(keyboard && { keyboard }),
     ...(fields && { fields }),
+    ...(timers && { timers }),
     ...(observedGeometry.size > 0 && { spriteGeometry: [...observedGeometry.values()] }),
     ...(observedHits.length > 0 && { spriteHits: observedHits }),
     ...(result.propagation && { propagation: result.propagation }),

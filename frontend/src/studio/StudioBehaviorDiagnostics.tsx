@@ -1,6 +1,7 @@
 import { Plus, X } from 'lucide-react';
 import { initialFieldValue } from '../behaviors/field-text';
 import { editTextRunsForChange } from '../behaviors/text-runs';
+import { timerRemainingMs } from '../behaviors/timer-objects';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
 import { BehaviorSourceCode } from '../behaviors/BehaviorSource';
@@ -56,6 +57,8 @@ import {
 } from './cast-behaviors';
 import { studioFieldCastIds, type StudioProjectV1 } from './document';
 import { StudioHitTrial } from './StudioHitTrial';
+import { StudioTimerTrial } from './StudioTimerTrial';
+import type { StudioTimerSnapshot } from './timers';
 import './behavior-diagnostics.css';
 
 type Inspection = {
@@ -104,6 +107,8 @@ const traceLabels: Record<string, string> = {
   senderSpriteId: 'Sender sprite ID',
   senderBindingId: 'Sender binding ID',
   timerName: 'Timer name',
+  handler: 'Timer handler',
+  instance: 'Child instance',
   periodMs: 'Period (ms)',
   dueTick: 'Due tick',
   iteration: 'Iteration',
@@ -143,6 +148,7 @@ function traceTarget(
   spans: ReadonlyMap<string, { firstFrame: number; endFrame: number }>,
 ): TraceTarget {
   const scene = scenes.get(event.sceneId) ?? event.sceneId;
+  if ('instance' in event && event.instance) return { id: 'movie', label: 'Movie' };
   const scope = studioBehaviorEventScope(event.kind);
   if ('castId' in event && scope === 'cast')
     return {
@@ -419,9 +425,14 @@ function RunTimers({ capture, live }: RunCapture) {
   );
   const search = query.trim().toLowerCase();
   const matches = timers.flatMap((timer) => {
-    const target = timer.spriteId ? (sprites.get(timer.spriteId) ?? timer.spriteId) : 'Movie';
-    return timer.name.toLowerCase().includes(search) || target.toLowerCase().includes(search)
-      ? [{ timer, target }]
+    const target = timer.spriteId
+      ? (sprites.get(timer.spriteId) ?? timer.spriteId)
+      : timer.instance
+        ? `Instance · ${timer.instance}`
+        : 'Movie';
+    const handler = timer.handler ?? (timer.spriteId ? 'spriteTimer' : 'timer');
+    return [timer.name, target, handler].some((value) => value.toLowerCase().includes(search))
+      ? [{ timer, target, handler }]
       : [];
   });
   return (
@@ -445,7 +456,7 @@ function RunTimers({ capture, live }: RunCapture) {
               Search timers
               <input
                 type="search"
-                placeholder="Name or target"
+                placeholder="Name, target or handler"
                 value={query}
                 onChange={(event) => setQuery(event.currentTarget.value)}
               />
@@ -453,17 +464,21 @@ function RunTimers({ capture, live }: RunCapture) {
           </div>
           {matches.length ? (
             <ul className="studio-diagnostics-rows" aria-label="Active timers">
-              {matches.map(({ timer, target }) => (
+              {matches.map(({ timer, target, handler }) => (
                 <li key={timer.name}>
                   <strong>
                     {timer.name} · {target}
                   </strong>
+                  <small>Handler · {handler}</small>
+                  {timer.instance && <small>Binding {timer.senderBindingId}</small>}
                   <p>
                     {timer.repeating ? 'Every' : 'After'} {timer.periodMs} ms
                     {timer.persistent && ' · Persistent'}
                   </p>
                   <small>
                     Due tick {timer.dueTick} · Next iteration {timer.iteration}
+                    {' · '}
+                    {timerRemainingMs(timer.dueTick, state.tick)} ms remaining
                   </small>
                 </li>
               ))}
@@ -606,6 +621,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               spriteHits: result.spriteHits,
               keyboard: result.keyboard,
               fields: result.fields,
+              timers: result.timers,
             },
             null,
             2,
@@ -655,6 +671,7 @@ function HandlerTrial({
   const [argumentEdits, setArgumentEdits] = useState<ArgumentDraft[]>();
   const [listenerEdits, setListenerEdits] = useState<string>();
   const [fieldEdits, setFieldEdits] = useState<StudioFieldState>();
+  const [timerEdits, setTimerEdits] = useState<StudioTimerSnapshot[]>();
   const [keyboardEdits, setKeyboardEdits] = useState<
     Partial<Record<'heldCodes' | 'lastKey' | 'lastCode', string>>
   >({});
@@ -672,13 +689,42 @@ function HandlerTrial({
   const kinds = studioBehaviorTrialEventKinds(scope).filter((kind) =>
     program?.handlers.some((handler) => handler.kind === kind),
   );
+  // An instance callback lives in the parent script, outside the movie's own handlers.
+  if (
+    program &&
+    fromCapture &&
+    scope === 'movie' &&
+    'instance' in fromCapture.event &&
+    fromCapture.event.instance &&
+    !kinds.includes(fromCapture.event.kind)
+  )
+    kinds.push(fromCapture.event.kind);
   const kind = handlerKind && kinds.includes(handlerKind) ? handlerKind : kinds[0];
   const initialEvent = kind
     ? fromCapture?.event.kind === kind
       ? fromCapture.event
       : defaultStudioBehaviorTrialEvent(kind)
     : undefined;
-  const eventFields = Object.entries(initialEvent ?? {})
+  const timerHandlers =
+    program?.handlers.flatMap((handler) =>
+      (handler.kind === 'timer' || handler.kind === 'spriteTimer') && handler.kind === kind
+        ? [handler.timerHandler ?? handler.kind]
+        : [],
+    ) ?? [];
+  const timerHandlerOptions =
+    kind &&
+    (kind === 'timer' || kind === 'spriteTimer') &&
+    initialEvent &&
+    !('instance' in initialEvent) &&
+    timerHandlers.length
+      ? timerHandlers
+      : undefined;
+  const eventFields = Object.entries({
+    ...(timerHandlerOptions && {
+      handler: fromCapture?.event.kind === kind ? kind : timerHandlerOptions[0],
+    }),
+    ...initialEvent,
+  })
     .filter(([name]) => name !== 'kind' && name !== 'payload' && name !== 'args')
     .map(([name, value]): { name: string; type: TrialValueType; value: string } => ({
       name,
@@ -694,6 +740,7 @@ function HandlerTrial({
   const keyEvent = initialEvent && 'code' in initialEvent ? initialEvent : undefined;
   const keyboard = fromCapture?.event.kind === kind ? fromCapture?.keyboard : undefined;
   const capturedFields = fromCapture?.event.kind === kind ? fromCapture?.fields : undefined;
+  const timers = timerEdits ?? (fromCapture?.event.kind === kind ? fromCapture?.timers : undefined);
   const fields = useMemo((): StudioFieldState | undefined => {
     if (fieldEdits || capturedFields) return fieldEdits ?? capturedFields;
     if (!kind || !program?.fieldReaderEvents?.includes(kind)) return;
@@ -784,6 +831,7 @@ function HandlerTrial({
     setGeometryEdits({});
     setKeyboardEdits({});
     setFieldEdits(undefined);
+    setTimerEdits(undefined);
     setResult(undefined);
   };
   return (
@@ -796,6 +844,8 @@ function HandlerTrial({
         const values = Object.fromEntries(
           eventFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
         );
+        if (values.handler === kind && initialEvent && !('handler' in initialEvent))
+          delete values.handler;
         const args = message
           ? argumentValues.map(({ type, value }) => ({
               type,
@@ -826,6 +876,8 @@ function HandlerTrial({
             },
             parameters,
             fields,
+            timers,
+            timerBindingId: fromCapture?.timerBindingId,
             keyboard: keyboardFields && {
               ...keyboardFields,
               heldCodes: keyboardFields.heldCodes.split(/[\s,]+/).filter(Boolean),
@@ -922,6 +974,7 @@ function HandlerTrial({
               setHandlerKind(event.currentTarget.value as BehaviorStudioEvent['kind']);
               setKeyboardEdits({});
               setFieldEdits(undefined);
+              setTimerEdits(undefined);
               setEventEdits({});
               setArgumentEdits(undefined);
               setResult(undefined);
@@ -962,7 +1015,9 @@ function HandlerTrial({
                 options={
                   name === 'phase' && keyEvent
                     ? studioKeyPhasesFor(keyEvent.kind)
-                    : fieldOptions[name]
+                    : name === 'handler'
+                      ? timerHandlerOptions
+                      : fieldOptions[name]
                 }
                 onChange={(raw) => {
                   setEventEdits((before) => ({ ...before, [name]: raw }));
@@ -1098,6 +1153,16 @@ function HandlerTrial({
             );
           })}
         </fieldset>
+      )}
+      {kind && (timers || program?.usesTimers) && (
+        <StudioTimerTrial
+          values={timers ?? []}
+          tick={Number(eventEdits.tick ?? initialEvent?.tick)}
+          onChange={(next) => {
+            setTimerEdits(next);
+            setResult(undefined);
+          }}
+        />
       )}
       {keyboardFields && (
         <fieldset>
@@ -1540,6 +1605,10 @@ export function StudioBehaviorDiagnostics({
                       )}
                       {row.keyboard && <KeyboardTraceDetails keyboard={row.keyboard} />}
                       {row.fields && <FieldTraceDetails fields={row.fields} />}
+                      {row.timers && <small>Timers at handler entry · {row.timers.length}</small>}
+                      {'instance' in event && event.instance && (
+                        <small>Child instance · {event.instance}</small>
+                      )}
                       {'senderBindingId' in event && (
                         <small>Sender binding {event.senderBindingId}</small>
                       )}
@@ -1551,6 +1620,7 @@ export function StudioBehaviorDiagnostics({
                           {' · '}
                           {event.periodMs} ms · Due tick {event.dueTick} · Iteration{' '}
                           {event.iteration}
+                          {'timerName' in event && ` · Handler ${event.handler ?? event.kind}`}
                           {row.timerOutcome && ` · ${row.timerOutcome}`}
                         </small>
                       )}

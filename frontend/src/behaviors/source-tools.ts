@@ -8,6 +8,7 @@ import {
   studioGeometryReaders,
   isStudioSpriteHitReader,
   studioStateReaders,
+  studioTimerReaders,
   studioFieldReaders,
   studioKeyPhasesFor,
   isStudioKeyEvent,
@@ -171,10 +172,18 @@ function highlightTimer(tokens: BehaviorSourceToken[], commandWords: Set<Behavio
       commandWords.add(tokens[index]);
   }
   if (!startTimer) return;
-  if (tokens[index]?.text === 'to' && tokens[index + 1]?.text === 'sprite') {
+  if (
+    tokens[index]?.text === 'to' &&
+    (tokens[index + 1]?.text === 'sprite' || tokens[index + 1]?.text === 'instance')
+  ) {
     commandWords.add(tokens[index]);
     commandWords.add(tokens[index + 1]);
     index += 3;
+  }
+  if (tokens[index]?.text === 'handler') {
+    commandWords.add(tokens[index++]);
+    if (!tokens[index]) return;
+    index = afterTerm(tokens, index);
   }
   if (tokens[index]?.text === 'persistent') commandWords.add(tokens[index]);
 }
@@ -319,6 +328,7 @@ interface Scope {
   locals: Map<string, SourceType>;
   parameters: Map<string, BehaviorParameterType>;
   bindingTargets: string[];
+  instances: string[];
   properties: Map<string, SourceType>;
 }
 
@@ -424,6 +434,7 @@ function readScope(
     locals: new Map(),
     parameters: new Map(),
     bindingTargets: [],
+    instances: [],
     properties: new Map(),
   };
   for (const line of lines) {
@@ -433,7 +444,11 @@ function readScope(
       if (head === 'module' || head === 'parent') scope.scriptKind = head;
       if (head === 'use' || head === 'instance' || head === 'parent') {
         const [reference] = studioScriptReferences(line);
-        if (reference) readImport(scope, reference, definitions, contract);
+        if (reference) {
+          if (reference.kind === 'parent' && !reference.inherited)
+            scope.instances.push(reference.alias);
+          readImport(scope, reference, definitions, contract);
+        }
       } else if (head && head !== 'module') scope.hasDeclaration = true;
     }
     if (contract.version === BEHAVIOR_STUDIO_VERSION && head === 'function') {
@@ -652,7 +667,14 @@ function argumentTypes(
       builtin,
       oneBased:
         builtin &&
-        (Object.hasOwn(studioMessageReaders, name) || Object.hasOwn(studioVectorReaders, name)),
+        (Object.hasOwn(studioMessageReaders, name) ||
+          Object.hasOwn(studioVectorReaders, name) ||
+          name === 'timerName'),
+      timerLookup:
+        builtin &&
+        !previous.length &&
+        Object.hasOwn(studioTimerReaders, name) &&
+        studioTimerReaders[name as keyof typeof studioTimerReaders].args[0] === 'text',
       spriteTarget:
         builtin &&
         Object.hasOwn(studioGeometryReaders, name) &&
@@ -888,7 +910,18 @@ function candidateList(
   const fn = scope.currentFunction;
   const last = tokens.at(-1)?.text;
   if (first === 'on' || (studio && first?.toLowerCase() === 'on')) {
-    if (helper || scope.event || fn || second) return [];
+    if (helper || scope.event || fn) return [];
+    if (second) {
+      if (
+        studio &&
+        first === 'on' &&
+        tokens.length === 2 &&
+        (second === 'timer' || second === 'spriteTimer') &&
+        (!studioScope || contract.events[second]?.context === `studio-${studioScope}`)
+      )
+        return [{ label: '"pulse"', detail: 'Named timer handler', cursor: 1 }];
+      return [];
+    }
     const options = Object.entries(contract.events)
       .filter(([, entry]) => !studioScope || entry.context === `studio-${studioScope}`)
       .map(([event, entry]) =>
@@ -1134,6 +1167,10 @@ function candidateList(
         ...selectionAttributes.map((key) => choice(JSON.stringify(key), 'Selection attribute')),
         ...operands('text'),
       ];
+    if (args.timerLookup)
+      return operands('text').map((item) =>
+        item.label === '""' ? { label: '"blink"', detail: 'Timer name', cursor: 1 } : item,
+      );
     if (args.keyCode)
       return [
         ...keyCodeExamples.map((code) => choice(JSON.stringify(code), 'Physical key code')),
@@ -1175,12 +1212,21 @@ function candidateList(
       SourceType
     >;
     let forms = withOptional ? [required, withOptional] : [required];
-    if (entry === contract.actions.startTimer && withOptional) {
-      // Both recipient and persistence are optional. Match the longest continuation of each.
-      forms = [withOptional, required].flatMap((form) => [
-        [...form, 'persistent'],
-        [...form.map((part) => (part === 'every' ? 'after' : part)), 'persistent'],
-      ]);
+    if (entry === contract.actions.startTimer) {
+      // Child objects must name a method. Movies and sprites can use the default handler.
+      const receivers = [['to', 'sprite', 'target'], []];
+      if (currentEvent?.context === 'studio-movie' && scope.instances.length)
+        receivers.push(['to', 'instance', 'alias']);
+      forms = receivers.flatMap((receiver) =>
+        ['every', 'after'].flatMap((frequency) => {
+          const base = [
+            ...required.map((part) => (part === 'every' ? frequency : part)),
+            ...receiver,
+          ];
+          const explicit = [...base, 'handler', 'method', 'persistent'];
+          return receiver[1] === 'instance' ? [explicit] : [explicit, [...base, 'persistent']];
+        }),
+      );
     }
     return forms.flatMap((parts) => {
       const pattern = parts.map<string | SyntaxValue>((part, index) => {
@@ -1204,6 +1250,31 @@ function candidateList(
         if (entry === contract.actions.setExploreControl && part === 'value')
           return { type: 'number', alternatives: ['decimal', 'boolean'] };
         if (!argumentAt(parts, index, arguments_)) return part;
+        if (entry === contract.actions.startTimer && part === 'alias')
+          return {
+            type: 'text',
+            identifier: true,
+            preferred: scope.instances.map((alias) => choice(alias, 'Parent instance')),
+          };
+        if (
+          entry === contract.actions.startTimer &&
+          part === 'method' &&
+          parts.includes('instance')
+        ) {
+          const instance = tokens.at(-2)?.text;
+          const preferred = [...scope.functions].flatMap(([qualified, fn]) => {
+            const [owner, method, inherited] = qualified.split('.');
+            if (
+              owner !== instance ||
+              !fn.parent ||
+              inherited ||
+              (fn.args.size && (fn.args.size !== 1 || [...fn.args.values()][0] !== 'text'))
+            )
+              return [];
+            return [choice(JSON.stringify(method), 'Timer method')];
+          });
+          return { type: 'text', preferred };
+        }
         if (entry === contract.actions.setFieldFocus)
           return { type: 'text', preferred: fieldFocusModes };
         if (entry === contract.actions.setSpriteConstraint)
@@ -1242,6 +1313,8 @@ function candidateList(
         };
       });
       const options = completePattern(tokens, pattern, operands, extended);
+      if (entry === contract.actions.startTimer && parts.includes('instance') && last === 'handler')
+        return options.filter(({ label }) => label !== '""');
       if (
         (entry === contract.actions.puppetSprite && !second) ||
         (entry === contract.actions.setChannelMoveable && last === 'channel')
@@ -1282,6 +1355,7 @@ function candidateList(
       if (
         entry === contract.actions.startTimer ||
         entry === contract.actions.setTimerPeriod ||
+        entry === contract.actions.setTimerHandler ||
         entry === contract.actions.cancelTimer ||
         entry === contract.actions.setTimeout
       )
@@ -1289,7 +1363,9 @@ function candidateList(
           item.label === '0'
             ? choice('250', 'Milliseconds')
             : item.label === '""'
-              ? { label: '"blink"', detail: 'Timer name', cursor: 1 }
+              ? last === 'handler' || (entry === contract.actions.setTimerHandler && last === 'to')
+                ? { label: '"pulse"', detail: 'Handler name', cursor: 1 }
+                : { label: '"blink"', detail: 'Timer name', cursor: 1 }
               : item,
         );
       return options;

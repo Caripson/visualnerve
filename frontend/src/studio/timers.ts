@@ -5,24 +5,19 @@ import type {
   StudioTimeoutActivity,
 } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
-import { studioScoreTicksPerSecond } from './score-tempo';
-
-const ticksPerMs = studioScoreTicksPerSecond / 1000;
+import {
+  changedTimer,
+  isNamedTimerAction,
+  ticksPerMs,
+  type StudioTimerSnapshot,
+} from '../behaviors/timer-objects';
+export type { StudioTimerSnapshot } from '../behaviors/timer-objects';
 
 interface Deadline {
   periodMs: number;
   dueTick: number;
   /** One-based ordinal of the next callback. */
   iteration: number;
-}
-
-export interface StudioTimerSnapshot extends Deadline {
-  name: string;
-  repeating: boolean;
-  persistent: boolean;
-  spriteId?: string;
-  senderBindingId: string;
-  senderSpriteId: string;
 }
 
 export interface StudioInactivitySnapshot extends Deadline {
@@ -43,11 +38,7 @@ type Schedule<T = StudioTimerSnapshot | StudioInactivitySnapshot> = {
 
 export function isStudioTimerAction(effect: BehaviorAction): effect is StudioTimerAction {
   return (
-    effect.kind === 'startTimer' ||
-    effect.kind === 'cancelTimer' ||
-    effect.kind === 'setTimerPeriod' ||
-    effect.kind === 'setTimeout' ||
-    effect.kind === 'cancelTimeout'
+    isNamedTimerAction(effect) || effect.kind === 'setTimeout' || effect.kind === 'cancelTimeout'
   );
 }
 
@@ -66,42 +57,34 @@ export class StudioTimers {
   apply(effect: StudioTimerAction, tick: number, source: TimerSource, senderSpriteId: string) {
     this.earliest = undefined;
     switch (effect.kind) {
-      case 'startTimer': {
-        const { name, periodMs, repeating, persistent, spriteId } = effect;
-        const replacing = this.named.has(name);
-        if (!replacing && this.named.size >= BEHAVIOR_LIMITS.studioTimers)
-          throw new Error(
-            `Studio allows up to ${BEHAVIOR_LIMITS.studioTimers} active named timers.`,
-          );
-        const dueTick = tick + periodMs * ticksPerMs;
-        this.named.set(name, {
-          sequence: ++this.sequence,
-          source,
-          timer: {
-            name,
-            periodMs,
-            repeating,
-            persistent,
-            ...(spriteId !== undefined && { spriteId }),
-            senderBindingId: source.instanceId,
-            senderSpriteId,
-            dueTick,
-            iteration: 1,
-          },
-        });
-        return `Timer “${name}” ${replacing ? 'replaced' : 'started'}, due at tick ${dueTick}.`;
+      case 'startTimer':
+      case 'setTimerPeriod':
+      case 'setTimerHandler': {
+        const { name } = effect;
+        const previous = this.named.get(name);
+        const timer = changedTimer(
+          effect,
+          previous?.timer,
+          this.named.size,
+          tick,
+          source.instanceId,
+          senderSpriteId,
+        );
+        if (effect.kind === 'startTimer') {
+          // A replacement is a new registration, also for the one-based list in scripts.
+          if (previous) this.named.delete(name);
+          this.named.set(name, { sequence: ++this.sequence, source, timer });
+          return `Timer “${name}” ${previous ? 'replaced' : 'started'}, due at tick ${timer.dueTick}.`;
+        }
+        previous!.timer = timer;
+        return effect.kind === 'setTimerHandler'
+          ? `Timer “${name}” now calls “${timer.handler}”.`
+          : `Timer “${name}” period changed to ${timer.periodMs} ms, due at tick ${timer.dueTick}.`;
       }
       case 'cancelTimer':
         return this.named.delete(effect.name)
           ? `Timer “${effect.name}” cancelled.`
           : `Timer “${effect.name}” was not active.`;
-      case 'setTimerPeriod': {
-        const current = this.named.get(effect.name);
-        if (!current) throw new Error(`Timer “${effect.name}” is not active.`);
-        current.timer.periodMs = effect.periodMs;
-        current.timer.dueTick = tick + effect.periodMs * ticksPerMs;
-        return `Timer “${effect.name}” period changed to ${effect.periodMs} ms, due at tick ${current.timer.dueTick}.`;
-      }
       case 'setTimeout': {
         const { activity, periodMs } = effect;
         const dueTick = tick + periodMs * ticksPerMs;
@@ -116,6 +99,30 @@ export class StudioTimers {
         this.inactivity = undefined;
         return 'Inactivity timeout cancelled.';
     }
+  }
+
+  registered(): StudioTimerSnapshot[] {
+    return Array.from(this.named.values(), ({ timer }) => ({ ...timer }));
+  }
+
+  some(predicate: (timer: Readonly<StudioTimerSnapshot>) => boolean) {
+    for (const { timer } of this.named.values()) if (predicate(timer)) return true;
+    return false;
+  }
+
+  instances() {
+    const targets: { instance: string; senderBindingId: string }[] = [];
+    const seen = new Set<string>();
+    for (const {
+      timer: { instance, senderBindingId },
+    } of this.named.values()) {
+      if (!instance) continue;
+      const key = senderBindingId + ':' + instance;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      targets.push({ instance, senderBindingId });
+    }
+    return targets;
   }
 
   acceptsActivity(input: 'keyboard' | 'pointer') {

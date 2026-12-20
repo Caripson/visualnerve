@@ -161,6 +161,8 @@ const compiledAlphaCases = new RegExp(
     'fits a selected unlinked collider in Build and keeps the authored audience frame',
     'authors a platform, changes its velocity, and applies one uncancelled Stage impulse',
     'draws a bouncing ball and floor, holds Score while physics moves, and reopens their settings',
+    'Launch clock redirects a live timer in Studio and the offline Player',
+    'REST and MCP drive movie timers, activity and captured timer trials during Score Hold',
     'publishes the Stage bounce and runs the extracted player offline after exact source review',
     'builds the documented checkout from an empty vault and runs it identically in Studio, REST and MCP',
     'revokes Studio browser authority across grants, vault lock, unlock, and tab close',

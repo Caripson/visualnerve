@@ -35,7 +35,26 @@ export const studioFieldReaders = {
   fieldEnd: { args: ['text'], result: 'number' },
   fieldFocus: { args: [], result: 'text' },
 } as const;
-export const studioStateReaders = { ...studioKeyboardReaders, ...studioFieldReaders } as const;
+export const studioTimerReaders = {
+  timerCount: { args: [], result: 'number' },
+  timerName: { args: ['number'], result: 'text' },
+  timerActive: { args: ['text'], result: 'boolean' },
+  timerPersistent: { args: ['text'], result: 'boolean' },
+  timerRepeating: { args: ['text'], result: 'boolean' },
+  timerPeriodMs: { args: ['text'], result: 'number' },
+  timerDueTick: { args: ['text'], result: 'number' },
+  timerRemainingMs: { args: ['text'], result: 'number' },
+  timerIteration: { args: ['text'], result: 'number' },
+  timerTarget: { args: ['text'], result: 'text' },
+  timerTargetKind: { args: ['text'], result: 'text' },
+  timerBindingId: { args: ['text'], result: 'text' },
+  timerHandler: { args: ['text'], result: 'text' },
+} as const;
+export const studioStateReaders = {
+  ...studioKeyboardReaders,
+  ...studioFieldReaders,
+  ...studioTimerReaders,
+} as const;
 export const studioBitmapReaders = {
   getPixel: { args: ['text', 'number', 'number'], result: 'text' },
 } as const;
@@ -220,6 +239,7 @@ export type BehaviorActionKind =
   | 'startTimer'
   | 'cancelTimer'
   | 'setTimerPeriod'
+  | 'setTimerHandler'
   | 'setTimeout'
   | 'cancelTimeout'
   | 'openReserve'
@@ -318,6 +338,7 @@ interface ActionArguments {
   startTimer: 'name' | 'periodMs';
   cancelTimer: 'name';
   setTimerPeriod: 'name' | 'periodMs';
+  setTimerHandler: 'name' | 'handler';
   setTimeout: 'periodMs';
   cancelTimeout: never;
   openReserve: 'staffing';
@@ -645,6 +666,7 @@ const clockFields = {
 const timerFields = {
   ...clockFields,
   'event.timerName': 'text',
+  'event.handler': 'text',
   'event.repeating': 'boolean',
   'event.persistent': 'boolean',
   'event.senderBindingId': 'text',
@@ -883,10 +905,11 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       unavailable: 'Sprite messages are only available during a Studio event.',
     },
     startTimer: {
-      syntax: 'start timer name every periodMs ms [to sprite target] [persistent]',
+      syntax:
+        'start timer name every periodMs ms [to sprite target or to instance alias] [handler method] [persistent]',
       events: studioEvents,
       arguments: { name: 'text', periodMs: 'number' },
-      optionalArguments: { target: 'text' },
+      optionalArguments: { target: 'text', alias: 'text', method: 'text' },
       unavailable: timersUnavailable,
     },
     cancelTimer: {
@@ -899,6 +922,12 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       syntax: 'set period of timer name to periodMs ms',
       events: studioEvents,
       arguments: { name: 'text', periodMs: 'number' },
+      unavailable: timersUnavailable,
+    },
+    setTimerHandler: {
+      syntax: 'set handler of timer name to handler',
+      events: studioEvents,
+      arguments: { name: 'text', handler: 'text' },
       unavailable: timersUnavailable,
     },
     setTimeout: {

@@ -1,5 +1,6 @@
 import { withStudioProject } from './authoring';
-import type { StudioVector, StudioVectorFill, StudioVectorPath } from './document';
+import type { StudioVector, StudioVectorPath } from './document';
+import { artwork, oval, path } from './example-vector';
 import { interactiveExample } from './interactive-example';
 
 export const vectorWingsSource = `property step as number = 0
@@ -87,43 +88,6 @@ on moviePointer
     end if
   end if
 end`;
-
-type Vertex = [x: number, y: number, dx?: number, dy?: number];
-
-function path(closed: boolean, ...points: Vertex[]): StudioVectorPath {
-  return {
-    closed,
-    vertices: points.map(([x, y, dx = 0, dy = 0]) =>
-      dx || dy ? { x, y, in: { x: -dx, y: -dy }, out: { x: dx, y: dy } } : { x, y },
-    ),
-  };
-}
-function oval(x: number, y: number, w: number, h = w) {
-  return path(
-    true,
-    [x - w, y, 0, -0.552 * h],
-    [x, y - h, 0.552 * w, 0],
-    [x + w, y, 0, 0.552 * h],
-    [x, y + h, -0.552 * w, 0],
-  );
-}
-function artwork(
-  paths: StudioVectorPath[],
-  fill: StudioVectorFill | string,
-  strokeWidthPx = 0,
-  stroke = '#fff0a1',
-  widthPx = 720,
-  heightPx = 432,
-): StudioVector {
-  return {
-    kind: 'vector',
-    intrinsicSize: { widthPx, heightPx },
-    paths,
-    fill: typeof fill === 'string' ? { kind: 'solid', color: fill } : fill,
-    stroke,
-    strokeWidthPx,
-  };
-}
 
 // Each layer stays editable in the Vector Shape window.
 function nightGarden(add: ReturnType<typeof interactiveExample>['add']) {

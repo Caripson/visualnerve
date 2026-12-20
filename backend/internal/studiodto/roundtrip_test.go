@@ -535,6 +535,18 @@ func TestStudioTimersRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"timers":[{"name":"pulse","periodMs":20,"iteration":2,"dueTick":120,"repeating":true,"persistent":false,"senderBindingId":`+id+`,"senderSpriteId":""}],"inactivity":{"periodMs":1000,"dueTick":3000,"iteration":1,"activity":"both"},"trace":[{"instanceId":`+id+`,"definitionId":"pulse","name":"Pulse","event":`+event+`,"line":1,"column":1,"outcome":"applied","timerOutcome":"unhandled"}]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioTimerObjectsRoundTrip(t *testing.T) {
+	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const method = `"instance":"bell","handler":"ring"`
+	const schedule = `"periodMs":30,"iteration":2,"dueTick":180,"repeating":true,"persistent":false,"senderBindingId":` + id + `,"senderSpriteId":""`
+	const timers = `[{"name":"pulse",` + method + `,` + schedule + `}]`
+	const event = `{"kind":"framePrepared","instance":"bell","sceneId":` + id + `,"frame":1,"arrivalOrdinal":2,"tick":90}`
+	const timer = `{"kind":"timer","timerName":"pulse",` + method + `,` + schedule + `,"sceneId":` + id + `,"frame":1,"arrivalOrdinal":2,"tick":180}`
+	roundTrip(t, []byte(`{"source":{"kind":"saved","baseVersion":7,"definitionId":"pulse","scope":"movie"},"event":`+event+`,"timers":`+timers+`}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+timer+`,"timers":`+timers+`,"parameters":{},"initialProperties":{},"properties":{},"effects":[{"kind":"startTimer","name":"call","periodMs":10,"repeating":false,"persistent":false,`+method+`,"line":3,"column":3},{"kind":"setTimerHandler","name":"pulse","handler":"stop","line":4,"column":3}],"handler":{"line":2,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"timers":`+timers+`,"trace":[{"instanceId":`+id+`,"definitionId":"pulse","name":"Pulse","event":`+event+`,"timers":`+timers+`,"line":1,"column":1,"outcome":"handled"}]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioCastMessageRoundTrip(t *testing.T) {
 	const member = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const binding = `"ff8b9123-fcc4-461c-9a5d-e36540c5a723"`

@@ -79,6 +79,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-proof` | Review **Proof controls** and [try the Proof sheet](#try-the-proof-sheet). Compare two fields sharing the same Cast member. |
 | `studio-sunrise` | Review **First light** and [draw on movie start](#draw-on-movie-start). Press on Stage to move the sun. |
 | `studio-pinwheels` | [Try runtime sprite channels](#try-runtime-sprite-channels) and compare the live placements with their shared Cast artwork. |
+| `studio-launch-clock` | [Inspect timer objects](#inspect-timer-objects) and change which handler fires during a countdown. |
 | `studio-pixel-arcade` | [Try Pixel arcade](#try-pixel-arcade). Click Stage to repaint the eyes of both robots in one shared bitmap. |
 | `studio-vector-wings` | [Try Vector wings](#try-vector-wings). Draw two butterfly wings from one script and reshape only the right wing. |
 | `studio-handoff` | [Try Score handoff](#try-score-handoff). Keep the sun in place as Score crosses a gap, then release it to the current frame. |
@@ -916,7 +917,18 @@ The following saved movie trial event can be supplied under `event` along with t
 }
 ```
 
-A trial proposes `startTimer`, `cancelTimer`, `setTimerPeriod`, `setTimeout` or `cancelTimeout` effects without changing playback. Read the live trace to verify capacity, replacement, cancellation and actual recipient availability.
+A trial proposes `startTimer`, `cancelTimer`, `setTimerPeriod`, `setTimerHandler`, `setTimeout` or `cancelTimeout` effects without changing playback. Read the live trace to verify capacity, replacement, cancellation and actual recipient availability.
+
+### Inspect timer objects
+
+1. Create a freeform copy with `POST /diagrams` and `{"name":"Launch check","template":"studio-launch-clock"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioTimerObjects`. In Studio, review and allow **Flight control**. Start a run of at least 12 seconds and play it.
+2. Before launch, pause and inspect `state.behaviors.timers`. The repeating **Display** timer calls `countdown` every 100 ms. **Ignition** fires once at tick 24,000. The live list uses deadline order. A handled `countdown` trace row has `timers` in registration order, **Ignition** first and **Display** second. The latter already points to its next firing.
+3. Post a captured source selector to `/diagrams/{diagramId}/studio/behavior-trials` with that row's `traceIndex`, the run ID and the paused snapshot ID. Read the proposed `setSpriteText` on channel 21. Repeat with a copy of the row's `timers` array beside `source`. Change only the ignition deadline to `event.tick + 3000`. Verify that the proposed text now shows one second left. Check the original live deadlines again.
+4. Resume. At launch the `timer` handler issues `setTimerHandler` for **Display** with `handler` set to `"climb"` and changes its period to 40 ms. **Ignition** has already left the list. After the rocket reaches orbit, **Display** cancels itself. **Restart** starts a fresh countdown.
+
+A trial accepts up to 128 distinct timer names. Use `name`, `periodMs`, `dueTick`, `iteration`, `repeating`, `persistent`, `senderBindingId` and `senderSpriteId` per entry. The optional target is either `spriteId` for a sprite UUID or `instance` for a child alias. A child requires a `handler`. Other targets default to `"timer"` for the movie and `"spriteTimer"` for a sprite. An empty array starts the trial with no active timers. A trial result can return the original list at entry. For a timer started within the trial, `timerBindingId(name)` returns `"trial"` on a saved source or the captured binding ID on a trace row.
+
+To try a [child method](../hugo/content/help/visual-nerve-script.md#call-a-child-object-on-a-timer), select the owning movie source. Supply `event.instance` and `event.handler` on a `timer` event. Lifecycle events with `instance` also use movie scope, including `framePrepared` and `frameExited`. The child’s local properties start fresh in each isolated trial.
 
 ### Follow a message through Cast
 

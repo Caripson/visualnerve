@@ -49,6 +49,7 @@ export function studioBehaviorTrialCommand(
     spriteHits,
     keyboard,
     fields,
+    timers,
   } = record(input, 'body', [
     'source',
     'event',
@@ -58,6 +59,7 @@ export function studioBehaviorTrialCommand(
     'spriteHits',
     'keyboard',
     'fields',
+    'timers',
   ]);
   const { kind } = record(selected, 'source');
   if (kind === 'saved' || event !== undefined) record(event, 'event');
@@ -103,6 +105,7 @@ export function studioBehaviorTrialCommand(
         spriteHits,
         keyboard,
         fields,
+        timers,
       }),
     };
   }
@@ -175,6 +178,8 @@ export function studioBehaviorTrialCommand(
       spriteHits: spriteHits === undefined ? seed.spriteHits : spriteHits,
       keyboard: keyboard === undefined ? seed.keyboard : keyboard,
       fields: fields === undefined ? seed.fields : fields,
+      timers: timers === undefined ? seed.timers : timers,
+      timerBindingId: seed.timerBindingId,
     }),
   };
 }

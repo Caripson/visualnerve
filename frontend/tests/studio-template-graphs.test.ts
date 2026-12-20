@@ -23,6 +23,7 @@ const keys = [
   'studio-proof',
   'studio-sunrise',
   'studio-pinwheels',
+  'studio-launch-clock',
   'studio-pixel-arcade',
   'studio-vector-wings',
   'studio-handoff',
@@ -433,4 +434,30 @@ describe('Studio starter projects', () => {
       expect.objectContaining({ spriteId: ball.id, color: '#e05d32' }),
     );
   });
+});
+
+it('counts down to the actual ignition deadline and changes the display timer into a flight timer', () => {
+  const graph = createStudioTemplateGraph('studio-launch-clock', 'Aurora');
+  const run = new StudioWorkerRun({
+    project: getStudioProject(graph)!,
+    model: createEmptySimulationModel(),
+    options: { durationSeconds: 30, seed: 1, runId: 'launch' },
+    behaviorSources: getBehaviorLibrary(graph).definitions,
+  });
+  run.play();
+  const sprite = (channel: number) =>
+    run.state().behaviors?.runtimeSprites?.find((s) => s.channel === channel);
+  expect(advance(run, 0).behaviorFault).toBeUndefined();
+  expect(sprite(21)?.text).toBe('T − 08');
+  expect(advance(run, 23999).behaviorFault).toBeUndefined();
+  expect(sprite(21)?.text).toBe('T − 01');
+  expect(advance(run, 24000).behaviors?.timers).toMatchObject([
+    { name: 'Display', handler: 'climb', periodMs: 40, dueTick: 24120 },
+  ]);
+  expect(sprite(21)?.text).toBe('Lift-off');
+  expect(advance(run, 27000).behaviorFault).toBeUndefined();
+  expect(sprite(12)?.y).toBe(-5);
+  expect(advance(run, 30000).behaviors?.timers).toBeUndefined();
+  expect(sprite(21)?.text).toBe('In orbit');
+  expect(sprite(10)).toBeUndefined();
 });

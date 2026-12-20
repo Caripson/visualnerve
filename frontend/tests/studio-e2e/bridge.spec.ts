@@ -3454,8 +3454,8 @@ test('REST and MCP drive movie timers, activity and captured timer trials during
   const { graph } = fixture.envelope;
   const project = getStudioProject(graph)!;
   const { spriteId } = fixture;
-  fixture.definition.source = `on spriteTimer
-  if event.timerName == "dimmer" then
+  fixture.definition.source = `on spriteTimer "fade"
+  if event.timerName == "dimmer" and event.handler == "fade" then
     set opacity of sprite to 36
   end if
 end`;
@@ -3472,6 +3472,7 @@ end`;
     await bridgeAccess(page, request, 'write', bridge);
     const initial = await mcp<StudioDocument>(path);
     expect(initial.capabilities.studioTimers).toBe(true);
+    expect(initial.capabilities.studioTimerObjects).toBe(true);
     const definition = {
       id: randomUUID(),
       name: 'Movie clocks',
@@ -3485,6 +3486,9 @@ end
 on timer
   if event.iteration == 1 then
     set period of timer event.timerName to 500 ms
+    if timerCount() == 2 and timerRemainingMs("dimmer") == 75 then
+      set handler of timer timerName(2) to "fade"
+    end if
   end if
 end
 on timeOut
@@ -3574,7 +3578,13 @@ end`,
       tick: 375,
       dueTick: 375,
     });
+    // At 375 ticks, pulse has already been rescheduled. Its registration still precedes dimmer.
+    expect(trace[index].timers).toMatchObject([
+      { name: 'pulse', dueTick: 750, iteration: 2 },
+      { name: 'dimmer', dueTick: 600, iteration: 1, spriteId },
+    ]);
     expect(trace.find((row) => row.event.kind === 'spriteTimer')?.event).toMatchObject({
+      handler: 'fade',
       spriteId,
       timerName: 'dimmer',
       iteration: 1,
@@ -3591,10 +3601,25 @@ end`,
       result: {
         ok: true,
         event: trace[index].event,
-        effects: [{ kind: 'setTimerPeriod', name: 'pulse', periodMs: 500 }],
+        timers: trace[index].timers,
+        effects: [
+          { kind: 'setTimerPeriod', name: 'pulse', periodMs: 500 },
+          { kind: 'setTimerHandler', name: 'dimmer', handler: 'fade' },
+        ],
       },
     });
     expect(await mcp(path + '/behavior-trials', 'POST', { source })).toEqual(trial);
+    const override = { source, timers: trace[index].timers!.slice(0, 1) };
+    const isolated = await mcp(path + '/behavior-trials', 'POST', override);
+    expect(isolated).toMatchObject({
+      result: {
+        ok: true,
+        timers: override.timers,
+        effects: [{ kind: 'setTimerPeriod', name: 'pulse', periodMs: 500 }],
+      },
+    });
+    expect(await rest(path + '/behavior-trials', 'POST', override)).toEqual(isolated);
+    expect((await rest<Run>(run)).state!.behaviors).toEqual(paused.state!.behaviors);
     await window.click();
     await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
     const panel = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
@@ -18173,6 +18198,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-fields',
       'studio-handoff',
       'studio-headline',
+      'studio-launch-clock',
       'studio-light-trails',
       'studio-mass-and-impulse',
       'studio-matte',
@@ -18267,6 +18293,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-proof', 'freeform'],
       ['studio-sunrise', 'freeform'],
       ['studio-pinwheels', 'freeform'],
+      ['studio-launch-clock', 'freeform'],
       ['studio-pixel-arcade', 'freeform'],
       ['studio-vector-wings', 'freeform'],
       ['studio-handoff', 'freeform'],
@@ -18306,6 +18333,10 @@ test('REST and MCP discover Studio templates and make independent editable copie
             { start: 8, end: 15, color: '#137466' },
           ],
         });
+      }
+      if (templateKey === 'studio-launch-clock') {
+        expect(document.capabilities.studioTimerObjects).toBe(true);
+        expect(document.project?.movieBehaviors?.length).toBeGreaterThan(0);
       }
       if (templateKey === 'studio-fields') {
         expect(document.capabilities.studioEditableFields).toBe(true);

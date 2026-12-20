@@ -218,6 +218,21 @@ export function StudioTemplateCard({
             ))}
           </svg>
         )}
+        {template.key === 'studio-launch-clock' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" aria-hidden="true">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#122345" />
+            <circle cx="85" cy="33" r="23" fill="#ffb772" />
+            <path fill="#484980" d="M3 47L41 40L63 47L106 39L121 43V58H3Z" />
+            <path fill="#0b1730" d="M3 48L52 51L93 45L121 48V60Q121 64 117 64H7Q3 64 3 60Z" />
+            <path fill="#fa593c" d="M77 46L78 37L85 30L92 37L93 46L85 41Z" />
+            <path fill="#fff9dd" d="M85 13Q77 22 82 43H88Q93 22 85 13Z" />
+            <circle cx="85" cy="26" r="3" fill="#182850" />
+            <path stroke="#6bddd3" strokeWidth="2" d="M14 15H36M14 44H40" />
+            <text x="13" y="35" fontWeight="bold" fontSize="16" fill="#fff9dd">
+              T−08
+            </text>
+          </svg>
+        )}
         {template.key === 'studio-pixel-arcade' && (
           <svg
             width="124"

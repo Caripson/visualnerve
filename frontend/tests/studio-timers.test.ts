@@ -452,3 +452,119 @@ end`),
   run.play();
   expect(advance(run, 3).behaviors?.timers?.[0].iteration).toBe(2);
 });
+
+it('lets another movie list, inspect, reschedule and redirect timers without stealing their ownership', () => {
+  const capture = fixture(
+    `parameter recipient as text
+property called as text = ""
+on startMovie
+  start timer "watch" every 10 ms persistent
+  start timer "old" after 1 ms
+  start timer "dimmer" every 3 ms to sprite recipient
+end
+on timer "update"
+  set called to concat(event.handler, asText(timerIteration(event.timerName)))
+  cancel timer event.timerName
+end`,
+    `on spriteTimer
+  set opacity of sprite to 30
+end`,
+  );
+  capture.project.movieBehaviors!.push(binding('inspector'));
+  capture.behaviorSources.push(
+    script(
+      'inspector',
+      `property register as text = ""
+property owner as text = ""
+property result as text = ""
+property target as text = ""
+property next as number = 0
+property active as boolean = false
+function countdown(name as text) as number
+  return timerRemainingMs(name)
+end function
+on startMovie
+  set register to concat(timerName(1), concat(timerName(2), timerName(3)))
+  set result to concat(timerTargetKind("watch"), timerHandler("watch"))
+  set target to timerTarget("dimmer")
+  cancel timer timerName(2)
+  set handler of timer timerName(1) to concat("up", "date")
+  set period of timer "watch" to 4 ms
+  set next to timerDueTick("watch")
+  set active to timerActive("watch")
+  if timerPersistent("watch") and timerRepeating("watch") and timerCount() == 2 then
+    set owner to timerBindingId("watch")
+  end if
+  if timerHandler("watch") == "update" and timerPeriodMs("watch") == 4 then
+    set result to concat(result, asText(countdown("watch")))
+  end if
+end`,
+    ),
+  );
+  const history = new StudioReplayHistory();
+  const run = new StudioWorkerRun(capture);
+  history.apply(run, { kind: 'studio-play' });
+  const first = advance(run, 0);
+  expect(first.behaviorFault).toBeUndefined();
+  expect(
+    first.behaviors?.instanceProperties.find((row) => row.instanceId === 'inspector')?.values,
+  ).toEqual({
+    register: 'watcholddimmer',
+    owner: 'movie',
+    result: 'movietimer4',
+    target: spriteId,
+    next: 12,
+    active: true,
+  });
+  // Trace is in registration order. Diagnostics keep their existing deadline order.
+  const row = first.behaviors!.trace.find((row) => row.instanceId === 'inspector')!;
+  expect(row.timers?.map((t) => t.name)).toEqual(['watch', 'old', 'dimmer']);
+  expect(row.timers?.[0]).toMatchObject({ periodMs: 10, dueTick: 30 });
+  expect(first.behaviors?.timers?.map((t) => t.name)).toEqual(['dimmer', 'watch']);
+  const final = advance(run, 12);
+  expect(final.behaviorFault).toBeUndefined();
+  expect(final.behaviors?.instanceProperties[0].values).toEqual({ called: 'update2' });
+  expect(final.behaviors?.timers).toMatchObject([{ name: 'dimmer' }]);
+  history.apply(run, { kind: 'studio-pause' });
+  verify(history, run);
+});
+
+it('reads the clock between milliseconds, before same-tick dispatch and after replacing a timer', () => {
+  const capture = fixture(`property seen as number = -1
+property first as text = ""
+on startMovie
+  start timer "work" after 10 ms
+  start timer "probe" after 4 ms
+  start timer "work" every 4 ms
+  set first to timerName(1)
+end
+on timer
+  if event.timerName == "probe" then
+    set seen to timerRemainingMs("work")
+    if timerActive("probe") then
+      set seen to -1
+    end if
+  end if
+end`);
+  capture.project.frameBehaviors = [{ ...binding('frame'), sceneId: 'stage', frame: 1 }];
+  capture.behaviorSources.push(
+    script(
+      'frame',
+      `property remaining as number = 0
+on framePrepared
+  set remaining to timerRemainingMs("work")
+end`,
+    ),
+  );
+  const run = new StudioWorkerRun(capture);
+  run.play();
+  const state = advance(run, 100);
+  expect(state.behaviorFault).toBeUndefined();
+  expect(
+    state.behaviors?.instanceProperties.find((row) => row.instanceId === 'movie')?.values,
+  ).toMatchObject({ seen: 0, first: 'probe' });
+  expect(
+    state.behaviors?.instanceProperties.find((row) => row.instanceId === 'frame')?.values,
+  ).toEqual({ remaining: 3 });
+  expect(state.behaviors?.timers).toMatchObject([{ name: 'work', dueTick: 108 }]);
+});

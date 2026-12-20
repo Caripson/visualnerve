@@ -15,6 +15,7 @@ import {
   studioGeometryReaders,
   isStudioSpriteHitReader,
   studioStateReaders,
+  studioTimerReaders,
   studioFieldReaders,
   isStudioFieldText,
   isStartMovieAlias,
@@ -40,6 +41,12 @@ import {
   type StudioMessageEventKind,
   type StudioPositionEventKind,
 } from './language-contract';
+import {
+  changedTimer,
+  isNamedTimerAction,
+  readTimer,
+  type StudioTimerSnapshot,
+} from './timer-objects';
 import { readSelectionStyle, selectionAttributes } from './field-text';
 import {
   isStudioTextOffset as isStudioFieldOffset,
@@ -477,6 +484,7 @@ type StudioClockEvent = StudioEventPosition & {
 };
 type StudioNamedTimerEvent = StudioClockEvent & {
   timerName: string;
+  handler?: string;
   repeating: boolean;
   persistent: boolean;
   senderBindingId: string;
@@ -486,10 +494,10 @@ type StudioNamedTimerEvent = StudioClockEvent & {
 export type BehaviorStudioEvent =
   | StudioPointerEvent
   | StudioKeyEvent
-  | (StudioNamedTimerEvent & { kind: 'timer' })
+  | (StudioNamedTimerEvent & { kind: 'timer'; instance?: string })
   | (StudioNamedTimerEvent & StudioSpritePosition & { kind: 'spriteTimer' })
   | (StudioClockEvent & { kind: 'timeOut'; activity: StudioTimeoutActivity })
-  | (StudioEventPosition & { kind: StudioPositionEventKind })
+  | (StudioEventPosition & { kind: StudioPositionEventKind; instance?: string })
   | (StudioSpritePosition & { kind: 'spriteEntered' | 'spriteStep' | 'spriteExited' })
   | (StudioSpritePosition & { kind: 'spriteActivated'; input: StudioSpriteActivationInput })
   | (StudioSpritePosition & {
@@ -553,9 +561,12 @@ export type StudioTimerAction = BehaviorLocation &
         repeating: boolean;
         persistent: boolean;
         spriteId?: string;
+        instance?: string;
+        handler?: string;
       }
     | { kind: 'cancelTimer'; name: string }
     | { kind: 'setTimerPeriod'; name: string; periodMs: number }
+    | { kind: 'setTimerHandler'; name: string; handler: string }
     | { kind: 'setTimeout'; periodMs: number; activity: StudioTimeoutActivity }
     | { kind: 'cancelTimeout' }
   );
@@ -707,6 +718,8 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   bitmap?: (operation: StudioBitmapOperation) => string | void;
   vector?: (operation: StudioVectorOperation) => number | boolean | StudioPoint | void;
   keyboard?: StudioKeyboardState;
+  timers?: readonly StudioTimerSnapshot[] | (() => readonly StudioTimerSnapshot[]);
+  timerBindingId?: string;
   fields?: StudioFieldState;
   onReadField?: (spriteId: string) => void;
   onReadFieldFocus?: () => void;
@@ -753,6 +766,7 @@ type Expression =
       bitmap?: true;
       vector?: keyof typeof studioVectorReaders;
       keyboard?: true;
+      timer?: keyof typeof studioTimerReaders;
       field?: true;
     });
 type StudioBindingTarget = BehaviorLocation & { kind: 'parameter'; type: 'text'; name: string };
@@ -821,9 +835,12 @@ type Statement = BehaviorLocation &
         repeating: boolean;
         persistent: boolean;
         target?: StudioBindingTarget;
+        instance?: string;
+        handler?: Expression;
       }
     | { kind: 'cancelTimer'; name: Expression }
     | { kind: 'setTimerPeriod'; name: Expression; periodMs: Expression }
+    | { kind: 'setTimerHandler'; name: Expression; handler: Expression }
     | { kind: 'setTimeout'; periodMs: Expression; activity: StudioTimeoutActivity }
     | { kind: 'cancelTimeout' }
     | { kind: 'openReserve'; resource: Expression }
@@ -888,7 +905,7 @@ function canonicalHandlerKind(kind: BehaviorLanguageEventKind): BehaviorLanguage
   return kind === 'spriteContact' ? 'spriteContactBegin' : kind;
 }
 type Handler = BehaviorLocation & { body: readonly Statement[] } & (
-    | { kind: NamedEventKind }
+    | { kind: NamedEventKind; timerHandler?: string }
     | { kind: 'message'; name: string }
   );
 
@@ -904,6 +921,7 @@ interface MethodOwner {
 interface StudioImport extends MethodOwner {
   id: string;
   alias: string;
+  declaration?: BehaviorLocation;
   inherited?: true;
 }
 
@@ -967,6 +985,7 @@ export interface BehaviorProgram {
   readonly usesSpriteHits?: true;
   readonly usesBitmaps?: true;
   readonly usesVectors?: true;
+  readonly usesTimers?: true;
   readonly usesKeyboard?: true;
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesFields?: true;
@@ -1391,6 +1410,7 @@ class Parser {
   private usesSpriteHits = false;
   private usesBitmaps = false;
   private usesVectors = false;
+  private usesTimers = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
   private readonly localCallers = new Map<string, Set<StateReader>>();
@@ -1536,6 +1556,9 @@ class Parser {
       ...(this.usesSpriteHits && { usesSpriteHits: true as const }),
       ...(this.usesBitmaps && { usesBitmaps: true as const }),
       ...(this.usesVectors && { usesVectors: true as const }),
+      ...((this.usesTimers || imports.some(({ program }) => program.usesTimers)) && {
+        usesTimers: true as const,
+      }),
       parameters: [...this.parameters.values()],
       contexts,
       handlers: this.handlers,
@@ -1611,7 +1634,7 @@ class Parser {
       }
     }
     line.finish();
-    this.imports.set(alias.text, { id, alias: alias.text, program });
+    this.imports.set(alias.text, { id, alias: alias.text, program, declaration: location(alias) });
   }
 
   private nextLine(): SourceLine | undefined {
@@ -1804,18 +1827,32 @@ class Parser {
 
   private parseHandler(line: SourceLine, start: Token): void {
     const event = line.take();
+    const timerHandler =
+      this.studio &&
+      (event.text === 'timer' || event.text === 'spriteTimer') &&
+      line.peek().kind !== 'end'
+        ? messageName(line.take())
+        : undefined;
     line.finish();
     const name = this.studio && isStartMovieAlias(event.text) ? 'movieStarted' : event.text;
     if (event.kind === 'word' && name !== 'message' && Object.hasOwn(this.contract.events, name)) {
       const kind = name as NamedEventKind;
       if (
         this.handlers.some(
-          (handler) => canonicalHandlerKind(handler.kind) === canonicalHandlerKind(kind),
+          (handler) =>
+            handler.kind !== 'message' &&
+            canonicalHandlerKind(handler.kind) === canonicalHandlerKind(kind) &&
+            (handler.timerHandler ?? kind) === (timerHandler ?? kind),
         )
       ) {
         fail('syntax', event, 'This event already has a handler.');
       }
-      this.handlers.push({ ...location(start), kind, body: this.parseBlock(kind, 0).body });
+      this.handlers.push({
+        ...location(start),
+        kind,
+        ...(timerHandler && { timerHandler }),
+        body: this.parseBlock(kind, 0).body,
+      });
       return;
     }
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION)
@@ -2155,10 +2192,24 @@ class Parser {
         if (!repeating) line.expect('after');
         const periodMs = this.parseTimerPeriod(line, event);
         let target: StudioBindingTarget | undefined;
+        let instance: string | undefined;
         if (line.accept('to')) {
-          line.expect('sprite');
-          target = this.studioBindingTarget(this.parseExpression(line, event, 'text'), 'sprite');
+          if (line.accept('instance')) {
+            const alias = line.take();
+            if (this.contract.events[event]?.context !== 'studio-movie')
+              fail('context', alias, 'Start an instance timer from a movie script.');
+            const receiver = this.imports.get(alias.text);
+            if (alias.kind !== 'word' || receiver?.program.scriptKind !== 'parent')
+              fail('binding', alias, 'Expected a declared parent instance.');
+            instance = alias.text;
+          } else {
+            line.expect('sprite');
+            target = this.studioBindingTarget(this.parseExpression(line, event, 'text'), 'sprite');
+          }
         }
+        const handler = line.accept('handler') ? this.parseTimerHandler(line, event) : undefined;
+        if (instance && !handler)
+          fail('syntax', line.peek(), 'Choose a handler for this instance timer.');
         const persistent = line.accept('persistent');
         line.finish();
         return {
@@ -2169,6 +2220,8 @@ class Parser {
           repeating,
           persistent,
           ...(target && { target }),
+          ...(instance && { instance }),
+          ...(handler && { handler }),
         };
       }
       case 'cancel': {
@@ -2608,6 +2661,12 @@ class Parser {
     return name;
   }
 
+  private parseTimerHandler(line: SourceLine, event: BehaviorEvent['kind']) {
+    const handler = this.parseExpression(line, event, 'text');
+    if (handler.kind === 'literal') signalName(handler.value, handler, 'A timer handler');
+    return handler;
+  }
+
   private parseTimerPeriod(line: SourceLine, event: BehaviorEvent['kind']) {
     const periodMs = this.parseExpression(line, event, 'number');
     if (periodMs.kind === 'literal') timerPeriodMs(periodMs.value, periodMs);
@@ -2947,13 +3006,19 @@ class Parser {
         line.finish();
         return position;
       }
-      if (line.peek().text === 'period' && line.peek(1).text === 'of') {
-        this.actionArguments('setTimerPeriod', event, start);
+      if (['period', 'handler'].includes(line.peek().text) && line.peek(1).text === 'of') {
+        const changeHandler = line.peek().text === 'handler';
+        this.actionArguments(changeHandler ? 'setTimerHandler' : 'setTimerPeriod', event, start);
         line.take();
         line.take();
         line.expect('timer');
         const name = this.parseTimerName(line, event);
         line.expect('to');
+        if (changeHandler) {
+          const handler = this.parseTimerHandler(line, event);
+          line.finish();
+          return { ...location(start), kind: 'setTimerHandler', name, handler };
+        }
         const periodMs = this.parseTimerPeriod(line, event);
         line.finish();
         return { ...location(start), kind: 'setTimerPeriod', name, periodMs };
@@ -3295,6 +3360,22 @@ class Parser {
         signature.args.some((type, i) => type !== args[i].type)
       )
         fail('type', token, `Expected ${name}(${signature.args.join(', ')}).`);
+      if (Object.hasOwn(studioTimerReaders, name)) {
+        const timer = name as keyof typeof studioTimerReaders;
+        if (args[0]?.kind === 'literal') {
+          if (timer === 'timerName')
+            integerInRange(
+              args[0].value,
+              BEHAVIOR_LIMITS.studioTimers,
+              args[0],
+              'Timer position',
+              1,
+            );
+          else signalName(args[0].value, args[0], 'A timer name');
+        }
+        this.usesTimers = true;
+        return { ...location(token), kind: 'call', timer, type: signature.result, name, args };
+      }
       const field = Object.hasOwn(studioFieldReaders, name);
       if (args[0]?.kind === 'literal') {
         if (field && !isFieldId(args[0].value))
@@ -3622,10 +3703,87 @@ export function validateBehaviorBindings(
   }
 }
 
+const instanceLifecycle: Partial<Record<StudioPositionEventKind, string>> = {
+  moviePrepared: 'prepareMovie',
+  movieStarted: 'startMovie',
+  movieStopped: 'stopMovie',
+  framePrepared: 'prepareFrame',
+  frameExited: 'exitFrame',
+};
+
+function childReceiver(program: BehaviorProgram, instance: string) {
+  return program.imports?.find(
+    (item) => item.alias === instance && !item.inherited && item.program.scriptKind === 'parent',
+  );
+}
+
+/** Only the owning movie's declared instance may receive its timer and lifecycle calls. */
+export function studioInstanceCallback(program: BehaviorProgram, event: BehaviorEvent) {
+  if (!('instance' in event) || !event.instance) return;
+  const receiver = childReceiver(program, event.instance);
+  if (!receiver) return;
+  const name = event.kind === 'timer' ? (event.handler ?? 'timer') : instanceLifecycle[event.kind];
+  if (!name) return;
+  const definition = findMethod(receiver, name)?.definition;
+  // Lifecycle calls are optional. A missing explicit timer callback is a normal call error.
+  if (event.kind !== 'timer' && !definition) return;
+  return { name, definition, declaration: receiver.declaration };
+}
+
+export function studioTimerInstanceReadsKeys(
+  program: BehaviorProgram,
+  instance: string,
+  handler: string,
+) {
+  const receiver = childReceiver(program, instance);
+  if (!receiver) return false;
+  return (
+    !!findMethod(receiver, handler)?.definition.usesKeyboard ||
+    Object.values(instanceLifecycle).some(
+      (name) => findMethod(receiver, name)?.definition.usesKeyboard,
+    )
+  );
+}
+
 function findHandler(program: BehaviorProgram, event: BehaviorEvent): Handler | undefined {
+  if ('instance' in event && event.instance) {
+    const callback = studioInstanceCallback(program, event);
+    if (!callback) return;
+    const alias = event.instance;
+    const where = callback.declaration ?? START;
+    const text = (value: string): Expression => ({
+      ...where,
+      kind: 'literal',
+      type: 'text',
+      value,
+    });
+    // Reuse ordinary method dispatch, including inherited properties, signature checks,
+    // rollback and the same call and instruction budgets as a source-level "call".
+    return {
+      ...where,
+      kind: event.kind,
+      body: [
+        {
+          ...where,
+          kind: 'invoke',
+          ancestor: false,
+          receivers: [alias],
+          broadcast: false,
+          method: text(callback.name),
+          args:
+            event.kind === 'timer' && callback.definition?.args.length
+              ? [text(event.timerName)]
+              : [],
+        },
+      ],
+    };
+  }
   return program.handlers.find(
     (handler) =>
       canonicalHandlerKind(handler.kind) === canonicalHandlerKind(event.kind) &&
+      ((event.kind !== 'timer' && event.kind !== 'spriteTimer') ||
+        (handler.kind !== 'message' &&
+          (handler.timerHandler ?? handler.kind) === (event.handler ?? event.kind))) &&
       (handler.kind !== 'message' || (event.kind === 'message' && handler.name === event.name)),
   );
 }
@@ -3809,6 +3967,7 @@ function eventFields(
                 ? { 'event.activity': event.activity }
                 : {
                     'event.timerName': event.timerName,
+                    'event.handler': event.handler ?? event.kind,
                     'event.repeating': event.repeating,
                     'event.persistent': event.persistent,
                     'event.senderBindingId': event.senderBindingId,
@@ -4366,8 +4525,61 @@ export function runBehavior(
     }
   }
 
+  // Snapshots are captured only for handlers that actually read a timer.
+  // Replay earlier proposals locally so a read observes the preceding statement,
+  // while a failed evaluation cannot leak mutations into the scheduler or trace.
+  let timerView: Map<string, StudioTimerSnapshot> | undefined;
+  let timerCursor = 0;
+  function timerCall(
+    reader: keyof typeof studioTimerReaders,
+    args: Expression[],
+    where: BehaviorLocation,
+  ) {
+    if (!('tick' in event)) fail('context', where, 'Timer reads need a Studio clock.');
+    const key =
+      reader === 'timerCount'
+        ? ''
+        : reader === 'timerName'
+          ? integerInRange(read(args[0]), limits.studioTimers, args[0], 'Timer position', 1)
+          : signalName(read(args[0]), args[0], 'A timer name');
+    if (!timerView) {
+      const entries =
+        typeof options.timers === 'function' ? options.timers() : (options.timers ?? []);
+      timerView = new Map(entries.map((timer) => [timer.name, timer]));
+    }
+    for (; timerCursor < actions.length; timerCursor++) {
+      const effect = actions[timerCursor];
+      if (!isNamedTimerAction(effect)) continue;
+      const { name } = effect;
+      if (effect.kind === 'cancelTimer') {
+        timerView.delete(name);
+        continue;
+      }
+      try {
+        const updated = changedTimer(
+          effect,
+          timerView.get(name),
+          timerView.size,
+          event.tick,
+          options.timerBindingId ?? 'trial',
+          'spriteId' in event ? event.spriteId : '',
+        );
+        if (effect.kind === 'startTimer') timerView.delete(name);
+        timerView.set(name, updated);
+      } catch (error) {
+        valueFailure(error, effect);
+      }
+    }
+    try {
+      return readTimer(timerView, reader, key, event.tick);
+    } catch (error) {
+      valueFailure(error, where);
+    }
+  }
+
   function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     chargeCall(expression);
+    if (expression.timer) return timerCall(expression.timer, expression.args, expression);
     if (expression.field) return fieldCall(expression);
     if (expression.keyboard) {
       if (expression.name === 'lastKey') return options.keyboard?.lastKey ?? '';
@@ -5067,6 +5279,10 @@ export function runBehavior(
             repeating: statement.repeating,
             persistent: statement.persistent,
             ...(spriteId && { spriteId }),
+            ...(statement.instance && { instance: statement.instance }),
+            ...(statement.handler && {
+              handler: signalName(read(statement.handler), statement.handler, 'A timer handler'),
+            }),
           });
           break;
         }
@@ -5075,6 +5291,14 @@ export function runBehavior(
             ...where,
             kind: 'cancelTimer',
             name: signalName(read(statement.name), statement.name, 'A timer name'),
+          });
+          break;
+        case 'setTimerHandler':
+          actions.push({
+            ...where,
+            kind: 'setTimerHandler',
+            name: signalName(read(statement.name), statement.name, 'A timer name'),
+            handler: signalName(read(statement.handler), statement.handler, 'A timer handler'),
           });
           break;
         case 'setTimerPeriod':

@@ -166,3 +166,101 @@ end`);
     expect(result).not.toHaveProperty('state');
   }
 });
+
+it('validates timer lookup signatures, positions, names and child receivers before running', () => {
+  for (const statement of [
+    'start timer "a" every 10 ms handler " "',
+    'start timer "a" every 10 ms handler 123',
+    'start timer "a" after 1 ms to instance missing handler "fire"',
+    'set handler of timer "a" to ""',
+    'set handler of timer "a" to 0',
+    'cancel timer timerName("1")',
+    'cancel timer timerName(0)',
+    'cancel timer timerName(129)',
+    'signal score timerHandler("")',
+    'local value as number = timerCount("a")',
+    'local value as number = timerDueTick(123)',
+    'local value as boolean = timerRemainingMs("a")',
+  ])
+    expect(compileStudioBehavior(movie(statement), 4, 'movie').ok, statement).toBe(false);
+  const defs = [
+    {
+      id: 'clock',
+      version: 4,
+      source: 'parent\nfunction fire() as number\n return 1\nend function',
+    },
+  ];
+  const imported = 'instance mine = new "clock"\n';
+  expect(
+    compileStudioBehavior(
+      imported + movie('start timer "a" after 1 ms to instance mine'),
+      4,
+      'movie',
+      defs,
+    ),
+  ).toMatchObject({ ok: false, error: { code: 'syntax' } });
+  expect(
+    compileStudioBehavior(
+      imported +
+        'on framePrepared\n start timer "a" after 1 ms to instance mine handler "fire"\nend',
+      4,
+      'frame',
+      defs,
+    ),
+  ).toMatchObject({ ok: false, error: { code: 'context' } });
+});
+
+it('does not publish proposals or mutate a supplied timer when a later read fails', () => {
+  const timers = [
+    Object.freeze({
+      name: 'first',
+      periodMs: 100,
+      dueTick: 300,
+      repeating: true,
+      persistent: false,
+      iteration: 1,
+      senderBindingId: 'source',
+      senderSpriteId: '',
+    }),
+  ];
+  for (const line of [
+    'signal score timerName(2)',
+    'signal score timerTarget("none")',
+    'cancel timer "first"\n  signal score timerHandler("first")',
+  ]) {
+    const program = programFor(movie('set handler of timer "first" to "other"\n  ' + line));
+    const result = runBehavior(program, {}, entered, { timers });
+    expect(result).toMatchObject({ ok: false });
+    expect(result).not.toHaveProperty('actions');
+    expect(timers[0]).not.toHaveProperty('handler');
+  }
+});
+
+it('exposes all 128 registration positions without truncating to the list value limit', () => {
+  const timers = Array.from({ length: 128 }, (_, i) => ({
+    name: 'clock' + i,
+    periodMs: 50,
+    dueTick: 150,
+    repeating: true,
+    persistent: false,
+    iteration: 1,
+    senderBindingId: 'source',
+    senderSpriteId: '',
+  }));
+  const result = runBehavior(
+    programFor(
+      movie('cancel timer timerName(timerCount())\n  signal score timerName(timerCount())'),
+    ),
+    {},
+    entered,
+    { timers },
+  );
+  expect(result).toMatchObject({
+    ok: true,
+    actions: [
+      { kind: 'cancelTimer', name: 'clock127' },
+      { kind: 'signalScore', signal: 'clock126' },
+    ],
+  });
+  expect(timers).toHaveLength(128);
+});

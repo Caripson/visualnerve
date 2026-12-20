@@ -22,6 +22,7 @@ export type StudioTemplateKey =
   | 'studio-proof'
   | 'studio-sunrise'
   | 'studio-pinwheels'
+  | 'studio-launch-clock'
   | 'studio-pixel-arcade'
   | 'studio-vector-wings'
   | 'studio-handoff'
@@ -192,6 +193,21 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     result:
       'Two copies of the same blades spin independently. Open Script channels in Score to inspect them.',
     edit: 'Edit Breeze in Cast. Change the step in the timer or the size of the first wheel.',
+  },
+  {
+    key: 'studio-launch-clock',
+    name: 'Launch clock',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Launch a rocket with two timers in a movie script.',
+    assumptions:
+      'The clock and rocket use script channels. Timers keep running while the Score waits.',
+    steps: [
+      'Open Window → Layout sets and apply Movie scripting. Review and allow Flight control in Code.',
+      'Choose Preview Stage and Play. Wait eight seconds or click Launch now.',
+    ],
+    result: 'The display counts down. At liftoff its timer switches to moving the rocket.',
+    edit: 'Change the ignition delay in Flight control, or edit the rocket artwork in Cast.',
   },
   {
     key: 'studio-pixel-arcade',

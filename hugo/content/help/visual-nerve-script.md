@@ -210,8 +210,8 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | `on castMessage` | Cast member | After sprite scripts for any placement of this member | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean), `event.argumentCount` (number), `event.castId` (text) |
 | `on frameMessage` | Score frame | When a message reaches the current frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean), `event.argumentCount` (number), `event.castId` (text) |
 | `on movieMessage` | Movie | When a message reaches the movie | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean), `event.argumentCount` (number), `event.castId` (text) |
-| `on timer` | Movie | A named timer with no sprite target fires | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
-| `on spriteTimer` | Sprite or Score span | A named timer fires for this active placement | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
+| `on timer` | Movie | A movie timer fires. Add a quoted name for a custom handler. | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.handler` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
+| `on spriteTimer` | Sprite or Score span | A timer fires for this active placement. Add a quoted name for a custom handler. | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.handler` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
 | `on timeOut` | Movie | The Stage has been idle for the requested interval | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.activity` (text) |
 | `on primaryPointer` | Movie | The movie sees a pointer event before its target | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
 | `on spritePointer` | Sprite or Score span | The pointer targets the active placement | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
@@ -241,9 +241,10 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | Syntax | Handlers | Effect |
 | --- | --- | --- |
 | `send "message name" to sprite target [with value, ...] [after delay ticks] [into heard]` | All Studio handlers | Queue a message for one sprite, a group with `to sprites [left, right]` or active listeners with `to all sprites`. |
-| `start timer name every periodMs ms [to sprite target] [persistent]` | All Studio handlers | Start or replace a named timer. Use `after` instead of `every` to fire once. |
+| `start timer name every periodMs ms [to sprite target or to instance alias] [handler method] [persistent]` | All Studio handlers | Start or replace a named timer. Use `after` to fire once. Only movie scripts can target a child instance, which requires a handler. |
 | `cancel timer name` | All Studio handlers | Cancel this timer if active. |
 | `set period of timer name to periodMs ms` | All Studio handlers | Reschedule an active timer from this tick. |
+| `set handler of timer name to handler` | All Studio handlers | Change the next callback without restarting the timer. |
 | `set timeout to periodMs ms [using activity]` | All Studio handlers | Restart the inactivity countdown. Choose `keyboard`, `pointer` or `both` (default). |
 | `cancel timeout` | All Studio handlers | Clear the inactivity countdown. |
 | `draw rectangle name at x, y size width, height color color` | All Studio handlers | Fill a rectangle from its top-left corner. |
@@ -746,7 +747,7 @@ on spriteTimer
 end
 ```
 
-Play the project. The sprite dims after half a second. Open **Window → Behavior diagnostics → Trace**. Look for `timer` at 250, 750 and 1,250 milliseconds and `spriteTimer` at 500 milliseconds. The first pulse changes the period and the third cancels the timer. Under **Timers**, inspect the next deadline, iteration and target. **Use event in trial** lets you try one handler in isolation. Its effects are proposals. They do not schedule live timers.
+Play the project. The sprite dims after half a second. Open **Window → Behavior diagnostics → Trace**. Look for `timer` at 250, 750 and 1,250 milliseconds and `spriteTimer` at 500 milliseconds. The first pulse changes the period and the third cancels the timer. Under **Timers**, search by timer name, target or handler. Inspect the next deadline and iteration. **Use event in trial** lets you try one handler in isolation. Its effects are proposals. They do not schedule live timers.
 
 ### Choose the clock and recipient
 
@@ -755,6 +756,100 @@ One millisecond equals three Studio ticks. `event.dueTick` is the scheduled time
 Without a target, a named timer calls movie scripts. With `to sprite`, only the selected sprite and matching span can respond. An inactive sprite misses that occurrence. The next interval can reach it again. Messages already due run before timers. Simultaneous timers run in creation order, so an earlier handler can cancel a later one.
 
 Timers continue across scenes and during **Hold Score**. **Pause** freezes them. Add `persistent` at the end of a start command to retain its frozen entry after **Stop**. **Reset** clears all entries. A timer never runs in another project or in the background after playback has ended.
+
+### Watch a timer from a second script
+
+For a working example, open **New diagram → Studio examples → Launch clock**. To build a smaller countdown, create a blank Studio project. Add two **Movie** scripts in Cast. Save, attach, review and enable both.
+
+The first script starts a timer. After one second the same timer switches to a different handler. On its second call it draws a green light and removes itself.
+
+<!-- vn-script: switch-clock v4 -->
+```text
+on startMovie
+  start timer "pulse" every 1000 ms
+end
+
+on timer
+  if event.timerName == "pulse" then
+    set handler of timer "pulse" to "finish"
+  end if
+end
+
+on timer "finish"
+  draw ellipse "go" at 40, 100 size 40, 40 color "#197150"
+  cancel timer "pulse"
+end
+```
+
+The second script draws a bar whose width follows the time remaining on the first timer. Start playback. The bar shrinks, fills once and disappears when the light turns green.
+
+<!-- vn-script: watch-clock v4 -->
+```text
+on startMovie
+  start timer "screen" every 40 ms handler "refresh"
+end
+
+on timer "refresh"
+  if timerActive("pulse") then
+    local width as number = max(1, timerRemainingMs("pulse"))
+    draw rectangle "remaining" at 40, 40 size width, 16 color "#21765f"
+  else
+    erase drawing "remaining"
+    cancel timer "screen"
+  end if
+end
+```
+
+Pause and open **Window → Behavior diagnostics → Trace**. Choose **Use event in trial** on a handled refresh. Check **Timer handler**, then expand **Timers at handler entry**. You can add, reorder, edit or remove trial timers. Change the pulse deadline. Run the isolated trial and compare the width. The live movie keeps its original schedule.
+
+| To inspect | Use |
+| --- | --- |
+| Active named timers in registration order | `timerCount()` and `timerName(1)` through `timerName(timerCount())`. Check the count first. A replacement moves to the end. |
+| A timer that may have fired or been canceled | `timerActive(name)`. An invalid position or an absent timer in the other readers raises an error. |
+| Next firing | `timerDueTick(name)`, `timerIteration(name)` and `timerRemainingMs(name)`. Remaining milliseconds round up, with a minimum of zero. |
+| Interval and flags | `timerPeriodMs(name)`, `timerRepeating(name)` and `timerPersistent(name)`. |
+| Recipient | `timerTargetKind(name)` returns `"movie"`, `"sprite"` or `"instance"`. `timerTarget(name)` returns an empty string, sprite ID or instance alias respectively. |
+| Owner and method | `timerBindingId(name)` identifies the attachment that started the timer. `timerHandler(name)` gives the next handler. `event.handler` gives the current one. |
+
+Reads include commands earlier in the same handler. A repeating timer already points to its next firing while its handler runs. A one-shot timer has already left the list. The separate inactivity timeout never appears here.
+
+Use a quoted, case-sensitive name in `on timer "finish"` or `on spriteTimer "finish"`. A start or change command accepts a text expression for the name. The default names are `"timer"` and `"spriteTimer"`. A handler change keeps the target, registration order, deadline and iteration.
+
+### Call a child object on a timer
+
+In **Cast → New Cast script**, choose **Parent script** and name it **Bell**. The first method counts each ring. The second method counts prepared frames while the child has an active timer.
+
+<!-- vn-script: bell-id v4 -->
+```text
+parent
+property rings as number = 0
+property frames as number = 0
+
+function ring(name as text) as number
+  set rings to rings + 1
+  return rings
+end function
+
+function prepareFrame() as number
+  set frames to frames + 1
+  return frames
+end function
+```
+
+Create a **Movie** script. Under **Shared script**, insert **Bell** with the instance name `bell`. Keep the inserted ID in place of `bell-id`. Save and attach the script, review both sources, allow them and play the movie.
+
+<!-- vn-script: child-clock v4 -->
+```text
+instance bell = new "bell-id"
+
+on startMovie
+  start timer "chime" every 500 ms to instance bell handler "ring"
+end
+```
+
+Use **Behavior diagnostics → Trace** to find the child’s timer and frame calls. A timer method takes no arguments or one text argument containing the timer name. Studio ignores its return value. The child belongs to the movie attachment that created it, even when another script changes the handler.
+
+While a timer targets the child, Studio calls any matching zero-argument methods named `prepareMovie`, `startMovie`, `stopMovie`, `prepareFrame` or `exitFrame` once per event. Calls begin with the next matching event. Start the timer in `on moviePrepared` if the child needs to receive `startMovie`.
 
 ### Detect an idle Stage
 

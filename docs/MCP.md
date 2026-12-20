@@ -636,6 +636,8 @@ When `capabilities.studioPointerEvents` is available, [send and inspect a Stage 
 
 With `capabilities.studioTimers`, [inspect a run clock](STUDIO_DEV_MCP.md#inspect-a-run-clock) through `state.behaviors.timers` and `state.behaviors.inactivity`. Try `timer`, `spriteTimer` and `timeOut` through the same handler trial endpoint used for messages. A `stage-activity` control records keyboard or pointer activity for the live run and its replay.
 
+With `capabilities.studioTimerObjects`, try [Launch clock](STUDIO_DEV_MCP.md#inspect-timer-objects) using `studio-launch-clock`. A script can read a timer by name, count down to its next callback and switch handlers. Check `handler`, `instance` and `senderBindingId` for child callbacks. Trace and trial `timers` list schedules in registration order at handler entry. The live list uses deadline order.
+
 With `capabilities.studioMessagePropagation`, use a `cast` definition and a `castId` binding target for a member shared across sprites. Follow a queued message through `spriteMessage`, `castMessage`, `frameMessage` and `movieMessage` using its sequence. [Try forwarding and stopping a message](STUDIO_DEV_MCP.md#follow-a-message-through-cast).
 
 Check `capabilities.studioMessageBroadcast` for active listeners and `capabilities.studioMessageArguments` for multiple typed values. [Try a broadcast](STUDIO_DEV_MCP.md#try-a-broadcast) with `listenerSpriteIds` and compare the `spriteBroadcast` effect with the individual deliveries in a real run.

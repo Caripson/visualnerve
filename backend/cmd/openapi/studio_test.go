@@ -1067,7 +1067,7 @@ func TestStudioTimerContract(t *testing.T) {
 				t.Errorf("%s missing %s", key, kind)
 			}
 		}
-		for _, field := range []string{"timerName", "periodMs", "iteration", "dueTick", "persistent", "repeating", "activity"} {
+		for _, field := range []string{"timerName", "handler", "instance", "periodMs", "iteration", "dueTick", "persistent", "repeating", "activity"} {
 			if fields[field] == nil {
 				t.Errorf("%s missing %s", key, field)
 			}
@@ -1075,6 +1075,30 @@ func TestStudioTimerContract(t *testing.T) {
 	}
 	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioTimers"].(object)["type"] != "boolean" || schemas["StudioTimerPeriod"].(object)["maximum"] != float64(86400000) {
 		t.Error("timer support and millisecond bounds must be discoverable")
+	}
+	flags := schemas["StudioAuthoringCapabilities"].(object)
+	if flags["properties"].(object)["studioTimerObjects"].(object)["type"] != "boolean" || slices.Contains(flags["required"].([]any), any("studioTimerObjects")) {
+		t.Error("timer objects require a distinct optional capability")
+	}
+	for _, key := range []string{"StudioTimerSnapshot", "StudioTrialTimerSnapshot"} {
+		snapshot := schemas[key].(object)
+		props := snapshot["properties"].(object)
+		if props["handler"].(object)["maxLength"] != float64(80) || props["instance"].(object)["maxLength"] != float64(200) || snapshot["not"] == nil {
+			t.Errorf("%s must bound handler and instance names and exclude mixed targets", key)
+		}
+	}
+	for _, key := range []string{"StudioBehaviorTrialInput", "StudioBehaviorTrialSuccess"} {
+		fields := schemas[key].(object)["properties"].(object)
+		if fields["timers"].(object)["$ref"] != "#/components/schemas/StudioTrialTimers" {
+			t.Errorf("%s must support a trial timer list", key)
+		}
+	}
+	projection := schemas["StudioBehaviorRunProjection"].(object)["properties"].(object)
+	trace := projection["trace"].(object)["items"].(object)["properties"].(object)
+	for _, list := range []object{projection["timers"].(object), trace["timers"].(object), schemas["StudioTrialTimers"].(object)} {
+		if list["maxItems"] != float64(128) {
+			t.Error("active and captured timer lists must respect the same capacity")
+		}
 	}
 }
 

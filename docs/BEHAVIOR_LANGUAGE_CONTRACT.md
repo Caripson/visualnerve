@@ -432,9 +432,35 @@ end
 
 Use `every` for repeated delivery and `after` for one delivery. The name is a text expression yielding 1–80 printable characters with at least one non-space character. The period is a whole number expression from 1 through 86,400,000 milliseconds. Names are case-sensitive and shared within a run. Reusing a name replaces the schedule, target and persistence and starts at iteration 1. Changing its period schedules the next firing from the current tick and preserves the iteration. Changing an absent timer's period faults the run. Cancelling an absent timer is safe.
 
-Omit `to sprite` for a movie callback. A sprite target requires a text parameter without a default. Only its active sprite and matching span scripts receive the callback. A missed firing does not wait for the sprite to appear. Append `persistent` at the end, as in `start timer "dim" after 2000 ms to sprite light persistent`, to retain the schedule in the final snapshot. A stopped clock runs no callbacks. Reset and fresh runs clear all schedules.
+Omit the target for a movie callback. A sprite target requires a text parameter without a default. Only its active sprite and matching span scripts receive the callback. A missed firing does not wait for the sprite to appear. Append `persistent` at the end, as in `start timer "dim" after 2000 ms to sprite light persistent`, to retain the schedule in the final snapshot. A stopped clock runs no callbacks. Reset and fresh runs clear all schedules.
 
-All three events share the Score position plus `event.periodMs`, `event.dueTick` and the one-based `event.iteration`. Named timers also expose `event.timerName`, `event.repeating`, `event.persistent`, `event.senderBindingId` and `event.senderSpriteId`. The sender sprite ID is empty when there was no sending sprite. The sprite callback includes its own sprite, span and body fields.
+All three events share the Score position plus `event.periodMs`, `event.dueTick` and the one-based `event.iteration`. Named timers also expose `event.timerName`, `event.handler`, `event.repeating`, `event.persistent`, `event.senderBindingId` and `event.senderSpriteId`. The sender sprite ID is empty when there was no sending sprite. The sprite callback includes its own sprite, span and body fields.
+
+### Timer objects and handlers
+
+A timer name identifies one active entry across scripts in the same run. Use [the two movie scripts](../hugo/content/help/visual-nerve-script.md#watch-a-timer-from-a-second-script) to observe a deadline from a separate attachment. Studio v4 makes the following readers available to handlers and their functions.
+
+| Reader | Type | Meaning |
+| --- | --- | --- |
+| `timerCount()` | number | Number of active named timers. The separate inactivity timeout is excluded. |
+| `timerName(position)` | text | Name at this one-based registration position. Replacing a timer moves it to the end. |
+| `timerActive(name)` | boolean | Whether the timer is present. Use this before reading a timer that another handler can remove. |
+| `timerPeriodMs(name)` | number | Current interval in whole milliseconds. |
+| `timerDueTick(name)` | number | Next deadline on the 3,000 Hz simulation clock. |
+| `timerRemainingMs(name)` | number | Remaining ticks divided by three, rounded up to whole milliseconds and clamped at zero. |
+| `timerIteration(name)` | number | One-based ordinal of the next delivery. |
+| `timerPersistent(name)`, `timerRepeating(name)` | boolean | Whether the final snapshot keeps the timer and whether the timer repeats, respectively. |
+| `timerTargetKind(name)`, `timerTarget(name)` | text | `"movie"` and an empty string, `"sprite"` and a sprite UUID, or `"instance"` and an alias. |
+| `timerBindingId(name)` | text | The binding that created the timer, including when a different binding edits it. |
+| `timerHandler(name)` | text | The next handler name. `event.handler` reports the name for the current firing. |
+
+Invalid positions and absent names raise an error except that `timerActive(name)` returns false for an absent valid name. A read sees previous timer changes in the current handler. A repeat advances to its next firing before invoking the callback. A one-shot disappears before its callback.
+
+Use `start timer "pulse" every 250 ms handler "flash"` with `on timer "flash"`. A sprite uses `to sprite recipient handler "flash"` and `on spriteTimer "flash"`. The command accepts a text expression, while the handler declaration requires a quoted literal. Names follow the timer name rules. The default names are `"timer"` and `"spriteTimer"`. Each timer dispatches to matching handlers only. Use `set handler of timer "pulse" to "fade"` to change the next callback while preserving its target, deadline, iteration and registration order.
+
+Only a movie script can use `start timer "chime" every 500 ms to instance bell handler "ring"`. The [child object](../hugo/content/help/visual-nerve-script.md#call-a-child-object-on-a-timer) must be declared in that attachment. The method accepts zero arguments or one text argument for the timer name. Its return value is ignored. Optional zero-argument methods `prepareMovie`, `startMovie`, `stopMovie`, `prepareFrame` and `exitFrame` run once per matching event while the child is a timer target. A child registered during an event first receives subsequent events.
+
+### Inactivity
 
 `set timeout to 5000 ms` sets the movie's single inactivity timeout. Use `using keyboard`, `using pointer` or `using both` (the default). Matching Stage input restarts the interval. Until cancelled or replaced, `on timeOut` repeats at that interval while idle. Its `event.activity` reports the configured filter. In the example the first idle callback signals Score and cancels the timeout.
 

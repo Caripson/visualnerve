@@ -544,6 +544,16 @@ end
 
 Choose **Save and attach → Review saved source → Allow saved source**, select **Enabled** and play the movie. Script channels last for the run. Any sprite already placed on Stage keeps its own saved Score span. [Respond to a click in a Cast script](/help/visual-nerve-script/#place-a-cast-member-from-a-script)
 
+### Launch clock
+
+1. Choose **Window → Layout sets → Movie scripting → Apply layout**. In **Code**, review **Flight control** and choose **Allow saved source**.
+2. Select **Preview Stage** and press **Play**. The rocket lifts off after eight seconds. Click **Launch now** to skip the wait. Click **Restart** during flight or after the display reads **In orbit** to launch again.
+3. Choose **Pause → Verify replay** during the countdown. Both the clock and the rocket should keep their positions. Resume playback and open **Window → Behavior diagnostics → Timers**. At lift-off, **Ignition** disappears and **Display** switches from **countdown** every 100 ms to **climb** every 40 ms.
+
+**Try an edit.** Stop playback, open **Edit source** in **Code** and change the initial value of `delayMs` from `8000` to `12000`. Save, review the updated source and play it again. The display starts at **T − 12**. It reads the remaining time on **Ignition**. To see the same idea with two movie scripts, [watch a timer from a second script](/help/visual-nerve-script/#watch-a-timer-from-a-second-script).
+
+The mountains, sun and launch pad have saved Score spans. The script places the rocket, clock and button from Cast during playback. Open **Script channels** in Score to see the moving parts.
+
 ### Pixel arcade
 
 Try a movie with two robots drawn by a script. They have no saved sprite spans. **Cast** holds the city, the caption and the **Pulse twins** movie script. The script creates the robot artwork each time you press Play.

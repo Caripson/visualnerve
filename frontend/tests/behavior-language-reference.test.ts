@@ -62,6 +62,10 @@ const exampleVersions = {
   'member-forward': 4,
   'movie-clocks': 4,
   'sprite-clock': 4,
+  'switch-clock': 4,
+  'watch-clock': 4,
+  'bell-id': 4,
+  'child-clock': 4,
   'pointer-release': 4,
   'held-keys': 4,
   'digits-only': 4,
@@ -100,11 +104,14 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
       ? 'cast'
       : id === 'points-id'
         ? 'module'
-        : id === 'counter-id' || id === 'tracked-id'
+        : id === 'counter-id' || id === 'tracked-id' || id === 'bell-id'
           ? 'parent'
           : id === 'movie-id' ||
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
+              id === 'switch-clock' ||
+              id === 'watch-clock' ||
+              id === 'child-clock' ||
               id === 'draw-on-start' ||
               id === 'shared-beacon' ||
               id === 'draw-wing' ||
@@ -744,6 +751,58 @@ describe('published Visual Nerve Script reference', () => {
     expect(
       execute('sprite-clock', {}, { ...dim, timerName: 'dim', spriteId: artwork }).actions,
     ).toMatchObject([{ kind: 'setSpriteOpacity', spriteId: artwork, percent: 35 }]);
+  });
+
+  it('changes and observes the published timer, then draws the final light and clears the bar', () => {
+    const event = defaultStudioBehaviorTrialEvent('timer');
+    if (event.kind !== 'timer') throw Error('Expected timer');
+    const pulse = { ...event, timerName: 'pulse' };
+    const screen = { ...event, tick: 120, timerName: 'screen', handler: 'refresh' };
+    const timers = [
+      {
+        name: 'pulse',
+        repeating: true,
+        persistent: false,
+        dueTick: 3000,
+        iteration: 1,
+        periodMs: 1000,
+        senderBindingId: 'clock',
+        senderSpriteId: '',
+      },
+    ];
+    expect(execute('watch-clock', {}, screen, { timers }).actions).toMatchObject([
+      { kind: 'drawRectangle', name: 'remaining', width: 960 },
+    ]);
+    expect(execute('switch-clock', {}, pulse).actions).toMatchObject([
+      { kind: 'setTimerHandler', name: 'pulse', handler: 'finish' },
+    ]);
+    expect(execute('switch-clock', {}, { ...pulse, handler: 'finish' }).actions).toMatchObject([
+      { kind: 'drawEllipse', name: 'go' },
+      { kind: 'cancelTimer', name: 'pulse' },
+    ]);
+    expect(execute('watch-clock', {}, screen, { timers: [] }).actions).toMatchObject([
+      { kind: 'eraseDrawing', name: 'remaining' },
+      { kind: 'cancelTimer', name: 'screen' },
+    ]);
+  });
+
+  it('calls the published child timer and frame methods on the same instance', () => {
+    const event = defaultStudioBehaviorTrialEvent('timer');
+    const frame = defaultStudioBehaviorTrialEvent('framePrepared');
+    if (event.kind !== 'timer' || frame.kind !== 'framePrepared')
+      throw Error('Expected timer and frame');
+    expect(
+      execute('child-clock', {}, defaultStudioBehaviorTrialEvent('movieStarted')).actions,
+    ).toMatchObject([{ kind: 'startTimer', instance: 'bell', handler: 'ring', name: 'chime' }]);
+    const result = execute(
+      'child-clock',
+      {},
+      { ...event, instance: 'bell', timerName: 'chime', handler: 'ring' },
+    );
+    expect(result.state).toMatchObject({ 'bell.rings': 1, 'bell.frames': 0 });
+    expect(
+      execute('child-clock', {}, { ...frame, instance: 'bell' }, { state: result.state }).state,
+    ).toMatchObject({ 'bell.rings': 1, 'bell.frames': 1 });
   });
 
   it('dims, releases or cancels the documented rectangle on its original placement', () => {

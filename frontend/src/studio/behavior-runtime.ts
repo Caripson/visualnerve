@@ -10,7 +10,9 @@ import {
   createBehaviorInstanceState,
   runBehavior,
   sameBehaviorGlobal,
+  studioInstanceCallback,
   studioPointerPhasesForProgram,
+  studioTimerInstanceReadsKeys,
   validateBehaviorBindings,
   type BehaviorBindings,
   type BehaviorDiagnostic,
@@ -436,6 +438,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   outcome: 'handled' | 'applied' | 'conflict' | 'error';
   detail?: string;
   listenerSpriteIds?: readonly string[];
+  timers?: readonly StudioTimerSnapshot[];
   spriteGeometry?: (StudioSpriteGeometry & { spriteId: string })[];
   spriteHits?: StudioSpriteHit[];
   keyboard?: StudioKeyboardState;
@@ -589,6 +592,7 @@ export class StudioBehaviorRuntime {
   private readonly textCasts = new Set<string>();
   private readonly fixedColorCasts = new Set<string>();
   private readonly movie: ActiveBinding[] = [];
+  private readonly childOwners = new Map<string, ActiveBinding>();
   private readonly scenes = new Map<string, ActiveBinding[]>();
   private readonly framePreparations = new Map<string, ActiveBinding[]>();
   private readonly frames = new Map<string, ActiveBinding[]>();
@@ -728,6 +732,8 @@ export class StudioBehaviorRuntime {
       } else if (entry.scope === 'scene') register(this.scenes, entry.binding.sceneId, active);
       else {
         this.movie.push(active);
+        if (program.imports?.some((item) => item.program.scriptKind === 'parent'))
+          this.childOwners.set(binding.id, active);
         if (program.handlers.some(({ kind }) => kind === 'movieMessage'))
           this.movieListeners.push(active);
         if (program.handlers.some(({ kind }) => kind === 'primaryPointer'))
@@ -1409,8 +1415,9 @@ export class StudioBehaviorRuntime {
     } = arrival;
     const context = { ...position, tick, arrivalOrdinal };
     const sceneChanged = previousPosition?.sceneId !== position.sceneId;
+    const exits = this.frameExits.size || this.childOwners.size;
     const outgoing =
-      previousPosition && (this.frameExits.size || (sceneChanged && this.scenes.size))
+      previousPosition && (exits || (sceneChanged && this.scenes.size))
         ? { ...previousPosition, tick, arrivalOrdinal: arrivalOrdinal - 1 }
         : undefined;
     const signals: string[] = [];
@@ -1420,9 +1427,12 @@ export class StudioBehaviorRuntime {
       kind: StudioPositionEventKind,
       bindings: ActiveBinding[] | undefined,
       visit = context,
-    ) =>
-      bindings &&
-      this.dispatch(bindings, { ...visit, kind }, depth, signals, activeSpanIds, { contactCause });
+    ) => {
+      if (!bindings && !this.childOwners.size) return;
+      return this.dispatch(bindings, { ...visit, kind }, depth, signals, activeSpanIds, {
+        contactCause,
+      });
+    };
     const spriteEvent = (
       kind: 'spriteEntered' | 'spriteExited' | 'spriteStep',
       spriteId: string,
@@ -1465,7 +1475,7 @@ export class StudioBehaviorRuntime {
     this.reconcileFocus();
     // Outgoing frame/scene handlers see the visit they close at the transition tick.
     // Existing spriteExited handlers continue to see the destination position.
-    if (outgoing && this.frameExits.size) {
+    if (outgoing && exits) {
       const key = frameKey(outgoing.sceneId, outgoing.frame);
       const fault = positionEvent('frameExited', this.frameExits.get(key), outgoing);
       if (fault) return { signals: [], fault };
@@ -1489,7 +1499,7 @@ export class StudioBehaviorRuntime {
       if (fault) return { signals: [], fault };
     }
     const key = frameKey(position.sceneId, position.frame);
-    if (this.framePreparations.size) {
+    if (this.framePreparations.size || this.childOwners.size) {
       const fault = positionEvent('framePrepared', this.framePreparations.get(key));
       if (fault) return { signals: [], fault };
     }
@@ -1640,6 +1650,15 @@ export class StudioBehaviorRuntime {
     return this.activeKeyPlacements;
   }
 
+  private hasInstanceKeyReader() {
+    if (!this.childOwners.size) return false;
+    return this.timers.some(({ senderBindingId, instance, handler }) => {
+      if (!instance) return false;
+      const owner = this.childOwners.get(senderBindingId);
+      return !!owner && studioTimerInstanceReadsKeys(owner.program, instance, handler ?? 'timer');
+    });
+  }
+
   keyTargetActive(spriteId: string, opening?: StudioScoreSnapshot) {
     if (!this.keyboard) return false;
     if (
@@ -1654,6 +1673,7 @@ export class StudioBehaviorRuntime {
       this.primaryKeys.length ||
       this.movieKeys.length ||
       this.movieReader ||
+      this.hasInstanceKeyReader() ||
       this.frameKeys.has(frame) ||
       this.frameReaders.has(frame) ||
       this.sceneReaders.has(sceneId) ||
@@ -1983,8 +2003,13 @@ export class StudioBehaviorRuntime {
       if ('activity' in timer) event = { ...context, kind: 'timeOut', ...timer };
       else {
         const { name: timerName, spriteId, ...fields } = timer;
-        if (spriteId === undefined) event = { ...context, kind: 'timer', timerName, ...fields };
-        else {
+        if (spriteId === undefined) {
+          event = { ...context, kind: 'timer', timerName, ...fields };
+          if (timer.instance) {
+            const owner = this.childOwners.get(timer.senderBindingId);
+            bindings = owner ? [owner] : undefined;
+          }
+        } else {
           const spanId = this.currentSpan(spriteId, score);
           inactive =
             this.spriteBodyAbsent(spriteId) ||
@@ -2055,6 +2080,33 @@ export class StudioBehaviorRuntime {
       delivery?: EventDelivery;
     } = {},
   ): StudioBehaviorFault | undefined {
+    // Sample active children before ordinary handlers can register or retire a timer.
+    // Each child gets the lifecycle event once, even when it owns several timers.
+    if (
+      this.childOwners.size &&
+      (received.kind === 'moviePrepared' ||
+        received.kind === 'movieStarted' ||
+        received.kind === 'movieStopped' ||
+        received.kind === 'framePrepared' ||
+        received.kind === 'frameExited') &&
+      !received.instance
+    ) {
+      for (const { senderBindingId, instance } of this.timers.instances()) {
+        const owner = this.childOwners.get(senderBindingId);
+        if (!owner) continue;
+        const fault = this.dispatch(
+          [owner],
+          { ...received, instance },
+          depth,
+          signals,
+          activeSpanIds,
+          {
+            contactCause,
+          },
+        );
+        if (fault) return fault;
+      }
+    }
     for (const entry of bindings ?? []) {
       if (!matchesSpan(entry, 'spanId' in received ? received.spanId : undefined)) continue;
       const event: BehaviorStudioEvent =
@@ -2067,13 +2119,18 @@ export class StudioBehaviorRuntime {
       const { name, id: definitionId } = entry.source;
       const identity = { instanceId: entry.binding.id, definitionId, name };
       let listenerSpriteIds: readonly string[] | undefined;
+      let timers: readonly StudioTimerSnapshot[] | undefined;
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
       let spriteHits: StudioBehaviorTrace['spriteHits'];
+      const child = studioInstanceCallback(entry.program, event)?.definition;
       const keyboard =
-        entry.program.keyboardReaderEvents?.includes(event.kind) || isStudioKeyEvent(event.kind)
+        (child ? child.usesKeyboard : entry.program.keyboardReaderEvents?.includes(event.kind)) ||
+        isStudioKeyEvent(event.kind)
           ? this.keyboard
           : undefined;
-      const fieldState = entry.program.fieldReaderEvents?.includes(event.kind)
+      const fieldState = (
+        child ? child.usesFields : entry.program.fieldReaderEvents?.includes(event.kind)
+      )
         ? { focus: this.fields.focus, values: this.fields.state.values }
         : undefined;
       let fields: { focus: string; values: StudioFieldValue[] } | undefined;
@@ -2087,6 +2144,7 @@ export class StudioBehaviorRuntime {
         const row: StudioBehaviorTrace = {
           ...identity,
           ...(listenerSpriteIds && { listenerSpriteIds }),
+          ...(timers && { timers }),
           ...(spriteGeometry && { spriteGeometry }),
           ...(spriteHits && { spriteHits }),
           ...(keyboard && { keyboard }),
@@ -2131,6 +2189,8 @@ export class StudioBehaviorRuntime {
         state: entry.state,
         globals: this.globals,
         globalDeclarations: this.globalDeclarations,
+        timers: () => (timers ??= this.timers.registered()),
+        timerBindingId: identity.instanceId,
         keyboard,
         fields: fieldState,
         onReadFieldFocus: captureFields,
@@ -2317,6 +2377,15 @@ export class StudioBehaviorRuntime {
               { ...identity, line, column },
               'spriteId' in event ? event.spriteId : '',
             );
+            if (
+              !this.keyTargets.has('') &&
+              ((effect.kind === 'startTimer' && effect.instance) ||
+                effect.kind === 'setTimerHandler') &&
+              this.hasInstanceKeyReader()
+            ) {
+              this.keyTargets.add('');
+              this.keyboard ??= { heldCodes: [], lastKey: '', lastCode: '' };
+            }
             record('applied', effect, detail);
           } catch (error) {
             return fail(effect, error instanceof Error ? error.message : String(error));
