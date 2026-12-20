@@ -41,6 +41,22 @@
   margin-inline-start: auto;
 }
 
+.studio-cast-bitmap-tools {
+  display: inline-flex;
+  align-items: stretch;
+}
+.studio-cast-bitmap-tools:has(.toolbar-menu) > button {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.studio-cast-bitmap-tools .toolbar-menu > button {
+  width: 1.5rem;
+  padding-inline: 0;
+  height: 100%;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
 .studio-cast-actions button {
   gap: 0.375rem;
   font-size: 0.77rem;

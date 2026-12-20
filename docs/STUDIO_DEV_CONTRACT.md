@@ -474,6 +474,17 @@ A [timed palette change](STUDIO_DEV_MCP.md#time-a-palette-change-between-frames)
 
 The palette controls follow [Using Director MX 2004, p. 150](https://www.manualslib.com/manual/389802/Macromedia-Director-Mx-2004-Using-Director.html?page=150). To clear the movie palette, first remove all points across all scenes. See [saved actions and an example](STUDIO_DEV_MCP.md#change-colors-on-score).
 
+### Bitmap conversion
+
+[Convert a bitmap](STUDIO_DEV_MCP.md#convert-a-bitmap) creates a PNG in a new Cast member. A static image source supplies its original, oriented pixels before any movie palette, sprite effects or placement transform. The copy has its own natural size and default registration point. Existing members, their sprite placements and their mappings remain unchanged. Identical encoded files can share the same stored asset.
+
+- **Trim white space** crops to the bounding box of all pixels except opaque `#ffffff`, before reducing colors. Transparent and off-white pixels count as artwork. A white-only image keeps its dimensions.
+- **RGBA** saves full color and alpha without dithering or a movie palette reference.
+- **Indexed PNG** uses the first 2, 4, 16 or 256 available movie colors for a depth of 1, 2, 4 or 8 bits. Squared RGB distance determines the nearest color. Ties go to the lowest movie slot. **Dither** uses Floyd–Steinberg error diffusion in alternating row directions. Exact palette matches retain their colors.
+- Each distinct pair of movie slot and nonzero opacity needs a PNG slot. Fully transparent pixels share one slot. If these exceed the selected depth's capacity, conversion fails before saving. `content.paletteIndices` maps the encoded entries to the movie slots so [Score palette changes](#indexed-png-colors) can animate the copy. Removing this mapping restores the colors encoded at conversion time.
+
+The converted PNG uses the same asset size, dimensions and project budget as other Cast images. The editor previews the conversion before saving. REST and MCP use the same conversion rules for batch validation and commit.
+
 ### Indexed PNG colors
 
 A static PNG with an indexed color table (`PLTE`) can use a movie palette directly. The image Cast member keeps `content.kind: "asset"` and the original `assetId`. Its optional `content.paletteIndices` stores one integer per source table entry, in file order. The array accepts 1–256 entries, each from 0 to 255. Repeated values let two source colors use the same movie slot. The mapping belongs to the Cast member, so other members sharing the same file can have different mappings.

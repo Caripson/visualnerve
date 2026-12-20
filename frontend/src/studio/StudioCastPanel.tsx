@@ -2,6 +2,7 @@ import {
   ArrowRight,
   Brush,
   Check,
+  ChevronDown,
   Circle,
   CodeXml,
   Copy,
@@ -48,6 +49,7 @@ import { createPortal } from 'react-dom';
 import { behaviorDocumentLimits } from '../behaviors/document';
 import type { BehaviorStudioScope } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import { ToolbarMenu } from '../components/ToolbarMenu';
 import { Modal } from '../components/Modal';
 import { isWorkspaceFileDrag } from '../imports/fileRouting';
 import type { Graph } from '../model/types';
@@ -154,7 +156,7 @@ const audioFiles =
   'audio/wav,audio/x-wav,audio/mpeg,audio/ogg,audio/flac,audio/x-flac,.wav,.mp3,.ogg,.oga,.opus,.flac';
 const videoFiles = 'video/mp4,video/webm,.mp4,.webm';
 const mediaFiles = audioFiles + ',' + videoFiles;
-type CastFilePicker = 'image' | 'media' | 'replace';
+type CastFilePicker = 'convert' | 'image' | 'media' | 'replace';
 type CastFileRequest = { documentSession: number; castId?: string; originalKey?: string };
 
 const appearances = {
@@ -289,6 +291,7 @@ interface StudioCastPanelProps {
   onEditFilmLoop?: (id: string) => void;
   onVector?: (id?: string) => void;
   onSavePalette?: (member: CastMember, expected?: CastMember) => Promise<void>;
+  onConvert?: (source: File | CastMember) => void;
   onBitmapPalette?: (member: CastMember, colors: readonly string[]) => void;
   onDropFilmLoop?: (ids: readonly string[]) => void;
   onPaint?: (id?: string) => void;
@@ -378,6 +381,7 @@ export function StudioCastPanel({
   onVector,
   onSavePalette,
   onBitmapPalette,
+  onConvert,
   onDropFilmLoop,
   onPaint,
   onOpenMemberScripts,
@@ -396,6 +400,7 @@ export function StudioCastPanel({
 }: StudioCastPanelProps) {
   const heading = useId();
   const castPanel = useRef<HTMLElement>(null);
+  const convertInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
@@ -799,6 +804,14 @@ export function StudioCastPanel({
         }
         setDropError('');
         const file = files[0];
+        if (
+          onConvert &&
+          event.shiftKey &&
+          (/^image\/(png|jpeg|webp)$/.test(file.type) || /\.(png|jpe?g|webp)$/i.test(file.name))
+        ) {
+          onConvert(file);
+          return;
+        }
         if (canEditPanorama && /\.mov$/i.test(file.name)) {
           openPanorama(undefined, file);
           return;
@@ -876,16 +889,60 @@ export function StudioCastPanel({
               <FolderOpen size={16} aria-hidden="true" />
             </button>
           )}
-          <button
-            type="button"
-            className="studio-action-icon"
-            aria-label="Add image"
-            title={onSequence ? 'Add an image, GIF or image sequence' : 'Add image'}
-            disabled={fileControlsDisabled}
-            onClick={() => openFilePicker('image', importInput.current)}
-          >
-            <ImagePlus size={16} aria-hidden="true" />
-          </button>
+          <div className="studio-cast-bitmap-tools">
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Add image"
+              title={onSequence ? 'Add an image, GIF or image sequence' : 'Add image'}
+              disabled={fileControlsDisabled}
+              onClick={() => openFilePicker('image', importInput.current)}
+            >
+              <ImagePlus size={16} aria-hidden="true" />
+            </button>
+            {onConvert && (
+              <>
+                <ToolbarMenu
+                  label="Image options"
+                  text={false}
+                  icon={<ChevronDown size={14} aria-hidden="true" />}
+                >
+                  <button
+                    type="button"
+                    disabled={fileControlsDisabled}
+                    onClick={() => openFilePicker('convert', convertInput.current)}
+                  >
+                    <ImagePlus size={16} aria-hidden="true" />
+                    Import and convert
+                  </button>
+                  <button
+                    type="button"
+                    disabled={fileControlsDisabled || selected?.content.kind !== 'asset'}
+                    onClick={() => selected && onConvert(selected)}
+                  >
+                    <Copy size={16} aria-hidden="true" />
+                    Convert selected image
+                  </button>
+                  <p>
+                    Shift-drop a PNG, JPEG or WebP on Cast or Stage to preview color depth and trim
+                    white edges.
+                  </p>
+                </ToolbarMenu>
+                <input
+                  ref={convertInput}
+                  type="file"
+                  aria-label="Import and convert bitmap"
+                  hidden
+                  accept={rasterImages}
+                  disabled={fileControlsDisabled}
+                  onChange={(event) => {
+                    const selection = takeFileSelection('convert', event.currentTarget);
+                    if (selection) onConvert(selection.file);
+                  }}
+                />
+              </>
+            )}
+          </div>
           <input
             aria-label="Import image to Cast"
             multiple={!!onSequence}

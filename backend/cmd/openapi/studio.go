@@ -835,6 +835,23 @@ func addStudioSchemas(schemas object) {
 		"castId": id, "choice": ref("StudioImagePaletteChoice"),
 	})
 	setImagePalette["description"] = "With capabilities.studioIndexedPng, choose how a static indexed PNG in Cast uses the movie palette. This can follow cast.image.import in the same batch. Read content.paletteIndices on the image member. Updating the original in Paint or replacing it with different bytes clears the mapping. Returns the image Cast member UUID."
+	convertImage := behaviorAction("cast.image.convert", []string{"castId", "name", "depth", "dither", "trimWhite"}, object{
+		"castId": id, "name": name, "sourceCastId": id, "data": ref("StudioImageData"),
+		"depth": object{
+			"oneOf":       []any{object{"type": "integer", "enum": []int{1, 2, 4, 8}}, behaviorChoice("rgba")},
+			"description": "Indexed PNG bit depth or rgba for full color. An indexed depth uses the first 2, 4, 16 or 256 available movie palette slots, respectively. Nearest RGB uses squared distance with the lowest index winning ties.",
+		},
+		"dither":    object{"type": "boolean", "description": "Use Floyd–Steinberg error diffusion for indexed colors. Set false for rgba."},
+		"trimWhite": object{"type": "boolean", "description": "Remove fully opaque white outer rows and columns. A completely white image keeps its dimensions."},
+	})
+	convertImage["oneOf"] = []any{
+		object{"required": []string{"sourceCastId"}},
+		object{"required": []string{"data"}},
+	}
+	convertImage["not"] = object{"properties": object{
+		"depth": behaviorChoice("rgba"), "dither": object{"type": "boolean", "enum": []bool{true}},
+	}}
+	convertImage["description"] = "With capabilities.studioBitmapConversion, create a new PNG Cast member at a fresh castId. Supply either original data or a static image sourceCastId. The command reads the source before palette mapping and leaves it and its sprites unchanged. Indexed output follows the selected movie palette via content.paletteIndices. Each distinct color and alpha pair needs its own PNG slot. If they do not fit, increase the depth or choose rgba. Returns the new Cast UUID and stored PNG assetId."
 	upsertCast := behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")})
 	upsertCast["description"] = "Create or replace shared Cast content by member UUID. With capabilities.studioPalettes, use kind palette and an ordered colors array to create a palette for Score. Palettes cannot be placed as sprites. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. For videos and animated GIFs with capabilities.studioDirectToStage, set content.directToStage to choose the foreground. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
 	updateSprite := behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")})
@@ -844,7 +861,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
 		behaviorAction("cast.image.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioImageData")}),
 		behaviorAction("cast.image.replace", []string{"castId", "data"}, object{"castId": id, "data": ref("StudioImageData")}),
-		setImagePalette,
+		setImagePalette, convertImage,
 		behaviorAction("cast.panorama.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioPanoramaData")}),
 		behaviorAction("cast.gif.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioGifData")}),
 		behaviorAction("cast.media.import", []string{"castId", "name", "mime", "data"}, object{"castId": id, "name": name, "mime": mediaMime, "data": ref("StudioMediaData")}),
@@ -1002,6 +1019,7 @@ func addStudioSchemas(schemas object) {
 		"studioMediaWaits":          object{"type": "boolean", "description": "A waitMedia Score cue can wait for an active audio clip or video span to reach a Cast cue point or its trimmed end without a script."},
 		"studioSoundMix":            object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
 		"studioScoreEffects":        object{"type": "boolean", "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all channels."},
+		"studioBitmapConversion":    object{"type": "boolean", "description": "Create a full-color or indexed PNG copy with cast.image.convert, optional dithering and white margin removal."},
 		"studioIndexedPng":          object{"type": "boolean", "description": "Import a static indexed PNG's palette or map its colors with cast.image.palette. Inspect content.paletteIndices on the image Cast member."},
 		"studioPalettes":            object{"type": "boolean", "description": "Save Cast palettes with cast.upsert, select the base with palette.set and edit Score palette changes, fades and cycles with palette.upsert and palette.remove."},
 		"studioPaletteTransitions":  object{"type": "boolean", "description": "Use betweenMs for a timed palette change on one frame. Use fadeVia with fadeFrames or betweenMs to fade through black or white."},
@@ -1027,8 +1045,8 @@ func addStudioSchemas(schemas object) {
 	})
 	resultID, assetID := behaviorID(), studioUUID()
 	placedSpanID, placedChannelID := studioUUID(), studioUUID()
-	resultID["description"] = "Stable ID of the authored entity. Image import, replacement and cast.image.palette return the image Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update, palette.set and scoreEffects.set return the diagram UUID."
-	assetID["description"] = "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset."
+	resultID["description"] = "Stable ID of the authored entity. Image import, replacement, cast.image.convert and cast.image.palette return the image Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update, palette.set and scoreEffects.set return the diagram UUID."
+	assetID["description"] = "For an image import, replacement or conversion, the actual stored asset UUID. Identical originals can reuse an existing asset."
 	placedSpanID["description"] = "New Score span UUID returned by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."
 	placedChannelID["description"] = "Actual Score channel UUID used by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."
 	schemas["StudioCommandResult"] = strictObject([]string{"diagramId", "baseVersion", "results"}, object{
@@ -1595,7 +1613,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	for path, policy := range map[string]string{
 		studioBehaviorTrialPath:         "Read only or Read + write. Discover with capabilities.behaviorTrials. Choose a saved definition and baseVersion or the zero-based traceIndex from an exact published run snapshot. The evaluator starts with fresh properties and returns the selected source, handler location and proposed effects or a language diagnostic. The trial uses the same isolated evaluator as Studio Behavior diagnostics. Omit the operation ID. A stale saved revision returns 409 VERSION_CONFLICT. A stale run snapshot returns 409 STUDIO_TRIAL_SNAPSHOT_CONFLICT. A missing saved revision returns 428 VERSION_REQUIRED. Execution in a live run requires separate explicit approval.",
 		studioPath:                      "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export and its animation choice, Explain playback, Stage sprite and Chart activation, Explore input admission, exact Score preview and Ready replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
-		commands:                        "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. Use cast.gif.import with castId, name and GIF data to save a single member referencing shared PNG frames. Its result id identifies the member. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+		commands:                        "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. Use cast.image.convert to create a full-color or indexed PNG from a file or Cast image. The result identifies the member and deduplicated asset. Use cast.gif.import with castId, name and GIF data to save a single member referencing shared PNG frames. Its result id identifies the member. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
 		validation:                      "Read + write. Validate the ordered batch, including any original image, audio or video bytes, against the current saved baseVersion using the commit rules. " + imageErrors + " Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
 		studioDuplicatePath:             "Read + write. When capabilities.duplicateProject is true, create a private diagram copy from a saved baseVersion and the supplied name. The browser verifies original media and remaps internal references with the same import transaction as Studio's Duplicate diagram action. The response identifies the newly saved diagram and version. A missing baseVersion returns 428 VERSION_REQUIRED. A stale baseVersion, including during original verification, returns 409 VERSION_CONFLICT. An identical retry with the same retained operation ID returns the same copy.",
 		studioCastCollectionsPath:       "When capabilities.castCollections is true, GET with either read grant lists workspace-local collections and their saved member and Behavior IDs. The catalog response contains metadata. POST with Read + write saves a named selection from the source diagram at baseVersion into the encrypted workspace. Choose at least one entry across memberIds and behaviorIds. A duplicate name returns 409. An identical retry with the retained operation ID returns the original collection.",

@@ -23,6 +23,8 @@ type ImageMetadata = Pick<AssetFields, 'mime' | 'byteLength' | 'widthPx' | 'heig
 /** Local validation result. The original gets its project ID only when committed. */
 export type PreparedStudioImage = Readonly<AssetFields> & {
   readonly name: string;
+  /** A newly converted bitmap can follow the movie palette. Never write these slots to the shared asset. */
+  readonly paletteIndices?: number[];
   readonly [verifiedImage]: true;
 };
 
@@ -207,7 +209,7 @@ function withProject(graph: Graph, studio: StudioProjectV1): Graph {
 export function attachAsset(assets: StudioAssetV1[], image: PreparedStudioImage) {
   if (image[verifiedImage] !== true || !Object.isFrozen(image))
     throw new StorageError(422, 'Read and verify a local image before importing it.');
-  const { name: _name, [verifiedImage]: _verified, ...fields } = image;
+  const { name: _name, paletteIndices: _indices, [verifiedImage]: _verified, ...fields } = image;
   const existing = assets.find(
     (asset) => asset.sha256.toLowerCase() === fields.sha256 || asset.data === fields.data,
   );
@@ -400,7 +402,12 @@ export function importStudioImage(
   const cast: CastMember = {
     id: castId,
     name,
-    content: { kind: 'asset', assetId: asset.id, ...(regPoint && { regPoint: { ...regPoint } }) },
+    content: {
+      kind: 'asset',
+      assetId: asset.id,
+      ...(regPoint && { regPoint: { ...regPoint } }),
+      ...(image.paletteIndices && { paletteIndices: [...image.paletteIndices] }),
+    },
   };
   const sprite = position && newImageSprite(cast, asset, position);
   const imported = withProject(graph, {

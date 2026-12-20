@@ -2391,11 +2391,12 @@ Send one of these actions through the Studio batch endpoint. The fields listed f
 | --- | --- |
 | `cast.image.import` | `castId` is a new UUID, `name` is the Cast display name, and `data` is the original image as base64. |
 | `cast.image.replace` | `castId` is an existing image member's UUID and `data` is the replacement original as base64. The Cast name, registration point and existing sprite IDs are retained. Changing the original clears its palette mapping. |
+| [`cast.image.convert`](#convert-a-bitmap) | Supply a new `castId`, `name`, `depth`, `dither`, `trimWhite` and exactly one of `sourceCastId` or `data`. |
 | [`cast.image.palette`](#map-an-indexed-png) | `castId` is the image member's UUID and `choice` selects how to use the indexed PNG's palette. |
 
 Encode PNG, JPEG or WebP originals as bare, canonical RFC 4648 base64 using the standard alphabet and required `=` padding. Use a single string without line breaks. The browser detects the format from the bytes and verifies PNG chunk checksums. It then decodes the image and derives its dimensions and SHA-256 digest. The decoded byte limit is 2 MiB per original and 8 MiB for distinct saved originals in the project. Images can be up to 4096 pixels per side and 16 million decoded pixels. The full encoded request must fit the bridge's 32 MiB transport limit. [Browser image preparation](../frontend/src/studio/images.ts) · [Bridge request limits](../API.md#crud-and-graph-operations)
 
-Each committed image import or replacement returns `{type, id, assetId}`. The result's `id` is the supplied Cast UUID. The `assetId` identifies the saved original, which can be reused when the project already stores the same bytes. Replacement releases the previous original from the current revision when its last Cast reference is gone. Replacing with the same original keeps its `assetId` and leaves the revision unchanged if the batch makes no other edits. An ordered batch can import and place a sprite together using the new `castId`.
+Each committed image import, conversion or replacement returns `{type, id, assetId}`. The result's `id` is the supplied Cast UUID. The `assetId` identifies the saved original, which can be reused when the project already stores the same bytes. Replacement releases the previous original from the current revision when its last Cast reference is gone. Replacing with the same original keeps its `assetId` and leaves the revision unchanged if the batch makes no other edits. An ordered batch can import and place a sprite together using the new `castId`.
 
 With **Read + write**, run the same batch through `POST /diagrams/{diagramId}/studio/commands/validate` to check the image bytes and references. Both validation and commit return 422 for invalid image data and 413 when an image or project exceeds its media limits. Successful validation returns only `{diagramId, baseVersion, actionCount}`. Commit through `POST /diagrams/{diagramId}/studio/commands` and reuse its reserved operation ID and identical batch for a retry.
 
@@ -2417,6 +2418,65 @@ const actions = [
 console.log(JSON.stringify({ baseVersion: Number(version), actions }));
 JS
 ```
+
+### Convert a bitmap
+
+Check `capabilities.studioBitmapConversion` in `GET /diagrams/{diagramId}/studio`. Use a test diagram because the sample selects a new movie palette. Substitute the current `baseVersion` and unused UUIDs. Validate at `POST /diagrams/{diagramId}/studio/commands/validate`, then send the identical batch to `POST /diagrams/{diagramId}/studio/commands`.
+
+The file contains eight gray pixels inside a white border. The first conversion saves a full-color PNG. The second uses that new Cast member as its source and makes a one-bit copy.
+
+```json
+{
+  "baseVersion": 1,
+  "actions": [
+    {
+      "type": "cast.upsert",
+      "member": {
+        "id": "a2953d7c-59bf-4902-b0de-a832f4a2d950",
+        "name": "Ink",
+        "content": {
+          "kind": "palette",
+          "colors": [
+            "#000000",
+            "#ffffff"
+          ]
+        }
+      }
+    },
+    {
+      "type": "palette.set",
+      "castId": "a2953d7c-59bf-4902-b0de-a832f4a2d950"
+    },
+    {
+      "type": "cast.image.convert",
+      "castId": "b84b554e-2c94-4021-a81d-c10f67ea2632",
+      "name": "Gray with border",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAYAAAAECAYAAACtBE5DAAAAF0lEQVR4nGP4jwMwgIiGhgYUTFgCGwAAVVBTuXTcJoIAAAAASUVORK5CYII=",
+      "depth": "rgba",
+      "dither": false,
+      "trimWhite": false
+    },
+    {
+      "type": "cast.image.convert",
+      "castId": "c8752f2c-2d46-48e2-ae3d-0561549f05df",
+      "name": "Checkerboard",
+      "sourceCastId": "b84b554e-2c94-4021-a81d-c10f67ea2632",
+      "depth": 1,
+      "dither": true,
+      "trimWhite": true
+    }
+  ]
+}
+```
+
+Read the project again. **Gray with border** is 6 × 4 pixels. **Checkerboard** is 4 × 2 pixels with `content.paletteIndices` equal to `[0,1]`. Place the two members side by side to compare them. With a fresh destination ID and `dither` set to `false`, the same gray maps to solid white because RGB 128 is slightly closer to 255 than to 0.
+
+- **Source.** Supply the original PNG, JPEG or WebP as padded base64 `data` or pass a static image `sourceCastId`. The latter reads the saved file before any Cast palette mapping, sprite transform or tint. A direct upload saves only the converted PNG. Each conversion needs its own Cast UUID and name.
+- **Depth.** Integer `1`, `2`, `4` or `8` uses up to the first 2, 4, 16 or 256 colors of the current movie palette. `"rgba"` saves full color without a palette mapping and requires `dither: false`.
+- **Options.** Send both booleans. `dither` distributes color error among nearby pixels. `trimWhite` removes outer rows and columns containing only opaque white before color conversion. An entirely white image retains its dimensions.
+- **Limits.** Transparency is preserved. Different opacities of the same visible color require separate PNG slots. If the slots do not fit, choose a higher depth or full color. Each saved PNG must fit the 2 MiB image limit. The [project image limits](#import-and-replace-cast-images) also apply.
+
+[Conversion rules](STUDIO_DEV_CONTRACT.md#bitmap-conversion) · [Try it in Cast](../hugo/content/help/studio-templates.md#convert-a-bitmap)
 
 ### Map an indexed PNG
 

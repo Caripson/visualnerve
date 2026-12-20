@@ -67,7 +67,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 80 {
+	if len(actions) != 81 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -1950,6 +1950,44 @@ func TestStudioImageBatchContract(t *testing.T) {
 			t.Fatal("Studio image size and validation errors must be documented at both endpoints", path)
 		}
 	}
+}
+
+func TestStudioBitmapConversionContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	capabilities := schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)
+	if capabilities["studioBitmapConversion"].(object)["type"] != "boolean" ||
+		!slices.Contains(capabilities["authoringActions"].(object)["items"].(object)["enum"].([]any), "cast.image.convert") {
+		t.Fatal("Missing bitmap conversion discovery")
+	}
+	for _, raw := range schemas["StudioAction"].(object)["oneOf"].([]any) {
+		action := raw.(object)
+		fields := action["properties"].(object)
+		if fields["type"].(object)["enum"].([]any)[0] != "cast.image.convert" {
+			continue
+		}
+		if action["additionalProperties"] != false || len(fields) != 8 ||
+			!reflect.DeepEqual(action["required"], []any{"type", "castId", "name", "depth", "dither", "trimWhite"}) ||
+			fields["castId"].(object)["format"] != "uuid" || fields["name"].(object)["minLength"] != float64(1) ||
+			fields["dither"].(object)["type"] != "boolean" || fields["trimWhite"].(object)["type"] != "boolean" {
+			t.Fatal("Missing copy ID, name or bitmap conversion settings", action)
+		}
+		if fields["sourceCastId"].(object)["format"] != "uuid" || fields["data"].(object)["$ref"] != "#/components/schemas/StudioImageData" ||
+			!reflect.DeepEqual(action["oneOf"], []any{object{"required": []any{"sourceCastId"}}, object{"required": []any{"data"}}}) {
+			t.Error("Choose exactly one Cast image UUID or an image upload", action)
+		}
+		depths := fields["depth"].(object)["oneOf"].([]any)
+		if len(depths) != 2 || depths[0].(object)["type"] != "integer" ||
+			!reflect.DeepEqual(depths[0].(object)["enum"], []any{float64(1), float64(2), float64(4), float64(8)}) ||
+			depths[1].(object)["type"] != "string" || !reflect.DeepEqual(depths[1].(object)["enum"], []any{"rgba"}) {
+			t.Error("Expected one PNG bit depth or full color", depths)
+		}
+		blocked := action["not"].(object)["properties"].(object)
+		if !reflect.DeepEqual(blocked["depth"], depths[1]) || !reflect.DeepEqual(blocked["dither"].(object)["enum"], []any{true}) {
+			t.Error("Full-color conversion cannot dither", blocked)
+		}
+		return
+	}
+	t.Fatal("Missing bitmap conversion action")
 }
 
 func TestStudioIndexedPNGContract(t *testing.T) {

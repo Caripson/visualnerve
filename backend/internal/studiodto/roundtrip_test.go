@@ -1277,6 +1277,32 @@ func TestStudioScoreEffectsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStudioBitmapConversionRoundTrip(t *testing.T) {
+	const prefix = `{"type":"cast.image.convert","castId":"142bcdd2-91d2-406a-99db-9862ef4a6cd4","name":"Moon",`
+	const source = `"sourceCastId":"d625f5a1-742a-488f-90ef-d0636a853a73"`
+	const data = `"data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="`
+	for _, input := range []string{source, data} {
+		for _, depth := range []string{"1", "2", "4", "8", `"rgba"`} {
+			dither := "true"
+			if depth == `"rgba"` {
+				dither = "false"
+			}
+			command := prefix + input + `,"depth":` + depth + `,"dither":` + dither + `,"trimWhite":false}`
+			var action StudioAction
+			roundTrip(t, []byte(command), &action)
+			conversion := action.Value.(*StudioActionCastImageConvert)
+			if (conversion.SourceCastID != nil) != (input == source) || (conversion.Data != nil) != (input == data) {
+				t.Fatal("Lost bitmap source", command)
+			}
+		}
+	}
+	for _, malformed := range []string{`"depth":true,"dither":false,"trimWhite":true`, `"depth":2,"dither":true`, `"depth":2,"trimWhite":true`, `"dither":true,"trimWhite":false`} {
+		if err := json.Unmarshal([]byte(prefix+source+","+malformed+"}"), &StudioAction{}); err == nil {
+			t.Error("Accepted malformed conversion settings", malformed)
+		}
+	}
+}
+
 func TestStudioIndexedPNGRoundTrip(t *testing.T) {
 	const image = `"142bcdd2-91d2-406a-99db-9862ef4a6cd4"`
 	const palette = `"d625f5a1-742a-488f-90ef-d0636a853a73"`

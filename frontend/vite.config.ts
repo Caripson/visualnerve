@@ -13,12 +13,12 @@ export default defineConfig(({ command, mode }) => ({
   define: { __VISUAL_NERVE_PLAYER_RUNTIME__: 'false' },
   optimizeDeps: {
     exclude: ['@diffusionstudio/piper-wasm/build/piper_phonemize.js'],
-    // Prime the lazy worker dependency before Studio opens the encrypted workspace.
+    // Prime lazy worker dependencies before Studio opens the encrypted workspace.
     include:
       command === 'serve' &&
       loadEnv(mode, process.cwd(), 'VITE_VISUAL_NERVE_STUDIO_DEV').VITE_VISUAL_NERVE_STUDIO_DEV ===
         '1'
-        ? ['planck']
+        ? ['planck', 'pako']
         : undefined,
   },
   worker: {

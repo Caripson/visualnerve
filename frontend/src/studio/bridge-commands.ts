@@ -1,3 +1,4 @@
+import type { BitmapConversion } from './bitmap-conversion';
 import {
   getBehaviorLibrary,
   isBehaviorParameters,
@@ -79,6 +80,7 @@ import {
   type StudioFilmLoop,
   type StudioKeyframe,
   type StudioMarker,
+  type StudioAssetV1,
   type StudioProjectV1,
   type StudioScoreCue,
   type StudioStageFrame,
@@ -190,6 +192,7 @@ const actionFields = {
   'cast.image.import': ['castId', 'name', 'data'],
   'cast.image.replace': ['castId', 'data'],
   'cast.image.palette': ['castId', 'choice'],
+  'cast.image.convert': ['castId', 'name', 'depth', 'dither', 'trimWhite'],
   'cast.media.import': ['castId', 'name', 'mime', 'data'],
   'cast.media.replace': ['castId', 'mime', 'data'],
   'filmLoop.capture': ['name', 'sceneId', 'spanIds', 'firstFrame', 'endFrame'],
@@ -286,6 +289,7 @@ const timedPlacementFields = [
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
   'filmLoop.capture': ['audioClipIds', 'loop', 'audio', 'framing'],
   'palette.set': ['castId'],
+  'cast.image.convert': ['sourceCastId', 'data'],
   'sprite.place': spritePlacementFields,
   'sprite.placeAtPlayhead': [...spritePlacementFields, ...timedPlacementFields],
   'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
@@ -363,6 +367,7 @@ export interface StudioBridgeProjection {
     studioPalettes?: boolean;
     studioPaletteTransitions?: boolean;
     studioIndexedPng?: boolean;
+    studioBitmapConversion?: boolean;
     studioScoreTransport?: boolean;
     studioFrameNavigation?: boolean;
     studioPlayContinuations?: boolean;
@@ -698,6 +703,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioPalettes: true,
       studioPaletteTransitions: true,
       studioIndexedPng: true,
+      studioBitmapConversion: true,
       studioScoreTransport: true,
       studioFrameNavigation: true,
       studioPlayContinuations: true,
@@ -774,13 +780,60 @@ type PreparedStudioOriginal =
   | { kind: 'image'; asset: PreparedStudioImage }
   | { kind: 'media'; asset: PreparedStudioMedia };
 
+interface ConversionRequest {
+  source: StudioAssetV1;
+  options: BitmapConversion;
+  colors?: readonly string[];
+}
+
+function conversionRequest(
+  project: StudioProjectV1,
+  input: Record<string, unknown>,
+  path: string,
+  original?: PreparedStudioOriginal,
+): ConversionRequest {
+  const { depth, dither, trimWhite } = input;
+  if (depth !== 1 && depth !== 2 && depth !== 4 && depth !== 8 && depth !== 'rgba')
+    invalid(path + '.depth', 'Choose 1, 2, 4, 8 or rgba.');
+  if (typeof dither !== 'boolean' || (depth === 'rgba' && dither))
+    invalid(path + '.dither', 'Enable dithering only for indexed color.');
+  if (typeof trimWhite !== 'boolean')
+    invalid(path + '.trimWhite', 'Choose whether to trim white margins.');
+  if (Object.hasOwn(input, 'data') === Object.hasOwn(input, 'sourceCastId'))
+    invalid(path, 'Supply exactly one of data or sourceCastId.');
+  let source: StudioAssetV1;
+  if (Object.hasOwn(input, 'data')) {
+    if (original?.kind !== 'image' || original.asset.data !== input.data)
+      invalid(path + '.data', 'Read and verify a local image before conversion.');
+    source = { ...original.asset, id: crypto.randomUUID() };
+  } else {
+    const sourceId = stableId(input.sourceCastId, path + '.sourceCastId');
+    const member = project.cast.find(({ id }) => id === sourceId)?.content;
+    const asset =
+      member?.kind === 'asset' ? project.assets.find((a) => a.id === member.assetId) : undefined;
+    if (!asset) invalid(path + '.sourceCastId', 'Choose a static Cast image.');
+    source = asset;
+  }
+  const movie = project.cast.find(({ id }) => id === project.paletteCastId)?.content;
+  const colors = depth !== 'rgba' && movie?.kind === 'palette' ? movie.colors : undefined;
+  if (depth !== 'rgba' && !colors)
+    invalid(path + '.depth', 'Choose a movie palette before converting to indexed color.');
+  return { source, options: { depth, dither, trimWhite }, colors };
+}
+
+type AppliedAction = { graph: Graph; result: StudioBridgeActionResult };
+type PendingConversion = {
+  conversion: ConversionRequest;
+  finish: (image: PreparedStudioImage) => AppliedAction;
+};
+
 function applyAction(
   graph: Graph,
   value: unknown,
   path: string,
   castOriginals: StudioCastOriginalBatch,
   original?: PreparedStudioOriginal,
-) {
+): AppliedAction | PendingConversion {
   const raw = object(value, path);
   if (typeof raw.type !== 'string' || !Object.hasOwn(actionFields, raw.type))
     invalid(`${path}.type`, 'Choose a supported Studio command.');
@@ -930,6 +983,28 @@ function applyAction(
           'This Cast member ID already exists.',
         );
       return done(original.apply(graph, text(input.name, path + '.name'), id), id);
+    }
+    case 'cast.image.convert': {
+      const id = stableId(input.castId, path + '.castId');
+      const name = text(input.name, path + '.name');
+      if (project.cast.some((item) => item.id === id))
+        throw new StudioBridgeCommandError(
+          409,
+          'STUDIO_ID_CONFLICT',
+          path + '.castId',
+          'This Cast member ID already exists.',
+        );
+      const conversion = conversionRequest(project, input, path, original);
+      return {
+        conversion,
+        finish: (image: PreparedStudioImage) => {
+          const imported = importStudioImage(graph, image, { castId: id, name });
+          return {
+            graph: imported.graph,
+            result: { type, id, assetId: imported.assetId } satisfies StudioBridgeActionResult,
+          };
+        },
+      };
     }
     case 'cast.image.palette': {
       const id = stableId(input.castId, path + '.castId');
@@ -1967,6 +2042,7 @@ export function studioBridgeOriginalRequests(actions: readonly unknown[]) {
     if (
       type !== 'cast.panorama.import' &&
       type !== 'cast.gif.import' &&
+      type !== 'cast.image.convert' &&
       type !== 'cast.image.import' &&
       type !== 'cast.image.replace' &&
       type !== 'cast.media.import' &&
@@ -1974,7 +2050,12 @@ export function studioBridgeOriginalRequests(actions: readonly unknown[]) {
     )
       continue;
     const path = `actions.${index}`;
-    const input = fields(raw, path, ['type', ...actionFields[type]]);
+    const input = fields(raw, path, ['type', ...actionFields[type]], optionalActionFields[type]);
+    if (type === 'cast.image.convert') {
+      if (Object.hasOwn(input, 'data') === Object.hasOwn(input, 'sourceCastId'))
+        invalid(path, 'Supply exactly one of data or sourceCastId.');
+      if (!Object.hasOwn(input, 'data')) continue;
+    }
     stableId(input.castId, `${path}.castId`);
     if (type.endsWith('.import')) text(input.name, `${path}.name`);
     if (typeof input.data !== 'string')
@@ -2113,12 +2194,17 @@ export async function prepareStudioBridgeOriginals(
   return prepared;
 }
 
-/** Prepare one graph post-image and a small receipt payload for the caller's committing transaction. */
-export function applyStudioBridgeCommands(
+type BatchResult = { graph: Graph; results: StudioBridgeActionResult[] };
+type ConversionStep = ConversionRequest & { index: number };
+type Converted = ConversionStep & { image: PreparedStudioImage };
+
+/** Walk the ordered edits identically before and inside the write transaction.
+ * Only conversion pauses this walk. Its source may come from an earlier edit. */
+function* evaluateStudioCommands(
   graph: Graph,
   input: unknown,
   preparedOriginals?: ReadonlyMap<number, PreparedStudioOriginal>,
-): { graph: Graph; results: StudioBridgeActionResult[] } {
+): Generator<ConversionStep, BatchResult, PreparedStudioImage> {
   const { baseVersion, actions } = readStudioBridgeBatch(input);
   assertStudioBridgeVersion(graph, baseVersion);
 
@@ -2132,7 +2218,9 @@ export function applyStudioBridgeCommands(
   for (const [index, raw] of actions.entries()) {
     const path = `actions.${index}`;
     try {
-      const applied = applyAction(next, raw, path, castOriginals, preparedOriginals?.get(index));
+      const action = applyAction(next, raw, path, castOriginals, preparedOriginals?.get(index));
+      const applied =
+        'conversion' in action ? action.finish(yield { ...action.conversion, index }) : action;
       next = applied.graph;
       results.push(applied.result);
     } catch (error) {
@@ -2150,4 +2238,73 @@ export function applyStudioBridgeCommands(
     graph: pruneReleasedStudioCastOriginals(next, castOriginals.releasedOriginals),
     results,
   };
+}
+
+export function hasBitmapConversions(actions: readonly unknown[]) {
+  return actions.some(
+    (raw) =>
+      raw &&
+      typeof raw === 'object' &&
+      Object.getOwnPropertyDescriptor(raw, 'type')?.value === 'cast.image.convert',
+  );
+}
+
+export async function prepareStudioBridgeConversions(
+  graph: Graph,
+  input: unknown,
+  originals: ReadonlyMap<number, PreparedStudioOriginal>,
+  signal: AbortSignal,
+) {
+  const converted = new Map<number, Converted>();
+  const steps = evaluateStudioCommands(graph, input, originals);
+  const { prepareConvertedImage } = await import('./convert-image');
+  let step = steps.next();
+  while (!step.done) {
+    signal.throwIfAborted();
+    const request = step.value;
+    let image: PreparedStudioImage;
+    try {
+      image = await prepareConvertedImage(request.source, request.options, request.colors, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof StorageError)
+        throw new StudioBridgeCommandError(
+          error.status,
+          'STUDIO_INVALID_ACTION',
+          'actions.' + request.index,
+          error.message,
+        );
+      throw error;
+    }
+    converted.set(request.index, { ...request, image });
+    step = steps.next(image);
+  }
+  return converted;
+}
+
+/** Apply only decoded, verified originals. No worker or file reads while storage is locked. */
+export function applyStudioBridgeCommands(
+  graph: Graph,
+  input: unknown,
+  originals?: ReadonlyMap<number, PreparedStudioOriginal>,
+  converted?: ReadonlyMap<number, Converted>,
+): BatchResult {
+  const steps = evaluateStudioCommands(graph, input, originals);
+  let step = steps.next();
+  while (!step.done) {
+    const { index, source, options, colors } = step.value;
+    const prepared = converted?.get(index);
+    if (
+      !prepared ||
+      prepared.source.data !== source.data ||
+      prepared.source.mime !== source.mime ||
+      prepared.options.depth !== options.depth ||
+      prepared.options.dither !== options.dither ||
+      prepared.options.trimWhite !== options.trimWhite ||
+      prepared.colors?.join() !== colors?.join()
+    )
+      invalid('actions.' + index, 'Prepare this conversion with the current original and palette.');
+    step = steps.next(prepared.image);
+  }
+  return step.value;
 }

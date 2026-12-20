@@ -14,6 +14,8 @@ import {
   applyStudioBridgeCommands,
   assertStudioBridgeAccess,
   assertStudioBridgeVersion,
+  hasBitmapConversions,
+  prepareStudioBridgeConversions,
   prepareStudioBridgeOriginals,
   readStudioBridgeBatch,
   readStudioBridgeProjection,
@@ -876,14 +878,21 @@ export async function studioCommand(
     const batch = readStudioBridgeBatch(payload);
     const requests = studioBridgeOriginalRequests(batch.actions);
     let originals: Awaited<ReturnType<typeof prepareStudioBridgeOriginals>> | undefined;
-    if (requests.length) {
-      await inspect((graph) => assertStudioBridgeVersion(graph, batch.baseVersion), beforeWrite);
+    const convert = hasBitmapConversions(batch.actions);
+    let conversions: Awaited<ReturnType<typeof prepareStudioBridgeConversions>> | undefined;
+    if (requests.length || convert) {
+      const current = await inspect((graph) => {
+        assertStudioBridgeVersion(graph, batch.baseVersion);
+        return convert ? graph : undefined;
+      }, beforeWrite);
       const signal = options.signal ? AbortSignal.any([grant, options.signal]) : grant;
       originals = await prepareStudioBridgeOriginals(requests, signal);
+      if (current)
+        conversions = await prepareStudioBridgeConversions(current, batch, originals, signal);
     }
     const apply = (graph: Graph) => {
       check();
-      return applyStudioBridgeCommands(graph, batch, originals);
+      return applyStudioBridgeCommands(graph, batch, originals, conversions);
     };
     if (tail === '/commands/validate') {
       return inspect((graph): StudioValidationResult => {

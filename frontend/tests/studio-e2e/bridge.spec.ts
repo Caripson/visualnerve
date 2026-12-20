@@ -2259,6 +2259,153 @@ async function sampleSavedFrame(
   );
 }
 
+test('REST and MCP validate ordered bitmap conversion from Cast or bytes and roll back invalid edits', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${fixture.envelope.graph.diagram.id}/studio`;
+    const commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    const type = 'cast.image.convert';
+    expect(initial.capabilities.studioBitmapConversion).toBe(true);
+    expect(initial.capabilities.authoringActions).toContain(type);
+    const sourceCastId = randomUUID();
+    const paletteId = randomUUID();
+    const colors = ['#0000ff', '#ff0000', '#00ff00'];
+    const palette = (colors: string[]) => ({
+      type: 'cast.upsert',
+      member: { id: paletteId, name: 'Signals', content: { kind: 'palette', colors } },
+    });
+    // The white border should be trimmed before red and green map to movie slots 1 and 2.
+    const picture = createBitmap(22, 3, '#ffffff');
+    for (let x = 1; x <= 20; x++)
+      picture.data.set(x <= 10 ? [241, 4, 0, 255] : [0, 255, 0, 255], 4 * (22 + x));
+    const data = Buffer.from(encodeBitmapPng(picture)).toString('base64');
+    const indexed = {
+      type,
+      castId: randomUUID(),
+      name: 'Signals indexed',
+      sourceCastId,
+      depth: 2,
+      dither: true,
+      trimWhite: true,
+    };
+    const rgba = {
+      type,
+      castId: randomUUID(),
+      name: 'Signals full color',
+      data,
+      depth: 'rgba',
+      dither: false,
+      trimWhite: true,
+    };
+    const place = (castId: string, yPx: number) => ({
+      type: 'sprite.placeAtPlayhead',
+      spriteId: randomUUID(),
+      castId,
+      position: { xPx: 130, yPx, widthPx: 120, heightPx: 30 },
+      sceneId: fixture.sceneId,
+      frame: 0,
+      spanId: randomUUID(),
+    });
+    const batch = {
+      baseVersion: initial.baseVersion,
+      actions: [
+        { type: 'cast.image.import', castId: sourceCastId, name: 'Original', data },
+        palette(colors),
+        { type: 'palette.set', castId: paletteId },
+        indexed,
+        rgba,
+        place(indexed.castId, 85),
+        place(rgba.castId, 125),
+      ],
+    };
+    expect(await mcp(commands + '/validate', 'POST', batch)).toEqual({
+      diagramId: initial.diagramId,
+      baseVersion: initial.baseVersion,
+      actionCount: batch.actions.length,
+    });
+    expect(await rest(path)).toEqual(initial);
+    const saved = await rest<AuthoringResult>(commands, 'POST', batch);
+    expect(saved.baseVersion).toBe(initial.baseVersion + 1);
+    expect(saved.results.slice(3, 5)).toEqual(
+      [indexed, rgba].map(({ castId }) => ({ type, id: castId, assetId: expect.any(String) })),
+    );
+    const document = await mcp<StudioDocument>(path);
+    const { cast, assets } = document.project!;
+    const content = (castId: string) => cast.find(({ id }) => id === castId)!.content;
+    expect(content(sourceCastId)).toEqual({ kind: 'asset', assetId: saved.results[0].assetId });
+    expect(content(indexed.castId)).toEqual({
+      kind: 'asset',
+      assetId: saved.results[3].assetId,
+      paletteIndices: [1, 2],
+    });
+    expect(content(rgba.castId)).toEqual({ kind: 'asset', assetId: saved.results[4].assetId });
+    expect(assets).toHaveLength(3);
+    expect(assets.find(({ id }) => id === saved.results[0].assetId)).toMatchObject({
+      widthPx: 22,
+      heightPx: 3,
+      sha256: createHash('sha256').update(data, 'base64').digest('hex'),
+    });
+    for (const { assetId } of saved.results.slice(3, 5))
+      expect(assets.find(({ id }) => id === assetId)).toMatchObject({
+        widthPx: 20,
+        heightPx: 1,
+        mime: 'image/png',
+      });
+    const pixels = (version: number) =>
+      sampleSavedFrame(page, request, path, fixture.sceneId, version, [
+        [160, 100],
+        [220, 100],
+        [160, 140],
+        [220, 140],
+      ]);
+    const green = [0, 255, 0, 255],
+      original = [241, 4, 0, 255];
+    expect(await pixels(saved.baseVersion)).toEqual([[255, 0, 0, 255], green, original, green]);
+
+    // The first conversion must leave no extra member or asset after a later action fails.
+    for (const [invalid, issue] of [
+      [{ ...rgba, dither: true }, 'actions.1.dither'],
+      [{ ...rgba, sourceCastId }, 'actions.1'],
+      [{ ...indexed, sourceCastId: paletteId }, 'actions.1.sourceCastId'],
+    ] as const) {
+      const bad = {
+        baseVersion: saved.baseVersion,
+        actions: [
+          { ...indexed, castId: randomUUID(), trimWhite: false },
+          { ...invalid, castId: randomUUID() },
+        ],
+      };
+      const failure = await rest(commands + '/validate', 'POST', bad, 422);
+      expect(failure).toMatchObject({ issues: [{ path: issue }] });
+      expect(await mcp(commands, 'POST', bad, 422)).toEqual(failure);
+      expect(await rest(path)).toEqual(document);
+    }
+
+    // Only the indexed copy follows a later movie palette edit.
+    const changed = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: saved.baseVersion,
+      actions: [palette(['#0000ff', '#ff00ff', '#00ff00'])],
+    });
+    expect(await pixels(changed.baseVersion)).toEqual([[255, 0, 255, 255], green, original, green]);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP remap indexed PNG slots and reject invalid palette edits atomically', async ({
   page,
   playwright,

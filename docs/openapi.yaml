@@ -39047,6 +39047,98 @@
           },
           {
             "additionalProperties": false,
+            "description": "With capabilities.studioBitmapConversion, create a new PNG Cast member at a fresh castId. Supply either original data or a static image sourceCastId. The command reads the source before palette mapping and leaves it and its sprites unchanged. Indexed output follows the selected movie palette via content.paletteIndices. Each distinct color and alpha pair needs its own PNG slot. If they do not fit, increase the depth or choose rgba. Returns the new Cast UUID and stored PNG assetId.",
+            "not": {
+              "properties": {
+                "depth": {
+                  "enum": [
+                    "rgba"
+                  ],
+                  "type": "string"
+                },
+                "dither": {
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                }
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "sourceCastId"
+                ]
+              },
+              {
+                "required": [
+                  "data"
+                ]
+              }
+            ],
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "data": {
+                "$ref": "#/components/schemas/StudioImageData"
+              },
+              "depth": {
+                "description": "Indexed PNG bit depth or rgba for full color. An indexed depth uses the first 2, 4, 16 or 256 available movie palette slots, respectively. Nearest RGB uses squared distance with the lowest index winning ties.",
+                "oneOf": [
+                  {
+                    "enum": [
+                      1,
+                      2,
+                      4,
+                      8
+                    ],
+                    "type": "integer"
+                  },
+                  {
+                    "enum": [
+                      "rgba"
+                    ],
+                    "type": "string"
+                  }
+                ]
+              },
+              "dither": {
+                "description": "Use Floyd–Steinberg error diffusion for indexed colors. Set false for rgba.",
+                "type": "boolean"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sourceCastId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "trimWhite": {
+                "description": "Remove fully opaque white outer rows and columns. A completely white image keeps its dimensions.",
+                "type": "boolean"
+              },
+              "type": {
+                "enum": [
+                  "cast.image.convert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "castId",
+              "name",
+              "depth",
+              "dither",
+              "trimWhite"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "properties": {
               "castId": {
                 "format": "uuid",
@@ -41631,6 +41723,7 @@
                 "cast.image.import",
                 "cast.image.replace",
                 "cast.image.palette",
+                "cast.image.convert",
                 "cast.panorama.import",
                 "cast.gif.import",
                 "cast.media.import",
@@ -41824,6 +41917,10 @@
             "minItems": 1,
             "type": "array",
             "uniqueItems": true
+          },
+          "studioBitmapConversion": {
+            "description": "Create a full-color or indexed PNG copy with cast.image.convert, optional dithering and white margin removal.",
+            "type": "boolean"
           },
           "studioBooleanExpressions": {
             "description": "VNS 4 supports typed comparisons and grouped boolean expressions in handlers and functions. Use not for a comparison or boolean term. The and and or operators evaluate left to right with short-circuiting.",
@@ -50385,7 +50482,7 @@
               "additionalProperties": false,
               "properties": {
                 "assetId": {
-                  "description": "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset.",
+                  "description": "For an image import, replacement or conversion, the actual stored asset UUID. Identical originals can reuse an existing asset.",
                   "format": "uuid",
                   "type": "string"
                 },
@@ -50404,7 +50501,7 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Stable ID of the authored entity. Image import, replacement and cast.image.palette return the image Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update, palette.set and scoreEffects.set return the diagram UUID.",
+                  "description": "Stable ID of the authored entity. Image import, replacement, cast.image.convert and cast.image.palette return the image Cast member UUID. Score span copy returns the first new span UUID. Score frame edits return the destination scene UUID. Space to Time returns the retained span UUID. Sprite arrangement, group update, palette.set and scoreEffects.set return the diagram UUID.",
                   "maxLength": 200,
                   "minLength": 1,
                   "type": "string"
@@ -91449,7 +91546,7 @@
     },
     "/diagrams/{diagramId}/studio/commands": {
       "post": {
-        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. Use cast.gif.import with castId, name and GIF data to save a single member referencing shared PNG frames. Its result id identifies the member. Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. Use cast.image.convert to create a full-color or indexed PNG from a file or Cast image. The result identifies the member and deduplicated asset. Use cast.gif.import with castId, name and GIF data to save a single member referencing shared PNG frames. Its result id identifies the member. Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
         "operationId": "post_diagrams_diagramId_studio_commands",
         "parameters": [
           {

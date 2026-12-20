@@ -233,6 +233,18 @@ While a panel is maximized, use **Window** to switch to another panel. If the wo
 
 When floating windows overlap, choose **Window → Arrange surfaces → Bring Charts to front** or **Bring Stage to front** to save which one goes on top. Use **Arrange panels → Bring panel to front** to put a floating panel such as Inspector above those surfaces. To reuse the arrangement, choose **Window → Layout sets → Save current layout**. Applying it restores the window positions and your chosen foreground surface. Clicking or focusing a floating window raises it temporarily as you work. If a floating window covers a docked control, moving keyboard focus to the control brings it into view until focus leaves that panel.
 
+## Convert a bitmap
+
+Try a two-color version of a photograph alongside the original. Conversion creates a new PNG in Cast. The sprites you have already placed keep their original image.
+
+1. Select the image in **Cast**. Open **Image options** beside **Add image** and choose **Convert selected image**. For a new PNG, JPEG or WebP file, choose **Import and convert**, or hold **Shift** while dropping one file on Cast or Stage.
+2. In **Convert bitmap**, enter a **Cast name** and choose **Color depth**. **RGBA** keeps full color and transparency. To use fewer colors, first [set a movie palette](#change-colors-on-score). Choose **1-bit** for the first two colors, **2-bit** for up to four, **4-bit** for up to sixteen or **8-bit** for up to 256.
+3. For an indexed depth, toggle **Dither** and compare the previews. Dithering mixes nearby pixels to suggest intermediate shades. Leave it off for crisp areas of solid color.
+4. Choose **Trim white space** to remove opaque white margins. Transparent and off-white edges stay. An all-white image keeps its size.
+5. Choose **Create copy** for an existing member or **Import image** for a file. Place the new member on Stage and compare it with the original. An indexed copy can change color with the movie's [Palette track](#change-colors-on-score).
+
+If the preview reports too few color slots, try a higher depth or **RGBA**. Each opacity level of a visible color needs its own slot. To keep the original file in Cast as well as a copy, import it with **Add image** first, then use **Convert selected image**.
+
 ## Map an indexed PNG
 
 An indexed PNG stores a table of colors. You can use those colors in Cast or let the same image change with the movie's [Palette track](#change-colors-on-score).

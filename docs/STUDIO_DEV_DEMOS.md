@@ -202,6 +202,17 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Färgrymd
+
+I [Färgrymd](../frontend/tests/studio-e2e/bitmap-conversion-movie.ts) används samma Saturnusbild som original och i tre färgdjupsexempel. Välj **Preview Stage → Play**. Jämför **Original** på ruta 0 med **2 färger** på ruta 60, **Dither** på ruta 120 och **16 färger** på ruta 180. De två mittersta bilderna använder samma två färger. Med **Dither** bildar punkterna fler nyanser på planeten. Vid ruta 244 börjar en toning till paletten **Isljus** som avslutas på ruta 292.
+
+1. Markera **Saturnus.png** i Cast och öppna pilen **Image options** vid **Add image**. Välj **Convert selected image**.
+2. Välj **Color depth → 1-bit**, **Dither** och **Trim white space**. Förhandsvisningen visar originalet på 664 × 376 pixlar och kopian på 640 × 352. De tolv vita kantpixlarna på varje sida tas bort före färgutjämningen. Med **Create copy** får bilden en egen plats i Cast och originalet finns kvar.
+3. Prova **4-bit** med samma val för att återskapa **Affisch**. Ändra paletten i Score. De indexerade kopiorna följer färgbytet medan originalet behåller sina färger.
+4. För att prova på en egen fil, välj **Image options → Import and convert** eller håll **Skift** nere när du släpper en PNG, JPEG eller WebP på Stage. **Import image** på Stage skapar både ett Cast-original och en sprite i Score. Ångra för att ta bort båda i ett steg.
+
+Se [Convert a bitmap i hjälpen](../hugo/content/help/studio-templates.md#convert-a-bitmap) och [exemplet för REST och MCP](STUDIO_DEV_MCP.md#convert-a-bitmap).
+
 ## Lotsudden
 
 I [Lotsudden](../frontend/tests/studio-e2e/indexed-png-fixture.ts) kommer hela landskapet från en indexerad PNG med 19 färgplatser. I bildfilen har stjärnorna samma färg som himlen och lampan samma färg som väggen.

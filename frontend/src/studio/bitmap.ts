@@ -1,4 +1,4 @@
-import { Zlib } from 'fflate';
+import { Deflate } from 'pako';
 import { crc32 } from '../model/crc32';
 import type { StudioAssetV1 } from './document';
 import { decodeRgbaPng, pngLimits } from './matte-png';
@@ -39,11 +39,16 @@ function checkDimensions(width: number, height: number) {
     );
 }
 
-// Use explicit byte order for packed colors, even on unaligned views.
-function pixels({ width, height, data }: StudioBitmap) {
+export function validateBitmap({ width, height, data }: StudioBitmap) {
   checkDimensions(width, height);
   if (!(data instanceof Uint8ClampedArray) || data.length !== width * height * 4)
     throw new RangeError('Expected four RGBA bytes per bitmap pixel.');
+}
+
+// Use explicit byte order for packed colors, even on unaligned views.
+function pixels(image: StudioBitmap) {
+  validateBitmap(image);
+  const { data } = image;
   return new DataView(data.buffer, data.byteOffset, data.byteLength);
 }
 
@@ -121,6 +126,8 @@ export function decodeBitmapPng(asset: StudioAssetV1): StudioBitmap {
   return { width: asset.widthPx, height: asset.heightPx, data: decodeRgbaPng(asset) };
 }
 
+export class BitmapSizeError extends RangeError {}
+
 export function encodeBitmapPng(image: StudioBitmap): Uint8Array<ArrayBuffer> {
   return encodePng(image, pngLimits.assetBytes);
 }
@@ -131,26 +138,16 @@ export function encodeInkPng(image: StudioBitmap): Uint8Array<ArrayBuffer> {
   return encodePng(image);
 }
 
-/** Feed one scanline at a time so a large original never needs a second
- * full-size filtered buffer. Choose the shorter deltas along each row or column. */
+/** Choose the shorter deltas along each row or column. */
 function encodePng(image: StudioBitmap, maximumBytes?: number): Uint8Array<ArrayBuffer> {
-  pixels(image);
+  validateBitmap(image);
   const { width, height, data } = image;
-  const compressed: Uint8Array[] = [];
-  // Signature, IHDR, one IDAT header and CRC, and IEND.
-  let length = 8 + 25 + 12 + 12;
-  const stream = new Zlib({ level: 6 }, (block) => {
-    length += block.length;
-    if (maximumBytes !== undefined && length > maximumBytes)
-      throw new RangeError('PNG exceeds 2 MiB. Crop the image or simplify the artwork.');
-    compressed.push(block);
-  });
   const stride = width * 4;
   const sub = new Uint8Array(stride + 1);
   const up = new Uint8Array(stride + 1);
   sub[0] = 1;
   up[0] = 2;
-  for (let y = 0; y < height; y++) {
+  return writePng(width, height, maximumBytes, (y) => {
     let horizontal = 0,
       vertical = 0;
     for (let i = 0, at = y * stride; i < stride; i++, at++) {
@@ -163,7 +160,77 @@ function encodePng(image: StudioBitmap, maximumBytes?: number): Uint8Array<Array
       horizontal += Math.min(a, 256 - a);
       vertical += Math.min(b, 256 - b);
     }
-    stream.push(vertical < horizontal ? up : sub, y === height - 1);
+    return vertical < horizontal ? up : sub;
+  });
+}
+
+export function encodeIndexedBitmapPng(
+  width: number,
+  height: number,
+  depth: 1 | 2 | 4 | 8,
+  indices: Uint8Array,
+  palette: Uint8Array,
+  alpha: Uint8Array,
+) {
+  checkDimensions(width, height);
+  const count = palette.length / 3;
+  if (
+    ![1, 2, 4, 8].includes(depth) ||
+    indices.length !== width * height ||
+    !Number.isInteger(count) ||
+    count < 1 ||
+    count > 1 << depth ||
+    alpha.length !== count
+  )
+    throw new RangeError('Invalid indexed bitmap or palette.');
+  // PNG starts each row on a byte boundary, most significant pixel first.
+  const row = new Uint8Array(1 + Math.ceil((width * depth) / 8));
+  let end = alpha.length;
+  while (end && alpha[end - 1] === 255) end--;
+  return writePng(
+    width,
+    height,
+    pngLimits.assetBytes,
+    (y) => {
+      row.fill(0);
+      for (let x = 0; x < width; x++) {
+        const index = indices[y * width + x];
+        if (index >= count) throw new RangeError('Invalid PNG palette index.');
+        const bit = x * depth;
+        row[1 + (bit >> 3)] |= index << (8 - depth - (bit & 7));
+      }
+      return row;
+    },
+    { depth, palette, alpha: alpha.subarray(0, end) },
+  );
+}
+
+/** Feed one scanline at a time so a large original never needs a second
+ * full-size filtered buffer. Count every chunk against the asset budget. */
+function writePng(
+  width: number,
+  height: number,
+  maximumBytes: number | undefined,
+  row: (y: number) => Uint8Array,
+  indexed?: { depth: number; palette: Uint8Array; alpha: Uint8Array },
+) {
+  const compressed: Uint8Array[] = [];
+  // Signature, IHDR, one IDAT header and CRC, and IEND.
+  let length = 8 + 25 + 12 + 12;
+  if (indexed) {
+    length += 12 + indexed.palette.length;
+    if (indexed.alpha.length) length += 12 + indexed.alpha.length;
+  }
+  const stream = new Deflate({ level: 6 });
+  stream.onData = (block) => {
+    length += block.byteLength;
+    if (maximumBytes !== undefined && length > maximumBytes)
+      throw new BitmapSizeError('PNG exceeds 2 MiB. Crop the image or simplify the artwork.');
+    compressed.push(block instanceof Uint8Array ? block : new Uint8Array(block));
+  };
+  for (let y = 0; y < height; y++) {
+    if (!stream.push(row(y), y === height - 1) || stream.err)
+      throw new Error('Could not compress the PNG image.');
   }
   const bytes = new Uint8Array(length);
   bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -185,9 +252,13 @@ function encodePng(image: StudioBitmap, maximumBytes?: number): Uint8Array<Array
   const dimensions = new DataView(header.buffer);
   dimensions.setUint32(0, width);
   dimensions.setUint32(4, height);
-  header[8] = 8;
-  header[9] = 6;
+  header[8] = indexed?.depth ?? 8;
+  header[9] = indexed ? 3 : 6;
   chunk('IHDR', [header]);
+  if (indexed) {
+    chunk('PLTE', [indexed.palette]);
+    if (indexed.alpha.length) chunk('tRNS', [indexed.alpha]);
+  }
   chunk('IDAT', compressed);
   chunk('IEND', []);
   return bytes;

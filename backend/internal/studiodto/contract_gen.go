@@ -704,6 +704,7 @@ func (*StudioActionCastRemove) isStudioActionVariant()               {}
 func (*StudioActionCastImageImport) isStudioActionVariant()          {}
 func (*StudioActionCastImageReplace) isStudioActionVariant()         {}
 func (*StudioActionCastImagePalette) isStudioActionVariant()         {}
+func (*StudioActionCastImageConvert) isStudioActionVariant()         {}
 func (*StudioActionCastPanoramaImport) isStudioActionVariant()       {}
 func (*StudioActionCastGifImport) isStudioActionVariant()            {}
 func (*StudioActionCastMediaImport) isStudioActionVariant()          {}
@@ -786,6 +787,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "castId", "name", "data"}, path: []string{"type"}, values: []string{"cast.image.import"}},
 	{token: objectToken, required: []string{"type", "castId", "data"}, path: []string{"type"}, values: []string{"cast.image.replace"}},
 	{token: objectToken, required: []string{"type", "castId", "choice"}, path: []string{"type"}, values: []string{"cast.image.palette"}},
+	{token: objectToken, required: []string{"type", "castId", "name", "depth", "dither", "trimWhite"}, path: []string{"type"}, values: []string{"cast.image.convert"}},
 	{token: objectToken, required: []string{"type", "castId", "name", "data"}, path: []string{"type"}, values: []string{"cast.panorama.import"}},
 	{token: objectToken, required: []string{"type", "castId", "name", "data"}, path: []string{"type"}, values: []string{"cast.gif.import"}},
 	{token: objectToken, required: []string{"type", "castId", "name", "mime", "data"}, path: []string{"type"}, values: []string{"cast.media.import"}},
@@ -881,154 +883,156 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 	case 4:
 		decoded = new(StudioActionCastImagePalette)
 	case 5:
-		decoded = new(StudioActionCastPanoramaImport)
+		decoded = new(StudioActionCastImageConvert)
 	case 6:
-		decoded = new(StudioActionCastGifImport)
+		decoded = new(StudioActionCastPanoramaImport)
 	case 7:
-		decoded = new(StudioActionCastMediaImport)
+		decoded = new(StudioActionCastGifImport)
 	case 8:
-		decoded = new(StudioActionCastMediaReplace)
+		decoded = new(StudioActionCastMediaImport)
 	case 9:
-		decoded = new(StudioActionSpritePlace)
+		decoded = new(StudioActionCastMediaReplace)
 	case 10:
-		decoded = new(StudioActionSpritePlaceAtPlayhead)
+		decoded = new(StudioActionSpritePlace)
 	case 11:
-		decoded = new(StudioActionSpriteScheduleAtPlayhead)
+		decoded = new(StudioActionSpritePlaceAtPlayhead)
 	case 12:
-		decoded = new(StudioActionSpriteUpdate)
+		decoded = new(StudioActionSpriteScheduleAtPlayhead)
 	case 13:
-		decoded = new(StudioActionSpriteReorder)
+		decoded = new(StudioActionSpriteUpdate)
 	case 14:
-		decoded = new(StudioActionSpriteArrange)
+		decoded = new(StudioActionSpriteReorder)
 	case 15:
-		decoded = new(StudioActionSpriteRemove)
+		decoded = new(StudioActionSpriteArrange)
 	case 16:
-		decoded = new(StudioActionSceneUpsert)
+		decoded = new(StudioActionSpriteRemove)
 	case 17:
-		decoded = new(StudioActionSceneMove)
+		decoded = new(StudioActionSceneUpsert)
 	case 18:
-		decoded = new(StudioActionSceneRemove)
+		decoded = new(StudioActionSceneMove)
 	case 19:
-		decoded = new(StudioActionChannelUpsert)
+		decoded = new(StudioActionSceneRemove)
 	case 20:
-		decoded = new(StudioActionChannelRemove)
+		decoded = new(StudioActionChannelUpsert)
 	case 21:
-		decoded = new(StudioActionSpanUpsert)
+		decoded = new(StudioActionChannelRemove)
 	case 22:
-		decoded = new(StudioActionSpanRangesUpdate)
+		decoded = new(StudioActionSpanUpsert)
 	case 23:
-		decoded = new(StudioActionSpanRangesScale)
+		decoded = new(StudioActionSpanRangesUpdate)
 	case 24:
-		decoded = new(StudioActionSpanRemove)
+		decoded = new(StudioActionSpanRangesScale)
 	case 25:
-		decoded = new(StudioActionAudioClipUpsert)
+		decoded = new(StudioActionSpanRemove)
 	case 26:
-		decoded = new(StudioActionAudioClipRemove)
+		decoded = new(StudioActionAudioClipUpsert)
 	case 27:
-		decoded = new(StudioActionStageFrameSet)
+		decoded = new(StudioActionAudioClipRemove)
 	case 28:
-		decoded = new(StudioActionMarkerUpsert)
+		decoded = new(StudioActionStageFrameSet)
 	case 29:
-		decoded = new(StudioActionMarkerRemove)
+		decoded = new(StudioActionMarkerUpsert)
 	case 30:
-		decoded = new(StudioActionChartBindingSet)
+		decoded = new(StudioActionMarkerRemove)
 	case 31:
-		decoded = new(StudioActionChartBindingRemove)
+		decoded = new(StudioActionChartBindingSet)
 	case 32:
-		decoded = new(StudioActionPropertyBindingUpsert)
+		decoded = new(StudioActionChartBindingRemove)
 	case 33:
-		decoded = new(StudioActionPropertyBindingRemove)
+		decoded = new(StudioActionPropertyBindingUpsert)
 	case 34:
-		decoded = new(StudioActionExplainStepUpsert)
+		decoded = new(StudioActionPropertyBindingRemove)
 	case 35:
-		decoded = new(StudioActionExplainStepMove)
+		decoded = new(StudioActionExplainStepUpsert)
 	case 36:
-		decoded = new(StudioActionExplainStepRemove)
+		decoded = new(StudioActionExplainStepMove)
 	case 37:
-		decoded = new(StudioActionExploreControlUpsert)
+		decoded = new(StudioActionExplainStepRemove)
 	case 38:
-		decoded = new(StudioActionExploreControlRemove)
+		decoded = new(StudioActionExploreControlUpsert)
 	case 39:
-		decoded = new(StudioActionCueUpsert)
+		decoded = new(StudioActionExploreControlRemove)
 	case 40:
-		decoded = new(StudioActionTempoUpsert)
+		decoded = new(StudioActionCueUpsert)
 	case 41:
-		decoded = new(StudioActionTempoRemove)
+		decoded = new(StudioActionTempoUpsert)
 	case 42:
-		decoded = new(StudioActionPaletteSet)
+		decoded = new(StudioActionTempoRemove)
 	case 43:
-		decoded = new(StudioActionPaletteUpsert)
+		decoded = new(StudioActionPaletteSet)
 	case 44:
-		decoded = new(StudioActionPaletteRemove)
+		decoded = new(StudioActionPaletteUpsert)
 	case 45:
-		decoded = new(StudioActionTransitionUpsert)
+		decoded = new(StudioActionPaletteRemove)
 	case 46:
-		decoded = new(StudioActionTransitionRemove)
+		decoded = new(StudioActionTransitionUpsert)
 	case 47:
-		decoded = new(StudioActionCueRemove)
+		decoded = new(StudioActionTransitionRemove)
 	case 48:
-		decoded = new(StudioActionKeyframeUpsert)
+		decoded = new(StudioActionCueRemove)
 	case 49:
-		decoded = new(StudioActionKeyframeRemove)
+		decoded = new(StudioActionKeyframeUpsert)
 	case 50:
-		decoded = new(StudioActionTrackPositionTween)
+		decoded = new(StudioActionKeyframeRemove)
 	case 51:
-		decoded = new(StudioActionBehaviorDefinitionUpsert)
+		decoded = new(StudioActionTrackPositionTween)
 	case 52:
-		decoded = new(StudioActionBehaviorDefinitionRemove)
+		decoded = new(StudioActionBehaviorDefinitionUpsert)
 	case 53:
-		decoded = new(StudioActionBehaviorBindingUpsert)
+		decoded = new(StudioActionBehaviorDefinitionRemove)
 	case 54:
-		decoded = new(StudioActionBehaviorBindingRemove)
+		decoded = new(StudioActionBehaviorBindingUpsert)
 	case 55:
-		decoded = new(StudioActionPhysicsEnable)
+		decoded = new(StudioActionBehaviorBindingRemove)
 	case 56:
-		decoded = new(StudioActionPhysicsLink)
+		decoded = new(StudioActionPhysicsEnable)
 	case 57:
-		decoded = new(StudioActionPhysicsBodyUpdate)
+		decoded = new(StudioActionPhysicsLink)
 	case 58:
-		decoded = new(StudioActionPhysicsBodyRemove)
+		decoded = new(StudioActionPhysicsBodyUpdate)
 	case 59:
-		decoded = new(StudioActionPhysicsWorldUpdate)
+		decoded = new(StudioActionPhysicsBodyRemove)
 	case 60:
-		decoded = new(StudioActionPhysicsScenarioUpsert)
+		decoded = new(StudioActionPhysicsWorldUpdate)
 	case 61:
-		decoded = new(StudioActionPhysicsScenarioRemove)
+		decoded = new(StudioActionPhysicsScenarioUpsert)
 	case 62:
-		decoded = new(StudioActionPhysicsMaterialUpdate)
+		decoded = new(StudioActionPhysicsScenarioRemove)
 	case 63:
-		decoded = new(StudioActionPhysicsGravityUpdate)
+		decoded = new(StudioActionPhysicsMaterialUpdate)
 	case 64:
-		decoded = new(StudioActionSpanCopy)
+		decoded = new(StudioActionPhysicsGravityUpdate)
 	case 65:
-		decoded = new(StudioActionSpanReverse)
+		decoded = new(StudioActionSpanCopy)
 	case 66:
-		decoded = new(StudioActionSpanSpaceToTime)
+		decoded = new(StudioActionSpanReverse)
 	case 67:
-		decoded = new(StudioActionSpanRecordMotion)
+		decoded = new(StudioActionSpanSpaceToTime)
 	case 68:
-		decoded = new(StudioActionStageLayerOrderSet)
+		decoded = new(StudioActionSpanRecordMotion)
 	case 69:
-		decoded = new(StudioActionScoreEffectsSet)
+		decoded = new(StudioActionStageLayerOrderSet)
 	case 70:
-		decoded = new(StudioActionChannelMove)
+		decoded = new(StudioActionScoreEffectsSet)
 	case 71:
-		decoded = new(StudioActionSpriteGroupUpdate)
+		decoded = new(StudioActionChannelMove)
 	case 72:
-		decoded = new(StudioActionFilmLoopCapture)
+		decoded = new(StudioActionSpriteGroupUpdate)
 	case 73:
-		decoded = new(StudioActionFilmLoopRestore)
+		decoded = new(StudioActionFilmLoopCapture)
 	case 74:
-		decoded = new(StudioActionFilmLoopUpdate)
+		decoded = new(StudioActionFilmLoopRestore)
 	case 75:
-		decoded = new(StudioActionSpriteFilmLoop)
+		decoded = new(StudioActionFilmLoopUpdate)
 	case 76:
-		decoded = new(StudioActionFramesInsert)
+		decoded = new(StudioActionSpriteFilmLoop)
 	case 77:
-		decoded = new(StudioActionFramesDelete)
+		decoded = new(StudioActionFramesInsert)
 	case 78:
-		decoded = new(StudioActionFramesCopy)
+		decoded = new(StudioActionFramesDelete)
 	case 79:
+		decoded = new(StudioActionFramesCopy)
+	case 80:
 		decoded = new(StudioActionChartNodeCreate)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1051,156 +1055,158 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 3
 	case *StudioActionCastImagePalette:
 		expected = 4
-	case *StudioActionCastPanoramaImport:
+	case *StudioActionCastImageConvert:
 		expected = 5
-	case *StudioActionCastGifImport:
+	case *StudioActionCastPanoramaImport:
 		expected = 6
-	case *StudioActionCastMediaImport:
+	case *StudioActionCastGifImport:
 		expected = 7
-	case *StudioActionCastMediaReplace:
+	case *StudioActionCastMediaImport:
 		expected = 8
-	case *StudioActionSpritePlace:
+	case *StudioActionCastMediaReplace:
 		expected = 9
-	case *StudioActionSpritePlaceAtPlayhead:
+	case *StudioActionSpritePlace:
 		expected = 10
-	case *StudioActionSpriteScheduleAtPlayhead:
+	case *StudioActionSpritePlaceAtPlayhead:
 		expected = 11
-	case *StudioActionSpriteUpdate:
+	case *StudioActionSpriteScheduleAtPlayhead:
 		expected = 12
-	case *StudioActionSpriteReorder:
+	case *StudioActionSpriteUpdate:
 		expected = 13
-	case *StudioActionSpriteArrange:
+	case *StudioActionSpriteReorder:
 		expected = 14
-	case *StudioActionSpriteRemove:
+	case *StudioActionSpriteArrange:
 		expected = 15
-	case *StudioActionSceneUpsert:
+	case *StudioActionSpriteRemove:
 		expected = 16
-	case *StudioActionSceneMove:
+	case *StudioActionSceneUpsert:
 		expected = 17
-	case *StudioActionSceneRemove:
+	case *StudioActionSceneMove:
 		expected = 18
-	case *StudioActionChannelUpsert:
+	case *StudioActionSceneRemove:
 		expected = 19
-	case *StudioActionChannelRemove:
+	case *StudioActionChannelUpsert:
 		expected = 20
-	case *StudioActionSpanUpsert:
+	case *StudioActionChannelRemove:
 		expected = 21
-	case *StudioActionSpanRangesUpdate:
+	case *StudioActionSpanUpsert:
 		expected = 22
-	case *StudioActionSpanRangesScale:
+	case *StudioActionSpanRangesUpdate:
 		expected = 23
-	case *StudioActionSpanRemove:
+	case *StudioActionSpanRangesScale:
 		expected = 24
-	case *StudioActionAudioClipUpsert:
+	case *StudioActionSpanRemove:
 		expected = 25
-	case *StudioActionAudioClipRemove:
+	case *StudioActionAudioClipUpsert:
 		expected = 26
-	case *StudioActionStageFrameSet:
+	case *StudioActionAudioClipRemove:
 		expected = 27
-	case *StudioActionMarkerUpsert:
+	case *StudioActionStageFrameSet:
 		expected = 28
-	case *StudioActionMarkerRemove:
+	case *StudioActionMarkerUpsert:
 		expected = 29
-	case *StudioActionChartBindingSet:
+	case *StudioActionMarkerRemove:
 		expected = 30
-	case *StudioActionChartBindingRemove:
+	case *StudioActionChartBindingSet:
 		expected = 31
-	case *StudioActionPropertyBindingUpsert:
+	case *StudioActionChartBindingRemove:
 		expected = 32
-	case *StudioActionPropertyBindingRemove:
+	case *StudioActionPropertyBindingUpsert:
 		expected = 33
-	case *StudioActionExplainStepUpsert:
+	case *StudioActionPropertyBindingRemove:
 		expected = 34
-	case *StudioActionExplainStepMove:
+	case *StudioActionExplainStepUpsert:
 		expected = 35
-	case *StudioActionExplainStepRemove:
+	case *StudioActionExplainStepMove:
 		expected = 36
-	case *StudioActionExploreControlUpsert:
+	case *StudioActionExplainStepRemove:
 		expected = 37
-	case *StudioActionExploreControlRemove:
+	case *StudioActionExploreControlUpsert:
 		expected = 38
-	case *StudioActionCueUpsert:
+	case *StudioActionExploreControlRemove:
 		expected = 39
-	case *StudioActionTempoUpsert:
+	case *StudioActionCueUpsert:
 		expected = 40
-	case *StudioActionTempoRemove:
+	case *StudioActionTempoUpsert:
 		expected = 41
-	case *StudioActionPaletteSet:
+	case *StudioActionTempoRemove:
 		expected = 42
-	case *StudioActionPaletteUpsert:
+	case *StudioActionPaletteSet:
 		expected = 43
-	case *StudioActionPaletteRemove:
+	case *StudioActionPaletteUpsert:
 		expected = 44
-	case *StudioActionTransitionUpsert:
+	case *StudioActionPaletteRemove:
 		expected = 45
-	case *StudioActionTransitionRemove:
+	case *StudioActionTransitionUpsert:
 		expected = 46
-	case *StudioActionCueRemove:
+	case *StudioActionTransitionRemove:
 		expected = 47
-	case *StudioActionKeyframeUpsert:
+	case *StudioActionCueRemove:
 		expected = 48
-	case *StudioActionKeyframeRemove:
+	case *StudioActionKeyframeUpsert:
 		expected = 49
-	case *StudioActionTrackPositionTween:
+	case *StudioActionKeyframeRemove:
 		expected = 50
-	case *StudioActionBehaviorDefinitionUpsert:
+	case *StudioActionTrackPositionTween:
 		expected = 51
-	case *StudioActionBehaviorDefinitionRemove:
+	case *StudioActionBehaviorDefinitionUpsert:
 		expected = 52
-	case *StudioActionBehaviorBindingUpsert:
+	case *StudioActionBehaviorDefinitionRemove:
 		expected = 53
-	case *StudioActionBehaviorBindingRemove:
+	case *StudioActionBehaviorBindingUpsert:
 		expected = 54
-	case *StudioActionPhysicsEnable:
+	case *StudioActionBehaviorBindingRemove:
 		expected = 55
-	case *StudioActionPhysicsLink:
+	case *StudioActionPhysicsEnable:
 		expected = 56
-	case *StudioActionPhysicsBodyUpdate:
+	case *StudioActionPhysicsLink:
 		expected = 57
-	case *StudioActionPhysicsBodyRemove:
+	case *StudioActionPhysicsBodyUpdate:
 		expected = 58
-	case *StudioActionPhysicsWorldUpdate:
+	case *StudioActionPhysicsBodyRemove:
 		expected = 59
-	case *StudioActionPhysicsScenarioUpsert:
+	case *StudioActionPhysicsWorldUpdate:
 		expected = 60
-	case *StudioActionPhysicsScenarioRemove:
+	case *StudioActionPhysicsScenarioUpsert:
 		expected = 61
-	case *StudioActionPhysicsMaterialUpdate:
+	case *StudioActionPhysicsScenarioRemove:
 		expected = 62
-	case *StudioActionPhysicsGravityUpdate:
+	case *StudioActionPhysicsMaterialUpdate:
 		expected = 63
-	case *StudioActionSpanCopy:
+	case *StudioActionPhysicsGravityUpdate:
 		expected = 64
-	case *StudioActionSpanReverse:
+	case *StudioActionSpanCopy:
 		expected = 65
-	case *StudioActionSpanSpaceToTime:
+	case *StudioActionSpanReverse:
 		expected = 66
-	case *StudioActionSpanRecordMotion:
+	case *StudioActionSpanSpaceToTime:
 		expected = 67
-	case *StudioActionStageLayerOrderSet:
+	case *StudioActionSpanRecordMotion:
 		expected = 68
-	case *StudioActionScoreEffectsSet:
+	case *StudioActionStageLayerOrderSet:
 		expected = 69
-	case *StudioActionChannelMove:
+	case *StudioActionScoreEffectsSet:
 		expected = 70
-	case *StudioActionSpriteGroupUpdate:
+	case *StudioActionChannelMove:
 		expected = 71
-	case *StudioActionFilmLoopCapture:
+	case *StudioActionSpriteGroupUpdate:
 		expected = 72
-	case *StudioActionFilmLoopRestore:
+	case *StudioActionFilmLoopCapture:
 		expected = 73
-	case *StudioActionFilmLoopUpdate:
+	case *StudioActionFilmLoopRestore:
 		expected = 74
-	case *StudioActionSpriteFilmLoop:
+	case *StudioActionFilmLoopUpdate:
 		expected = 75
-	case *StudioActionFramesInsert:
+	case *StudioActionSpriteFilmLoop:
 		expected = 76
-	case *StudioActionFramesDelete:
+	case *StudioActionFramesInsert:
 		expected = 77
-	case *StudioActionFramesCopy:
+	case *StudioActionFramesDelete:
 		expected = 78
-	case *StudioActionChartNodeCreate:
+	case *StudioActionFramesCopy:
 		expected = 79
+	case *StudioActionChartNodeCreate:
+		expected = 80
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -1268,6 +1274,7 @@ type StudioAuthoringCapabilities struct {
 	StageFrameExportAnimationToggle *bool     `json:"stageFrameExportAnimationToggle,omitempty"`
 	StudioAnimatedGifs              *bool     `json:"studioAnimatedGifs,omitempty"`
 	StudioAudioFormats              *[]string `json:"studioAudioFormats,omitempty"`
+	StudioBitmapConversion          *bool     `json:"studioBitmapConversion,omitempty"`
 	StudioBooleanExpressions        *bool     `json:"studioBooleanExpressions,omitempty"`
 	StudioCastFrames                *bool     `json:"studioCastFrames,omitempty"`
 	StudioDirectToStage             *bool     `json:"studioDirectToStage,omitempty"`
@@ -5319,6 +5326,18 @@ type StudioActionCastImagePalette struct {
 	Type   string                   `json:"type"`
 }
 
+// StudioActionCastImageConvert. With capabilities.studioBitmapConversion, create a new PNG Cast member at a fresh castId. Supply either original data or a static image sourceCastId. The command reads the source before palette mapping and leaves it and its sprites unchanged. Indexed output follows the selected movie palette via content.paletteIndices. Each distinct color and alpha pair needs its own PNG slot. If they do not fit, increase the depth or choose rgba. Returns the new Cast UUID and stored PNG assetId.
+type StudioActionCastImageConvert struct {
+	CastID       string                            `json:"castId"`
+	Data         *StudioImageData                  `json:"data,omitempty"`
+	Depth        StudioActionCastImageConvertDepth `json:"depth"`
+	Dither       bool                              `json:"dither"`
+	Name         string                            `json:"name"`
+	SourceCastID *string                           `json:"sourceCastId,omitempty"`
+	TrimWhite    bool                              `json:"trimWhite"`
+	Type         string                            `json:"type"`
+}
+
 type StudioActionCastPanoramaImport struct {
 	CastID string             `json:"castId"`
 	Data   StudioPanoramaData `json:"data"`
@@ -8777,6 +8796,64 @@ type StoryboardViewValue2dViewport struct {
 	Zoom float64 `json:"zoom"`
 }
 
+// StudioActionCastImageConvertDepth. Indexed PNG bit depth or rgba for full color. An indexed depth uses the first 2, 4, 16 or 256 available movie palette slots, respectively. Nearest RGB uses squared distance with the lowest index winning ties.
+type StudioActionCastImageConvertDepth struct {
+	Value StudioActionCastImageConvertDepthVariant
+}
+
+type StudioActionCastImageConvertDepthVariant interface{ isStudioActionCastImageConvertDepthVariant() }
+
+func (*StudioActionCastImageConvertDepthInteger) isStudioActionCastImageConvertDepthVariant() {}
+func (*StudioActionCastImageConvertDepthString) isStudioActionCastImageConvertDepthVariant()  {}
+
+var rulesForStudioActionCastImageConvertDepth = []variantRule{
+	{token: numberToken},
+	{token: stringToken},
+}
+
+func (value *StudioActionCastImageConvertDepth) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioActionCastImageConvertDepth)
+	if err != nil {
+		return fmt.Errorf("StudioActionCastImageConvertDepth: %w", err)
+	}
+	var decoded StudioActionCastImageConvertDepthVariant
+	switch index {
+	case 0:
+		decoded = new(StudioActionCastImageConvertDepthInteger)
+	case 1:
+		decoded = new(StudioActionCastImageConvertDepthString)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioActionCastImageConvertDepth: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioActionCastImageConvertDepth) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioActionCastImageConvertDepthInteger:
+		expected = 0
+	case *StudioActionCastImageConvertDepthString:
+		expected = 1
+	default:
+		return nil, fmt.Errorf("StudioActionCastImageConvertDepth needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioActionCastImageConvertDepth)
+	if err != nil {
+		return nil, fmt.Errorf("StudioActionCastImageConvertDepth: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioActionCastImageConvertDepth variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
 // StudioActionStageFrameSetFrame. Stage frame to save, or null to restore a freely fitted Stage.
 type StudioActionStageFrameSetFrame struct {
 	Background string `json:"background"`
@@ -9650,6 +9727,10 @@ type StudioSpriteChangesInkDarken struct {
 	Foreground string `json:"foreground"`
 	Kind       string `json:"kind"`
 }
+
+type StudioActionCastImageConvertDepthInteger int64
+
+type StudioActionCastImageConvertDepthString string
 
 // StudioBehaviorRunProjectionMediaSoundsItemFade. Active channel volume fade. The run clock counts 3,000 ticks per second. It advances during Score Hold and waits, even on a paused, stopped or muted channel. Pausing the run freezes the fade. An explicit volume change ends it immediately.
 type StudioBehaviorRunProjectionMediaSoundsItemFade struct {

@@ -105,12 +105,14 @@ import {
   supportsStudioColorAnimation,
   type CastMember,
   type SpriteInstance,
+  type StudioAssetV1,
   type StudioProjectV1,
   type StudioRegistrationPoint,
   type StudioStageFrame,
 } from './document';
 import { studioFieldOverrides } from './field-placements';
 import { prepareStudioImage, type PreparedStudioImage, type StudioImagePosition } from './images';
+import type { BitmapConversion } from './bitmap-conversion';
 import { indexedPngColors } from './indexed-png';
 import type { StudioBitmap } from './bitmap';
 import type { StudioVectorRequest, VectorDraft, VectorSave } from './vector-authoring';
@@ -389,6 +391,17 @@ type StudioCastAssetDraft = {
   replacement?: StudioCastReplacement;
   error?: string;
 };
+type BitmapConversionDraft = {
+  source: StudioAssetV1;
+  name: string;
+  existing: boolean;
+  movie?: { name: string; colors: readonly string[] };
+  prepare: (options: BitmapConversion, signal: AbortSignal) => Promise<PreparedStudioImage>;
+  version: number;
+  documentSession: number;
+  workspaceIdentity: string | undefined;
+  stage?: { position: StagePosition; target: StudioStageScoreTarget };
+};
 type BitmapPaletteImport =
   | { kind: 'cast'; draft: StudioCastAssetDraft }
   | { kind: 'stage'; draft: StudioStageImageDraft };
@@ -463,6 +476,7 @@ const StudioMotionRecorder = lazy(() => import('./StudioMotionRecorder'));
 const StudioPositionTweenDialog = lazy(() => import('./StudioPositionTweenDialog'));
 const StudioSpaceToTime = lazy(() => import('./StudioSpaceToTime'));
 const StudioImageSequence = lazy(() => import('./StudioImageSequence'));
+const StudioBitmapConversion = lazy(() => import('./StudioBitmapConversion'));
 const StudioBitmapPalette = lazy(() => import('./StudioBitmapPalette'));
 const StudioCastContentEditor = lazy(() =>
   import('./StudioCastContentEditor').then(({ StudioCastContentEditor }) => ({
@@ -877,6 +891,7 @@ function StudioWorkspaceView({
   const [spriteScheduleDraft, setSpriteScheduleDraft] = useState<StudioSpriteScheduleDraft>();
   const spriteScheduleWrite = useRef<StudioSpriteScheduleDraft>(undefined);
   const [stageImageDraft, setStageImageDraft] = useState<StudioStageImageDraft>();
+  const [conversion, setConversion] = useState<BitmapConversionDraft>();
   const [bitmapPalette, setBitmapPalette] = useState<BitmapPaletteDraft>();
   const stageImageWrite = useRef<StudioStageImageDraft>(undefined);
   const [sequence, setSequence] = useState<{
@@ -1064,6 +1079,7 @@ function StudioWorkspaceView({
   useLayoutEffect(() => {
     if (run) {
       setBitmapPalette(undefined);
+      setConversion(undefined);
       setSpaceToTime(undefined);
       setMotionDialog(undefined);
       setFilmDialog(undefined);
@@ -1076,6 +1092,7 @@ function StudioWorkspaceView({
   useLayoutEffect(() => {
     setCastAssetDraft(undefined);
     setBitmapPalette(undefined);
+    setConversion(undefined);
     setPaintRequest(undefined);
     setVectorRequest(undefined);
     setVectorDirty(!!workspace.studioVectorDrafts.get(diagramId));
@@ -2402,6 +2419,95 @@ function StudioWorkspaceView({
     }
   }
 
+  async function openBitmapConversion(input: File | CastMember, position?: StagePosition) {
+    if (pending.current || activeCastAsset || activeStageImage || !editable || run) return;
+    const target = stageScoreTarget();
+    const stage = position && {
+      position,
+      target: { ...target, visibility: stagePlacementVisibility(target.sceneId) },
+    };
+    const cancel = new AbortController();
+    pending.current = cancel;
+    let operation: WorkspaceOperation | undefined;
+    setBusy(true);
+    setError('');
+    setStageDropError(undefined);
+    try {
+      const existing = 'content' in input;
+      const originalKey = existing ? studioCastOriginalKey(project, input.id) : undefined;
+      const review = existing && originalKey ? { castId: input.id, originalKey } : undefined;
+      const capture = await workspace.captureStudioAssetAuthoringOperation(diagramId, review);
+      operation = capture.operation;
+      const signal = AbortSignal.any([operation.signal, cancel.signal]);
+      const upload = existing ? undefined : await prepareStudioImage(input, signal);
+      // A pending undo or redo may finish while the file is decoding. Present
+      // the settled version and check it again on save, including its palette.
+      await workspace.settled();
+      await capture.check();
+      signal.throwIfAborted();
+      const current = useEditor.getState();
+      if (current.documentSession !== documentSession || current.graph?.diagram.id !== diagramId)
+        return;
+      const saved = getStudioProject(current.graph);
+      const assetId =
+        existing && input.content.kind === 'asset' ? input.content.assetId : undefined;
+      const source = upload
+        ? { ...upload, id: crypto.randomUUID() }
+        : saved?.assets.find((asset) => asset.id === assetId);
+      if (!source) throw new Error(studioCastOriginalChangedMessage);
+      const palette = saved?.cast.find((m) => m.id === saved.paletteCastId);
+      const movie =
+        palette?.content.kind === 'palette'
+          ? { name: palette.name, colors: palette.content.colors }
+          : undefined;
+      setConversion({
+        name: input.name,
+        source,
+        existing,
+        movie,
+        stage,
+        version: current.graph.diagram.version,
+        documentSession,
+        workspaceIdentity: capture.workspaceIdentity,
+        prepare: async (options, abort) => {
+          const { prepareConvertedImage } = await import('./convert-image');
+          return prepareConvertedImage(source, options, movie?.colors, abort);
+        },
+      });
+    } catch (issue) {
+      if (!cancel.signal.aborted && !operation?.signal.aborted) {
+        const message = issue instanceof Error ? issue.message : 'The image could not be opened.';
+        if (stage) reportStageDropError(message);
+        else setError(message);
+      }
+    } finally {
+      operation?.dispose();
+      if (pending.current === cancel) pending.current = undefined;
+      if (!cancel.signal.aborted) setBusy(false);
+    }
+  }
+
+  async function saveConvertedBitmap(
+    draft: BitmapConversionDraft,
+    converted: PreparedStudioImage,
+    name: string,
+  ) {
+    const { version, workspaceIdentity, stage, documentSession } = draft;
+    // The preview already contains the chosen slots. Re-check the reviewed version
+    // inside the write so a changed movie palette cannot recolor the saved copy.
+    const palette: StudioImagePaletteReview = { version, choice: { mode: 'original' } };
+    const image = Object.freeze({ ...converted, name });
+    if (stage)
+      return saveStageImage({ ...stage, image, documentSession, workspaceIdentity, palette }, true);
+    const id = await workspace.saveStudioCastAsset(
+      { diagramId, documentSession, workspaceIdentity },
+      { kind: 'image', original: image },
+      undefined,
+      palette,
+    );
+    if (useEditor.getState().documentSession === documentSession) setCastId(id);
+  }
+
   function reviewBitmapPalette(image: PreparedStudioImage, target: BitmapPaletteImport) {
     if (image.mime !== 'image/png') return false;
     const colors = indexedPngColors({ ...image, id: crypto.randomUUID() });
@@ -2555,7 +2661,7 @@ function StudioWorkspaceView({
     }
   }
 
-  async function saveStageImage(draft: StudioStageImageDraft) {
+  async function saveStageImage(draft: StudioStageImageDraft, reportInDialog = false) {
     const isCurrent = () => {
       const state = useEditor.getState();
       return (
@@ -2584,6 +2690,10 @@ function StudioWorkspaceView({
         changeEditorPreview({ sceneId: placed.sceneId, frame: target.frame });
     } catch (issue) {
       if (!isCurrent()) return;
+      if (reportInDialog) {
+        setStageImageDraft(undefined);
+        throw issue;
+      }
       const message =
         issue instanceof Error ? issue.message : 'The Stage image could not be saved.';
       if (issue instanceof StorageError && issue.status >= 400 && issue.status < 500) {
@@ -4776,9 +4886,10 @@ function StudioWorkspaceView({
     if (kind === 'cast') {
       const id = dataTransfer.getData(studioCastDragType);
       startCastPlacement(id, { kind: 'playhead', ...stageScoreTarget() }, 'stage', position);
-    } else if (dataTransfer.files.length === 1)
-      void importStageImage(dataTransfer.files[0], position);
-    else reportStageDropError('Drop one image at a time.');
+    } else if (dataTransfer.files.length === 1) {
+      if (event.shiftKey) void openBitmapConversion(dataTransfer.files[0], position);
+      else void importStageImage(dataTransfer.files[0], position);
+    } else reportStageDropError('Drop one image at a time.');
   }
 
   const exploreRunEnded = !!run?.error || live?.status === 'completed' || live?.status === 'failed';
@@ -5242,6 +5353,7 @@ function StudioWorkspaceView({
         setCastId(id);
       }}
       onVector={editable && !run ? editVector : undefined}
+      onConvert={editable && !run ? (source) => void openBitmapConversion(source) : undefined}
       onBitmapPalette={
         editable && !run
           ? (member, colors) => {
@@ -7140,6 +7252,19 @@ function StudioWorkspaceView({
           confirm={() => confirmRemoval(removalTarget)}
           close={() => setRemovalRequest(undefined)}
         />
+      )}
+      {editable && !run && conversion?.documentSession === documentSession && (
+        <Suspense fallback={<p role="status">Opening bitmap…</p>}>
+          <StudioBitmapConversion
+            source={conversion.source}
+            name={conversion.name}
+            existing={conversion.existing}
+            movie={conversion.movie}
+            prepare={conversion.prepare}
+            onApply={(converted, name) => saveConvertedBitmap(conversion, converted, name)}
+            close={() => setConversion(undefined)}
+          />
+        </Suspense>
       )}
       {editable && !run && bitmapPalette?.documentSession === documentSession && (
         <Suspense fallback={<p role="status">Loading bitmap palette…</p>}>
