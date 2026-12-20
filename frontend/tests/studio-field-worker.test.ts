@@ -1027,3 +1027,130 @@ end`,
   ]);
   verify();
 });
+
+it('switches clipboard commands for the entire movie without blocking typing, selections or composition', () => {
+  const { run, send, press, fields, verify } = start(
+    fixture('abcd', {
+      movie: `on primaryKey
+  if event.phase == "down" and event.code == "F2" then
+    if editShortCutsEnabled() then
+      set editShortCutsEnabled to false
+    else
+      set editShortCutsEnabled to true
+    end if
+  else
+    pass
+  end if
+end`,
+    }),
+  );
+  const toggle = (spriteId: string) => press(key('F2', 'F2', { spriteId }));
+  expect(run.state().behaviors?.editShortCutsEnabled).toBe(true);
+  send(selection(1, 3));
+  send(insert('6'));
+  run.advance(1);
+  expect(fields().values[0].text).toBe('a6d');
+  toggle(first);
+  // These have already been admitted when F2 disables the clipboard.
+  send(selection(0, 1, second));
+  send({ ...cut(0, 1), spriteId: second });
+  send({ ...insert('DROP'), spriteId: second });
+  run.advance(2);
+  expect(run.state().behaviors?.editShortCutsEnabled).toBe(false);
+  expect(fields().values[1]).toMatchObject({ text: 'abcd', start: 0, end: 1 });
+  for (const id of [second, first]) {
+    send(selection(0, 1, id));
+    expect(() => send({ ...insert('REJECT'), spriteId: id })).toThrow(
+      expect.objectContaining({ status: 409 }),
+    );
+    expect(() => send({ ...cut(0, 1), spriteId: id })).toThrow(
+      expect.objectContaining({ status: 409 }),
+    );
+  }
+  send(insert('å', 'composition'));
+  press(key('t', 'KeyT'));
+  run.advance(3);
+  expect(fields().values[0].text).toBe('åt6d');
+  expect(JSON.stringify(run.state().inputs)).not.toContain('REJECT');
+  send(selection(0, 1, second));
+  toggle(second);
+  run.advance(4);
+  expect(run.state().behaviors?.editShortCutsEnabled).toBe(true);
+  expect(
+    run
+      .state()
+      .behaviors?.trace.filter((t) => t.editShortCutsEnabled !== undefined)
+      .map((t) => t.editShortCutsEnabled),
+  ).toContain(false);
+  send({ ...cut(0, 1), spriteId: second });
+  send({ ...insert('é'), spriteId: second });
+  run.advance(5);
+  expect(fields().values.map((v) => v.text)).toEqual(['åt6d', 'ébcd']);
+  toggle(second);
+  run.advance(6);
+  expect(run.state().behaviors?.editShortCutsEnabled).toBe(false);
+  verify();
+  run.reset();
+  expect(run.state().behaviors?.editShortCutsEnabled).toBe(true);
+});
+
+it.each(['Paste', 'Cut'])(
+  'lets a %s handler disable the default operation and retires its key',
+  (code) => {
+    const { run, send, fields, verify } = start(
+      fixture('abc', {
+        sprite: [
+          `on spriteKey
+  if event.phase == "down" and event.code == "${code}" then
+    set editShortCutsEnabled to false
+  end if
+  pass
+end`,
+        ],
+      }),
+    );
+    send(selection(0, 2));
+    send(code === 'Paste' ? insert('XYZ') : cut(0, 2));
+    run.advance(1);
+    const state = run.state().behaviors!;
+    expect(state.editShortCutsEnabled).toBe(false);
+    expect(state.keyboard?.heldCodes).toEqual([]);
+    expect(
+      state.trace
+        .filter((t) => t.outcome === 'handled')
+        .map((t) => 'phase' in t.event && t.event.phase),
+    ).toEqual(['down', 'up']);
+    expect(fields().values[0]).toMatchObject({ text: 'abc', start: 0, end: 2 });
+    verify();
+  },
+);
+
+it.each([true, false])(
+  'keeps raw clipboard keys separate from validated edits when enabled is %s',
+  (enabled) => {
+    const { run, send, press, fields, verify } = start(
+      fixture('abcd', {
+        movie: `on startMovie
+  set editShortCutsEnabled to ${enabled}
+end
+on movieKey
+  pass
+end`,
+      }),
+    );
+    run.advance(0);
+    send(selection(1, 3));
+    press(key('Delete', 'Cut'));
+    press(key('x', 'Paste'));
+    press(key('Backspace', 'Copy'));
+    // Admission's range check must also project the original text.
+    send(selection(1, 4, first, 'select'));
+    run.advance(1);
+    expect(fields().values[0]).toMatchObject({ text: 'abcd', start: 1, end: 4 });
+    expect(run.state().behaviors?.keyboard).toMatchObject({ heldCodes: [], lastCode: 'Copy' });
+    press(key('Delete', 'Delete'));
+    run.advance(2);
+    expect(fields().values[0].text).toBe('a');
+    verify();
+  },
+);

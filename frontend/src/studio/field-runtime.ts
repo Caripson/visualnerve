@@ -22,6 +22,8 @@ export function editStudioField(
   if (
     field.editable === false ||
     intent.phase !== 'down' ||
+    // Shift+Delete requests a native cut. Only its validated cut intent deletes text.
+    (intent.shift && intent.key === 'Delete') ||
     intent.ctrl ||
     intent.meta ||
     intent.alt

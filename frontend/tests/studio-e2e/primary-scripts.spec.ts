@@ -2,9 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator } from '@playwright/test';
 import type { StudioEnvelope } from '../../src/studio/document';
 import { interactiveExample } from '../../src/studio/interactive-example';
-import { openWorkspace } from './fixtures';
-import { offlinePackage } from './offline-playback';
-import { button, windowMenu } from './player-preview-fixtures';
+import { checkImportedMovie } from './movie-example';
+import { button } from './player-preview-fixtures';
 import { stageMouse } from './stage-mouse';
 
 test.use({ viewport: { width: 1660, height: 1080 }, actionTimeout: 10_000 });
@@ -160,46 +159,5 @@ test('switches primary mouse and key handlers independently in Studio and the of
   browser,
 }) => {
   test.setTimeout(110_000);
-  await openWorkspace(page);
-  await page.getByLabel('Import file', { exact: true }).setInputFiles({
-    name: 'routes.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(fixture())),
-  });
-  await expect(
-    page.getByRole('heading', { name: 'Input routes', level: 1, exact: true }),
-  ).toBeVisible();
-  await windowMenu(page).click();
-  await page.getByRole('button', { name: 'Open Code', exact: true }).click();
-  const code = page.getByRole('region', { name: 'Code panel', exact: true });
-  await code.getByRole('combobox', { name: 'Code scope', exact: true }).selectOption('movie');
-  const movie = code.getByRole('region', { name: 'Movie Behaviors', exact: true });
-  for (const { name, source } of scripts) {
-    await movie
-      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
-      .selectOption({ label: name });
-    await button(movie, 'Review saved source').click();
-    const review = movie.getByRole('group', { name: 'Review ' + name, exact: true });
-    await expect(review.locator('code')).toHaveText(source);
-    await button(review, 'Allow saved source').click();
-  }
-  await button(code, 'Close Code panel').click();
-  const stage = page.locator('.studio-dock-stage');
-  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
-  await button(stage, 'Preview Stage').click();
-  await exercise(stage, controls);
-  await button(controls, 'Stop run').click();
-  await offlinePackage(page, browser, async (player) => {
-    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
-    for (const { name, source } of scripts) {
-      await expect(button(player, 'Play')).toBeDisabled();
-      await sources.getByText(name + ' · v4', { exact: true }).click();
-      await expect(sources.getByLabel('Source for ' + name, { exact: true })).toHaveJSProperty(
-        'textContent',
-        source,
-      );
-      await button(sources, 'Allow ' + name).click();
-    }
-    await exercise(player.getByRole('region', { name: 'Stage', exact: true }), player);
-  });
+  await checkImportedMovie(page, browser, fixture(), exercise);
 });

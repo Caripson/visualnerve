@@ -41526,6 +41526,10 @@
             "description": "Studio v4 handlers can draw rectangles, ellipses and lines above sprites and erase drawings by name. Use on startMovie as a case-insensitive alias for on movieStarted. Close with end or end startMovie. The event kind remains movieStarted.",
             "type": "boolean"
           },
+          "studioEditShortCuts": {
+            "description": "VNS 4 scripts can read editShortCutsEnabled() and set editShortCutsEnabled to false or true for all Stage fields in a run. Inspect state.behaviors.editShortCutsEnabled.",
+            "type": "boolean"
+          },
           "studioEditableFields": {
             "description": "Edit text per sprite during playback. Use stage-field to focus, select, blur, cut or insert. Observe state.behaviors.fields.",
             "type": "boolean"
@@ -42220,6 +42224,11 @@
             "minItems": 1,
             "type": "array"
           },
+          "editShortCutsEnabled": {
+            "default": true,
+            "description": "Movie-wide permission for cut, copy and paste on Stage fields. False leaves selection, ordinary typing and composition available. Reset restores true.",
+            "type": "boolean"
+          },
           "fields": {
             "$ref": "#/components/schemas/StudioFieldSnapshot"
           },
@@ -42560,6 +42569,10 @@
                 },
                 "detail": {
                   "type": "string"
+                },
+                "editShortCutsEnabled": {
+                  "description": "Movie-wide cut, copy and paste permission at handler entry, included when the script reads it.",
+                  "type": "boolean"
                 },
                 "event": {
                   "$ref": "#/components/schemas/StudioBehaviorEvent"
@@ -44766,6 +44779,37 @@
           },
           {
             "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "setEditShortCutsEnabled"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "description": "Create or reset the named vector. Replacing an existing entry retains its castId.",
             "properties": {
               "column": {
@@ -45671,6 +45715,10 @@
         "additionalProperties": false,
         "description": "Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides. For input readers, inputState supplies a complete snapshot independent of the delivery target. Omit it on a captured source to reuse the recorded values.",
         "properties": {
+          "editShortCutsEnabled": {
+            "description": "Set movie-wide field clipboard permission at handler entry in this trial only. Omit to use the captured value if recorded, otherwise true.",
+            "type": "boolean"
+          },
           "event": {
             "$ref": "#/components/schemas/StudioBehaviorTrialEvent"
           },
@@ -45926,6 +45974,10 @@
       "StudioBehaviorTrialSuccess": {
         "additionalProperties": false,
         "properties": {
+          "editShortCutsEnabled": {
+            "description": "Movie-wide cut, copy and paste permission at handler entry, included when the script reads it.",
+            "type": "boolean"
+          },
           "effects": {
             "items": {
               "$ref": "#/components/schemas/StudioBehaviorTrialEffect"
@@ -51776,7 +51828,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input.",
+            "description": "Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input. When state.behaviors.editShortCutsEnabled is false, cut and insert with input paste return 409. Input composition remains available. The API never accesses the system clipboard.",
             "maxProperties": 6,
             "oneOf": [
               {
@@ -52636,7 +52688,7 @@
                     },
                     {
                       "additionalProperties": false,
-                      "description": "Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input.",
+                      "description": "Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input. When state.behaviors.editShortCutsEnabled is false, cut and insert with input paste return 409. Input composition remains available. The API never accesses the system clipboard.",
                       "maxProperties": 6,
                       "oneOf": [
                         {
@@ -87128,7 +87180,7 @@
     },
     "/diagrams/{diagramId}/studio/runs/{runId}/controls": {
       "post": {
-        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. When capabilities.scoreTransport is true, step-forward and step-backward move a started, paused Score at the next legal tick. Both wrap inside an active loop. Send loop-range with sceneId, firstFrame and exclusive endFrame to enter and repeat captured frames, including from Ready. Send clear-loop to release an active loop. Loop changes leave paused runs paused and apply on the next eligible boundary during playback. Reset and jumps outside the range clear state.score.loopRange. Invalid ranges return 422. Preview, queued user input while paused, stepping beyond a scene or clearing an inactive loop return 409. With capabilities.studioEditableFields send stage-field focus, select, blur or cut with a sprite ID and ordered start and end offsets. Use stage-key for typing or stage-field insert with text and source paste or composition. Field values and input history are visible to permitted run readers. With capabilities.studioKeyboardEvents send stage-key during Play to an exact keyTargets entry. Keep the physical code stable from down through repeat and up. Use cancel with empty spriteId, key and code and false flags to release all held keys. Read acceptedActivationTick and state.behaviors.keyboard. When capabilities.studioPointerEvents is true, use stage-pointer during live playback for captured sprite or background observations. Read state.behaviors.pointerTargets and pointerPhases. With capabilities.studioInputState, send hitSpriteId and inside together for a separate pointer hit. Use stage-activity with input keyboard for observeKeyActivity without the key or code. With capabilities.studioMoveableSprites, send primary down, drag and up or upOutside to the same entry in state.behaviors.moveableSprites. A cancel restores the starting position. This returns acceptedActivationTick. When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. When capabilities.scoreTransport is true, step-forward and step-backward move a started, paused Score at the next legal tick. Both wrap inside an active loop. Send loop-range with sceneId, firstFrame and exclusive endFrame to enter and repeat captured frames, including from Ready. Send clear-loop to release an active loop. Loop changes leave paused runs paused and apply on the next eligible boundary during playback. Reset and jumps outside the range clear state.score.loopRange. Invalid ranges return 422. Preview, queued user input while paused, stepping beyond a scene or clearing an inactive loop return 409. With capabilities.studioEditableFields send stage-field focus, select, blur or cut with a sprite ID and ordered start and end offsets. Use stage-key for typing or stage-field insert with text and input paste or composition. With capabilities.studioEditShortCuts, check state.behaviors.editShortCutsEnabled. While false, cut and paste return 409 and composition still works. Field values and input history are visible to permitted run readers. With capabilities.studioKeyboardEvents send stage-key during Play to an exact keyTargets entry. Keep the physical code stable from down through repeat and up. Use cancel with empty spriteId, key and code and false flags to release all held keys. Read acceptedActivationTick and state.behaviors.keyboard. When capabilities.studioPointerEvents is true, use stage-pointer during live playback for captured sprite or background observations. Read state.behaviors.pointerTargets and pointerPhases. With capabilities.studioInputState, send hitSpriteId and inside together for a separate pointer hit. Use stage-activity with input keyboard for observeKeyActivity without the key or code. With capabilities.studioMoveableSprites, send primary down, drag and up or upOutside to the same entry in state.behaviors.moveableSprites. A cancel restores the starting position. This returns acceptedActivationTick. When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
         "operationId": "post_diagrams_diagramId_studio_runs_runId_controls",
         "parameters": [
           {

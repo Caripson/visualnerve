@@ -471,6 +471,18 @@ func TestStudioRuntimeBitmapsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioEditShortCutsMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioEditShortCuts", "state.behaviors.editShortCutsEnabled",
+		"set editShortCutsEnabled to false", "editShortCutsEnabled()", "setEditShortCutsEnabled",
+		`"input":"paste"`, `"input":"composition"`,
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing field clipboard guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioPrimaryScriptsMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioPrimaryScripts", "state.behaviors.primaryScripts", "state.inputs[].flushed",

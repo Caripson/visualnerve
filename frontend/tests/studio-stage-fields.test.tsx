@@ -60,6 +60,7 @@ function Stage({
   trusted = true,
   replay = false,
   mounted = true,
+  editShortCutsEnabled,
 }: {
   model?: typeof project;
   snapshot?: StudioFieldSnapshot;
@@ -68,6 +69,7 @@ function Stage({
   trusted?: boolean;
   replay?: boolean;
   mounted?: boolean;
+  editShortCutsEnabled?: boolean;
 }) {
   const state = trusted
     ? ({
@@ -75,6 +77,7 @@ function Stage({
         preview: replay ? {} : undefined,
         inputs: sent.slice(0, accepted).map((intent, sequence) => ({ intent, sequence, tick: 1 })),
         behaviors: {
+          editShortCutsEnabled,
           fields: snapshot,
           keyTargets: snapshot.focus === 'disabled' ? [] : ['postal', 'city', 'notes'],
           pointerTargets: [''],
@@ -356,6 +359,189 @@ it('normalizes bounded paste and commits composition once without sending partia
     { action: 'insert', text: 'Åx\n🌍', input: 'paste' },
     { action: 'insert', text: '愛', input: 'composition' },
   ]);
+});
+
+it.each([false, true])(
+  'toggles clipboard commands across fields without changing the selection or reading the clipboard (styled: %s)',
+  (styled) => {
+    const model = structuredClone(project);
+    model.cast[0].content = {
+      kind: 'text',
+      editable: true,
+      text: 'Malmö',
+      ...(styled && { runs: [{ start: 1, end: 4, fontWeight: 'bold' }] }),
+    };
+    const worker = new StudioFields(model);
+    worker.setFocus('city');
+    worker.setSelection('city', 1, 4);
+    const view = (enabled?: boolean) => (
+      <Stage model={model} snapshot={worker.state} editShortCutsEnabled={enabled} />
+    );
+    const { rerender } = render(view());
+    const city = field('city');
+    const selected = () =>
+      styled
+        ? document.getSelection()?.toString()
+        : city.value.slice(city.selectionStart, city.selectionEnd);
+    const clipboardData = { getData: vi.fn(() => '123'), setData: vi.fn() };
+    const attempt = (element: HTMLElement) => {
+      const target = element.querySelector('span') ?? element;
+      expect(fireEvent.copy(target, { clipboardData })).toBe(false);
+      expect(fireEvent.cut(target, { clipboardData })).toBe(false);
+      expect(fireEvent.paste(target, { clipboardData })).toBe(false);
+      for (const inputType of ['insertFromPaste', 'insertFromPasteAsQuotation', 'deleteByCut']) {
+        expect(
+          fireEvent(
+            target,
+            new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType }),
+          ),
+        ).toBe(false);
+      }
+    };
+    expect(fireEvent.copy(city)).toBe(true);
+    rerender(view(false));
+    attempt(city);
+    expect(city).toHaveFocus();
+    expect(selected()).toBe('alm');
+    expect(fireEvent.copy(field('Outside'))).toBe(true);
+    expect(fireEvent.paste(field('Outside'), { clipboardData })).toBe(true);
+    worker.setFocus('postal');
+    worker.setSelection('postal', 1, 4);
+    rerender(view(false));
+    const postal = field('postal');
+    attempt(postal);
+    expect(clipboardData.getData).not.toHaveBeenCalled();
+    expect(clipboardData.setData).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+    rerender(view(true));
+    expect(postal).toHaveFocus();
+    expect(fireEvent.copy(postal)).toBe(true);
+    expect(fireEvent.cut(postal, { clipboardData })).toBe(false);
+    expect(clipboardData.setData).toHaveBeenCalledExactlyOnceWith('text/plain', 'alm');
+    expect(fireEvent.paste(postal, { clipboardData })).toBe(false);
+    expect(clipboardData.getData).toHaveBeenCalledExactlyOnceWith('text/plain');
+    expect(sent).toMatchObject([
+      { action: 'cut', start: 1, end: 4 },
+      { action: 'insert', text: '123', input: 'paste' },
+    ]);
+  },
+);
+
+it('keeps script keys, ordinary typing, selection and IME active with clipboard shortcuts off', () => {
+  const worker = new StudioFields(project);
+  worker.setText('city', 'AB');
+  worker.setFocus('city');
+  worker.setSelection('city', 0, 1);
+  const view = () => (
+    <Stage snapshot={worker.state} accepted={sent.length} editShortCutsEnabled={false} />
+  );
+  const { rerender } = render(view());
+  const city = field('city');
+  const shortcuts = [
+    ...['x', 'c', 'v', 'V'].flatMap((key) =>
+      [{ ctrlKey: true }, { metaKey: true }].map((modifiers) => ({
+        key,
+        code: 'Key' + key.toUpperCase(),
+        shiftKey: key === 'V',
+        ...modifiers,
+      })),
+    ),
+    { key: 'Insert', code: 'Insert', ctrlKey: true },
+    { key: 'Insert', code: 'Insert', shiftKey: true },
+    { key: 'Delete', code: 'Delete', shiftKey: true },
+    ...['Copy', 'Paste', 'Cut'].map((key) => ({ key, code: key })),
+  ];
+  for (const shortcut of shortcuts) {
+    expect(fireEvent.keyDown(city, shortcut)).toBe(false);
+    fireEvent.keyUp(city, shortcut);
+    expect(sent.slice(-2)).toMatchObject([
+      { kind: 'stage-key', phase: 'down', key: shortcut.key },
+      { kind: 'stage-key', phase: 'up', key: shortcut.key },
+    ]);
+  }
+  sent.forEach((intent) => deliver(worker, intent));
+  rerender(view());
+  expect(city).toHaveValue('AB');
+  expect(city.selectionStart).toBe(0);
+  expect(city.selectionEnd).toBe(1);
+  for (const command of [
+    { key: 'a', code: 'KeyA', ctrlKey: true },
+    { key: 'ArrowRight', code: 'ArrowRight', shiftKey: true },
+    { key: 'v', code: 'KeyV', altKey: true, ctrlKey: true },
+  ]) {
+    expect(fireEvent.keyDown(city, command)).toBe(true);
+    fireEvent.keyUp(city, command);
+  }
+  expect(press(city, 'v', 'KeyV')).toBe(false);
+  sent.slice(-2).forEach((intent) => deliver(worker, intent));
+  rerender(view());
+  expect(city).toHaveValue('vB');
+  fireEvent.compositionStart(city);
+  fireEvent.compositionEnd(city, { data: '愛' });
+  deliver(worker, sent.at(-1)!);
+  rerender(view());
+  expect(city).toHaveValue('v愛B');
+});
+
+it('reserves the Cut and Paste codes for the corresponding native field commands', () => {
+  const worker = new StudioFields(project);
+  worker.setText('city', 'ABC');
+  worker.setFocus('city');
+  worker.setSelection('city', 0, 1);
+  const view = () => <Stage snapshot={worker.state} accepted={sent.length} />;
+  const { rerender } = render(view());
+  const city = field('city');
+  const clipboardData = { setData: vi.fn(), getData: () => 'Z' };
+  for (const code of ['Cut', 'Paste']) {
+    const key = { code, key: code };
+    const before = sent.length;
+    expect(fireEvent.keyDown(city, key)).toBe(true);
+    if (code === 'Cut') fireEvent.cut(city, { clipboardData });
+    else fireEvent.paste(city, { clipboardData });
+    fireEvent.keyUp(city, key);
+    expect(sent.slice(before)).toMatchObject([
+      { kind: 'stage-field', action: code === 'Cut' ? 'cut' : 'insert' },
+    ]);
+    deliver(worker, sent.at(-1)!);
+    rerender(view());
+  }
+  expect(clipboardData.setData).toHaveBeenCalledExactlyOnceWith('text/plain', 'A');
+  expect(city).toHaveValue('ZBC');
+});
+
+it('allows native clipboard shortcuts by default and applies Shift+Delete only once via cut', () => {
+  const worker = new StudioFields(project);
+  worker.setText('city', 'ABC');
+  worker.setFocus('city');
+  worker.setSelection('city', 0, 1);
+  const view = () => <Stage snapshot={worker.state} accepted={sent.length} />;
+  const { rerender } = render(view());
+  const city = field('city');
+  for (const command of [
+    { key: 'c', code: 'KeyC', ctrlKey: true },
+    { key: 'v', code: 'KeyV', metaKey: true },
+    { key: 'Insert', code: 'Insert', shiftKey: true },
+    { key: 'Delete', code: 'Delete', shiftKey: true },
+  ]) {
+    expect(fireEvent.keyDown(city, command)).toBe(true);
+    fireEvent.keyUp(city, command);
+  }
+  sent.forEach((intent) => deliver(worker, intent));
+  rerender(view());
+  expect(city).toHaveValue('ABC');
+  const setData = vi.fn();
+  fireEvent.cut(city, { clipboardData: { setData } });
+  expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', 'A');
+  deliver(worker, sent.at(-1)!);
+  rerender(view());
+  expect(city).toHaveValue('BC');
+  const backspace = { key: 'Backspace', code: 'Backspace', shiftKey: true };
+  city.setSelectionRange(1, 1);
+  expect(fireEvent.keyDown(city, backspace)).toBe(false);
+  fireEvent.keyUp(city, backspace);
+  sent.slice(-3).forEach((intent) => deliver(worker, intent));
+  rerender(view());
+  expect(city).toHaveValue('C');
 });
 
 it.each([true, false])(

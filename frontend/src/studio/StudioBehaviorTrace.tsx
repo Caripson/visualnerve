@@ -204,6 +204,7 @@ export function StudioBehaviorTrace({
                 keyboard,
                 inputState,
                 fields,
+                editShortCutsEnabled,
               },
               index,
             ) => (
@@ -229,6 +230,9 @@ export function StudioBehaviorTrace({
                 {keyboard && <KeyboardTraceDetails keyboard={keyboard} />}
                 {inputState && <InputTraceDetails inputState={inputState} tick={event.tick} />}
                 {fields && <FieldTraceDetails fields={fields} />}
+                {editShortCutsEnabled !== undefined && (
+                  <small>Clipboard at handler entry · {editShortCutsEnabled ? 'On' : 'Off'}</small>
+                )}
                 {!!spriteHits?.length && <SpriteHitDetails hits={spriteHits} />}
                 {!!spriteGeometry?.length && <GeometryTraceDetails entries={spriteGeometry} />}
                 {propagation && <small>Propagation · {propagation}</small>}

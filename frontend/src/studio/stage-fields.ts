@@ -43,6 +43,7 @@ function mayMoveFocus(field: Field) {
 /** Show only text accepted by the worker. Track local focus and selection independently
  * so a stale snapshot cannot move the caret back or steal focus during fast typing. */
 export class StageFieldEditor {
+  clipboardEnabled = true;
   private readonly elements = new Map<string, Field>();
   private values = new Map<string, StudioFieldValue>();
   private focus = 'score';
@@ -88,7 +89,14 @@ export class StageFieldEditor {
     clearTimeout(this.expiry);
   }
 
-  update(snapshot: StudioFieldSnapshot, inputs: StudioRunState['inputs'], send: Send) {
+  update(
+    snapshot: StudioFieldSnapshot,
+    inputs: StudioRunState['inputs'],
+    send: Send,
+    clipboardEnabled = true,
+  ) {
+    // The movie can toggle shortcuts without changing any field revision.
+    this.clipboardEnabled = clipboardEnabled;
     this.send = send;
     const previous = this.pending.length;
     for (let i = this.inputCount; i < inputs.length && this.pending.length; i++) {
@@ -300,7 +308,8 @@ export function useStageFields(
     [active, session],
   );
   useLayoutEffect(() => {
-    if (snapshot && state) editor?.update(snapshot, state.inputs, send);
+    if (snapshot && state)
+      editor?.update(snapshot, state.inputs, send, state.behaviors?.editShortCutsEnabled);
   });
   useLayoutEffect(() => {
     setWarning('');

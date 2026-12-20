@@ -2202,6 +2202,174 @@ test('Studio, REST and MCP synchronize editable fields, validated paste, trial o
   }
 });
 
+test('REST and MCP enforce movie clipboard settings across editable fields and replay', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, decorativeId, definition } = fixture;
+  const project = getStudioProject(graph)!;
+  for (const id of [spriteId, decorativeId]) {
+    const castId = project.sprites.find((s) => s.id === id)!.castId;
+    project.cast.find((m) => m.id === castId)!.content = {
+      kind: 'text',
+      text: 'Hi',
+      editable: true,
+    };
+  }
+  definition.name = 'Clipboard switch';
+  definition.source = `on primaryKey
+  if event.phase == "down" and event.code == "Enter" then
+    if editShortCutsEnabled() then
+      set editShortCutsEnabled to false
+    else
+      set editShortCutsEnabled to true
+    end if
+  else
+    pass
+  end if
+end`;
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveMovieSource(page, definition.id);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    const original = await mcp<StudioDocument>(path);
+    expect(original.capabilities.studioEditShortCuts).toBe(true);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: original.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const current = async () => (await rest<Run>(run)).state!.behaviors!;
+    const press = async (target: string, key: string, code: string) => {
+      const stroke = {
+        kind: 'stage-key',
+        spriteId: target,
+        key,
+        code,
+        shift: false,
+        ctrl: false,
+        alt: false,
+        meta: false,
+        repeat: false,
+      };
+      await rest(controls, 'POST', { ...stroke, phase: 'down' });
+      await mcp(controls, 'POST', { ...stroke, phase: 'up' });
+    };
+    const focus = { kind: 'stage-field', spriteId, action: 'focus', start: 0, end: 2 };
+    const cut = { ...focus, action: 'cut' };
+    const paste = { kind: 'stage-field', spriteId, action: 'insert', input: 'paste', text: 'OK' };
+    await rest(controls, 'POST', { kind: 'play' });
+    expect((await current()).editShortCutsEnabled).toBe(true);
+    await rest(controls, 'POST', focus);
+    await press(spriteId, 'Enter', 'Enter');
+    await expect.poll(current).toMatchObject({ editShortCutsEnabled: false });
+    for (const [target, send] of [
+      [spriteId, rest],
+      [decorativeId, mcp],
+    ] as const) {
+      await send(controls, 'POST', { ...focus, spriteId: target });
+      await expect.poll(current).toMatchObject({ fields: { focus: target } });
+      const before = (await current()).fields!;
+      await send(
+        controls,
+        'POST',
+        { ...cut, spriteId: target, observedRevision: before.revision },
+        409,
+      );
+      await send(controls, 'POST', { ...paste, spriteId: target }, 409);
+      expect((await current()).fields).toEqual(before);
+    }
+    await press(decorativeId, 'a', 'KeyA');
+    await mcp(controls, 'POST', {
+      ...paste,
+      spriteId: decorativeId,
+      input: 'composition',
+      text: 'é',
+    });
+    await expect.poll(current).toMatchObject({
+      editShortCutsEnabled: false,
+      fields: {
+        values: [
+          { spriteId, text: 'Hi', start: 0, end: 2 },
+          { spriteId: decorativeId, text: 'aé' },
+        ],
+      },
+    });
+    await press(decorativeId, 'Enter', 'Enter');
+    await expect.poll(current).toMatchObject({ editShortCutsEnabled: true });
+    await mcp(controls, 'POST', focus);
+    await rest(controls, 'POST', cut);
+    await expect
+      .poll(current)
+      .toMatchObject({ fields: { values: [{ text: '' }, { text: 'aé' }] } });
+    await mcp(controls, 'POST', paste);
+    await expect
+      .poll(current)
+      .toMatchObject({ fields: { values: [{ text: 'OK' }, { text: 'aé' }] } });
+    const paused = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    const view = paused.state!.behaviors!;
+    const traceIndex = view.trace.findIndex(
+      ({ event, outcome, editShortCutsEnabled }) =>
+        event.kind === 'primaryKey' &&
+        event.code === 'Enter' &&
+        outcome === 'handled' &&
+        editShortCutsEnabled === false,
+    );
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    const proposed = (enabled: boolean) => ({
+      result: {
+        ok: true,
+        editShortCutsEnabled: !enabled,
+        effects: [{ kind: 'setEditShortCutsEnabled', enabled }],
+      },
+    });
+    expect(await mcp(trials, 'POST', { source })).toMatchObject(proposed(true));
+    expect(await rest(trials, 'POST', { source, editShortCutsEnabled: true })).toMatchObject(
+      proposed(false),
+    );
+    expect(await mcp(trials, 'POST', { source, editShortCutsEnabled: false })).toMatchObject(
+      proposed(true),
+    );
+    const verified = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(verified.state?.behaviors).toEqual(view);
+    expect(verified.lastReplay).toMatchObject({
+      tick: paused.state!.tick,
+      inputCount: paused.state!.inputs.length,
+    });
+    await rest(controls, 'POST', { kind: 'reset' });
+    expect(await current()).toMatchObject({
+      editShortCutsEnabled: true,
+      fields: { values: [{ text: 'Hi' }, { text: 'Hi' }] },
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP lock one placement or the whole Cast field and replay the recorded editability', async ({
   page,
   playwright,

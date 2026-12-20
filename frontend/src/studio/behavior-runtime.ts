@@ -82,7 +82,12 @@ import {
   type StudioProjectV1,
   type StudioSceneBehaviorInstance,
 } from './document';
-import { studioFieldCutKeys, studioFieldInsertKeys } from './field-input';
+import {
+  isStudioClipboardEdit,
+  isStudioClipboardKey,
+  studioFieldCutKeys,
+  studioFieldInsertKeys,
+} from './field-input';
 import { StudioFields, type StudioFieldSnapshot } from './field-runtime';
 import { studioSpanCastFrameAt } from './keyframes';
 import type { StudioPhysicsCommand } from './physics-definition';
@@ -454,6 +459,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   spriteHits?: StudioSpriteHit[];
   keyboard?: StudioKeyboardState;
   fields?: StudioFieldState;
+  editShortCutsEnabled?: boolean;
   propagation?: StudioMessagePropagation;
   message?: StudioSpriteMessageTrace;
   timerOutcome?: 'inactive' | 'unhandled' | 'limit';
@@ -532,6 +538,7 @@ export interface StudioBehaviorSnapshot {
   keyTargets?: string[];
   keyboard?: StudioKeyboardState;
   fields?: StudioFieldSnapshot;
+  editShortCutsEnabled?: boolean;
   trace: StudioBehaviorTrace[];
 }
 
@@ -612,6 +619,7 @@ export class StudioBehaviorRuntime {
   private movieReader = false;
   private liveSceneId = '';
   private keyboard?: StudioKeyboardState;
+  editShortCutsEnabled = true;
   readonly fields: StudioFields;
   private readonly textCasts = new Set<string>();
   private readonly fixedColorCasts = new Set<string>();
@@ -1100,6 +1108,7 @@ export class StudioBehaviorRuntime {
       ...this.spriteOverrides(),
       ...(this.drawings.size && { drawings: structuredClone([...this.drawings.values()]) }),
       ...(this.fields.size || this.fields.state.revision ? { fields: this.fields.state } : {}),
+      editShortCutsEnabled: this.editShortCutsEnabled,
       ...(this.keyboard && {
         keyTargets: this.currentKeyTargets(opening),
         keyboard: structuredClone(this.keyboard),
@@ -1895,15 +1904,24 @@ export class StudioBehaviorRuntime {
       )
         return { signals };
     }
+    const clipboard = isStudioClipboardEdit(input);
     const keys = input.action === 'cut' ? studioFieldCutKeys(input) : studioFieldInsertKeys(input);
     const mode = this.fields.modeRevision(input.spriteId);
     for (const key of keys) {
       if (
         mode !== this.fields.modeRevision(input.spriteId) ||
-        (key.phase === 'down' && this.fields.focus !== focus)
+        // A prior command or pasted character can turn off editing before
+        // delivery. Always release a synthetic key that was already pressed.
+        (key.phase === 'down' &&
+          (this.fields.focus !== focus || (clipboard && !this.editShortCutsEnabled)))
       )
         break;
-      const result = this.deliverKey(key, tick, score, input.action);
+      const result = this.deliverKey(
+        key,
+        tick,
+        score,
+        input.action === 'insert' ? input.input : 'cut',
+      );
       if (result.fault) return result;
       signals.push(...result.signals);
     }
@@ -1914,7 +1932,7 @@ export class StudioBehaviorRuntime {
     input: StudioKeyData & { spriteId: string },
     tick: number,
     score: StudioScoreSnapshot,
-    operation?: 'insert' | 'cut',
+    operation?: 'paste' | 'composition' | 'cut',
   ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
     const { spriteId, phase, key, code, repeat, shift, ctrl, alt, meta } = input;
     if (!this.keyboard || !this.canReceiveKey(spriteId, phase)) return { signals: [] };
@@ -1942,7 +1960,10 @@ export class StudioBehaviorRuntime {
     this.startTick(tick);
     const signals: string[] = [];
     const mode = this.fields.modeRevision(spriteId);
-    const edit = field && phase === 'down' ? { allowed: true } : undefined;
+    const edit =
+      field && phase === 'down' && (operation !== undefined || !isStudioClipboardKey(code))
+        ? { allowed: true }
+        : undefined;
     const cut = operation === 'cut' ? this.fields.scriptRevision(spriteId) : undefined;
     const fault = this.dispatchChain(
       [
@@ -1964,8 +1985,9 @@ export class StudioBehaviorRuntime {
         { ...input, kind: 'stage-key' },
         edit.allowed &&
           !fault &&
+          (operation === undefined || operation === 'composition' || this.editShortCutsEnabled) &&
           (cut === undefined || cut === this.fields.scriptRevision(spriteId)),
-        operation === 'insert',
+        operation === 'paste' || operation === 'composition',
       );
     return fault
       ? { signals: [], fault }
@@ -2292,6 +2314,7 @@ export class StudioBehaviorRuntime {
       let listenerSpriteIds: readonly string[] | undefined;
       let timers: readonly StudioTimerSnapshot[] | undefined;
       let inputState: StudioInputState | undefined;
+      let editShortCutsEnabled: boolean | undefined;
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
       let spriteHits: StudioBehaviorTrace['spriteHits'];
       const child = studioInstanceCallback(entry.program, event)?.definition;
@@ -2321,6 +2344,7 @@ export class StudioBehaviorRuntime {
           ...(spriteGeometry && { spriteGeometry }),
           ...(spriteHits && { spriteHits }),
           ...(keyboard && { keyboard }),
+          ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),
           ...(fields && { fields }),
           event,
           outcome,
@@ -2370,6 +2394,10 @@ export class StudioBehaviorRuntime {
         },
         keyboard,
         fields: fieldState,
+        editShortCutsEnabled: this.editShortCutsEnabled,
+        onReadEditShortCutsEnabled: () => {
+          editShortCutsEnabled = this.editShortCutsEnabled;
+        },
         onReadFieldFocus: captureFields,
         onReadField: (id) => captureFields().values.push(this.fields.get(id)!),
         spriteMessageListeners: () =>
@@ -2410,7 +2438,14 @@ export class StudioBehaviorRuntime {
           !!this.liveSpanIds &&
           this.activeSpans.get(event.spriteId) !== event.spanId);
       for (const effect of evaluation.actions) {
-        if (effect.kind === 'setPrimaryScript') {
+        if (effect.kind === 'setEditShortCutsEnabled') {
+          this.editShortCutsEnabled = effect.enabled;
+          record(
+            'applied',
+            effect,
+            effect.enabled ? 'Enabled cut, copy and paste.' : 'Disabled cut, copy and paste.',
+          );
+        } else if (effect.kind === 'setPrimaryScript') {
           const { handler, slot } = effect;
           const kind = defaultPrimaryScripts[slot];
           if (handler && handler !== kind) {

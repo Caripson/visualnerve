@@ -455,6 +455,8 @@ In Inspector, review **Digits only** on **Postal code** and choose **Allow saved
 
 For labels that sit over the scene without a box, use **Edit content → Text background → Transparent**. To make your own field, select text in Cast, choose **Edit content** and enable **Editable during playback**. Use **Tab moves to the next field** to follow Score channel order or turn it off to insert a tab. Scripts, replay and authorized readers can see what you type. Use sample data. [How the digit filter works](/help/visual-nerve-script/#validate-an-editable-field)
 
+To control both fields together, [add a movie script that switches cut, copy and paste on and off](/help/visual-nerve-script/#control-cut-copy-and-paste). Press **Shift+Enter** in either field and check **Window → Behavior diagnostics → Trace**. Typing and selection stay available.
+
 ### Matte lab
 
 Choose **Probe** and allow **Check fit**. Start **Preview Stage → Play**. Move the blue disc to the right by dragging it or pressing the arrow keys. It turns orange when it touches the tile and green when the tile contains the entire disc. The upper half of the notch is white in the PNG. The lower half has zero alpha. Matte treats both as empty.

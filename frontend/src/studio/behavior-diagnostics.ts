@@ -69,6 +69,7 @@ export interface StudioBehaviorTrialInput {
   keyboard?: unknown;
   inputState?: unknown;
   fields?: unknown;
+  editShortCutsEnabled?: unknown;
   timers?: unknown;
   /** Private to a captured trial. Fresh trials start timers as "trial". */
   timerBindingId?: string;
@@ -87,6 +88,7 @@ export interface StudioBehaviorTrialSeed {
   keyboard?: StudioKeyboardState;
   inputState?: StudioInputState;
   fields?: StudioFieldState;
+  editShortCutsEnabled?: boolean;
   timers?: readonly StudioTimerSnapshot[];
   timerBindingId?: string;
 }
@@ -122,6 +124,9 @@ export function studioBehaviorTraceTrialSeed(
     ...(row.keyboard && { keyboard: row.keyboard }),
     ...(row.inputState && { inputState: row.inputState }),
     ...(row.fields && { fields: row.fields }),
+    ...(row.editShortCutsEnabled !== undefined && {
+      editShortCutsEnabled: row.editShortCutsEnabled,
+    }),
     ...(row.timers && { timers: row.timers }),
     timerBindingId: row.instanceId,
   };
@@ -138,6 +143,7 @@ export type StudioBehaviorTrialResult =
       keyboard?: StudioKeyboardState;
       inputState?: StudioInputState;
       fields?: StudioFieldState;
+      editShortCutsEnabled?: boolean;
       timers?: readonly StudioTimerSnapshot[];
       propagation?: StudioMessagePropagation;
       initialProperties: BehaviorInstanceState;
@@ -890,6 +896,7 @@ export function evaluateStudioBehaviorTrial(
   let keyboard: StudioKeyboardState | undefined;
   let inputState: StudioInputState | undefined;
   let fields: StudioFieldState | undefined;
+  let editShortCutsEnabled: boolean | undefined;
   let timers: StudioTimerSnapshot[] | undefined;
   const child = studioInstanceCallback(program, event)?.definition;
   try {
@@ -903,6 +910,14 @@ export function evaluateStudioBehaviorTrial(
       !!(program.usesInputState || child?.usesPointer || child?.usesKeyActivity),
     );
     timers = readTimers(input.timers);
+    if (input.editShortCutsEnabled !== undefined) {
+      if (typeof input.editShortCutsEnabled !== 'boolean')
+        throw new TrialInputError(
+          'editShortCutsEnabled',
+          'Use true or false for Stage clipboard commands.',
+        );
+      editShortCutsEnabled = input.editShortCutsEnabled;
+    }
     if (input.fields !== undefined) {
       if (!isStudioFieldState(input.fields))
         throw new TrialInputError(
@@ -941,6 +956,10 @@ export function evaluateStudioBehaviorTrial(
     keyboard,
     inputState,
     fields,
+    editShortCutsEnabled,
+    onReadEditShortCutsEnabled: () => {
+      editShortCutsEnabled ??= true;
+    },
     timers,
     timerBindingId: input.timerBindingId,
     spriteHit: (a, b) => {
@@ -964,6 +983,7 @@ export function evaluateStudioBehaviorTrial(
     ...(keyboard && { keyboard }),
     ...(inputState && { inputState }),
     ...(fields && { fields }),
+    ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),
     ...(timers && { timers }),
     ...(observedGeometry.size > 0 && { spriteGeometry: [...observedGeometry.values()] }),
     ...(observedHits.length > 0 && { spriteHits: observedHits }),

@@ -690,6 +690,7 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'setSpriteConstraint'; spriteId: string; targetId?: string }
     | { kind: 'setSpriteColor'; spriteId: string; color: string }
     | { kind: 'setFieldFocus'; targetId: string }
+    | { kind: 'setEditShortCutsEnabled'; enabled: boolean }
     | { kind: 'setSpriteEditable'; spriteId: string; editable: boolean }
     | { kind: 'setMemberEditable'; spriteId: string; editable: boolean }
     | { kind: 'setFieldText'; spriteId: string; text: string }
@@ -746,6 +747,8 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   onReadInputState?: (state: StudioInputState) => void;
   timerBindingId?: string;
   fields?: StudioFieldState;
+  editShortCutsEnabled?: boolean;
+  onReadEditShortCutsEnabled?: () => void;
   onReadField?: (spriteId: string) => void;
   onReadFieldFocus?: () => void;
   allocateNodeId?: () => string;
@@ -809,11 +812,17 @@ interface StudioFunction {
   body: readonly Statement[];
   usesKeyboard?: true;
   usesFields?: true;
+  usesEditShortCuts?: true;
   usesPointer?: true;
   usesKeyActivity?: true;
 }
 type StateReader = StudioFunction | BehaviorEvent['kind'];
-type ReaderFlag = 'usesKeyboard' | 'usesFields' | 'usesPointer' | 'usesKeyActivity';
+type ReaderFlag =
+  | 'usesKeyboard'
+  | 'usesFields'
+  | 'usesEditShortCuts'
+  | 'usesPointer'
+  | 'usesKeyActivity';
 
 type Operator = BehaviorComparison;
 
@@ -906,6 +915,7 @@ type Statement = BehaviorLocation &
     | { kind: 'setSpriteConstraint'; target?: StudioBindingTarget }
     | { kind: 'setSpriteColor'; color: Expression }
     | { kind: 'setFieldFocus'; target: Expression }
+    | { kind: 'setEditShortCutsEnabled'; enabled: Expression }
     | { kind: 'setSpriteEditable' | 'setMemberEditable'; enabled: Expression }
     | { kind: 'setFieldText' | 'setSelectedText'; text: Expression }
     | { kind: 'setFieldSelection'; start: Expression; end: Expression }
@@ -1023,6 +1033,8 @@ export interface BehaviorProgram {
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesFields?: true;
   readonly fieldReaderEvents?: readonly BehaviorStudioEvent['kind'][];
+  readonly usesEditShortCuts?: true;
+  readonly editShortCutsReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly functions?: readonly StudioFunction[];
   readonly parameters: readonly BehaviorParameter[];
   readonly properties?: readonly BehaviorProperty[];
@@ -1449,6 +1461,7 @@ class Parser {
   private usesTimers = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
+  private readonly editShortCutsReaders = new Set<StateReader>();
   private readonly pointerReaders = new Set<StateReader>();
   private readonly keyActivityReaders = new Set<StateReader>();
   private readonly localCallers = new Map<string, Set<StateReader>>();
@@ -1575,6 +1588,10 @@ class Parser {
     );
     const keyboardReaderEvents = this.readerEvents(this.keyboardReaders, 'usesKeyboard');
     const fieldReaderEvents = this.readerEvents(this.fieldReaders, 'usesFields');
+    const editShortCutsReaderEvents = this.readerEvents(
+      this.editShortCutsReaders,
+      'usesEditShortCuts',
+    );
     const pointer = this.readerEvents(this.pointerReaders, 'usesPointer').length > 0;
     const keyActivity = this.readerEvents(this.keyActivityReaders, 'usesKeyActivity').length > 0;
     return {
@@ -1586,6 +1603,10 @@ class Parser {
         keyboardReaderEvents,
       }),
       ...(fieldReaderEvents.length && { usesFields: true as const, fieldReaderEvents }),
+      ...(editShortCutsReaderEvents.length && {
+        usesEditShortCuts: true as const,
+        editShortCutsReaderEvents,
+      }),
       ...((pointer || keyActivity) && { usesInputState: true as const }),
       ...(pointer && { usesPointer: true as const }),
       ...(keyActivity && { usesKeyActivity: true as const }),
@@ -1997,6 +2018,11 @@ class Parser {
         this.keyboardReaders.add(event);
       if (!this.fieldReaders.has(event) && invokesReader(owner, method, args, 'usesFields'))
         this.fieldReaders.add(event);
+      if (
+        !this.editShortCutsReaders.has(event) &&
+        invokesReader(owner, method, args, 'usesEditShortCuts')
+      )
+        this.editShortCutsReaders.add(event);
       if (invokesReader(owner, method, args, 'usesPointer')) this.pointerReaders.add(event);
       if (invokesReader(owner, method, args, 'usesKeyActivity')) this.keyActivityReaders.add(event);
     }
@@ -3182,7 +3208,14 @@ class Parser {
       line.finish();
       return { ...location(start), kind: 'setPrimaryScript', slot, handler };
     }
-    // Keep assignments to existing variables named fieldFocus legal.
+    // Keep assignments to existing variables named after field controls legal.
+    if (this.studio && name.text === 'editShortCutsEnabled' && !mutable) {
+      const args = this.actionArguments('setEditShortCutsEnabled', event, start);
+      line.expect('to');
+      const enabled = this.parseExpression(line, event, args.enabled);
+      line.finish();
+      return { ...location(start), kind: 'setEditShortCutsEnabled', enabled };
+    }
     if (this.studio && name.text === 'fieldFocus' && !mutable) {
       const args = this.actionArguments('setFieldFocus', event, start);
       line.expect('to');
@@ -3425,6 +3458,7 @@ class Parser {
       if (imported) {
         if (definition.usesKeyboard) this.keyboardReaders.add(caller);
         if (definition.usesFields) this.fieldReaders.add(caller);
+        if (definition.usesEditShortCuts) this.editShortCutsReaders.add(caller);
         if (definition.usesPointer) this.pointerReaders.add(caller);
         if (definition.usesKeyActivity) this.keyActivityReaders.add(caller);
       } else {
@@ -3441,6 +3475,18 @@ class Parser {
         signature.args.some((type, i) => type !== args[i].type)
       )
         fail('type', token, `Expected ${name}(${signature.args.join(', ')}).`);
+      // Reading the movie switch alone needs neither keyboard input nor a field snapshot.
+      if (name === 'editShortCutsEnabled') {
+        this.editShortCutsReaders.add(caller);
+        return {
+          ...location(token),
+          kind: 'call',
+          builtin: true,
+          type: signature.result,
+          name,
+          args,
+        };
+      }
       if (Object.hasOwn(studioInputReaders, name)) {
         const input = name as keyof typeof studioInputReaders;
         if (input !== 'lastKeyTicks') this.pointerReaders.add(caller);
@@ -4250,6 +4296,17 @@ export function runBehavior(
       ok: false,
       error: { ...location(handler), code: 'type', message: 'Invalid Stage keyboard state.' },
     };
+  let { editShortCutsEnabled = true } = options;
+  if (typeof editShortCutsEnabled !== 'boolean')
+    return {
+      ok: false,
+      error: {
+        ...location(handler),
+        code: 'type',
+        message: 'Expected a boolean for editShortCutsEnabled.',
+      },
+    };
+  let readEditShortCutsEnabled = false;
   if (
     'message' in event &&
     ((event.payload !== undefined &&
@@ -4674,6 +4731,13 @@ export function runBehavior(
   let observedInput: StudioInputState | undefined;
   function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     chargeCall(expression);
+    if (expression.builtin && expression.name === 'editShortCutsEnabled') {
+      if (!readEditShortCutsEnabled) {
+        readEditShortCutsEnabled = true;
+        options.onReadEditShortCutsEnabled?.();
+      }
+      return editShortCutsEnabled;
+    }
     if (expression.input) {
       if (!('tick' in event)) fail('context', expression, 'Input reads need a Studio clock.');
       if (!observedInput) {
@@ -5245,6 +5309,14 @@ export function runBehavior(
             targetId: fieldFocus(read(statement.target), statement.target),
           });
           break;
+        case 'setEditShortCutsEnabled': {
+          const enabled = read(statement.enabled);
+          if (typeof enabled !== 'boolean')
+            fail('type', statement.enabled, 'Field clipboard commands require a boolean.');
+          editShortCutsEnabled = enabled;
+          actions.push({ ...where, kind: statement.kind, enabled });
+          break;
+        }
         case 'setSpriteEditable':
         case 'setMemberEditable': {
           if (!('spriteId' in event) || !event.spriteId)

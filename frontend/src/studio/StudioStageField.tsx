@@ -47,15 +47,21 @@ export function StudioStageField({
     (field: StageFieldElement | null) => {
       if (!field) return;
       const unregister = editor.register(sprite.id, field);
-      if (field instanceof HTMLTextAreaElement) return unregister;
+      const host: HTMLElement = field;
+      const rich = !(host instanceof HTMLTextAreaElement);
       // Shortcuts such as Ctrl+B must not insert browser-owned markup. IME
       // composition temporarily owns its DOM until the final text is submitted.
       const preventEdit = (event: InputEvent) => {
-        if (!event.isComposing) event.preventDefault();
+        if (
+          (rich && !event.isComposing) ||
+          (!editor.clipboardEnabled &&
+            (event.inputType === 'deleteByCut' || event.inputType?.startsWith('insertFromPaste')))
+        )
+          event.preventDefault();
       };
-      field.addEventListener('beforeinput', preventEdit);
+      host.addEventListener('beforeinput', preventEdit);
       return () => {
-        field.removeEventListener('beforeinput', preventEdit);
+        host.removeEventListener('beforeinput', preventEdit);
         unregister();
       };
     },
@@ -68,13 +74,17 @@ export function StudioStageField({
     onInput: (event) => editor.restore(event.currentTarget),
     onCompositionStart: (event) => editor.beginComposition(event.currentTarget),
     onCompositionEnd: (event) => editor.insert(event.currentTarget, event.data, 'composition'),
+    onCopy: (event) => {
+      if (!editor.clipboardEnabled) event.preventDefault();
+    },
     onPaste: (event) => {
       event.preventDefault();
-      editor.insert(event.currentTarget, event.clipboardData.getData('text/plain'), 'paste');
+      if (editor.clipboardEnabled)
+        editor.insert(event.currentTarget, event.clipboardData.getData('text/plain'), 'paste');
     },
     onCut: (event) => {
       event.preventDefault();
-      editor.cut(event.currentTarget, event.clipboardData);
+      if (editor.clipboardEnabled) editor.cut(event.currentTarget, event.clipboardData);
     },
     onDrop: (event) => event.preventDefault(),
   };

@@ -1220,6 +1220,7 @@ type StudioAuthoringCapabilities struct {
 	StageFrameExportAnimationToggle *bool    `json:"stageFrameExportAnimationToggle,omitempty"`
 	StudioCastFrames                *bool    `json:"studioCastFrames,omitempty"`
 	StudioDrawings                  *bool    `json:"studioDrawings,omitempty"`
+	StudioEditShortCuts             *bool    `json:"studioEditShortCuts,omitempty"`
 	StudioEditableFields            *bool    `json:"studioEditableFields,omitempty"`
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
 	StudioGeometryValues            *bool    `json:"studioGeometryValues,omitempty"`
@@ -1409,30 +1410,31 @@ func (value StudioBehaviorPropertyValue) MarshalJSON() ([]byte, error) {
 }
 
 type StudioBehaviorRunProjection struct {
-	Drawings           *[]StudioDrawing                                    `json:"drawings,omitempty"`
-	Fields             *StudioFieldSnapshot                                `json:"fields,omitempty"`
-	Globals            *StudioBehaviorProperties                           `json:"globals,omitempty"`
-	Inactivity         *StudioInactivitySnapshot                           `json:"inactivity,omitempty"`
-	InputState         *StudioInputState                                   `json:"inputState,omitempty"`
-	InstanceProperties []StudioBehaviorRunProjectionInstancePropertiesItem `json:"instanceProperties"`
-	KeyTargets         *[]string                                           `json:"keyTargets,omitempty"`
-	Keyboard           *StudioKeyboardState                                `json:"keyboard,omitempty"`
-	MoveableSprites    *[]string                                           `json:"moveableSprites,omitempty"`
-	ObserveKeyActivity *bool                                               `json:"observeKeyActivity,omitempty"`
-	ObservePointer     *bool                                               `json:"observePointer,omitempty"`
-	PointerPhases      *[]StudioPointerPhase                               `json:"pointerPhases,omitempty"`
-	PointerTargets     *[]string                                           `json:"pointerTargets,omitempty"`
-	PrimaryScripts     *StudioPrimaryScripts                               `json:"primaryScripts,omitempty"`
-	PuppetChannels     *[]StudioPuppetChannel                              `json:"puppetChannels,omitempty"`
-	RuntimeBitmaps     *[]StudioRuntimeBitmap                              `json:"runtimeBitmaps,omitempty"`
-	RuntimeSprites     *[]StudioRuntimeSprite                              `json:"runtimeSprites,omitempty"`
-	RuntimeVectors     *[]StudioRuntimeVector                              `json:"runtimeVectors,omitempty"`
-	SpriteColor        []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
-	SpriteHighlights   *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
-	SpriteOpacity      []StudioBehaviorRunProjectionSpriteOpacityItem      `json:"spriteOpacity"`
-	SpritePosition     *[]StudioBehaviorRunProjectionSpritePositionItem    `json:"spritePosition,omitempty"`
-	Timers             *[]StudioTimerSnapshot                              `json:"timers,omitempty"`
-	Trace              []StudioBehaviorRunProjectionTraceItem              `json:"trace"`
+	Drawings             *[]StudioDrawing                                    `json:"drawings,omitempty"`
+	EditShortCutsEnabled *bool                                               `json:"editShortCutsEnabled,omitempty"`
+	Fields               *StudioFieldSnapshot                                `json:"fields,omitempty"`
+	Globals              *StudioBehaviorProperties                           `json:"globals,omitempty"`
+	Inactivity           *StudioInactivitySnapshot                           `json:"inactivity,omitempty"`
+	InputState           *StudioInputState                                   `json:"inputState,omitempty"`
+	InstanceProperties   []StudioBehaviorRunProjectionInstancePropertiesItem `json:"instanceProperties"`
+	KeyTargets           *[]string                                           `json:"keyTargets,omitempty"`
+	Keyboard             *StudioKeyboardState                                `json:"keyboard,omitempty"`
+	MoveableSprites      *[]string                                           `json:"moveableSprites,omitempty"`
+	ObserveKeyActivity   *bool                                               `json:"observeKeyActivity,omitempty"`
+	ObservePointer       *bool                                               `json:"observePointer,omitempty"`
+	PointerPhases        *[]StudioPointerPhase                               `json:"pointerPhases,omitempty"`
+	PointerTargets       *[]string                                           `json:"pointerTargets,omitempty"`
+	PrimaryScripts       *StudioPrimaryScripts                               `json:"primaryScripts,omitempty"`
+	PuppetChannels       *[]StudioPuppetChannel                              `json:"puppetChannels,omitempty"`
+	RuntimeBitmaps       *[]StudioRuntimeBitmap                              `json:"runtimeBitmaps,omitempty"`
+	RuntimeSprites       *[]StudioRuntimeSprite                              `json:"runtimeSprites,omitempty"`
+	RuntimeVectors       *[]StudioRuntimeVector                              `json:"runtimeVectors,omitempty"`
+	SpriteColor          []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
+	SpriteHighlights     *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
+	SpriteOpacity        []StudioBehaviorRunProjectionSpriteOpacityItem      `json:"spriteOpacity"`
+	SpritePosition       *[]StudioBehaviorRunProjectionSpritePositionItem    `json:"spritePosition,omitempty"`
+	Timers               *[]StudioTimerSnapshot                              `json:"timers,omitempty"`
+	Trace                []StudioBehaviorRunProjectionTraceItem              `json:"trace"`
 }
 
 type StudioBehaviorScalar struct{ Value StudioBehaviorScalarVariant }
@@ -1617,60 +1619,61 @@ type StudioBehaviorTrialEffect struct {
 
 type StudioBehaviorTrialEffectVariant interface{ isStudioBehaviorTrialEffectVariant() }
 
-func (*StudioBehaviorTrialEffectSetSpritePosition) isStudioBehaviorTrialEffectVariant()   {}
-func (*StudioBehaviorTrialEffectSetSpriteConstraint) isStudioBehaviorTrialEffectVariant() {}
-func (*StudioBehaviorTrialEffectSetSpriteOpacity) isStudioBehaviorTrialEffectVariant()    {}
-func (*StudioBehaviorTrialEffectSetFieldFocus) isStudioBehaviorTrialEffectVariant()       {}
-func (*StudioBehaviorTrialEffectSetFieldText) isStudioBehaviorTrialEffectVariant()        {}
-func (*StudioBehaviorTrialEffectSetFieldSelection) isStudioBehaviorTrialEffectVariant()   {}
-func (*StudioBehaviorTrialEffectSetSelectedText) isStudioBehaviorTrialEffectVariant()     {}
-func (*StudioBehaviorTrialEffectSetSpriteColor) isStudioBehaviorTrialEffectVariant()      {}
-func (*StudioBehaviorTrialEffectHighlightSprite) isStudioBehaviorTrialEffectVariant()     {}
-func (*StudioBehaviorTrialEffectPhysics) isStudioBehaviorTrialEffectVariant()             {}
-func (*StudioBehaviorTrialEffectSetExploreControl) isStudioBehaviorTrialEffectVariant()   {}
-func (*StudioBehaviorTrialEffectSignalScore) isStudioBehaviorTrialEffectVariant()         {}
-func (*StudioBehaviorTrialEffectSpriteSend) isStudioBehaviorTrialEffectVariant()          {}
-func (*StudioBehaviorTrialEffectSpriteBroadcast) isStudioBehaviorTrialEffectVariant()     {}
-func (*StudioBehaviorTrialEffectGotoScoreMarker) isStudioBehaviorTrialEffectVariant()     {}
-func (*StudioBehaviorTrialEffectStartTimer) isStudioBehaviorTrialEffectVariant()          {}
-func (*StudioBehaviorTrialEffectSetTimerHandler) isStudioBehaviorTrialEffectVariant()     {}
-func (*StudioBehaviorTrialEffectSetTimerPeriod) isStudioBehaviorTrialEffectVariant()      {}
-func (*StudioBehaviorTrialEffectCancelTimer) isStudioBehaviorTrialEffectVariant()         {}
-func (*StudioBehaviorTrialEffectSetTimeout) isStudioBehaviorTrialEffectVariant()          {}
-func (*StudioBehaviorTrialEffectCancelTimeout) isStudioBehaviorTrialEffectVariant()       {}
-func (*StudioBehaviorTrialEffectSetPrimaryScript) isStudioBehaviorTrialEffectVariant()    {}
-func (*StudioBehaviorTrialEffectFlushInputEvents) isStudioBehaviorTrialEffectVariant()    {}
-func (*StudioBehaviorTrialEffectSetSpriteEditable) isStudioBehaviorTrialEffectVariant()   {}
-func (*StudioBehaviorTrialEffectSetMemberEditable) isStudioBehaviorTrialEffectVariant()   {}
-func (*StudioBehaviorTrialEffectDrawRectangle) isStudioBehaviorTrialEffectVariant()       {}
-func (*StudioBehaviorTrialEffectDrawEllipse) isStudioBehaviorTrialEffectVariant()         {}
-func (*StudioBehaviorTrialEffectDrawLine) isStudioBehaviorTrialEffectVariant()            {}
-func (*StudioBehaviorTrialEffectEraseDrawing) isStudioBehaviorTrialEffectVariant()        {}
-func (*StudioBehaviorTrialEffectCreateBitmap) isStudioBehaviorTrialEffectVariant()        {}
-func (*StudioBehaviorTrialEffectPaintBitmap) isStudioBehaviorTrialEffectVariant()         {}
-func (*StudioBehaviorTrialEffectSetPixel) isStudioBehaviorTrialEffectVariant()            {}
-func (*StudioBehaviorTrialEffectCopyPixels) isStudioBehaviorTrialEffectVariant()          {}
-func (*StudioBehaviorTrialEffectPlaceBitmap) isStudioBehaviorTrialEffectVariant()         {}
-func (*StudioBehaviorTrialEffectPlaceSprite) isStudioBehaviorTrialEffectVariant()         {}
-func (*StudioBehaviorTrialEffectRemoveSprite) isStudioBehaviorTrialEffectVariant()        {}
-func (*StudioBehaviorTrialEffectSetSpriteAngle) isStudioBehaviorTrialEffectVariant()      {}
-func (*StudioBehaviorTrialEffectSetSpriteVisible) isStudioBehaviorTrialEffectVariant()    {}
-func (*StudioBehaviorTrialEffectSetSpriteLayer) isStudioBehaviorTrialEffectVariant()      {}
-func (*StudioBehaviorTrialEffectSetSpriteText) isStudioBehaviorTrialEffectVariant()       {}
-func (*StudioBehaviorTrialEffectPuppetSprite) isStudioBehaviorTrialEffectVariant()        {}
-func (*StudioBehaviorTrialEffectSetSpriteMoveable) isStudioBehaviorTrialEffectVariant()   {}
-func (*StudioBehaviorTrialEffectSetSpriteRect) isStudioBehaviorTrialEffectVariant()       {}
-func (*StudioBehaviorTrialEffectCreateVector) isStudioBehaviorTrialEffectVariant()        {}
-func (*StudioBehaviorTrialEffectCopyVector) isStudioBehaviorTrialEffectVariant()          {}
-func (*StudioBehaviorTrialEffectAddVectorPath) isStudioBehaviorTrialEffectVariant()       {}
-func (*StudioBehaviorTrialEffectAddVectorPoint) isStudioBehaviorTrialEffectVariant()      {}
-func (*StudioBehaviorTrialEffectDeleteVectorPoint) isStudioBehaviorTrialEffectVariant()   {}
-func (*StudioBehaviorTrialEffectSetVectorPoint) isStudioBehaviorTrialEffectVariant()      {}
-func (*StudioBehaviorTrialEffectSetVectorHandle) isStudioBehaviorTrialEffectVariant()     {}
-func (*StudioBehaviorTrialEffectSetVectorClosed) isStudioBehaviorTrialEffectVariant()     {}
-func (*StudioBehaviorTrialEffectSetVectorStroke) isStudioBehaviorTrialEffectVariant()     {}
-func (*StudioBehaviorTrialEffectSetVectorFill) isStudioBehaviorTrialEffectVariant()       {}
-func (*StudioBehaviorTrialEffectPlaceVector) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectSetSpritePosition) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectSetSpriteConstraint) isStudioBehaviorTrialEffectVariant()     {}
+func (*StudioBehaviorTrialEffectSetSpriteOpacity) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectSetFieldFocus) isStudioBehaviorTrialEffectVariant()           {}
+func (*StudioBehaviorTrialEffectSetFieldText) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectSetFieldSelection) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectSetSelectedText) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectSetSpriteColor) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectHighlightSprite) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectPhysics) isStudioBehaviorTrialEffectVariant()                 {}
+func (*StudioBehaviorTrialEffectSetExploreControl) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectSignalScore) isStudioBehaviorTrialEffectVariant()             {}
+func (*StudioBehaviorTrialEffectSpriteSend) isStudioBehaviorTrialEffectVariant()              {}
+func (*StudioBehaviorTrialEffectSpriteBroadcast) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectGotoScoreMarker) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectStartTimer) isStudioBehaviorTrialEffectVariant()              {}
+func (*StudioBehaviorTrialEffectSetTimerHandler) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectSetTimerPeriod) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectCancelTimer) isStudioBehaviorTrialEffectVariant()             {}
+func (*StudioBehaviorTrialEffectSetTimeout) isStudioBehaviorTrialEffectVariant()              {}
+func (*StudioBehaviorTrialEffectCancelTimeout) isStudioBehaviorTrialEffectVariant()           {}
+func (*StudioBehaviorTrialEffectSetPrimaryScript) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectFlushInputEvents) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectSetSpriteEditable) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectSetMemberEditable) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectDrawRectangle) isStudioBehaviorTrialEffectVariant()           {}
+func (*StudioBehaviorTrialEffectDrawEllipse) isStudioBehaviorTrialEffectVariant()             {}
+func (*StudioBehaviorTrialEffectDrawLine) isStudioBehaviorTrialEffectVariant()                {}
+func (*StudioBehaviorTrialEffectEraseDrawing) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectCreateBitmap) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectPaintBitmap) isStudioBehaviorTrialEffectVariant()             {}
+func (*StudioBehaviorTrialEffectSetPixel) isStudioBehaviorTrialEffectVariant()                {}
+func (*StudioBehaviorTrialEffectCopyPixels) isStudioBehaviorTrialEffectVariant()              {}
+func (*StudioBehaviorTrialEffectPlaceBitmap) isStudioBehaviorTrialEffectVariant()             {}
+func (*StudioBehaviorTrialEffectPlaceSprite) isStudioBehaviorTrialEffectVariant()             {}
+func (*StudioBehaviorTrialEffectRemoveSprite) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectSetSpriteAngle) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectSetSpriteVisible) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectSetSpriteLayer) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectSetSpriteText) isStudioBehaviorTrialEffectVariant()           {}
+func (*StudioBehaviorTrialEffectPuppetSprite) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectSetSpriteMoveable) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectSetSpriteRect) isStudioBehaviorTrialEffectVariant()           {}
+func (*StudioBehaviorTrialEffectSetEditShortCutsEnabled) isStudioBehaviorTrialEffectVariant() {}
+func (*StudioBehaviorTrialEffectCreateVector) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectCopyVector) isStudioBehaviorTrialEffectVariant()              {}
+func (*StudioBehaviorTrialEffectAddVectorPath) isStudioBehaviorTrialEffectVariant()           {}
+func (*StudioBehaviorTrialEffectAddVectorPoint) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectDeleteVectorPoint) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectSetVectorPoint) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectSetVectorHandle) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectSetVectorClosed) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectSetVectorStroke) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectSetVectorFill) isStudioBehaviorTrialEffectVariant()           {}
+func (*StudioBehaviorTrialEffectPlaceVector) isStudioBehaviorTrialEffectVariant()             {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
@@ -1716,6 +1719,7 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"puppetSprite"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"setSpriteMoveable"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "left", "top", "right", "bottom"}, path: []string{"kind"}, values: []string{"setSpriteRect"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"setEditShortCutsEnabled"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "vector", "width", "height"}, path: []string{"kind"}, values: []string{"createVector"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "vector", "source"}, path: []string{"kind"}, values: []string{"copyVector"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "vector", "start", "end"}, path: []string{"kind"}, values: []string{"addVectorPath"}},
@@ -1823,26 +1827,28 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	case 42:
 		decoded = new(StudioBehaviorTrialEffectSetSpriteRect)
 	case 43:
-		decoded = new(StudioBehaviorTrialEffectCreateVector)
+		decoded = new(StudioBehaviorTrialEffectSetEditShortCutsEnabled)
 	case 44:
-		decoded = new(StudioBehaviorTrialEffectCopyVector)
+		decoded = new(StudioBehaviorTrialEffectCreateVector)
 	case 45:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
+		decoded = new(StudioBehaviorTrialEffectCopyVector)
 	case 46:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
 	case 47:
-		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
 	case 48:
-		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
 	case 49:
-		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
+		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
 	case 50:
-		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
+		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
 	case 51:
-		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
+		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
 	case 52:
-		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
+		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
 	case 53:
+		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
+	case 54:
 		decoded = new(StudioBehaviorTrialEffectPlaceVector)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1941,28 +1947,30 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 41
 	case *StudioBehaviorTrialEffectSetSpriteRect:
 		expected = 42
-	case *StudioBehaviorTrialEffectCreateVector:
+	case *StudioBehaviorTrialEffectSetEditShortCutsEnabled:
 		expected = 43
-	case *StudioBehaviorTrialEffectCopyVector:
+	case *StudioBehaviorTrialEffectCreateVector:
 		expected = 44
-	case *StudioBehaviorTrialEffectAddVectorPath:
+	case *StudioBehaviorTrialEffectCopyVector:
 		expected = 45
-	case *StudioBehaviorTrialEffectAddVectorPoint:
+	case *StudioBehaviorTrialEffectAddVectorPath:
 		expected = 46
-	case *StudioBehaviorTrialEffectDeleteVectorPoint:
+	case *StudioBehaviorTrialEffectAddVectorPoint:
 		expected = 47
-	case *StudioBehaviorTrialEffectSetVectorPoint:
+	case *StudioBehaviorTrialEffectDeleteVectorPoint:
 		expected = 48
-	case *StudioBehaviorTrialEffectSetVectorHandle:
+	case *StudioBehaviorTrialEffectSetVectorPoint:
 		expected = 49
-	case *StudioBehaviorTrialEffectSetVectorClosed:
+	case *StudioBehaviorTrialEffectSetVectorHandle:
 		expected = 50
-	case *StudioBehaviorTrialEffectSetVectorStroke:
+	case *StudioBehaviorTrialEffectSetVectorClosed:
 		expected = 51
-	case *StudioBehaviorTrialEffectSetVectorFill:
+	case *StudioBehaviorTrialEffectSetVectorStroke:
 		expected = 52
-	case *StudioBehaviorTrialEffectPlaceVector:
+	case *StudioBehaviorTrialEffectSetVectorFill:
 		expected = 53
+	case *StudioBehaviorTrialEffectPlaceVector:
+		expected = 54
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -2038,16 +2046,17 @@ type StudioBehaviorTrialFailure struct {
 
 // StudioBehaviorTrialInput. Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides. For input readers, inputState supplies a complete snapshot independent of the delivery target. Omit it on a captured source to reuse the recorded values.
 type StudioBehaviorTrialInput struct {
-	Event             *StudioBehaviorTrialEvent                           `json:"event,omitempty"`
-	Fields            *StudioFieldState                                   `json:"fields,omitempty"`
-	InputState        *StudioInputState                                   `json:"inputState,omitempty"`
-	Keyboard          *StudioKeyboardState                                `json:"keyboard,omitempty"`
-	ListenerSpriteIDs *StudioMessageListeners                             `json:"listenerSpriteIds,omitempty"`
-	Parameters        *map[string]StudioBehaviorTrialInputParametersValue `json:"parameters,omitempty"`
-	Source            StudioBehaviorTrialInputSource                      `json:"source"`
-	SpriteGeometry    *StudioSpriteGeometrySamples                        `json:"spriteGeometry,omitempty"`
-	SpriteHits        *StudioSpriteHits                                   `json:"spriteHits,omitempty"`
-	Timers            *StudioTrialTimers                                  `json:"timers,omitempty"`
+	EditShortCutsEnabled *bool                                               `json:"editShortCutsEnabled,omitempty"`
+	Event                *StudioBehaviorTrialEvent                           `json:"event,omitempty"`
+	Fields               *StudioFieldState                                   `json:"fields,omitempty"`
+	InputState           *StudioInputState                                   `json:"inputState,omitempty"`
+	Keyboard             *StudioKeyboardState                                `json:"keyboard,omitempty"`
+	ListenerSpriteIDs    *StudioMessageListeners                             `json:"listenerSpriteIds,omitempty"`
+	Parameters           *map[string]StudioBehaviorTrialInputParametersValue `json:"parameters,omitempty"`
+	Source               StudioBehaviorTrialInputSource                      `json:"source"`
+	SpriteGeometry       *StudioSpriteGeometrySamples                        `json:"spriteGeometry,omitempty"`
+	SpriteHits           *StudioSpriteHits                                   `json:"spriteHits,omitempty"`
+	Timers               *StudioTrialTimers                                  `json:"timers,omitempty"`
 }
 
 type StudioBehaviorTrialLocation struct {
@@ -2136,23 +2145,24 @@ type StudioBehaviorTrialSavedSource struct {
 }
 
 type StudioBehaviorTrialSuccess struct {
-	Effects           []StudioBehaviorTrialEffect                          `json:"effects"`
-	Event             StudioBehaviorTrialEvent                             `json:"event"`
-	Fields            *StudioFieldState                                    `json:"fields,omitempty"`
-	Globals           *StudioBehaviorProperties                            `json:"globals,omitempty"`
-	Handler           StudioBehaviorTrialLocation                          `json:"handler"`
-	InitialGlobals    *StudioBehaviorProperties                            `json:"initialGlobals,omitempty"`
-	InitialProperties StudioBehaviorProperties                             `json:"initialProperties"`
-	InputState        *StudioInputState                                    `json:"inputState,omitempty"`
-	Keyboard          *StudioKeyboardState                                 `json:"keyboard,omitempty"`
-	ListenerSpriteIDs *StudioMessageListeners                              `json:"listenerSpriteIds,omitempty"`
-	Ok                bool                                                 `json:"ok"`
-	Parameters        map[string]StudioBehaviorTrialSuccessParametersValue `json:"parameters"`
-	Propagation       *string                                              `json:"propagation,omitempty"`
-	Properties        StudioBehaviorProperties                             `json:"properties"`
-	SpriteGeometry    *StudioSpriteGeometrySamples                         `json:"spriteGeometry,omitempty"`
-	SpriteHits        *StudioSpriteHits                                    `json:"spriteHits,omitempty"`
-	Timers            *StudioTrialTimers                                   `json:"timers,omitempty"`
+	EditShortCutsEnabled *bool                                                `json:"editShortCutsEnabled,omitempty"`
+	Effects              []StudioBehaviorTrialEffect                          `json:"effects"`
+	Event                StudioBehaviorTrialEvent                             `json:"event"`
+	Fields               *StudioFieldState                                    `json:"fields,omitempty"`
+	Globals              *StudioBehaviorProperties                            `json:"globals,omitempty"`
+	Handler              StudioBehaviorTrialLocation                          `json:"handler"`
+	InitialGlobals       *StudioBehaviorProperties                            `json:"initialGlobals,omitempty"`
+	InitialProperties    StudioBehaviorProperties                             `json:"initialProperties"`
+	InputState           *StudioInputState                                    `json:"inputState,omitempty"`
+	Keyboard             *StudioKeyboardState                                 `json:"keyboard,omitempty"`
+	ListenerSpriteIDs    *StudioMessageListeners                              `json:"listenerSpriteIds,omitempty"`
+	Ok                   bool                                                 `json:"ok"`
+	Parameters           map[string]StudioBehaviorTrialSuccessParametersValue `json:"parameters"`
+	Propagation          *string                                              `json:"propagation,omitempty"`
+	Properties           StudioBehaviorProperties                             `json:"properties"`
+	SpriteGeometry       *StudioSpriteGeometrySamples                         `json:"spriteGeometry,omitempty"`
+	SpriteHits           *StudioSpriteHits                                    `json:"spriteHits,omitempty"`
+	Timers               *StudioTrialTimers                                   `json:"timers,omitempty"`
 }
 
 type StudioBindingInput struct {
@@ -5048,24 +5058,25 @@ type StudioBehaviorRunProjectionSpritePositionItem struct {
 }
 
 type StudioBehaviorRunProjectionTraceItem struct {
-	Column            int64                        `json:"column"`
-	DefinitionID      string                       `json:"definitionId"`
-	Detail            *string                      `json:"detail,omitempty"`
-	Event             StudioBehaviorEvent          `json:"event"`
-	Fields            *StudioFieldState            `json:"fields,omitempty"`
-	InputState        *StudioInputState            `json:"inputState,omitempty"`
-	InstanceID        string                       `json:"instanceId"`
-	Keyboard          *StudioKeyboardState         `json:"keyboard,omitempty"`
-	Line              int64                        `json:"line"`
-	ListenerSpriteIDs *StudioMessageListeners      `json:"listenerSpriteIds,omitempty"`
-	Message           *StudioBehaviorMessageTrace  `json:"message,omitempty"`
-	Name              string                       `json:"name"`
-	Outcome           string                       `json:"outcome"`
-	Propagation       *string                      `json:"propagation,omitempty"`
-	SpriteGeometry    *StudioSpriteGeometrySamples `json:"spriteGeometry,omitempty"`
-	SpriteHits        *StudioSpriteHits            `json:"spriteHits,omitempty"`
-	TimerOutcome      *string                      `json:"timerOutcome,omitempty"`
-	Timers            *[]StudioTimerSnapshot       `json:"timers,omitempty"`
+	Column               int64                        `json:"column"`
+	DefinitionID         string                       `json:"definitionId"`
+	Detail               *string                      `json:"detail,omitempty"`
+	EditShortCutsEnabled *bool                        `json:"editShortCutsEnabled,omitempty"`
+	Event                StudioBehaviorEvent          `json:"event"`
+	Fields               *StudioFieldState            `json:"fields,omitempty"`
+	InputState           *StudioInputState            `json:"inputState,omitempty"`
+	InstanceID           string                       `json:"instanceId"`
+	Keyboard             *StudioKeyboardState         `json:"keyboard,omitempty"`
+	Line                 int64                        `json:"line"`
+	ListenerSpriteIDs    *StudioMessageListeners      `json:"listenerSpriteIds,omitempty"`
+	Message              *StudioBehaviorMessageTrace  `json:"message,omitempty"`
+	Name                 string                       `json:"name"`
+	Outcome              string                       `json:"outcome"`
+	Propagation          *string                      `json:"propagation,omitempty"`
+	SpriteGeometry       *StudioSpriteGeometrySamples `json:"spriteGeometry,omitempty"`
+	SpriteHits           *StudioSpriteHits            `json:"spriteHits,omitempty"`
+	TimerOutcome         *string                      `json:"timerOutcome,omitempty"`
+	Timers               *[]StudioTimerSnapshot       `json:"timers,omitempty"`
 }
 
 type StudioBehaviorScalarString string
@@ -5576,6 +5587,13 @@ type StudioBehaviorTrialEffectSetSpriteRect struct {
 	Right    int64  `json:"right"`
 	SpriteID string `json:"spriteId"`
 	Top      int64  `json:"top"`
+}
+
+type StudioBehaviorTrialEffectSetEditShortCutsEnabled struct {
+	Column  int64  `json:"column"`
+	Enabled bool   `json:"enabled"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
 }
 
 // StudioBehaviorTrialEffectCreateVector. Create or reset the named vector. Replacing an existing entry retains its castId.
@@ -6799,7 +6817,7 @@ type StudioRunControlStageKey struct {
 	SpriteID string         `json:"spriteId"`
 }
 
-// StudioRunControlStageField. Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input.
+// StudioRunControlStageField. Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input. When state.behaviors.editShortCutsEnabled is false, cut and insert with input paste return 409. Input composition remains available. The API never accesses the system clipboard.
 type StudioRunControlStageField struct {
 	Action           string  `json:"action"`
 	End              *int64  `json:"end,omitempty"`
@@ -8375,7 +8393,7 @@ type StudioRunStateInputsItemIntentStageKey struct {
 	SpriteID string         `json:"spriteId"`
 }
 
-// StudioRunStateInputsItemIntentStageField. Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input.
+// StudioRunStateInputsItemIntentStageField. Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input. When state.behaviors.editShortCutsEnabled is false, cut and insert with input paste return 409. Input composition remains available. The API never accesses the system clipboard.
 type StudioRunStateInputsItemIntentStageField struct {
 	Action           string  `json:"action"`
 	End              *int64  `json:"end,omitempty"`

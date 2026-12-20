@@ -10,6 +10,7 @@ import { studioKeyLimit } from '../simulation/studio-input-limits';
 import { studioStageActivityEvents } from './stage-activity';
 import type { StageFieldEditor } from './stage-fields';
 import { isStageField } from './stage-field-dom';
+import { isStudioClipboardKey } from './field-input';
 
 type Send = (intent: StudioStageKeyIntent | StudioStageActivityIntent) => void;
 type Session = string | number;
@@ -35,6 +36,14 @@ const excluded = [
   '.react-flow__controls',
 ].join(',');
 const modifier = /^(?:Shift|Control|Alt|Meta)(?:Left|Right)$/u;
+
+function clipboardShortcut({ key, code, ctrlKey, metaKey, altKey, shiftKey }: KeyboardEvent) {
+  if (isStudioClipboardKey(code) || isStudioClipboardKey(key)) return true;
+  if (altKey) return false;
+  if (ctrlKey || metaKey)
+    return (ctrlKey && key === 'Insert') || (shiftKey ? /^v$/iu : /^[cxv]$/iu).test(key);
+  return shiftKey && (key === 'Insert' || key === 'Delete');
+}
 
 function keyboardTarget(target: HTMLElement) {
   if (target.closest(excluded) || target.closest('[aria-hidden="true"]')) return;
@@ -203,6 +212,19 @@ export function useStageKeyboard(
       target.matches('button[data-stage-activation]') &&
       (event.key === 'Enter' || event.key === ' ');
     if (activation && !spriteId) return;
+    // Still deliver the key to script handlers, preserving its modifiers and release.
+    const clipboard = field && clipboardShortcut(event);
+    // A native cut or paste submits its own Cut/Paste key pair. A physical
+    // command key with the same code must not reserve it until keyup.
+    if (clipboard && fields?.clipboardEnabled && (event.code === 'Cut' || event.code === 'Paste')) {
+      if (!held) {
+        event.stopPropagation();
+        return;
+      }
+      // A press that began while disabled still owns its matching release.
+      if (phase === 'down') event.preventDefault();
+    }
+    if (clipboard && !fields?.clipboardEnabled) event.preventDefault();
     const intent: StudioStageKeyIntent = {
       kind: 'stage-key',
       spriteId,
@@ -232,6 +254,7 @@ export function useStageKeyboard(
       return;
     }
     const nativeShortcut =
+      clipboard ||
       event.ctrlKey ||
       event.metaKey ||
       event.altKey ||

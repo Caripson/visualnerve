@@ -64,6 +64,10 @@ func studioFieldOffset() object {
 	return object{"type": "integer", "minimum": 0, "maximum": 16384, "description": "Zero-based UTF-16 offset. Must not divide a surrogate pair."}
 }
 
+func studioEditShortCutsSample() object {
+	return object{"type": "boolean", "description": "Movie-wide cut, copy and paste permission at handler entry, included when the script reads it."}
+}
+
 func studioFieldControl() object {
 	revision := behaviorInteger(0)
 	revision["description"] = "For cut only. Pass state.behaviors.fields.revision from the displayed selection. A future revision or an edit to this field since that revision returns 409. An edit after admission cancels removal."
@@ -79,7 +83,7 @@ func studioFieldControl() object {
 		object{"maxProperties": 5, "required": []string{"text", "input"}, "properties": object{"action": behaviorChoice("insert")}},
 		object{"required": []string{"start", "end", "observedRevision"}, "properties": object{"action": behaviorChoice("cut")}},
 	}
-	control["description"] = "Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input."
+	control["description"] = "Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input. When state.behaviors.editShortCutsEnabled is false, cut and insert with input paste return 409. Input composition remains available. The API never accesses the system clipboard."
 	return control
 }
 
@@ -287,9 +291,10 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"runId": id, "snapshotId": count, "traceIndex": count,
 	})
 	schemas["StudioBehaviorTrialInput"] = strictObject([]string{"source"}, object{
-		"source": object{"oneOf": []any{ref("StudioBehaviorTrialSavedSelector"), ref("StudioBehaviorTrialCapturedSelector")}},
-		"fields": ref("StudioFieldState"),
-		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
+		"source":               object{"oneOf": []any{ref("StudioBehaviorTrialSavedSelector"), ref("StudioBehaviorTrialCapturedSelector")}},
+		"fields":               ref("StudioFieldState"),
+		"editShortCutsEnabled": object{"type": "boolean", "description": "Set movie-wide field clipboard permission at handler entry in this trial only. Omit to use the captured value if recorded, otherwise true."},
+		"event":                ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 		"inputState": ref("StudioInputState"),
 	})
 	schemas["StudioBehaviorTrialInput"].(object)["description"] = "Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides. For input readers, inputState supplies a complete snapshot independent of the delivery target. Omit it on a captured source to reuse the recorded values."
@@ -431,6 +436,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("setSpriteLayer", []string{"channel", "layer"}, object{"channel": channel, "layer": channel}),
 		effect("setSpriteText", []string{"channel", "text"}, object{"channel": channel, "text": fieldText}),
 		puppetSprite, setSpriteMoveable, resize,
+		effect("setEditShortCutsEnabled", []string{"enabled"}, object{"enabled": boolean}),
 	}
 	vectors := studioVectorTrialEffects(schemas, effect, drawingColor, channel, coordinate, dimension)
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": append(effects, vectors...)}
@@ -440,9 +446,10 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioBehaviorTrialSuccess"] = strictObject([]string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}, object{
 		"ok": object{"type": "boolean", "enum": []bool{true}}, "event": ref("StudioBehaviorTrialEvent"), "parameters": values,
-		"listenerSpriteIds": ref("StudioMessageListeners"),
-		"fields":            ref("StudioFieldState"),
-		"spriteGeometry":    ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
+		"listenerSpriteIds":    ref("StudioMessageListeners"),
+		"fields":               ref("StudioFieldState"),
+		"editShortCutsEnabled": studioEditShortCutsSample(),
+		"spriteGeometry":       ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 		"inputState":     ref("StudioInputState"),
 		"propagation":    behaviorChoice("pass", "stopEvent"),
 		"initialGlobals": ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),

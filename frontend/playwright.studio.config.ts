@@ -164,6 +164,8 @@ const compiledAlphaCases = new RegExp(
     'a frame script reads the captured press and the current hit in Studio and the offline Player',
     'a key clock alone makes an unframed Stage focusable without key handlers',
     'switches primary mouse and key handlers independently in Studio and the offline Player',
+    'toggles cut, copy and paste across plain and formatted fields in Studio and the offline Player',
+    'REST and MCP enforce movie clipboard settings across editable fields and replay',
     'REST and MCP switch named primary pointer and key scripts and replay a captured trial',
     'REST and MCP keep pointer hits, click origins and input clocks distinct during Score Hold',
     'Launch clock redirects a live timer in Studio and the offline Player',

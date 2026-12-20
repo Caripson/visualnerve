@@ -674,6 +674,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               keyboard: result.keyboard,
               inputState: result.inputState,
               fields: result.fields,
+              editShortCutsEnabled: result.editShortCutsEnabled,
               timers: result.timers,
             },
             null,
@@ -724,6 +725,7 @@ function HandlerTrial({
   const [argumentEdits, setArgumentEdits] = useState<ArgumentDraft[]>();
   const [listenerEdits, setListenerEdits] = useState<string>();
   const [fieldEdits, setFieldEdits] = useState<StudioFieldState>();
+  const [clipboardEdit, setClipboardEdit] = useState<boolean>();
   const [timerEdits, setTimerEdits] = useState<StudioTimerSnapshot[]>();
   const [inputEdits, setInputEdits] = useState<Partial<Record<keyof StudioInputState, string>>>({});
   const spriteList = useId();
@@ -824,6 +826,12 @@ function HandlerTrial({
   const keyEvent = initialEvent && 'code' in initialEvent ? initialEvent : undefined;
   const keyboard = fromCapture?.event.kind === kind ? fromCapture?.keyboard : undefined;
   const capturedFields = fromCapture?.event.kind === kind ? fromCapture?.fields : undefined;
+  const capturedClipboard =
+    fromCapture?.event.kind === kind ? fromCapture?.editShortCutsEnabled : undefined;
+  const editShortCutsEnabled =
+    kind && (capturedClipboard !== undefined || program?.editShortCutsReaderEvents?.includes(kind))
+      ? (clipboardEdit ?? capturedClipboard ?? true)
+      : undefined;
   const timers = timerEdits ?? (fromCapture?.event.kind === kind ? fromCapture?.timers : undefined);
   const fields = useMemo((): StudioFieldState | undefined => {
     if (fieldEdits || capturedFields) return fieldEdits ?? capturedFields;
@@ -916,6 +924,7 @@ function HandlerTrial({
     setKeyboardEdits({});
     setInputEdits({});
     setFieldEdits(undefined);
+    setClipboardEdit(undefined);
     setTimerEdits(undefined);
     setResult(undefined);
   };
@@ -956,6 +965,7 @@ function HandlerTrial({
             },
             parameters,
             fields,
+            editShortCutsEnabled,
             timers,
             timerBindingId: fromCapture?.timerBindingId,
             inputState:
@@ -1060,6 +1070,7 @@ function HandlerTrial({
               setKeyboardEdits({});
               setInputEdits({});
               setFieldEdits(undefined);
+              setClipboardEdit(undefined);
               setTimerEdits(undefined);
               setEventEdits({});
               setArgumentEdits(undefined);
@@ -1145,6 +1156,19 @@ function HandlerTrial({
             ))}
           </div>
         </fieldset>
+      )}
+      {editShortCutsEnabled !== undefined && (
+        <label>
+          <input
+            type="checkbox"
+            checked={editShortCutsEnabled}
+            onChange={(event) => {
+              setClipboardEdit(event.currentTarget.checked);
+              setResult(undefined);
+            }}
+          />
+          Allow cut, copy and paste at handler entry
+        </label>
       )}
       {fields && (
         <fieldset>
@@ -1581,6 +1605,12 @@ export function StudioBehaviorDiagnostics({
           />
         )}
         {capture && <KeyboardCapture capture={capture} />}
+        {capture?.state?.behaviors?.fields && (
+          <p>
+            Cut, copy and paste on Stage ·{' '}
+            {capture.state.behaviors.editShortCutsEnabled === false ? 'Off' : 'On'}
+          </p>
+        )}
         {inspection && (
           <section className="studio-diagnostics-source" aria-label="Captured Behavior source">
             <h3>{inspection.seed.source.name}</h3>
@@ -1735,6 +1765,11 @@ export function StudioBehaviorDiagnostics({
                         <InputTraceDetails inputState={row.inputState} tick={event.tick} />
                       )}
                       {row.fields && <FieldTraceDetails fields={row.fields} />}
+                      {row.editShortCutsEnabled !== undefined && (
+                        <small>
+                          Clipboard at handler entry · {row.editShortCutsEnabled ? 'On' : 'Off'}
+                        </small>
+                      )}
                       {row.timers && <small>Timers at handler entry · {row.timers.length}</small>}
                       {'instance' in event && event.instance && (
                         <small>Child instance · {event.instance}</small>

@@ -233,6 +233,8 @@ The worker starts each field with the authored text and a collapsed caret at off
 | `selectionStyle(id, attribute)` | Read the selected character attribute as text. Accepted names are `fontWeight`, `fontStyle`, `fontSizePx` and `color`. Resolve per character against the saved base attributes. Return `"mixed"` for varying values and `""` for an unspecified value. Colors are lowercase. |
 | `fieldFocus()` | Read the focused sprite ID, `"score"` or `"disabled"`. |
 | `set fieldFocus to target` | Choose an active editable sprite. `"score"` releases the field and allows future entry. `"disabled"` prevents field entry. |
+| `editShortCutsEnabled()` | Read the movie's clipboard switch. An earlier assignment in this handler is visible immediately. |
+| `set editShortCutsEnabled to enabled` | Enable or disable cut, copy and paste for all Stage fields for this run. Accept a boolean expression in any Studio handler. |
 | `set editable of sprite to enabled` | Override the event sprite's editability until its Score span ends or the run resets. In `spriteExited`, record a conflict and leave the next span alone. |
 | `set editable of member to enabled` | Change the default for all placements of the event sprite's Cast member for this run. |
 | `set fieldSelection of sprite to start, end` | Select a valid half-open range on the event sprite. Equal offsets place the caret. Focus stays unchanged. |
@@ -242,7 +244,11 @@ The worker starts each field with the authored text and a collapsed caret at off
 
 Both editability commands take a boolean expression and use the same event scopes as `set fieldText`. They emit `setSpriteEditable` or `setMemberEditable` with `spriteId`, `editable`, `line` and `column`. The runtime resolves the Cast member from the event sprite. Neither command changes the saved document. [Lock one field or a group](../hugo/content/help/visual-nerve-script.md#lock-one-field-or-a-group)
 
-Effects run in proposal order. Reads in the same handler use its entry state. A script can select and replace in a single handler. The interpreter checks later bounds and text length against earlier writes to the same sprite before emitting any effects. Selection changes also invalidate a pending cut during the Delete handler.
+Effects run in proposal order. Field text, focus, selection and editability reads use the handler's entry state. A script can select and replace in a single handler. The interpreter checks later bounds and text length against earlier writes to the same sprite before emitting any effects. Selection changes also invalidate a pending cut during the Delete handler.
+
+The movie clipboard switch starts at `true`, as in Director 8 and later. When porting an earlier movie that relies on the old default, set it to `false` in `on startMovie`. The interpreter emits `setEditShortCutsEnabled` with `enabled`, `line` and `column`. Reading the switch alone requires no field values, keyboard samples or system clipboard access. A trial can supply the initial boolean as `editShortCutsEnabled`. A captured read records the handler's starting value even if the script changes it before reading. An interpreter error discards proposed changes.
+
+When disabled, Stage fields ignore cut, copy and paste commands from keyboard shortcuts and context menus. Selection, ordinary typing and script edits still work. Replay uses recorded edits and never accesses the system clipboard. [Toggle clipboard commands in two fields](../hugo/content/help/visual-nerve-script.md#control-cut-copy-and-paste)
 
 For example, offsets 2 and 5 in `abcdefg` select `cde`. A replacement inherits the overrides on `c` and moves the following styles by the change in length. Inserting at a caret inherits the character on its left or the first character at offset zero. The same rule applies to `selectionStyle` on an empty range. [Working script](../hugo/content/help/visual-nerve-script.md#select-and-replace-a-word)
 

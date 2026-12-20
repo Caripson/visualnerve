@@ -2319,6 +2319,35 @@ func TestStudioDrawingContract(t *testing.T) {
 	}
 }
 
+func TestStudioEditShortCutsContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	checkFlag := func(schema object, key string) object {
+		t.Helper()
+		field := schema["properties"].(object)[key].(object)
+		if field["type"] != "boolean" || field["nullable"] == true || slices.Contains(schema["required"].([]any), any(key)) {
+			t.Fatalf("Expected optional boolean %s, got %v", key, field)
+		}
+		return field
+	}
+	checkFlag(schemas["StudioAuthoringCapabilities"].(object), "studioEditShortCuts")
+	run := schemas["StudioBehaviorRunProjection"].(object)
+	if checkFlag(run, "editShortCutsEnabled")["default"] != true {
+		t.Fatal("New runs allow clipboard commands by default")
+	}
+	trace := run["properties"].(object)["trace"].(object)["items"].(object)
+	if !reflect.DeepEqual(checkFlag(trace, "editShortCutsEnabled"), checkFlag(schemas["StudioBehaviorTrialSuccess"].(object), "editShortCutsEnabled")) {
+		t.Fatal("Traces and trials must expose the same entry sample")
+	}
+	if checkFlag(schemas["StudioBehaviorTrialInput"].(object), "editShortCutsEnabled")["default"] != nil {
+		t.Fatal("Omission must allow a captured false value to survive")
+	}
+	effect := studioTrialEffectsByKind(schemas)["setEditShortCutsEnabled"]
+	if effect["additionalProperties"] != false || !reflect.DeepEqual(effect["required"], []any{"kind", "line", "column", "enabled"}) ||
+		effect["properties"].(object)["enabled"].(object)["type"] != "boolean" {
+		t.Fatal("Expected movie-wide clipboard effect with a boolean and source location", effect)
+	}
+}
+
 func TestStudioSpriteEditabilityContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }

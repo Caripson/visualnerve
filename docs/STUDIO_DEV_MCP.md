@@ -821,6 +821,32 @@ Create a `studio-fields` copy, review **Digits only** on **Postal code** and gra
 
 Read the run after the accepted tick. The Postal code entry in `state.behaviors.fields.values` has text `123` and both offsets equal to 3. Try `select` with start 1 and end 3, then insert `4`. Expect `14` and an unchanged City field. Use `blur` with both offsets at 2 to release focus. A [captured trial](../API.md) of the last `spriteKey` up event shows the accepted text. Pause and verify replay. Reset restores both empty fields. Text can appear in the run and its trace, so use sample data.
 
+### Control clipboard commands
+
+Check `capabilities.studioEditShortCuts` on a fresh **Parcel label** copy. Add this movie script in Cast and approve it and **Digits only** before playing. Enter now switches cut, copy and paste on or off for both fields. Tab still moves focus.
+
+```text
+on primaryKey
+  if event.phase == "down" and event.code == "Enter" then
+    if editShortCutsEnabled() then
+      set editShortCutsEnabled to false
+    else
+      set editShortCutsEnabled to true
+    end if
+  else
+    pass
+  end if
+end
+```
+
+Send each control through `visual_nerve_request` to `POST /diagrams/{diagramId}/studio/runs/{runId}/controls`. Replace `<City ID>` with the City sprite UUID. Check the run after each accepted tick.
+
+1. Confirm `state.behaviors.editShortCutsEnabled` is true. Use the [focus and paste controls](#try-editable-text) on City with `"input":"paste","text":"Oslo"`. Select the first two letters with `{"kind":"stage-field","action":"select","spriteId":"<City ID>","start":0,"end":2}`.
+2. Send `{"kind":"stage-key","spriteId":"<City ID>","phase":"down","key":"Enter","code":"Enter","shift":false,"ctrl":false,"alt":false,"meta":false,"repeat":false}`, then repeat with `"phase":"up"`. Confirm the flag is false.
+3. Repeat the paste and try `{"kind":"stage-field","action":"cut","spriteId":"<City ID>","start":0,"end":2}`. Both return 409. City still reads `Oslo` with the same selection. An `insert` with `"input":"composition","text":"Ö"` replaces the selection, giving `Ölo`. Ordinary typing and selection still work.
+4. Send Enter down and up again. Paste and cut are available on both fields. Pause and try the second Enter down event in a captured trial. Its `result.editShortCutsEnabled` is false at handler entry and the proposed `setEditShortCutsEnabled` effect has `enabled: true`. Override the trial with top-level `editShortCutsEnabled: true` to reverse the decision without changing the run.
+5. Verify replay, then reset. The switch starts enabled again. Neither replay nor the bridge reads or writes the system clipboard. Only send sample text, as permitted run readers can see it.
+
 ### Try a styled selection
 
 When `capabilities.studioTextRuns` is true, create a `studio-headline` copy, review **Swap word** on **Headline**, allow execution and play it. Read the run through `visual_nerve_request`. In `state.behaviors.fields.values`, find the sprite whose text is `A quiet morning`. Its initial selection is 2–7. Read `style` for the base and `runs` for the selected word's color, weight and slant.

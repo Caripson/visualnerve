@@ -35,6 +35,127 @@ function compile(
 }
 const handler = (body: string) => `on spriteStep\n  ${body}\nend`;
 
+it('reads the movie clipboard switch without capturing fields or keyboard input', () => {
+  const program = compile(`property before as boolean = false
+property changed as boolean = true
+on spriteStep
+  set before to editShortCutsEnabled()
+  set editShortCutsEnabled to false
+  set changed to editShortCutsEnabled()
+  set editShortCutsEnabled to before
+end`);
+  expect(program.editShortCutsReaderEvents).toEqual(['spriteStep']);
+  expect(program.usesEditShortCuts).toBe(true);
+  expect(program.usesFields).toBeUndefined();
+  expect(program.usesKeyboard).toBeUndefined();
+  for (const editShortCutsEnabled of [undefined, true, false]) {
+    const onReadEditShortCutsEnabled = vi.fn();
+    const options = { editShortCutsEnabled, onReadEditShortCutsEnabled };
+    const before = editShortCutsEnabled ?? true;
+    expect(runBehavior(program, {}, step, options)).toEqual({
+      ok: true,
+      state: { before, changed: false },
+      actions: [
+        { kind: 'setEditShortCutsEnabled', enabled: false, line: 5, column: 3 },
+        { kind: 'setEditShortCutsEnabled', enabled: before, line: 7, column: 3 },
+      ],
+    });
+    expect(onReadEditShortCutsEnabled).toHaveBeenCalledOnce();
+    expect(options.editShortCutsEnabled).toBe(editShortCutsEnabled);
+  }
+});
+
+it('follows reads in helpers and child methods, without sampling untaken branches or writes alone', () => {
+  const program = compile(
+    `use "switch" as Switch
+instance child = new "child"
+function allowed() as boolean
+  return Switch.read()
+end function
+on spriteEntered
+  set editShortCutsEnabled to false
+end
+on spriteStep
+  if event.frame == 5 then
+    set editShortCutsEnabled to allowed()
+  end if
+end
+on spriteExited
+  call "check", child
+end`,
+    [
+      {
+        id: 'switch',
+        version: 4,
+        source: 'module\nfunction read() as boolean\n  return editShortCutsEnabled()\nend function',
+      },
+      {
+        id: 'child',
+        version: 4,
+        source:
+          'parent\nuse "switch" as Switch\nfunction check() as boolean\n  return Switch.read()\nend function',
+      },
+    ],
+  );
+  expect(program.editShortCutsReaderEvents).toEqual(['spriteStep', 'spriteExited']);
+  const onReadEditShortCutsEnabled = vi.fn();
+  const options = { editShortCutsEnabled: false, onReadEditShortCutsEnabled };
+  expect(runBehavior(program, {}, { ...step, kind: 'spriteEntered' }, options)).toMatchObject({
+    ok: true,
+    actions: [{ kind: 'setEditShortCutsEnabled', enabled: false }],
+  });
+  expect(runBehavior(program, {}, step, options)).toEqual({ ok: true, actions: [] });
+  expect(onReadEditShortCutsEnabled).not.toHaveBeenCalled();
+  expect(runBehavior(program, {}, { ...step, frame: 5 }, options)).toMatchObject({
+    ok: true,
+    actions: [{ kind: 'setEditShortCutsEnabled', enabled: false }],
+  });
+  expect(runBehavior(program, {}, { ...step, kind: 'spriteExited' }, options)).toMatchObject({
+    ok: true,
+  });
+  expect(onReadEditShortCutsEnabled).toHaveBeenCalledTimes(2);
+});
+
+it('validates the movie switch and drops its proposed change on a later interpreter failure', () => {
+  for (const body of [
+    'set editShortCutsEnabled to 1',
+    'set editShortCutsEnabled to "false"',
+    'set editShortCutsEnabled to editShortCutsEnabled(true)',
+    'local value as text = editShortCutsEnabled()',
+  ])
+    expect(compileStudioBehavior(handler(body), 4).ok).toBe(false);
+  expect(compileBehavior('on run\n set editShortCutsEnabled to true\nend', 3).ok).toBe(false);
+  const program = compile(
+    handler('set editShortCutsEnabled to false\n  set fieldSelection of sprite to 0, 100'),
+  );
+  expect(runBehavior(program, {}, step, { fields })).toMatchObject({
+    ok: false,
+    error: { line: 3 },
+  });
+  expect(
+    runBehavior(program, {}, step, { editShortCutsEnabled: 1 as unknown as boolean }),
+  ).toMatchObject({
+    ok: false,
+    error: { code: 'type', line: 1 },
+  });
+});
+
+it('keeps prior helpers and assignments named editShortCutsEnabled intact', () => {
+  const program = compile(`property editShortCutsEnabled as number = 1
+function editShortCutsEnabled() as number
+  return 42
+end function
+on spriteStep
+  set editShortCutsEnabled to editShortCutsEnabled()
+end`);
+  expect(program.usesEditShortCuts).toBeUndefined();
+  expect(runBehavior(program, {}, step)).toEqual({
+    ok: true,
+    actions: [],
+    state: { editShortCutsEnabled: 42 },
+  });
+});
+
 it('targets the current sprite or its Cast member while reads keep the entry editability', () => {
   const program = compile(`parameter enabled as boolean
 on spriteStep
@@ -481,6 +602,19 @@ it('offers scoped actions, text and numeric readers, typed arguments and focus m
     expect.arrayContaining(['set fieldFocus to', 'set fieldText of sprite to']),
   );
   expect(options('', 'movie')).toContain('set fieldFocus to');
+  for (const scope of ['movie', 'sprite'] as const) {
+    expect(options('', scope)).toContain('set editShortCutsEnabled to');
+    expect(options('set editShortCutsEnabled to ', scope)).toEqual(
+      expect.arrayContaining(['true', 'false', 'editShortCutsEnabled()']),
+    );
+    expect(options('set editShortCutsEnabled to ', scope)).not.toContain('recipient');
+  }
+  const command = highlightBehaviorSource(
+    handler('set editShortCutsEnabled to editShortCutsEnabled()'),
+    4,
+  )[1];
+  expect(command).toContainEqual({ kind: 'keyword', text: 'editShortCutsEnabled' });
+  expect(command).toContainEqual({ kind: 'function', text: 'editShortCutsEnabled' });
   expect(options('', 'movie')).not.toContain('set fieldText of sprite to');
   expect(options('', 'movie')).not.toContain('set editable of sprite to');
   expect(options('', 'movie')).not.toContain('set editable of member to');

@@ -69,6 +69,7 @@ export const studioInputReaders = {
   lastEventTicks: { args: [], result: 'number' },
 } as const;
 export const studioStateReaders = {
+  editShortCutsEnabled: { args: [], result: 'boolean' },
   ...studioInputReaders,
   ...studioKeyboardReaders,
   ...studioFieldReaders,
@@ -318,6 +319,7 @@ export type BehaviorActionKind =
   | 'clearSpriteConstraint'
   | 'setSpriteColor'
   | 'setFieldFocus'
+  | 'setEditShortCutsEnabled'
   | 'setSpriteEditable'
   | 'setMemberEditable'
   | 'setFieldText'
@@ -418,6 +420,7 @@ interface ActionArguments {
   clearSpriteConstraint: never;
   setSpriteColor: 'color';
   setFieldFocus: 'target';
+  setEditShortCutsEnabled: 'enabled';
   setSpriteEditable: 'enabled';
   setMemberEditable: 'enabled';
   setFieldText: 'text';
@@ -1189,6 +1192,12 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { target: 'text' },
       unavailable: 'Field focus is only available during a Studio event.',
+    },
+    setEditShortCutsEnabled: {
+      syntax: 'set editShortCutsEnabled to enabled',
+      events: studioEvents,
+      arguments: { enabled: 'boolean' },
+      unavailable: 'Field clipboard commands are only available during a Studio event.',
     },
     setSpriteEditable: {
       syntax: 'set editable of sprite to enabled',

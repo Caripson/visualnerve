@@ -1085,7 +1085,9 @@ function candidateList(
     (entry) =>
       event &&
       entry.events.includes(event) &&
-      (entry !== contract.actions.setFieldFocus || !variables.has('fieldFocus')),
+      (entry !== contract.actions.setFieldFocus || !variables.has('fieldFocus')) &&
+      (entry !== contract.actions.setEditShortCutsEnabled ||
+        !variables.has('editShortCutsEnabled')),
   );
   const block = scope.blocks.at(-1);
   if (!block && !second && endsMovie(event, first)) return [choice('startMovie')];

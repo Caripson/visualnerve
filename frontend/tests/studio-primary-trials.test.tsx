@@ -39,14 +39,14 @@ on primaryKey "shortcut"
 end`,
 };
 
-function capture() {
+function capture(script = movie) {
   const project = emptyStudioProject();
   project.scenes = [{ id: 'scene', name: 'Opening', frameCount: 20 }];
   project.movieBehaviors = [
-    { id: 'binding', definitionId: movie.id, enabled: true, parameters: {} },
+    { id: 'binding', definitionId: script.id, enabled: true, parameters: {} },
   ];
   const options = { durationSeconds: 1, seed: 1, runId: crypto.randomUUID() };
-  const behaviorSources = [movie];
+  const behaviorSources = [script];
   const model = createEmptySimulationModel();
   const run = new StudioWorkerRun({ project, model, behaviorSources, options });
   const flags = { spriteId: '', shift: false, alt: false, ctrl: false, meta: false };
@@ -85,6 +85,51 @@ function capture() {
   };
   return { view, state, trace: state.behaviors!.trace };
 }
+
+it('keeps the clipboard setting at entry when a key handler changes it and exposes a trial override', () => {
+  const script = {
+    ...movie,
+    source: `on primaryPointer
+  set editShortCutsEnabled to false
+end
+on primaryKey
+  if editShortCutsEnabled() then
+    set editShortCutsEnabled to false
+  else
+    set editShortCutsEnabled to true
+  end if
+end`,
+  };
+  const { view, state } = capture(script);
+  expect(state.behaviors?.editShortCutsEnabled).toBe(true);
+  render(
+    <StudioBehaviorDiagnostics open definitions={[script]} run={view} onOpenTarget={vi.fn()} />,
+  );
+  const row = screen.getAllByText('Clipboard at handler entry · Off')[0].closest('li')!;
+  fireEvent.click(within(row).getByRole('button', { name: 'Use event in trial' }));
+  const checkbox = screen.getByRole('checkbox', {
+    name: 'Allow cut, copy and paste at handler entry',
+  });
+  const runTrial = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Run isolated trial' }));
+    return screen.getByRole('region', { name: 'Trial result' });
+  };
+  expect(checkbox).not.toBeChecked();
+  expect(runTrial()).toHaveTextContent('"enabled": true');
+  fireEvent.click(checkbox);
+  expect(runTrial()).toHaveTextContent('"enabled": false');
+  expect(state.behaviors?.editShortCutsEnabled).toBe(true);
+  for (const invalid of [null, 0, 'false']) {
+    expect(
+      evaluateStudioBehaviorTrial({
+        source: script,
+        scope: 'movie',
+        event: defaultStudioBehaviorTrialEvent('primaryKey'),
+        editShortCutsEnabled: invalid,
+      }),
+    ).toMatchObject({ ok: false, stage: 'parameters', path: 'editShortCutsEnabled' });
+  }
+});
 
 it('validates primary handler names and rejects them on other Stage input events', () => {
   for (const kind of ['primaryKey', 'primaryPointer'] as const) {

@@ -503,6 +503,7 @@ end`,
 
     run.reset();
     expect(run.state().behaviors).toEqual({
+      editShortCutsEnabled: true,
       spriteOpacity: [],
       spriteColor: [],
       instanceProperties: [

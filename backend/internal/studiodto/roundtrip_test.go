@@ -517,6 +517,15 @@ func TestStudioPointerRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"pointerTargets":[""],"pointerPhases":["upOutside","drag"]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioEditShortCutsRoundTrip(t *testing.T) {
+	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const event = `{"kind":"movieStarted","sceneId":` + id + `,"frame":0,"arrivalOrdinal":1,"tick":0}`
+	const row = `{"instanceId":` + id + `,"definitionId":"gate","name":"Gate","event":` + event + `,"outcome":"handled","line":2,"column":1,"editShortCutsEnabled":false}`
+	roundTrip(t, []byte(`{"source":{"kind":"captured","runId":`+id+`,"snapshotId":7,"traceIndex":0},"editShortCutsEnabled":false}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},"initialProperties":{},"properties":{},"editShortCutsEnabled":false,"effects":[{"kind":"setEditShortCutsEnabled","enabled":false,"line":3,"column":3}],"handler":{"line":2,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[`+row+`],"editShortCutsEnabled":false}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioPrimaryScriptsRoundTrip(t *testing.T) {
 	const binding = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const event = `{"kind":"primaryKey","handler":"once","sceneId":` + binding + `,"frame":0,"arrivalOrdinal":1,"tick":4,"spriteId":"","spanId":"","castId":"","bodyId":"","phase":"down","key":"a","code":"KeyA","repeat":false,"shift":false,"ctrl":false,"alt":false,"meta":false}`

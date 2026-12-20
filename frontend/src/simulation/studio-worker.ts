@@ -12,6 +12,8 @@ import {
 } from '../studio/behavior-runtime';
 import { liveSpriteProjection } from '../studio/live-sprite-projection';
 import {
+  isStudioClipboardEdit,
+  isStudioClipboardKey,
   isStudioStageFieldIntent,
   studioFieldCutKeys,
   studioFieldInsertKeys,
@@ -397,6 +399,8 @@ export class StudioWorkerRun {
     if (intent.kind === 'stage-field') {
       if (!isStudioStageFieldIntent(intent) || !this.behaviors?.fields.has(intent.spriteId))
         throw new StorageError(422, 'Choose an editable Stage field and valid field input.');
+      if (isStudioClipboardEdit(intent) && !this.behaviors.editShortCutsEnabled)
+        throw new StorageError(409, 'This movie has disabled cut, copy and paste on Stage.');
       if (
         !this.behaviors.keyTargetActive(
           intent.spriteId,
@@ -762,8 +766,10 @@ export class StudioWorkerRun {
         intent.spriteId !== spriteId
       )
         continue;
-      if (intent.kind === 'stage-key') field = editStudioField(field, intent, autoTab) ?? field;
-      else if (intent.action === 'cut') {
+      if (intent.kind === 'stage-key') {
+        if (!isStudioClipboardKey(intent.code))
+          field = editStudioField(field, intent, autoTab) ?? field;
+      } else if (intent.action === 'cut') {
         field = editStudioField(field, studioFieldCutKeys(intent)[0], autoTab) ?? field;
       } else if (intent.action === 'insert') {
         for (const key of studioFieldInsertKeys(intent))

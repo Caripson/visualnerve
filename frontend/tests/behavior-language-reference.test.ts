@@ -72,6 +72,7 @@ const exampleVersions = {
   'pointer-monitor': 4,
   'held-keys': 4,
   'digits-only': 4,
+  'field-clipboard': 4,
   'lock-fields': 4,
   'proof-sheet': 4,
   'swap-word': 4,
@@ -117,6 +118,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'child-clock' ||
               id === 'pointer-monitor' ||
               id === 'primary-stamp' ||
+              id === 'field-clipboard' ||
               id === 'draw-on-start' ||
               id === 'shared-beacon' ||
               id === 'draw-wing' ||
@@ -520,6 +522,37 @@ describe('published Visual Nerve Script reference', () => {
 
   it('publishes the tested Postal code script', () => {
     expect(examples.find((e) => e.id === 'digits-only')?.source).toBe(digitsOnlySource);
+  });
+
+  it('toggles clipboard commands on Shift+Enter once per press and passes other keys', () => {
+    const event = defaultStudioBehaviorTrialEvent('primaryKey');
+    if (event.kind !== 'primaryKey') throw Error('Expected primaryKey');
+    const toggle = {
+      ...event,
+      key: 'Enter',
+      code: 'Enter',
+      phase: 'down' as const,
+      shift: true,
+      repeat: false,
+    };
+    for (const editShortCutsEnabled of [true, false]) {
+      expect(execute('field-clipboard', {}, toggle, { editShortCutsEnabled })).toMatchObject({
+        actions: [{ kind: 'setEditShortCutsEnabled', enabled: !editShortCutsEnabled }],
+        propagation: 'stopEvent',
+      });
+    }
+    expect(execute('field-clipboard', {}, { ...toggle, repeat: true })).toMatchObject({
+      actions: [],
+      propagation: 'stopEvent',
+    });
+    expect(execute('field-clipboard', {}, { ...toggle, shift: false })).toMatchObject({
+      actions: [],
+      propagation: 'pass',
+    });
+    expect(execute('field-clipboard', {}, { ...toggle, phase: 'up' })).toMatchObject({
+      actions: [],
+      propagation: 'pass',
+    });
   });
 
   it('locks a sprite on Enter or its Cast member on Shift+Enter in the field example', () => {

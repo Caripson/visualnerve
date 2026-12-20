@@ -2,6 +2,15 @@ import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { isStudioKeyValue } from '../behaviors/language';
 import type { StudioStageFieldIntent, StudioStageKeyIntent } from '../simulation/protocol';
 
+export function isStudioClipboardEdit(input: StudioStageFieldIntent) {
+  return input.action === 'cut' || (input.action === 'insert' && input.input === 'paste');
+}
+
+// Only a validated field command may edit text using these physical codes.
+export function isStudioClipboardKey(code: string) {
+  return code === 'Cut' || code === 'Copy' || code === 'Paste';
+}
+
 export function isStudioStageFieldIntent(value: unknown): value is StudioStageFieldIntent {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const input = value as Record<string, unknown>;

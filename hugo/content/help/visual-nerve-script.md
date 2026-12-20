@@ -296,6 +296,7 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `clear constraint of sprite` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Remove the limit and keep the current position. |
 | `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite fill or tint with a supported hex color. |
 | `set fieldFocus to target` | All Studio handlers | Focus an active editable sprite by ID. Use `"score"` to release it or `"disabled"` to suspend field entry. |
+| `set editShortCutsEnabled to enabled` | All Studio handlers | Allow or block cut, copy and paste in all Stage fields during this run. |
 | `set editable of sprite to enabled` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Allow or block typing in the event sprite until its Score span ends or the film resets. |
 | `set editable of member to enabled` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set the default for all placements of the event sprite’s Cast member for this run. |
 | `set fieldSelection of sprite to start, end` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set the selection or caret with zero-based UTF-16 offsets. The end is exclusive. |
@@ -1046,6 +1047,32 @@ Values support up to 16,384 UTF-16 units with LF line breaks. Type, select with 
 **Read and change a field.** `fieldStart(id)` and `fieldEnd(id)` return zero-based UTF-16 offsets. The end is exclusive and matching offsets describe a caret. These differ from one-based character hits on Stage. Reads use the values at handler entry. Use `set fieldText of sprite to ""` to clear the current field. A script can read `fieldFocus()` or choose a field with `set fieldFocus to nextField`. Set focus to `"disabled"` to prevent field typing. Set it to `"score"` to release focus and allow field entry again.
 
 **Navigate.** Tab and Shift+Tab move between active editable fields in Score channel order. Moving a sprite on Stage preserves that order. Turn off **Tab moves to the next field** to insert a tab instead. Escape leaves the field.
+
+### Control cut, copy and paste
+
+Open **Parcel label** and choose **Cast → New movie script**. Save and attach this script, review and allow it, then enable it. Choose **Preview Stage → Play**. Type `123` in **Postal code**, select the digits, copy them and paste them into **City**.
+
+<!-- vn-script: field-clipboard v4 -->
+```text
+on primaryKey
+  if event.phase == "down" and event.key == "Enter" and event.shift then
+    if event.repeat == false then
+      if editShortCutsEnabled() then
+        set editShortCutsEnabled to false
+      else
+        set editShortCutsEnabled to true
+      end if
+    end if
+    stopEvent
+  else
+    pass
+  end if
+end
+```
+
+Press **Shift+Enter** in either field. Try cut, copy and paste with **Cmd** or **Ctrl** and **X**, **C** or **V**, then try the context menu. Both fields leave the selection and clipboard unchanged. You can still select and type. Press **Shift+Enter** again to restore the commands. Choose **Pause → Verify replay** to check the recorded edits without accessing the system clipboard.
+
+`editShortCutsEnabled()` reads the current setting, including changes made earlier in this handler. Each run starts with clipboard commands enabled, as in Director 8 and later. When adapting a movie from an earlier version that expects them disabled, use `set editShortCutsEnabled to false` in `on startMovie`.
 
 ### Lock one field or a group
 
