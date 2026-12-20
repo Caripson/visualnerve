@@ -3,6 +3,7 @@ import { compileBehavior, compileStudioBehavior, runBehavior } from '../src/beha
 import {
   studioBehaviorLanguageContract,
   studioKeyEvents,
+  studioMediaEvents,
   studioPointerEvents,
 } from '../src/behaviors/language-contract';
 
@@ -158,6 +159,7 @@ it('allows playback and tempo for Studio handlers only and limits stepping to li
     'spriteActivated',
     ...studioPointerEvents,
     ...studioKeyEvents,
+    ...studioMediaEvents,
     'frameEntered',
     'timer',
     'spriteTimer',

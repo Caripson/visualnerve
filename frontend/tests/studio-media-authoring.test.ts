@@ -18,7 +18,12 @@ import {
   updateStudioCastContent,
   upsertStudioCastMember,
 } from '../src/studio/cast-authoring';
-import { emptyStudioProject, getStudioProject, type StudioAudioClip } from '../src/studio/document';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  validateStudioCastContent,
+  type StudioAudioClip,
+} from '../src/studio/document';
 import { remapStudioGraph } from '../src/studio/graph-remap';
 import type { StudioMediaAssetV1 } from '../src/studio/media-definition';
 import {
@@ -65,6 +70,60 @@ function fixture() {
   });
   return { graph, scene, channel, audio: cast[0], video: cast[1] };
 }
+
+it('checks sorted, unique source times, strict cue fields and code unit limits', () => {
+  const { graph, video } = fixture();
+  const check = (cuePoints: unknown) =>
+    validateStudioCastContent({ ...video.content, cuePoints }, 'content');
+  const first = { name: '', timeMs: 0 };
+  const last = { name: '⭐'.repeat(80), timeMs: 604800000 };
+  check([]);
+  check([first, last]);
+  check(Array.from({ length: 256 }, (_, timeMs) => ({ name: '🟢'.repeat(40), timeMs })));
+  for (const bad of [
+    null,
+    {},
+    [null],
+    [{ timeMs: 0 }],
+    [{ name: '' }],
+    [{ ...first, extra: true }],
+    [first, first],
+    [last, first],
+    Array.from({ length: 257 }, (_, timeMs) => ({ name: '', timeMs })),
+    ...[-1, 0.5, '1', 604800001].map((timeMs) => [{ name: '', timeMs }]),
+    ...[' x', 'x ', 'a\u007fb', 'a\nb', '\ud800', '\udc00', '🟢'.repeat(41)].map((name) => [
+      { name, timeMs: 1 },
+    ]),
+  ])
+    expect(() => check(bad)).toThrow();
+  expect(() =>
+    updateStudioCastContent(graph, video.id, {
+      ...video.content,
+      cuePoints: [{ name: '', timeMs: 200 }],
+    }),
+  ).toThrow(/cue at 200 ms/);
+});
+
+it('keeps cues on a Cast member through upsert and graph duplication, independently of the original', () => {
+  const { graph, video } = fixture();
+  const alias = { ...video, id: crypto.randomUUID(), name: 'Alias' };
+  const shared = upsertStudioCastMember(graph, alias);
+  const cuePoints = [
+    { name: '', timeMs: 0 },
+    { name: 'Beat', timeMs: 50 },
+    { name: 'Beat', timeMs: 199 },
+  ];
+  const marked = upsertStudioCastMember(shared, {
+    ...video,
+    content: { ...video.content, cuePoints },
+  });
+  const copy = getStudioProject(remapStudioGraph(marked, new Map(), { clone: true }))!;
+  const assetId = copy.mediaAssets![1].id;
+  expect(assetId).not.toBe(video.content.assetId);
+  expect(copy.cast[1].content).toEqual({ kind: 'media', assetId, cuePoints });
+  expect(copy.cast[2].content).toEqual({ kind: 'media', assetId });
+  expect(getStudioProject(shared)?.cast[1].content).toEqual(video.content);
+});
 
 it('defaults each video placement axis to the shared original throughout bridge commands', () => {
   const { graph, scene, video } = fixture();

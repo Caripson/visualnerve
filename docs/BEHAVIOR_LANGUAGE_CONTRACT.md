@@ -218,7 +218,7 @@ Use the [stop-motion viewer](../hugo/content/help/visual-nerve-script.md#control
 | `step score backward` | `stepScoreBackward` | Visit the preceding frame with the current Hold state. |
 | `puppetTempo fps` | `puppetTempo` with `fps` | Override the live rate with a value from 1 to 3,000, or use 0 to return to the saved rate. |
 
-All Studio handlers accept Hold, Play and tempo. Use steps in activation, pointer, key, timer, inactivity timeout, message and `frameEntered` handlers. Steps respect the playback selection, trigger normal lifecycle handlers and count toward the jump limit. Stepping from a message carries its chain depth. Cleanup at the end of playback has no subsequent transport boundary.
+All Studio handlers accept Hold, Play and tempo. Use steps in activation, pointer, key, timer, inactivity timeout, message, media and `frameEntered` handlers. Steps respect the playback selection, trigger normal lifecycle handlers and count toward the jump limit. Stepping from a message carries its chain depth. Cleanup at the end of playback has no subsequent transport boundary.
 
 `frameTempo()` and `the frameTempo` return the effective rate in frames per second as a decimal. The interpreter sees earlier tempo statements in the same handler. For example, `puppetTempo the frameTempo + 10` changes 7.5 to 17.5. After `puppetTempo 0` it reads the underlying saved rate. A trial can use the live and saved rates recorded at handler entry. See [the timing rules](STUDIO_DEV_CONTRACT.md#scripted-score-playback).
 
@@ -255,6 +255,24 @@ Bind a required text parameter to a saved video sprite UUID or use `event.sprite
 
 The [run clock](STUDIO_DEV_CONTRACT.md#scripted-media-playback) advances these media during Hold and waits. The initial sound level is 1 with mute and loop off. Scene changes and Reset clear all settings. A read-only scrub shows the authored video frame silently.
 
+### Media cue points and playback end
+
+The [soundtrack example](../hugo/content/help/visual-nerve-script.md#wait-for-a-cue-point-and-the-end-of-a-sound) uses `signal score "release"` from a movie handler to continue a waiting frame. Explicit VNS sound channels and script-controlled video sprites produce media events on the run clock. Ordinary Score-following clips produce none.
+
+| Attachment | Cue crossed | End reached |
+| --- | --- | --- |
+| Video sprite and active span | `spriteCuePassed` | `spriteMediaEnded` |
+| Cast member | `castCuePassed` | `castMediaEnded` |
+| Current Score frame | `frameCuePassed` | `frameMediaEnded` |
+| Movie | `cuePassed` | `mediaEnded` |
+
+Use the table in delivery order, starting at Cast for audio. Missing handlers allow delivery to continue. A matching location consumes the event by default. `pass` exits the handler and forwards the event. `stopEvent` allows the handler to finish and stops further delivery. All media handlers can signal or navigate the Score, start a sequence or send messages. Only the two sprite handlers guarantee a current video sprite for commands such as `set opacity of sprite`.
+
+- Every media handler receives `event.sceneId`, `event.frame`, `event.tick`, `event.arrivalOrdinal`, `event.castId`, `event.spriteId`, `event.spanId`, `event.bodyId`, `event.mediaKind`, `event.channel` and `event.timeMs`. Source time uses whole milliseconds measured from the beginning of the original. A video out point in sixtieths rounds to the nearest millisecond.
+- For `"audio"`, channel is 1–8 and the sprite, span and body IDs are empty. For `"video"`, a sprite ID is required. The channel is the one-based Score channel position in the scene or 0 for an untimed sprite. Span and body IDs can be empty.
+- Only a cue event supplies `event.cuePointNumber` and `event.cuePointName`. Each Cast member can have 256 cues at distinct, increasing millisecond positions. Cue numbers begin at 1 in the original, including points outside the current excerpt. Names may be empty or contain up to 80 UTF-16 code units without surrounding whitespace, control characters or unpaired surrogates.
+- A cue exactly at an explicit playback start fires on the next run tick. A cue at the out point is excluded. Looping repeats cues without sending end events. A queued sound with a cue at its in point can deliver that cue on the same tick as the outgoing sound's end, after the end event.
+
 ### Choose the next frame
 
 Attach [the title and animation scripts](../hugo/content/help/visual-nerve-script.md#wait-for-a-click-and-loop-an-animation) to Score frames 10 and 50 and a button. VNS 4 accepts the case-insensitive alias `on exitFrame` for `on frameExited` with `end` or `end exitFrame`. The two names share one frame handler slot. An active child can still have a separate `function exitFrame()` method.
@@ -266,7 +284,7 @@ Attach [the title and animation scripts](../hugo/content/help/visual-nerve-scrip
 | `go loop` | `loopScoreMarker` | Nearest marker on or before that frame in this scene. The first saved marker wins ties. Without a match, use frame 0. |
 | `go to marker target` | `gotoScoreMarker` with `markerId` | Bound marker in any captured scene |
 
-Use these commands in `frameExited`, `spriteActivated` or any Stage pointer handler. A frame exit chooses one destination for automatic playback. The last requested destination wins. An explicit step or jump can leave a repeating frame. See [Score event order](STUDIO_DEV_CONTRACT.md#frame-navigation).
+Use these commands in `frameExited`, `spriteActivated`, Stage pointer or media handlers. A frame exit chooses one destination for automatic playback. The last requested destination wins. An explicit step or jump can leave a repeating frame. See [Score event order](STUDIO_DEV_CONTRACT.md#frame-navigation).
 
 ### Play a sequence
 
@@ -274,7 +292,7 @@ The [help and glossary example](../hugo/content/help/visual-nerve-script.md#call
 
 | Handler | Where playback resumes |
 | --- | --- |
-| `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `moviePointer` | Same scene and frame as the event |
+| `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `moviePointer`, all media handlers | Same scene and frame as the event |
 | `frameEntered`, `framePointer` | Next frame of the calling scene. On the final frame the handler finishes there, or a call with no following work inherits the outer return |
 
 Calls stay within the captured project. With `capabilities.studioPlayContinuations`, the interpreter stops after proposing the call. A suspended handler saves its local values, selected branches, remaining loop iterations and work counters. See [Run two stops from one button](../hugo/content/help/visual-nerve-script.md#run-two-stops-from-one-button).

@@ -652,6 +652,7 @@ end`;
       studioMediaTransport: true,
       studioSoundMix: true,
       studioMediaRanges: true,
+      studioMediaCues: true,
     });
     expect((await mcp<StudioDocument>(path)).capabilities).toEqual(capabilities);
     const { id } = await mcp<Run>(
@@ -759,6 +760,127 @@ end`;
     const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
     expect(replay.lastReplay).toMatchObject({ tick: state!.tick, inputCount: 1 });
     expect(replay.state?.behaviors?.media).toEqual(media);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP edit video cue points and inspect live and captured cue and end events', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, sceneId } = fixture;
+  const project = getStudioProject(graph)!;
+  const film = mediaAsset(
+    await readFile(new URL('../fixtures/studio/cast-original.webm', import.meta.url)),
+    { kind: 'video', mime: 'video/webm', widthPx: 160, heightPx: 96, durationMs: 1000 },
+  );
+  project.mediaAssets = [film];
+  const { castId } = project.sprites.find(({ id }) => id === spriteId)!;
+  const member = project.cast.find(({ id }) => id === castId)!;
+  member.content = { kind: 'media', assetId: film.id };
+  fixture.definition.source = `parameter screen as text
+on spriteActivated
+  set movieRate of sprite screen to 1
+end
+on spriteCuePassed
+  set opacity of sprite to 20 + event.cuePointNumber
+end
+on spriteMediaEnded
+  set opacity of sprite to 80
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: { screen: spriteId } }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioMediaCues).toBe(true);
+    const cuePoints = [
+      { name: '', timeMs: 0 },
+      { name: 'Halfway', timeMs: 500 },
+    ];
+    const updated = { ...member, content: { ...member.content, cuePoints } };
+    const { baseVersion } = await mcp<AuthoringResult>(path + '/commands', 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [{ type: 'cast.upsert', member: updated }],
+    });
+    expect((await rest<StudioDocument>(path)).project!.cast).toContainEqual(updated);
+    await approveScriptedStageSource(page, fixture);
+    const { id } = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + id;
+    const controls = run + '/controls';
+    await mcp(controls, 'POST', { kind: 'play' });
+    const { acceptedActivationTick } = await rest<Run>(controls, 'POST', {
+      kind: 'sprite-activate',
+      spriteId,
+    });
+    await expect
+      .poll(async () => (await mcp<Run>(run)).state?.behaviors?.spriteOpacity)
+      .toMatchObject([{ spriteId, percent: 80 }]);
+    await rest(controls, 'POST', { kind: 'pause' });
+    const { state, snapshotId } = await mcp<Run>(run);
+    const { trace } = state!.behaviors!;
+    const events = trace.flatMap(({ event, outcome }, traceIndex) =>
+      outcome === 'handled' && 'mediaKind' in event ? [{ event, traceIndex }] : [],
+    );
+    const target = {
+      sceneId,
+      frame: 0,
+      arrivalOrdinal: 1,
+      spriteId,
+      spanId: '',
+      bodyId: '',
+      castId,
+      mediaKind: 'video',
+      channel: 0,
+    };
+    const start = acceptedActivationTick!;
+    expect(events.map(({ event }) => event)).toEqual([
+      {
+        ...target,
+        kind: 'spriteCuePassed',
+        tick: start + 1,
+        timeMs: 0,
+        cuePointNumber: 1,
+        cuePointName: '',
+      },
+      {
+        ...target,
+        kind: 'spriteCuePassed',
+        tick: start + 1500,
+        timeMs: 500,
+        cuePointNumber: 2,
+        cuePointName: 'Halfway',
+      },
+      { ...target, kind: 'spriteMediaEnded', tick: start + 3000, timeMs: 1000 },
+    ]);
+    for (const { event, traceIndex } of events) {
+      const source = { kind: 'captured', runId: id, snapshotId, traceIndex };
+      const percent = 'cuePointNumber' in event ? 20 + event.cuePointNumber : 80;
+      const trial = await rest(path + '/behavior-trials', 'POST', { source });
+      expect(trial).toMatchObject({
+        result: { ok: true, event, effects: [{ kind: 'setSpriteOpacity', spriteId, percent }] },
+      });
+      expect(await mcp(path + '/behavior-trials', 'POST', { source })).toEqual(trial);
+    }
+    expect(await rest<Run>(run)).toMatchObject({ snapshotId, state });
+    const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.state?.behaviors?.trace).toEqual(trace);
   } finally {
     await request.dispose();
   }
@@ -20286,6 +20408,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
           studioMediaTransport: true,
           studioSoundMix: true,
           studioMediaRanges: true,
+          studioMediaCues: true,
         });
         const { cast, sprites, mediaAssets, movieBehaviors, behaviorInstances } = document.project!;
         const tape = document.definitions.find(({ name }) => name === 'Tape start')!;

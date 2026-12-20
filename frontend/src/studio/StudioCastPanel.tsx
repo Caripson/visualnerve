@@ -29,6 +29,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -63,6 +65,7 @@ import {
 import {
   studioCastOriginalChangedMessage,
   studioCastOriginalKey,
+  type CastContent,
   type CastMember,
   type ScoreSpan,
   studioCastSpriteUses,
@@ -77,6 +80,9 @@ import { useStudioMediaUrl } from './StudioMediaPlayback';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import { StudioVectorArtwork } from './StudioVectorArtwork';
 import './cast-panel.css';
+
+const StudioCastCuePoints = lazy(() => import('./StudioCastCuePoints'));
+type MediaContent = Extract<CastContent, { kind: 'media' }>;
 
 export const studioLoopDragType = 'application/x-visual-nerve-film-loop-selection';
 export const studioCastDragType = 'application/x-visual-nerve-studio-cast';
@@ -211,6 +217,7 @@ interface StudioCastPanelProps {
   scorePlacement?: CastScorePlacement;
   onRename?: (id: string, expectedName: string, name: string) => Promise<void>;
   onEditContent?: (id: string) => void;
+  onSaveMedia?: (id: string, original: MediaContent, edited: MediaContent) => Promise<void>;
   onEditFilmLoop?: (id: string) => void;
   onVector?: (id?: string) => void;
   onDropFilmLoop?: (ids: readonly string[]) => void;
@@ -224,7 +231,11 @@ interface StudioCastPanelProps {
   onRemoveBehavior?: (review: StudioBehaviorRemovalReview) => Promise<void>;
   onOpenBehaviorLibrary?: () => void;
   onOpenCollections?: () => void;
-  onAttachBehavior?: (id: string, scopes: readonly BehaviorStudioScope[]) => void;
+  onAttachBehavior?: (
+    id: string,
+    scopes: readonly BehaviorStudioScope[],
+    acceptsAudio: boolean,
+  ) => void;
   compact?: boolean;
   busy: boolean;
   error?: string;
@@ -289,6 +300,7 @@ export function StudioCastPanel({
   scorePlacement,
   onRename,
   onEditContent,
+  onSaveMedia,
   onEditFilmLoop,
   onVector,
   onDropFilmLoop,
@@ -1078,7 +1090,7 @@ export function StudioCastPanel({
           Detach the Behaviors in Code before deleting this Cast member.
         </small>
       )}
-      {showMembers && selectedMedia && (
+      {showMembers && selectedMedia && selected?.content.kind === 'media' && (
         <details
           className="studio-cast-usage"
           key={selectedMedia.id}
@@ -1087,7 +1099,17 @@ export function StudioCastPanel({
           }}
         >
           <summary>Preview media</summary>
-          {previewAsset === selectedMedia.id && <CastMediaPreview asset={selectedMedia} />}
+          {previewAsset === selectedMedia.id && (
+            <CastMediaPreview
+              key={`${documentSession}/${selected.id}`}
+              asset={selectedMedia}
+              content={selected.content}
+              disabled={fileControlsDisabled}
+              onSave={
+                onSaveMedia && ((original, edited) => onSaveMedia(selected.id, original, edited))
+              }
+            />
+          )}
         </details>
       )}
       {showMembers && onRename && selected && rename?.id === selected.id && (
@@ -1194,23 +1216,21 @@ export function StudioCastPanel({
       )}
       {showMembers && members.length > 0 && (
         <footer className="studio-cast-actions">
-          {onOpenMemberScripts &&
-            selected &&
-            (selected.content.kind !== 'media' || selectedMedia?.kind === 'video') && (
-              <button
-                type="button"
-                className="studio-action-icon"
-                aria-label={`Open Cast scripts · ${selected.name}`}
-                title="Open Cast scripts in Code"
-                disabled={busy}
-                onClick={() => {
-                  setRename(undefined);
-                  onOpenMemberScripts(selected.id);
-                }}
-              >
-                <CodeXml size={16} aria-hidden="true" />
-              </button>
-            )}
+          {onOpenMemberScripts && selected && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label={`Open Cast scripts · ${selected.name}`}
+              title="Open Cast scripts in Code"
+              disabled={busy}
+              onClick={() => {
+                setRename(undefined);
+                onOpenMemberScripts(selected.id);
+              }}
+            >
+              <CodeXml size={16} aria-hidden="true" />
+            </button>
+          )}
           {onVector && selected?.content.kind === 'vector' && (
             <button
               type="button"
@@ -1591,28 +1611,60 @@ function CastScorePlacementControl({
   );
 }
 
-export function CastMediaPreview({ asset }: { asset: StudioMediaAssetV1 }) {
-  const url = useStudioMediaUrl(asset);
+export function CastMediaPreview({
+  asset,
+  content,
+  disabled,
+  onSave,
+}: {
+  asset: StudioMediaAssetV1;
+  content: MediaContent;
+  disabled?: boolean;
+  onSave?: (original: MediaContent, edited: MediaContent) => Promise<void>;
+}) {
+  // Keep the playhead in place across content saves and Undo with unchanged bytes.
+  const original = useMemo(() => asset, [asset.id, asset.sha256, asset.mime]);
+  const url = useStudioMediaUrl(original);
+  const player = useRef<HTMLMediaElement | null>(null);
   const visible = useContext(StudioDockPanelVisibility);
   const media = useCallback(
     (element: HTMLMediaElement | null) => {
       if (!element) return;
+      player.current = element;
       if (!visible) element.pause();
-      return () => element.pause();
+      return () => {
+        player.current = null;
+        element.pause();
+      };
     },
     [visible],
   );
-  return asset.kind === 'audio' ? (
-    <audio ref={media} aria-label="Cast audio preview" controls src={url} preload="metadata" />
-  ) : (
-    <video
-      ref={media}
-      aria-label="Cast video preview"
-      controls
-      src={url}
-      preload="auto"
-      playsInline
-    />
+  return (
+    <>
+      {asset.kind === 'audio' ? (
+        <audio ref={media} aria-label="Cast audio preview" controls src={url} preload="metadata" />
+      ) : (
+        <video
+          ref={media}
+          aria-label="Cast video preview"
+          controls
+          src={url}
+          preload="auto"
+          playsInline
+        />
+      )}
+      {(onSave || !!content.cuePoints?.length) && (
+        <Suspense fallback={<small role="status">Loading cue points…</small>}>
+          <StudioCastCuePoints
+            content={content}
+            durationMs={asset.durationMs}
+            player={player}
+            disabled={disabled}
+            onSave={onSave}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }
 
@@ -1675,7 +1727,7 @@ function CastBehaviors({
         )}
         {behaviors.length ? (
           <ul aria-label="Behavior definitions" className="studio-cast-behaviors-list">
-            {behaviors.map(({ definition, type, uses, target, attachScopes }) => (
+            {behaviors.map(({ definition, type, uses, target, attachScopes, acceptsAudio }) => (
               <li key={definition.id}>
                 {onEditScript && definition.version === BEHAVIOR_STUDIO_VERSION ? (
                   <button
@@ -1757,7 +1809,7 @@ function CastBehaviors({
                       className="studio-action-icon studio-cast-behavior-attach"
                       aria-label={`Attach Behavior · ${definition.name}`}
                       title="Attach Behavior"
-                      onClick={() => onAttachBehavior(definition.id, attachScopes)}
+                      onClick={() => onAttachBehavior(definition.id, attachScopes, acceptsAudio)}
                       onDragStart={(event) => {
                         event.stopPropagation();
                         writeStudioBehaviorDrag(event.dataTransfer, diagramId, definition.id);
@@ -1803,6 +1855,7 @@ export function StudioCastBehaviorAttachment({
   project,
   name,
   scopes,
+  acceptsAudio,
   selectedCastId,
   selectedSpriteId,
   selectedSpanId,
@@ -1814,6 +1867,7 @@ export function StudioCastBehaviorAttachment({
   project: StudioProjectV1;
   name: string;
   scopes: readonly BehaviorStudioScope[];
+  acceptsAudio?: boolean;
   selectedCastId?: string;
   selectedSpriteId?: string;
   selectedSpanId?: string;
@@ -1823,7 +1877,7 @@ export function StudioCastBehaviorAttachment({
   close: () => void;
 }) {
   const targets = {
-    cast: studioCastScriptTargets(project),
+    cast: studioCastScriptTargets(project).filter(({ audio }) => !audio || acceptsAudio),
     sprite: project.sprites,
     span: project.spans,
     frame: project.scenes,

@@ -3,6 +3,8 @@ import type { StudioRunCapture, StudioRuntimeIntent } from '../src/simulation/pr
 import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { StudioBehaviorRuntime } from '../src/studio/behavior-runtime';
+import { StudioScoreRuntime } from '../src/studio/score-runtime';
 import { emptyStudioProject } from '../src/studio/document';
 import { projectStudioMedia } from '../src/studio/media-projection';
 import { StudioMediaTransport } from '../src/studio/media-transport';
@@ -529,4 +531,235 @@ it('prevents a completed excerpt from reusing a seek key in the next scene', () 
   transport.clear(300);
   transport.sound({ ...clip, kind: 'playSound' }, 300);
   expect(transport.snapshot(300)!.sounds[0].revision).toBeGreaterThan(finished.revision);
+});
+const actionLocation = { line: 1, column: 1 };
+
+function mark(capture: StudioRunCapture, castId: string, ...times: number[]) {
+  const { content } = capture.project.cast.find(({ id }) => id === castId)!;
+  if (content.kind !== 'media') throw new Error('Expected media');
+  content.cuePoints = times.map((timeMs, i) => ({ timeMs, name: i === 0 ? '' : 'crossing' }));
+}
+
+it('releases real Score waits on a cue and the end of a trimmed sound, including in verified replay', () => {
+  const capture = film('play sound 1 member "music" from 300 ms to 700 ms');
+  mark(capture, 'music', 0, 400, 700, 1000);
+  capture.project.cues = [
+    { id: 'first', sceneId: 'a', frame: 0, action: { kind: 'wait', signal: 'crossing' } },
+    {
+      id: 'second',
+      sceneId: 'a',
+      frame: 1,
+      action: { kind: 'wait', signal: 'quiet', markerId: 'end' },
+    },
+  ];
+  capture.behaviorSources![0].source += `
+on cuePassed
+  if event.cuePointName == "crossing" then
+    signal score "crossing"
+  end if
+end
+on mediaEnded
+  signal score "quiet"
+end`;
+  const { advance, run, verify } = play(capture);
+  advance(299);
+  expect(run.state().score.waits).toMatchObject([{ signal: 'crossing' }]);
+  advance(300);
+  expect(run.state().score.waits).toEqual([]);
+  advance(1199);
+  expect(run.state().score.waits).toMatchObject([{ signal: 'quiet' }]);
+  advance(1200);
+  expect(run.state().score.position.sceneId).toBe('b');
+  const events = run
+    .state()
+    .behaviors!.trace.filter((row) => row.outcome === 'applied' && 'mediaKind' in row.event)
+    .map((row) => row.event);
+  expect(events).toMatchObject([
+    {
+      kind: 'cuePassed',
+      channel: 1,
+      tick: 300,
+      timeMs: 400,
+      cuePointNumber: 2,
+      cuePointName: 'crossing',
+      castId: 'music',
+      mediaKind: 'audio',
+      spriteId: '',
+      spanId: '',
+      bodyId: '',
+    },
+    {
+      kind: 'mediaEnded',
+      tick: 1200,
+      channel: 1,
+      timeMs: 700,
+      castId: 'music',
+      mediaKind: 'audio',
+    },
+  ]);
+  verify();
+});
+
+it('passes video cues through sprite, Cast, current frame and movie before resuming the held Score', () => {
+  const capture = film('hold score\nset movieRate of sprite screen to 0.5');
+  mark(capture, 'video', 50);
+  function binding(kind: string) {
+    capture.behaviorSources!.push({
+      id: kind,
+      name: kind,
+      version: 4,
+      source: 'on ' + kind + 'CuePassed\npass\nend',
+    });
+    return { id: kind, definitionId: kind, enabled: true, parameters: {} };
+  }
+  capture.project.behaviorInstances!.push({ ...binding('sprite'), spriteId: screen });
+  capture.project.castBehaviors = [{ ...binding('cast'), castId: 'video' }];
+  capture.project.frameBehaviors = [{ ...binding('frame'), sceneId: 'a', frame: 0 }];
+  capture.behaviorSources![0].source += '\non cuePassed\nplay score\nend';
+  const { advance, run, verify } = play(capture);
+  advance(299);
+  expect(run.state().score.position.frame).toBe(0);
+  advance(400);
+  const events = run
+    .state()
+    .behaviors!.trace.filter((row) => row.outcome === 'handled' && 'mediaKind' in row.event)
+    .map((row) => row.event);
+  expect(events).toMatchObject(
+    ['spriteCuePassed', 'castCuePassed', 'frameCuePassed', 'cuePassed'].map((kind) => ({
+      kind,
+      tick: 300,
+      channel: 1,
+      mediaKind: 'video',
+      timeMs: 50,
+      cuePointName: '',
+      cuePointNumber: 1,
+      castId: 'video',
+      spriteId: screen,
+      spanId: 'span',
+      bodyId: '',
+    })),
+  );
+  expect(run.state().score.position.frame).toBe(1);
+  verify();
+});
+
+it('starts exactly once, freezes deadlines on pause and delivers the outgoing end before queued cues', () => {
+  const capture = film(opening);
+  mark(capture, 'music', 0, 200, 201, 300);
+  mark(capture, 'click', 0, 50);
+  const media = new StudioMediaTransport(capture.project);
+  const channel = 2;
+  media.sound(
+    {
+      ...actionLocation,
+      channel,
+      kind: 'playSound',
+      member: 'music',
+      startTimeMs: 200,
+      endTimeMs: 300,
+    },
+    0,
+  );
+  media.sound({ ...actionLocation, channel, kind: 'queueSound', member: 'click' }, 0);
+  media.sound({ ...actionLocation, channel, kind: 'setSoundVolume', volume: 0.6 }, 0);
+  media.sound({ ...actionLocation, channel, kind: 'pauseSound' }, 0);
+  expect(media.nextTick()).toBe(Infinity);
+  media.sound({ ...actionLocation, channel, kind: 'resumeSound' }, 4);
+  expect(media.takeDue(5)).toEqual([
+    {
+      source: channel,
+      castId: 'music',
+      timeMs: 200,
+      cue: { cuePointName: 'crossing', cuePointNumber: 2 },
+    },
+  ]);
+  expect(media.takeDue(7)).toMatchObject([{ timeMs: 201 }]);
+  media.sound({ ...actionLocation, channel, kind: 'pauseSound' }, 7);
+  media.sound({ ...actionLocation, channel, kind: 'resumeSound' }, 50);
+  expect(media.nextTick()).toBe(347);
+  media.defer(13);
+  expect(media.nextTick()).toBe(360);
+  expect(media.takeDue(360)).toEqual([
+    { source: channel, castId: 'music', timeMs: 300 },
+    { source: channel, castId: 'click', timeMs: 0, cue: { cuePointName: '', cuePointNumber: 1 } },
+  ]);
+  expect(media.nextTick()).toBe(510);
+  media.sound({ ...actionLocation, channel, kind: 'stopSound' }, 420);
+  expect(media.nextTick()).toBe(Infinity);
+});
+
+it('repeats loop points without ending, including the first point on the wrap boundary', () => {
+  const capture = film(opening);
+  mark(capture, 'click', 0, 50, 100);
+  const media = new StudioMediaTransport(capture.project);
+  const channel = 1;
+  media.sound(
+    { ...actionLocation, channel, kind: 'playSound', member: 'click', endTimeMs: 100 },
+    0,
+  );
+  media.sound({ ...actionLocation, channel, kind: 'setSoundLoop', enabled: true }, 0);
+  for (const [tick, timeMs] of [
+    [1, 0],
+    [150, 50],
+    [300, 0],
+    [450, 50],
+    [600, 0],
+  ]) {
+    expect(media.nextTick()).toBe(tick);
+    expect(media.takeDue(tick)).toMatchObject([
+      { timeMs, cue: { cuePointNumber: timeMs ? 2 : 1 } },
+    ]);
+  }
+  media.clear(602);
+  expect(media.nextTick()).toBe(Infinity);
+});
+
+it('batches fast video crossings, skips jumps and cancels the pending end at span exit', () => {
+  const capture = film(opening);
+  mark(capture, 'video', 0, 100, 101, 102, 103, 104, 105, 106, 200);
+  const media = new StudioMediaTransport(capture.project);
+  const spriteId = screen;
+  const initial = () => ({ frame: 0, rate: 1 });
+  media.video({ ...actionLocation, kind: 'setMovieTime', spriteId, time: 6 }, 0, 'video', initial);
+  media.video({ ...actionLocation, kind: 'setMovieRate', spriteId, rate: 16 }, 0, 'video', initial);
+  media.video(
+    { ...actionLocation, kind: 'setMovieStopTime', spriteId, time: 12 },
+    0,
+    'video',
+    initial,
+  );
+  expect(media.takeDue(1).map((point) => point.timeMs)).toEqual([100, 101, 102, 103, 104, 105]);
+  expect(media.takeDue(2)).toMatchObject([{ timeMs: 106 }]);
+  expect(media.takeDue(19)).toEqual([{ castId: 'video', source: screen, timeMs: 200 }]);
+  media.video({ ...actionLocation, kind: 'setMovieTime', spriteId, time: 4 }, 20, 'video', initial);
+  media.video(
+    { ...actionLocation, kind: 'setMovieRate', spriteId, rate: 0.5 },
+    20,
+    'video',
+    initial,
+  );
+  expect(media.nextTick()).toBe(220);
+  media.release(spriteId);
+  expect(media.nextTick()).toBe(Infinity);
+});
+it('removes pending video crossings with their physics body and rejects playback until it returns', () => {
+  const script = 'set movieRate of sprite screen to 1';
+  const capture = film(script, script);
+  capture.project.sprites[0].bodyId = 'body';
+  mark(capture, 'video', 10);
+  capture.behaviorSources![0].source += '\non cuePassed\nhold score\nend';
+  const runtime = new StudioBehaviorRuntime(capture.project, capture.behaviorSources!);
+  const score = new StudioScoreRuntime(capture.project, {
+    onArrival: (arrival, depth) => runtime.arrive(arrival, depth),
+  });
+  score.step(0);
+  expect(runtime.nextMediaTick()).toBe(30);
+  runtime.bodyRemoved('body');
+  expect(runtime.nextMediaTick()).toBe(Infinity);
+  runtime.activate('button', 'api', 30, score.snapshot());
+  expect(runtime.nextMediaTick()).toBe(Infinity);
+  expect(runtime.snapshot().trace.at(-1)).toMatchObject({ outcome: 'conflict' });
+  runtime.bodyAdded('body');
+  runtime.activate('button', 'api', 31, score.snapshot());
+  expect(runtime.nextMediaTick()).toBe(61);
 });

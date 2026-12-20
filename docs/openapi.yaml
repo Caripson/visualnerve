@@ -38926,7 +38926,7 @@
         "oneOf": [
           {
             "additionalProperties": false,
-            "description": "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.",
+            "description": "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.",
             "properties": {
               "member": {
                 "$ref": "#/components/schemas/StudioCastMember"
@@ -41651,6 +41651,10 @@
             "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival.",
             "type": "boolean"
           },
+          "studioMediaCues": {
+            "description": "Cast media supports cuePoints. Script-controlled sounds and video sprites emit VNS 4 cue and end events. Use signal score in a handler to release a matching Score wait.",
+            "type": "boolean"
+          },
           "studioMediaRanges": {
             "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds.",
             "type": "boolean"
@@ -41847,6 +41851,159 @@
             "args"
           ]
         },
+        "oneOf": [
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "spriteCuePassed",
+                        "castCuePassed",
+                        "frameCuePassed",
+                        "cuePassed",
+                        "spriteMediaEnded",
+                        "castMediaEnded",
+                        "frameMediaEnded",
+                        "mediaEnded"
+                      ],
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "mediaKind"
+                  ]
+                },
+                {
+                  "required": [
+                    "channel"
+                  ]
+                },
+                {
+                  "required": [
+                    "timeMs"
+                  ]
+                },
+                {
+                  "required": [
+                    "cuePointNumber"
+                  ]
+                },
+                {
+                  "required": [
+                    "cuePointName"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "anyOf": [
+              {
+                "properties": {
+                  "bodyId": {
+                    "maxLength": 0,
+                    "type": "string"
+                  },
+                  "channel": {
+                    "maximum": 8,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "not": {
+                      "enum": [
+                        "spriteCuePassed",
+                        "spriteMediaEnded"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "mediaKind": {
+                    "enum": [
+                      "audio"
+                    ],
+                    "type": "string"
+                  },
+                  "spanId": {
+                    "maxLength": 0,
+                    "type": "string"
+                  },
+                  "spriteId": {
+                    "maxLength": 0,
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "mediaKind": {
+                    "enum": [
+                      "video"
+                    ],
+                    "type": "string"
+                  },
+                  "spriteId": {
+                    "pattern": "\\S",
+                    "type": "string"
+                  }
+                }
+              }
+            ],
+            "oneOf": [
+              {
+                "maxProperties": 14,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "spriteCuePassed",
+                      "castCuePassed",
+                      "frameCuePassed",
+                      "cuePassed"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "cuePointNumber",
+                  "cuePointName"
+                ]
+              },
+              {
+                "maxProperties": 12,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "spriteMediaEnded",
+                      "castMediaEnded",
+                      "frameMediaEnded",
+                      "mediaEnded"
+                    ],
+                    "type": "string"
+                  }
+                }
+              }
+            ],
+            "properties": {
+              "castId": {
+                "pattern": "\\S",
+                "type": "string"
+              }
+            },
+            "required": [
+              "spriteId",
+              "spanId",
+              "bodyId",
+              "castId",
+              "mediaKind",
+              "channel",
+              "timeMs"
+            ]
+          }
+        ],
         "properties": {
           "activity": {
             "$ref": "#/components/schemas/StudioTimeoutActivity"
@@ -41895,6 +42052,12 @@
               }
             ]
           },
+          "channel": {
+            "description": "Sound channel 1–8 or one-based Score channel position in the scene for a video sprite. Zero identifies an untimed video.",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "integer"
+          },
           "charIndex": {
             "maximum": 1000000,
             "minimum": 0,
@@ -41922,6 +42085,19 @@
           },
           "ctrl": {
             "type": "boolean"
+          },
+          "cuePointName": {
+            "description": "Trimmed valid Unicode text up to 80 UTF-16 units. Empty names are allowed. Exclude C0 controls, DEL, C1 controls and unpaired surrogates.",
+            "maxLength": 80,
+            "not": {
+              "pattern": "^\\s|\\s$|[\\x00-\\x1f\\x7f-\\x9f]"
+            },
+            "type": "string"
+          },
+          "cuePointNumber": {
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer"
           },
           "dueTick": {
             "maximum": 9007199254740991,
@@ -41998,7 +42174,15 @@
               "spriteKey",
               "castKey",
               "frameKey",
-              "movieKey"
+              "movieKey",
+              "spriteCuePassed",
+              "castCuePassed",
+              "frameCuePassed",
+              "cuePassed",
+              "spriteMediaEnded",
+              "castMediaEnded",
+              "frameMediaEnded",
+              "mediaEnded"
             ],
             "type": "string"
           },
@@ -42006,6 +42190,13 @@
             "maximum": 1000000,
             "minimum": 0,
             "type": "integer"
+          },
+          "mediaKind": {
+            "enum": [
+              "audio",
+              "video"
+            ],
+            "type": "string"
           },
           "message": {
             "description": "Nonblank printable name, matched exactly.",
@@ -42103,6 +42294,12 @@
             ]
           },
           "tick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timeMs": {
+            "description": "Source position in whole milliseconds at the cue point or playback end.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -43064,7 +43261,7 @@
         ]
       },
       "StudioBehaviorTarget": {
-        "description": "Select one sprite, saved Score span, non-audio Cast member (castId), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.",
+        "description": "Select one sprite, saved Score span, Cast member (castId, including WAV members for scripted media events), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.",
         "oneOf": [
           {
             "additionalProperties": false,
@@ -46882,13 +47079,166 @@
             }
           }
         ],
-        "description": "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background.",
+        "description": "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events.",
         "not": {
           "required": [
             "payload",
             "args"
           ]
         },
+        "oneOf": [
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "spriteCuePassed",
+                        "castCuePassed",
+                        "frameCuePassed",
+                        "cuePassed",
+                        "spriteMediaEnded",
+                        "castMediaEnded",
+                        "frameMediaEnded",
+                        "mediaEnded"
+                      ],
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "mediaKind"
+                  ]
+                },
+                {
+                  "required": [
+                    "channel"
+                  ]
+                },
+                {
+                  "required": [
+                    "timeMs"
+                  ]
+                },
+                {
+                  "required": [
+                    "cuePointNumber"
+                  ]
+                },
+                {
+                  "required": [
+                    "cuePointName"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "anyOf": [
+              {
+                "properties": {
+                  "bodyId": {
+                    "maxLength": 0,
+                    "type": "string"
+                  },
+                  "channel": {
+                    "maximum": 8,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "not": {
+                      "enum": [
+                        "spriteCuePassed",
+                        "spriteMediaEnded"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "mediaKind": {
+                    "enum": [
+                      "audio"
+                    ],
+                    "type": "string"
+                  },
+                  "spanId": {
+                    "maxLength": 0,
+                    "type": "string"
+                  },
+                  "spriteId": {
+                    "maxLength": 0,
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "mediaKind": {
+                    "enum": [
+                      "video"
+                    ],
+                    "type": "string"
+                  },
+                  "spriteId": {
+                    "pattern": "\\S",
+                    "type": "string"
+                  }
+                }
+              }
+            ],
+            "oneOf": [
+              {
+                "maxProperties": 14,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "spriteCuePassed",
+                      "castCuePassed",
+                      "frameCuePassed",
+                      "cuePassed"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "cuePointNumber",
+                  "cuePointName"
+                ]
+              },
+              {
+                "maxProperties": 12,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "spriteMediaEnded",
+                      "castMediaEnded",
+                      "frameMediaEnded",
+                      "mediaEnded"
+                    ],
+                    "type": "string"
+                  }
+                }
+              }
+            ],
+            "properties": {
+              "castId": {
+                "pattern": "\\S",
+                "type": "string"
+              }
+            },
+            "required": [
+              "spriteId",
+              "spanId",
+              "bodyId",
+              "castId",
+              "mediaKind",
+              "channel",
+              "timeMs"
+            ]
+          }
+        ],
         "properties": {
           "activity": {
             "$ref": "#/components/schemas/StudioTimeoutActivity"
@@ -46920,6 +47270,12 @@
           "castId": {
             "maxLength": 16384,
             "type": "string"
+          },
+          "channel": {
+            "description": "Sound channel 1–8 or one-based Score channel position in the scene for a video sprite. Zero identifies an untimed video.",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "integer"
           },
           "charIndex": {
             "maximum": 1000000,
@@ -46953,6 +47309,19 @@
           },
           "ctrl": {
             "type": "boolean"
+          },
+          "cuePointName": {
+            "description": "Trimmed valid Unicode text up to 80 UTF-16 units. Empty names are allowed. Exclude C0 controls, DEL, C1 controls and unpaired surrogates.",
+            "maxLength": 80,
+            "not": {
+              "pattern": "^\\s|\\s$|[\\x00-\\x1f\\x7f-\\x9f]"
+            },
+            "type": "string"
+          },
+          "cuePointNumber": {
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer"
           },
           "dueTick": {
             "maximum": 9007199254740991,
@@ -47029,7 +47398,15 @@
               "spriteKey",
               "castKey",
               "frameKey",
-              "movieKey"
+              "movieKey",
+              "spriteCuePassed",
+              "castCuePassed",
+              "frameCuePassed",
+              "cuePassed",
+              "spriteMediaEnded",
+              "castMediaEnded",
+              "frameMediaEnded",
+              "mediaEnded"
             ],
             "type": "string"
           },
@@ -47037,6 +47414,13 @@
             "maximum": 1000000,
             "minimum": 0,
             "type": "integer"
+          },
+          "mediaKind": {
+            "enum": [
+              "audio",
+              "video"
+            ],
+            "type": "string"
           },
           "message": {
             "maxLength": 80,
@@ -47117,6 +47501,12 @@
             "type": "string"
           },
           "tick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timeMs": {
+            "description": "Source position in whole milliseconds at the cue point or playback end.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -48237,6 +48627,15 @@
                   "assetId": {
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "cuePoints": {
+                    "description": "Cue points belong to the Cast member. Supply strictly increasing source positions in whole milliseconds, each less than the referenced asset's durationMs. Position in this array determines the one-based cuePointNumber.",
+                    "items": {
+                      "$ref": "#/components/schemas/StudioMediaCuePoint"
+                    },
+                    "maxItems": 256,
+                    "minItems": 0,
+                    "type": "array"
                   },
                   "kind": {
                     "enum": [
@@ -50670,6 +51069,29 @@
             "type": "object"
           }
         ]
+      },
+      "StudioMediaCuePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Trimmed valid Unicode text up to 80 UTF-16 units. Empty names are allowed. Exclude C0 controls, DEL, C1 controls and unpaired surrogates.",
+            "maxLength": 80,
+            "not": {
+              "pattern": "^\\s|\\s$|[\\x00-\\x1f\\x7f-\\x9f]"
+            },
+            "type": "string"
+          },
+          "timeMs": {
+            "maximum": 604800000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "timeMs"
+        ],
+        "type": "object"
       },
       "StudioMediaData": {
         "description": "Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. The complete batch must fit the separate 32 MiB transport envelope.",

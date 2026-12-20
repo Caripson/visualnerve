@@ -871,6 +871,8 @@ end`;
       'frameMessage',
       'framePointer',
       'frameKey',
+      'frameCuePassed',
+      'frameMediaEnded',
       'exitFrame',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'movie').map(({ label }) => label)).toEqual([
@@ -884,6 +886,8 @@ end`;
       'moviePointer',
       'primaryKey',
       'movieKey',
+      'cuePassed',
+      'mediaEnded',
       'startMovie',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'scene').map(({ label }) => label)).toEqual([

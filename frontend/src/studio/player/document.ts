@@ -610,6 +610,7 @@ export function projectStudioPlayer(
   const channelScene = new Map(original.channels.map(({ id, sceneId }) => [id, sceneId]));
   const spansByScene = group(original.spans, ({ channelId }) => channelScene.get(channelId)!);
   const spansBySprite = group(original.spans, ({ spriteId }) => spriteId);
+  const clipsByScene = group(original.audioClips ?? [], ({ sceneId }) => sceneId);
   const cuesByScene = group(original.cues ?? [], ({ sceneId }) => sceneId);
   const enabledSpriteBehaviors = (original.behaviorInstances ?? []).filter(
     ({ enabled }) => enabled,
@@ -815,6 +816,7 @@ export function projectStudioPlayer(
         for (const key of span.castFrames ?? []) addMember(key.castId);
         addBehaviorDependencies(behaviorsBySpan.get(span.id));
       }
+      for (const { castId } of clipsByScene.get(id) ?? []) addMember(castId);
       addBehaviorDependencies(behaviorsByScene.get(id));
       for (const { action } of cuesByScene.get(id) ?? [])
         if (action.markerId !== undefined) addMarker(action.markerId);
@@ -848,7 +850,6 @@ export function projectStudioPlayer(
   const propertyBindings = original.propertyBindings?.filter(({ spriteId }) =>
     includedSprites.has(spriteId),
   );
-  for (const { castId } of audioClips ?? []) includedCast.add(castId);
   const keptSprites = original.sprites.filter(({ id }) => includedSprites.has(id));
   const passiveOriginals = new Set<string>();
   for (const { ink } of keptSprites) if (ink?.kind === 'mask') passiveOriginals.add(ink.castId);

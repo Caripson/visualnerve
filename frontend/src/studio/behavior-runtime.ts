@@ -53,6 +53,7 @@ import {
   type StudioPrimarySlot,
   STUDIO_DRAWING_LIMIT,
   isStudioKeyEvent,
+  isStudioMediaEvent,
   isStudioPointerEvent,
   type StudioPointerPhase,
   type StudioPositionEventKind,
@@ -724,6 +725,10 @@ export class StudioBehaviorRuntime {
   private readonly edgeOnSprites = new Set<string>();
   private liveFrame = 0;
   private media?: StudioMediaTransport;
+  private observeMedia = false;
+  private readonly castMedia = new Map<string, ActiveBinding[]>();
+  private readonly frameMedia = new Map<string, ActiveBinding[]>();
+  private readonly mediaChannels = new Map<string, number>();
   private readonly highlights = new Map<string, StudioSpriteHighlight>();
   // Map keeps painting order stable when a handler redraws a named object.
   private readonly drawings = new Map<string, StudioDrawing>();
@@ -802,6 +807,12 @@ export class StudioBehaviorRuntime {
         state: createBehaviorInstanceState(program),
       };
       this.activeById.set(binding.id, active);
+      if (program.handlers.some(({ kind }) => isStudioMediaEvent(kind))) {
+        this.observeMedia = true;
+        if (entry.scope === 'cast') register(this.castMedia, entry.binding.castId, active);
+        if (entry.scope === 'frame')
+          register(this.frameMedia, frameKey(entry.binding.sceneId, entry.binding.frame), active);
+      }
       if (entry.scope === 'sprite') {
         const { spriteId } = entry.binding;
         active.spriteId = spriteId;
@@ -1235,6 +1246,7 @@ export class StudioBehaviorRuntime {
     this.absentBodies.add(bodyId);
     for (const spriteId of this.spritesByBody.get(bodyId) ?? []) {
       if (this.fields.focus === spriteId) this.focusField('score');
+      this.media?.release(spriteId);
       this.opacity.delete(spriteId);
       this.color.delete(spriteId);
       this.positions.delete(spriteId);
@@ -2454,6 +2466,87 @@ export class StudioBehaviorRuntime {
     }
   }
 
+  nextMediaTick() {
+    return this.media?.nextTick() ?? Infinity;
+  }
+
+  deferPausedPlayback(elapsed: number) {
+    this.timers.defer(elapsed);
+    this.media?.defer(elapsed);
+  }
+
+  private mediaChannel(spanId: string) {
+    const channelId = this.spans.get(spanId)?.channelId;
+    if (!channelId) return 0;
+    if (!this.mediaChannels.size) {
+      const counts = new Map<string, number>();
+      for (const { id, sceneId } of this.project.channels) {
+        const channel = (counts.get(sceneId) ?? 0) + 1;
+        counts.set(sceneId, channel);
+        this.mediaChannels.set(id, channel);
+      }
+    }
+    return this.mediaChannels.get(channelId) ?? 0;
+  }
+
+  deliverMedia(
+    tick: number,
+    score: StudioScoreSnapshot,
+  ): {
+    signals: DeliveryEffect[];
+    fault?: StudioBehaviorFault;
+  } {
+    this.startTick(tick);
+    const orderedScore: StudioBehaviorScoreIntent[] = [];
+    const { sceneId, frame } = score.position;
+    for (const { source, castId, timeMs, cue } of this.media?.takeDue(tick) ?? []) {
+      const video = typeof source === 'string';
+      const spriteId = video ? source : '';
+      const spanId = video ? (this.currentSpan(spriteId, score) ?? '') : '';
+      const context = {
+        sceneId,
+        frame,
+        tick,
+        arrivalOrdinal: score.arrivalOrdinal,
+        spriteId,
+        spanId,
+        bodyId: this.bodyBySprite.get(spriteId) ?? '',
+        castId,
+        timeMs,
+        mediaKind: video ? ('video' as const) : ('audio' as const),
+        channel: video ? this.mediaChannel(spanId) : source,
+      };
+      const sprite = video ? this.sprites.get(spriteId) : undefined;
+      const member = this.castMedia.get(castId);
+      const current = this.frameMedia.get(frameKey(sceneId, frame));
+      const fault = this.dispatchChain(
+        cue
+          ? [
+              [sprite, { ...context, ...cue, kind: 'spriteCuePassed' }],
+              [member, { ...context, ...cue, kind: 'castCuePassed' }],
+              [current, { ...context, ...cue, kind: 'frameCuePassed' }],
+              [this.movie, { ...context, ...cue, kind: 'cuePassed' }],
+            ]
+          : [
+              [sprite, { ...context, kind: 'spriteMediaEnded' }],
+              [member, { ...context, kind: 'castMediaEnded' }],
+              [current, { ...context, kind: 'frameMediaEnded' }],
+              [this.movie, { ...context, kind: 'mediaEnded' }],
+            ],
+        score.activeSpanIds,
+        [],
+        0,
+        { orderedScore },
+      );
+      if (fault) return { signals: [], fault };
+    }
+    return {
+      signals: orderedScore.map((effect) =>
+        effect.kind === 'signal' ? { signal: effect.signal, depth: 1 } : effect,
+      ),
+    };
+  }
+
   /** Run after same-tick message delivery, before the Score advances. */
   deliverTimers(
     tick: number,
@@ -2817,11 +2910,18 @@ export class StudioBehaviorRuntime {
             continue;
           }
           try {
-            const media = (this.media ??= new StudioMediaTransport(this.project));
+            const media = (this.media ??= new StudioMediaTransport(
+              this.project,
+              this.observeMedia,
+            ));
             if ('channel' in effect) {
               record('applied', effect, media.sound(effect, event.tick));
             } else {
               const { spriteId } = effect;
+              if (this.spriteBodyAbsent(spriteId)) {
+                record('conflict', effect, 'The video sprite has no active body.');
+                continue;
+              }
               if (
                 (this.scheduledSprites.has(spriteId) && !this.activeSpans.has(spriteId)) ||
                 ('spriteId' in event && event.spriteId === spriteId && leftSpan())
@@ -3318,7 +3418,9 @@ export class StudioBehaviorRuntime {
             evaluation.propagation === 'stopEvent' ||
             (event.kind !== 'spriteMessage' &&
               event.kind !== 'spritePointer' &&
-              event.kind !== 'spriteKey')
+              event.kind !== 'spriteKey' &&
+              event.kind !== 'spriteCuePassed' &&
+              event.kind !== 'spriteMediaEnded')
           ) {
             return;
           }

@@ -107,12 +107,13 @@ func studioBehaviorScope() object {
 }
 
 func studioBehaviorEventKinds() object {
-	return behaviorChoice("moviePrepared", "movieStarted", "movieStopped",
+	kinds := []string{"moviePrepared", "movieStarted", "movieStopped",
 		"scenePrepared", "sceneEntered", "sceneExited", "framePrepared", "frameEntered", "frameExited",
 		"spriteEntered", "spriteStep", "spriteExited", "spriteActivated", "spriteMessage", "castMessage", "frameMessage", "movieMessage",
 		"spriteContact", "spriteContactBegin", "spriteContactImpact", "spriteContactEnd", "timer", "spriteTimer", "timeOut",
 		"primaryPointer", "spritePointer", "castPointer", "framePointer", "moviePointer",
-		"primaryKey", "spriteKey", "castKey", "frameKey", "movieKey")
+		"primaryKey", "spriteKey", "castKey", "frameKey", "movieKey"}
+	return behaviorChoice(append(kinds, studioMediaEventKinds...)...)
 }
 
 func addStudioTextSchemas(schemas, color, background object) {
@@ -219,6 +220,14 @@ func addStudioSchemas(schemas object) {
 	mediaData["maxLength"] = studioMediaEncodedLimit
 	mediaData["description"] = "Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. The complete batch must fit the separate 32 MiB transport envelope."
 	schemas["StudioMediaData"] = mediaData
+	schemas["StudioMediaCuePoint"] = strictObject([]string{"name", "timeMs"}, object{
+		"name":   studioCuePointName(),
+		"timeMs": object{"type": "integer", "minimum": 0, "maximum": 604800000},
+	})
+	mediaCuePoints := object{
+		"type": "array", "minItems": 0, "maxItems": 256, "items": ref("StudioMediaCuePoint"),
+		"description": "Cue points belong to the Cast member. Supply strictly increasing source positions in whole milliseconds, each less than the referenced asset's durationMs. Position in this array determines the one-based cuePointNumber.",
+	}
 	hexColor := object{"type": "string", "pattern": `^#[0-9a-fA-F]{6}$`}
 	shapeColor := object{"type": "string", "pattern": `^(transparent|#[0-9a-fA-F]{6})$`}
 	addStudioTextSchemas(schemas, hexColor, shapeColor)
@@ -237,7 +246,7 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioCastMember"] = strictObject([]string{"id", "name", "content"}, object{
 		"id": id, "name": name, "content": object{"oneOf": []any{
 			studioShape("asset", []string{"assetId"}, object{"assetId": id, "regPoint": ref("StudioRegistrationPoint")}),
-			studioShape("media", []string{"assetId"}, object{"assetId": id}),
+			studioShape("media", []string{"assetId"}, object{"assetId": id, "cuePoints": mediaCuePoints}),
 			studioShape("shape", []string{"shape"}, object{
 				"shape": behaviorChoice("rectangle", "ellipse"), "style": ref("StudioShapeStyle"),
 				"intrinsicSize": ref("StudioShapeIntrinsicSize"),
@@ -572,7 +581,7 @@ func addStudioSchemas(schemas object) {
 			strictObject([]string{"sceneId"}, object{"sceneId": id}),
 			strictObject([]string{"castId"}, object{"castId": id}),
 		},
-		"description": "Select one sprite, saved Score span, non-audio Cast member (castId), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.",
+		"description": "Select one sprite, saved Score span, Cast member (castId, including WAV members for scripted media events), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.",
 	}
 	remove := func(kind, key, cleanup string) object {
 		action := behaviorAction(kind, []string{key}, object{key: id})
@@ -701,7 +710,7 @@ func addStudioSchemas(schemas object) {
 	})
 	createChartNode["description"] = "Create a Chart node with editor defaults at chart coordinates x and y. The title is trimmed. An existing nodeId returns 409 STUDIO_ID_CONFLICT. Reuse this UUID as nodeId in a later sprite.placeAtPlayhead action with a chartNode Cast member and separate Stage coordinates."
 	upsertCast := behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")})
-	upsertCast["description"] = "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
+	upsertCast["description"] = "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
 	updateSprite := behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")})
 	updateSprite["description"] = "Edit one saved sprite. Set changes.color to a six-digit hex value for a shape fill or image or video tint. Use null to clear the saved sprite color. Omission preserves it. A malformed color returns 422 STUDIO_INVALID_INPUT. Setting a color on unsupported Cast content returns 422 STUDIO_INVALID_ACTION. Existing runs use their capture."
 	actions := []any{
@@ -845,6 +854,7 @@ func addStudioSchemas(schemas object) {
 		"studioInputState":         object{"type": "boolean", "description": "Studio v4 can read the last Stage hit, pointer position, held button, press origin and elapsed input ticks from other scripts. Inspect state.behaviors.inputState, observePointer and observeKeyActivity. Captured trials can reuse an inputState snapshot."},
 		"studioMediaTransport":     object{"type": "boolean", "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback."},
 		"studioMediaRanges":        object{"type": "boolean", "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds."},
+		"studioMediaCues":          object{"type": "boolean", "description": "Cast media supports cuePoints. Script-controlled sounds and video sprites emit VNS 4 cue and end events. Use signal score in a handler to release a matching Score wait."},
 		"studioSoundMix":           object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
 		"studioScoreTransport":     object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
 		"studioFrameNavigation":    object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},

@@ -8,7 +8,14 @@ export const studioMediaLimits = {
   projectBytes: 16 * 1024 * 1024,
   sidePixels: 4096,
   decodedPixels: 16_000_000,
+  cueTimeMs: 604_800_000,
 } as const;
+
+/** A Cast member owns its cues even when multiple members share the same bytes. */
+export interface StudioMediaCuePoint {
+  name: string;
+  timeMs: number;
+}
 
 export type StudioMediaMetadata = { durationMs: number } & (
   | { kind: 'audio'; mime: 'audio/wav' }

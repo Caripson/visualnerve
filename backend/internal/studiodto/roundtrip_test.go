@@ -137,6 +137,28 @@ func TestStudioMediaRangeRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(snapshot), &StudioBehaviorRunProjectionMedia{})
 }
 
+func TestStudioMediaCuesRoundTrip(t *testing.T) {
+	const member = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	const asset = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	for _, points := range []string{"", `,"cuePoints":[]`, `,"cuePoints":[{"name":"","timeMs":0},{"name":"Återkomst","timeMs":1200}]`} {
+		payload := `{"baseVersion":7,"actions":[{"type":"cast.upsert","member":{"id":` + member + `,"name":"Theme","content":{"kind":"media","assetId":` + asset + points + `}}}]}`
+		roundTrip(t, []byte(payload), &StudioCommandBatch{})
+	}
+
+	const position = `"sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0,"tick":0,"arrivalOrdinal":1,"castId":` + member + `,"spanId":"","bodyId":""`
+	const audio = `"mediaKind":"audio","channel":8,"spriteId":""`
+	const video = `"mediaKind":"video","channel":0,"spriteId":"5046e1bf-19d1-457f-8224-23a5e2896cb0"`
+	for _, event := range []string{
+		`{"kind":"cuePassed",` + position + `,` + audio + `,"timeMs":0,"cuePointNumber":1,"cuePointName":""}`,
+		`{"kind":"castMediaEnded",` + position + `,` + audio + `,"timeMs":3500}`,
+		`{"kind":"spriteCuePassed",` + position + `,` + video + `,"timeMs":1200,"cuePointNumber":256,"cuePointName":"Återkomst"}`,
+		`{"kind":"frameMediaEnded",` + position + `,` + video + `,"timeMs":2800}`,
+	} {
+		roundTrip(t, []byte(event), &StudioBehaviorEvent{})
+		roundTrip(t, []byte(event), &StudioBehaviorTrialEvent{})
+	}
+}
+
 func TestReadyRunReplacementRoundTrip(t *testing.T) {
 	for _, payload := range []string{
 		`{"baseVersion":7,"replaceReady":{"runId":"254178ca-7c27-4403-a151-3a7be7459b0a","snapshotId":2,"resetRevision":0}}`,

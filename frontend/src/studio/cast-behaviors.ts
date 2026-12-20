@@ -15,6 +15,7 @@ import {
 } from '../behaviors/language-contract';
 import { studioScriptKind, studioScriptReferences } from '../behaviors/studio-scripts';
 import type { Graph } from '../model/types';
+import { handlesAudioCastEvent } from './behavior-media';
 import type { StudioProjectV1 } from './document';
 
 export type StudioCastBehaviorTarget =
@@ -59,19 +60,17 @@ export const studioScriptLabels = {
   parent: 'Parent script',
 };
 
-/** Unplaced visual members can receive scripts before they have a Stage sprite. */
+/** Audio members can receive cues and end events directly, without a Stage sprite. */
 export function studioCastScriptTargets(project?: StudioProjectV1) {
-  const videos = new Set(
-    project?.mediaAssets?.filter(({ kind }) => kind === 'video').map(({ id }) => id),
+  const sounds = new Set(
+    project?.mediaAssets?.filter(({ kind }) => kind === 'audio').map(({ id }) => id),
   );
-  const members =
-    project?.cast.filter(
-      ({ content }) => content.kind !== 'media' || videos.has(content.assetId),
-    ) ?? [];
+  const members = project?.cast ?? [];
   const counts = new Map<string, number>();
   for (const { name } of members) counts.set(name, (counts.get(name) ?? 0) + 1);
-  return members.map(({ id, name }) => ({
+  return members.map(({ id, name, content }) => ({
     id,
+    audio: content.kind === 'media' && sounds.has(content.assetId),
     label: counts.get(name)! > 1 ? `${name} · ${id}` : name,
   }));
 }
@@ -177,7 +176,12 @@ function describeSource(
     return { type: 'Workflow', contexts, attachScopes };
   const fallback =
     !result.ok && result.error.code === 'version' ? 'Unsupported language' : 'Behavior';
-  return { type: names.join(' / ') || fallback, contexts, attachScopes };
+  return {
+    type: names.join(' / ') || fallback,
+    contexts,
+    attachScopes,
+    acceptsAudio: active.ok && handlesAudioCastEvent(active.program),
+  };
 }
 
 export function studioCastBehaviors(graph: Graph, project: StudioProjectV1 | undefined) {
@@ -279,7 +283,12 @@ export function studioCastBehaviors(graph: Graph, project: StudioProjectV1 | und
     }
   }
   return definitions.map((definition) => {
-    const { type, contexts, attachScopes } = describeSource(definition, definitions);
+    const {
+      type,
+      contexts,
+      attachScopes,
+      acceptsAudio = false,
+    } = describeSource(definition, definitions);
     const uses = usages.get(definition.id) ?? [];
     let target: StudioCastBehaviorTarget | undefined;
     if (definition.version === BEHAVIOR_STUDIO_VERSION) {
@@ -288,8 +297,10 @@ export function studioCastBehaviors(graph: Graph, project: StudioProjectV1 | und
       target = uses.find(({ target }) => target && target.kind !== 'library')?.target;
       if (!target && uses.length === 0 && sprite && contexts.includes('studio-sprite'))
         target = { kind: 'sprite', spriteId: sprite.id };
-      if (!target && uses.length === 0 && members[0] && contexts.includes('studio-cast'))
-        target = { kind: 'cast', castId: members[0].id };
+      if (!target && uses.length === 0 && contexts.includes('studio-cast')) {
+        const member = members.find(({ audio }) => !audio || acceptsAudio);
+        if (member) target = { kind: 'cast', castId: member.id };
+      }
       if (!target && uses.length === 0 && scene && contexts.includes('studio-frame'))
         target = { kind: 'frame', sceneId: scene.id, frame: 0 };
       if (!target && uses.length === 0 && scene && contexts.includes('studio-scene'))
@@ -305,6 +316,6 @@ export function studioCastBehaviors(graph: Graph, project: StudioProjectV1 | und
           ? { kind: 'model' }
           : { kind: 'library' };
     }
-    return { definition, type, uses, target, attachScopes };
+    return { definition, type, uses, target, attachScopes, acceptsAudio };
   });
 }

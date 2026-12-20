@@ -35,6 +35,43 @@ const scripts = [
   { scope: 'cast', event: 'castMessage', target: { castId: member.id } },
 ] as const;
 
+it('offers only media events in the audio Cast editor and disallows attaching message-only scripts', () => {
+  const saved = saveStudioBehaviorDefinition(
+    withStudioProject(blankGraph('Scripts'), project),
+    'cast',
+    {
+      id: crypto.randomUUID(),
+      name: 'Messages',
+      version: 4,
+      source: 'on castMessage\nend',
+    },
+  );
+  render(
+    <StudioBehaviorEditor
+      graph={saved}
+      scope="cast"
+      audioCast
+      targetLabel="Tune"
+      bindings={[]}
+      onSaveDefinition={vi.fn()}
+      onSaveAndAttach={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole('option', { name: 'Messages' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'New Behavior' }));
+  const source = screen.getByLabelText('Visual Nerve Script · v4');
+  expect(source).toHaveValue('on castCuePassed\nend');
+  expect(screen.queryByRole('option', { name: 'castMessage' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('Starter event'), { target: { value: 'castMediaEnded' } });
+  expect(source).toHaveValue('on castMediaEnded\nend');
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Sound' } });
+  const attach = screen.getByRole('button', { name: 'Save and attach' });
+  expect(attach).toBeEnabled();
+  fireEvent.change(source, { target: { value: 'on castMessage\nend' } });
+  expect(attach).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Save source' })).toBeEnabled();
+});
+
 it.each(scripts)(
   'saves and reopens the exact $scope attachment without granting trust',
   ({ scope, event, target }) => {

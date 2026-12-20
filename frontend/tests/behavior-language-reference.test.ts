@@ -76,6 +76,7 @@ const exampleVersions = {
   'opening-media': 4,
   'media-buttons': 4,
   'media-ranges': 4,
+  'media-cues': 4,
   'sound-fades': 4,
   'wait-for-click': 4,
   'start-animation': 4,
@@ -137,6 +138,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
           : id === 'opening-tempo' ||
               id === 'opening-media' ||
               id === 'media-ranges' ||
+              id === 'media-cues' ||
               id === 'movie-id' ||
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
@@ -1212,6 +1214,26 @@ describe('published Visual Nerve Script reference', () => {
       { kind: 'playSound', channel: 1, member: 'Theme', startTimeMs: 1000, endTimeMs: 2500 },
       { kind: 'queueSound', channel: 1, member: 'Theme', endTimeMs: 500 },
     ]);
+  });
+
+  it('releases two Score waits at the named audio cue and at the end of the sound', () => {
+    const id = 'media-cues';
+    const cue = defaultStudioBehaviorTrialEvent('cuePassed');
+    const ended = defaultStudioBehaviorTrialEvent('mediaEnded');
+    expect(execute(id, {}, defaultStudioBehaviorTrialEvent('movieStarted')).actions).toMatchObject([
+      { kind: 'playSound', channel: 1, member: 'Theme' },
+    ]);
+    expect(execute(id, {}, cue).actions).toMatchObject([
+      { kind: 'signalScore', signal: 'release' },
+    ]);
+    expect(execute(id, {}, ended).actions).toMatchObject([
+      { kind: 'signalScore', signal: 'finish' },
+    ]);
+    if (cue.kind !== 'cuePassed' || ended.kind !== 'mediaEnded')
+      throw Error('Expected media events');
+    expect(execute(id, {}, { ...cue, cuePointName: 'Verse' }).actions).toEqual([]);
+    expect(execute(id, {}, { ...cue, mediaKind: 'video', spriteId: 'film' }).actions).toEqual([]);
+    expect(execute(id, {}, { ...ended, channel: 2 }).actions).toEqual([]);
   });
 
   it('restores a nonzero level before fading in and schedules a pan after the fade', () => {

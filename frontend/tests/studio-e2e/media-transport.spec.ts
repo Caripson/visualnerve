@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { openWorkspace } from './fixtures';
-import { mediaTransport } from './media-transport-fixtures';
+import { ferryCues, mediaTransport } from './media-transport-fixtures';
 import { offlinePackage } from './offline-playback';
 import { button } from './player-preview-fixtures';
 
@@ -143,51 +143,83 @@ async function exercise(stage: Locator, controls: Locator) {
   await expect.poll(() => time(theme)).toBeCloseTo(0, 2);
 }
 
-test('movie and sprite scripts operate native video and sound channels in Studio and the offline Player', async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(120_000);
-  await openWorkspace(page);
-  const { envelope, definitions } = await mediaTransport(page);
-  await page.getByLabel('Import file', { exact: true }).setInputFiles({
-    name: 'media.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(envelope)),
-  });
-  await expect(
-    page.getByRole('heading', { name: envelope.graph.diagram.name, level: 1, exact: true }),
-  ).toBeVisible();
-  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
-  for (const { name, source } of definitions) {
-    if (!(await cast.getByRole('list', { name: 'Behavior definitions' }).isVisible()))
-      await cast.getByText('Behaviors (2)', { exact: true }).click();
-    const panel = source.includes('on startMovie') ? 'Code' : 'Inspector';
-    await button(cast, `Open in ${panel} · ${name}`).click();
-    const editor = page.getByRole('region', { name: panel + ' panel', exact: true });
-    await button(editor, 'Review saved source').click();
-    const review = editor.getByRole('group', { name: 'Review ' + name, exact: true });
-    expect(await review.locator('code').textContent()).toBe(source);
-    await button(review, 'Allow saved source').click();
-    await expect(button(editor, 'Revoke execution trust')).toBeVisible();
-    if (panel === 'Code') await button(editor, 'Close Code panel').click();
-  }
-  const stage = page.locator('.studio-dock-stage');
-  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
-  await button(stage, 'Preview Stage').click();
-  await exercise(stage, controls);
-  await button(controls, 'Stop run').click();
+async function crossSound(stage: Locator, controls: Locator) {
+  const page = stage.page();
+  await button(controls, 'Play').click();
+  const caption = (text: string) =>
+    expect(stage.getByText(text, { exact: true }).first()).toBeVisible();
+  await caption('Snart går sista färjan.');
+  await expect(page.locator('audio[data-sound-channel="1"]')).toHaveJSProperty('paused', false);
+  await caption('Vi lämnar kajen.');
+  await expect(page.locator('audio[data-sound-channel="1"]')).toHaveCount(0);
+  const theme = page.locator('audio[data-sound-channel="2"]');
+  await expect(theme).toHaveJSProperty('paused', false);
+  await caption('Solen står lågt över sundet.');
+  const video = stage.locator('video');
+  await expect.poll(() => time(video)).toBeGreaterThan(1.7);
+  expect(Math.abs((await time(video)) - (await time(theme)))).toBeLessThan(0.35);
+  await caption('Fyren visar vägen hem.');
+  await expect.poll(() => hullCenter(video)).toBeGreaterThan(350);
+  await caption('Välkommen i land.');
+  await expect(theme).toHaveCount(0);
+  await expect(stage.locator('video')).toHaveJSProperty('paused', true);
+  await expect.poll(() => time(stage.locator('video'))).toBeCloseTo(355 / 60, 1);
+}
 
-  await offlinePackage(page, browser, async (player) => {
-    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
-    for (const { name, version, source } of definitions) {
-      await sources.getByText(`${name} · v${version}`, { exact: true }).click();
-      await expect(sources.getByLabel('Source for ' + name, { exact: true })).toHaveJSProperty(
-        'textContent',
-        source,
-      );
-      await button(sources, 'Allow ' + name).click();
+for (const [title, fixture, exerciseFilm] of [
+  [
+    'movie and sprite scripts operate native video and sound channels in Studio and the offline Player',
+    mediaTransport,
+    exercise,
+  ],
+  [
+    'sound and video cue points release the Score and change captions in Studio and the offline Player',
+    ferryCues,
+    crossSound,
+  ],
+] as const)
+  test(title, async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    await openWorkspace(page);
+    const { envelope, definitions } = await fixture(page);
+    await page.getByLabel('Import file', { exact: true }).setInputFiles({
+      name: 'media.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(envelope)),
+    });
+    await expect(
+      page.getByRole('heading', { name: envelope.graph.diagram.name, level: 1, exact: true }),
+    ).toBeVisible();
+    const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+    for (const { name, source } of definitions) {
+      if (!(await cast.getByRole('list', { name: 'Behavior definitions' }).isVisible()))
+        await cast.getByText('Behaviors (' + definitions.length + ')', { exact: true }).click();
+      const panel = source.includes('on spriteEntered') ? 'Inspector' : 'Code';
+      await button(cast, `Open in ${panel} · ${name}`).click();
+      const editor = page.getByRole('region', { name: panel + ' panel', exact: true });
+      await button(editor, 'Review saved source').click();
+      const review = editor.getByRole('group', { name: 'Review ' + name, exact: true });
+      expect(await review.locator('code').textContent()).toBe(source);
+      await button(review, 'Allow saved source').click();
+      await expect(button(editor, 'Revoke execution trust')).toBeVisible();
+      if (panel === 'Code') await button(editor, 'Close Code panel').click();
     }
-    await exercise(player.getByRole('region', { name: 'Stage', exact: true }), player);
+    const stage = page.locator('.studio-dock-stage');
+    const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+    await button(stage, 'Preview Stage').click();
+    await exerciseFilm(stage, controls);
+    await button(controls, 'Stop run').click();
+
+    await offlinePackage(page, browser, async (player) => {
+      const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+      for (const { name, version, source } of definitions) {
+        await sources.getByText(`${name} · v${version}`, { exact: true }).click();
+        await expect(sources.getByLabel('Source for ' + name, { exact: true })).toHaveJSProperty(
+          'textContent',
+          source,
+        );
+        await button(sources, 'Allow ' + name).click();
+      }
+      await exerciseFilm(player.getByRole('region', { name: 'Stage', exact: true }), player);
+    });
   });
-});

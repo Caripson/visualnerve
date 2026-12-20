@@ -50,6 +50,9 @@ import {
   type BehaviorStudioScope,
   isStudioMessageEvent,
   type StudioMessageEventKind,
+  isStudioMediaEvent,
+  type StudioCueEventKind,
+  type StudioMediaEventKind,
   type StudioPositionEventKind,
 } from './language-contract';
 import {
@@ -555,6 +558,17 @@ type StudioKeyEvent = StudioKeyData &
     [K in StudioKeyEventKind]: { kind: K } & (K extends 'primaryKey' ? { handler?: string } : {});
   }[StudioKeyEventKind];
 
+export type StudioMediaEvent = Required<StudioSpritePosition> & {
+  castId: string;
+  mediaKind: 'audio' | 'video';
+  channel: number;
+  timeMs: number;
+} & {
+    [K in StudioMediaEventKind]: { kind: K } & (K extends StudioCueEventKind
+      ? { cuePointNumber: number; cuePointName: string }
+      : {});
+  }[StudioMediaEventKind];
+
 export type StudioTimeoutActivity = (typeof studioTimeoutActivities)[number];
 type StudioClockEvent = StudioEventPosition & {
   periodMs: number;
@@ -573,6 +587,7 @@ type StudioNamedTimerEvent = StudioClockEvent & {
 export type BehaviorStudioEvent =
   | StudioPointerEvent
   | StudioKeyEvent
+  | StudioMediaEvent
   | (StudioNamedTimerEvent & { kind: 'timer'; instance?: string })
   | (StudioNamedTimerEvent & StudioSpritePosition & { kind: 'spriteTimer' })
   | (StudioClockEvent & { kind: 'timeOut'; activity: StudioTimeoutActivity })
@@ -2438,9 +2453,16 @@ class Parser {
     if (this.studio && (start.text === 'pass' || start.text === 'stopEvent')) {
       if (
         this.currentFunction ||
-        (!isStudioMessageEvent(event) && !isStudioPointerEvent(event) && !isStudioKeyEvent(event))
+        (!isStudioMessageEvent(event) &&
+          !isStudioPointerEvent(event) &&
+          !isStudioKeyEvent(event) &&
+          !isStudioMediaEvent(event))
       )
-        fail('context', start, `${start.text} requires a Studio message, pointer or key handler.`);
+        fail(
+          'context',
+          start,
+          `${start.text} requires a Studio message, pointer, key or media handler.`,
+        );
       line.finish();
       return { ...where, kind: start.text };
     }
@@ -4910,6 +4932,14 @@ function eventFields(
     case 'castMessage':
     case 'frameMessage':
     case 'movieMessage':
+    case 'spriteCuePassed':
+    case 'castCuePassed':
+    case 'frameCuePassed':
+    case 'cuePassed':
+    case 'spriteMediaEnded':
+    case 'castMediaEnded':
+    case 'frameMediaEnded':
+    case 'mediaEnded':
     case 'timer':
     case 'spriteTimer':
     case 'timeOut':
@@ -4989,6 +5019,19 @@ function eventFields(
             }
           : {}),
         ...('castId' in event ? { 'event.castId': event.castId } : {}),
+        ...('mediaKind' in event
+          ? {
+              'event.mediaKind': event.mediaKind,
+              'event.channel': event.channel,
+              'event.timeMs': event.timeMs,
+            }
+          : {}),
+        ...('cuePointNumber' in event
+          ? {
+              'event.cuePointNumber': event.cuePointNumber,
+              'event.cuePointName': event.cuePointName,
+            }
+          : {}),
         ...('message' in event
           ? {
               'event.message': event.message,

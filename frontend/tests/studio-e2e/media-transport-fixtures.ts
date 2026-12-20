@@ -382,3 +382,204 @@ export async function mediaTransport(page: Page) {
   const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
   return { envelope, definitions };
 }
+
+/** A Cast sound, a video sprite and a movie script share three waiting scenes. */
+export async function ferryCues(page: Page) {
+  const film = mediaAsset(await ferry(page), {
+    kind: 'video',
+    mime: 'video/webm',
+    widthPx: 576,
+    heightPx: 240,
+    durationMs: 6000,
+  });
+  const theme = mediaAsset(wave(false), { kind: 'audio', mime: 'audio/wav', durationMs: 6000 });
+  const { graph, studio, add, block, place } = interactiveExample(
+    'Sista färjan · Tre scener',
+    'Vid kajen',
+    { widthPx: 624, heightPx: 394, background: '#112437' },
+  );
+  const sound = randomUUID();
+  const picture = randomUUID();
+  studio.mediaAssets = [film, theme];
+  studio.cast.push(
+    {
+      id: sound,
+      name: 'Kvällstoner',
+      content: { kind: 'media', assetId: theme.id, cuePoints: [{ timeMs: 2000, name: 'Avgång' }] },
+    },
+    {
+      id: picture,
+      name: 'Kvällsturen',
+      content: {
+        kind: 'media',
+        assetId: film.id,
+        cuePoints: [
+          { timeMs: 0, name: 'Vi lämnar kajen.' },
+          { timeMs: 1800, name: 'Solen står lågt över sundet.' },
+          { timeMs: 4100, name: 'Fyren visar vägen hem.' },
+        ],
+      },
+    },
+  );
+  for (const name of ['Över sundet', 'Framme'])
+    studio.scenes.push({ id: randomUUID(), name, frameCount: studio.scenes[0].frameCount });
+  studio.markers = studio.scenes.map(({ id, name }) => ({
+    id: randomUUID(),
+    sceneId: id,
+    name,
+    frame: 0,
+  }));
+  const [, crossing, arrival] = studio.markers;
+  const [departure, water, island] = studio.scenes;
+  studio.cues = [
+    {
+      id: randomUUID(),
+      sceneId: departure.id,
+      frame: 0,
+      action: { kind: 'wait', signal: 'depart', markerId: crossing.id },
+    },
+    {
+      id: randomUUID(),
+      sceneId: water.id,
+      frame: 0,
+      action: { kind: 'wait', signal: 'arrive', markerId: arrival.id },
+    },
+    { id: randomUUID(), sceneId: island.id, frame: 0, action: { kind: 'wait', signal: 'finish' } },
+  ];
+  const label = (
+    name: string,
+    text: string,
+    color: string,
+    fontSizePx: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ) =>
+    add(
+      name,
+      {
+        kind: 'text',
+        text,
+        style: {
+          color,
+          background: 'transparent',
+          fontSizePx,
+          fontWeight: 'bold',
+          textAlign: 'left',
+        },
+      },
+      x,
+      y,
+      width,
+      height,
+    );
+  const screens: string[] = [];
+  studio.cast.push({
+    id: randomUUID(),
+    name: 'Textremsa',
+    content: {
+      kind: 'text',
+      text: 'Överfart',
+      style: {
+        color: '#fff1d2',
+        background: 'transparent',
+        fontSizePx: 19,
+        fontWeight: 'bold',
+        textAlign: 'left',
+      },
+    },
+  });
+  for (const [index, scene] of studio.scenes.entries()) {
+    const first = studio.channels.length;
+    block('Kant', '#fb916c', 24, 20, 5, 27);
+    label('Titel', 'Sista färjan', '#fff1d2', 26, 34, 3, 280, 60);
+    label(
+      'Scen',
+      '0' + (index + 1) + '   /   ' + scene.name.toLocaleUpperCase('sv-SE'),
+      '#ffab7c',
+      13,
+      412,
+      14,
+      205,
+      39,
+    );
+    screens.push(place(scene.name, picture, 24, 65, 576, 240));
+    block('Färdlinje', '#39556b', 24, 323, 576, 3);
+    block('Etapp', '#fb916c', 24, 323, (index + 1) * 192, 3);
+    const caption = ['Snart går sista färjan.', 'Överfart', 'Välkommen i land.'][index];
+    if (index !== 1) label('Bildtext ' + (index + 1), caption, '#fff1d2', 19, 14, 331, 595, 49);
+    for (const channel of studio.channels.slice(first)) channel.sceneId = scene.id;
+  }
+  const opening = {
+    id: randomUUID(),
+    name: 'Resan',
+    version: 4,
+    source: `on startMovie
+  play sound 1 member "Kvällstoner"
+end
+on cuePassed
+  if event.mediaKind == "video" then
+    if event.cuePointNumber == 1 then
+      place sprite 1 from member "Textremsa" at 14, 331 size 595, 49
+    end if
+    set text of sprite 1 to event.cuePointName
+  end if
+end
+on mediaEnded
+  if event.mediaKind == "video" then
+    remove sprite 1
+    signal score "arrive"
+  end if
+end`,
+  };
+  const boarding = {
+    id: randomUUID(),
+    name: 'Avgång',
+    version: 4,
+    source: `on castCuePassed
+  if event.channel == 1 and event.cuePointName == "Avgång" then
+    signal score "depart"
+  end if
+end`,
+  };
+  const voyage = {
+    id: randomUUID(),
+    name: 'Överfart',
+    version: 4,
+    source: `parameter screen as text
+parameter last as boolean
+on spriteEntered
+  if last then
+    set movieTime of sprite screen to 355
+    set movieRate of sprite screen to 0
+  else
+    set movieRate of sprite screen to 1
+    play sound 2 member "Kvällstoner"
+  end if
+end`,
+  };
+  studio.movieBehaviors = [
+    {
+      id: randomUUID(),
+      definitionId: opening.id,
+      enabled: true,
+      parameters: {},
+    },
+  ];
+  studio.castBehaviors = [
+    { id: randomUUID(), definitionId: boarding.id, enabled: true, castId: sound, parameters: {} },
+  ];
+  studio.behaviorInstances = screens.slice(1).map((screen, index) => ({
+    id: randomUUID(),
+    definitionId: voyage.id,
+    enabled: true,
+    spriteId: screen,
+    parameters: { screen, last: index === 1 },
+  }));
+  const definitions = [opening, boarding, voyage];
+  graph.diagram.settings.behaviors = { definitions, bindings: [] };
+  graph.diagram.settings.studio = studio;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  return { envelope, definitions };
+}

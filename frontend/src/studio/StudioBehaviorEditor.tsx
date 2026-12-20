@@ -36,7 +36,12 @@ import type {
 } from './behavior-authoring';
 import { studioScriptLabels } from './cast-behaviors';
 import { StudioScriptImports } from './StudioScriptImports';
-import { studioBehaviorMediaCatalog, studioBehaviorMediaReferences } from './behavior-media';
+import {
+  handlesAudioCastEvent,
+  isAudioCastEvent,
+  studioBehaviorMediaCatalog,
+  studioBehaviorMediaReferences,
+} from './behavior-media';
 import { studioFieldParameterRoles, studioPointTextIds } from './behavior-reference-remap';
 import {
   studioEditableFieldIds,
@@ -53,6 +58,7 @@ export interface StudioBehaviorEditorProps {
   graph: Graph;
   scope: StudioScriptScope;
   spanScope?: boolean;
+  audioCast?: boolean;
   targetLabel: string;
   bindings: readonly StudioBehaviorBinding[];
   disabled?: boolean;
@@ -241,8 +247,8 @@ export type StudioBehaviorDraft = {
   original?: BehaviorDefinition;
 };
 
-function studioBehaviorStarterSource(scope: StudioScriptScope) {
-  if (scope === 'cast') return 'on castMessage\nend';
+function studioBehaviorStarterSource(scope: StudioScriptScope, audioCast = false) {
+  if (scope === 'cast') return audioCast ? 'on castCuePassed\nend' : 'on castMessage\nend';
   if (scope === 'module')
     return `module
 
@@ -264,10 +270,11 @@ end function`;
 function sourceDraft(
   scope: StudioScriptScope,
   definition?: BehaviorDefinition,
+  audioCast?: boolean,
 ): StudioBehaviorDraft {
   return definition
     ? { ...definition, source: definition.draftSource ?? definition.source, original: definition }
-    : { id: crypto.randomUUID(), name: '', source: studioBehaviorStarterSource(scope) };
+    : { id: crypto.randomUUID(), name: '', source: studioBehaviorStarterSource(scope, audioCast) };
 }
 
 function exactSource(definition: BehaviorDefinition | undefined, reviewed: BehaviorDefinition) {
@@ -359,6 +366,7 @@ export function StudioBehaviorEditor({
   graph,
   scope: initialScope,
   spanScope,
+  audioCast = false,
   targetLabel,
   bindings,
   disabled = false,
@@ -488,8 +496,8 @@ export function StudioBehaviorEditor({
   );
   const choices = versions.filter(
     ({ compiled, draft, definition }) =>
-      compiled.ok ||
-      draft?.ok ||
+      (compiled.ok && (!audioCast || handlesAudioCastEvent(compiled.program))) ||
+      (draft?.ok && (!audioCast || handlesAudioCastEvent(draft.program))) ||
       bindings.some(({ definitionId }) => definitionId === definition.id),
   );
   const [selectedId, setSelectedId] = useState('');
@@ -534,6 +542,8 @@ export function StudioBehaviorEditor({
     [draft?.source, draft?.id, scope, definitions],
   );
   const busy = disabled || pending || bindingSave.saving || !!bindingSave.error;
+  const missingAudioEvent =
+    audioCast && draftCheck?.ok && !handlesAudioCastEvent(draftCheck.program);
   const presets = scope === 'sprite' ? activationPreset : undefined;
   const savedPreset = (source: string) =>
     presets &&
@@ -557,12 +567,12 @@ export function StudioBehaviorEditor({
       setDraft((current) => {
         if (keepMatching && current && current.original?.id === definition?.id) return current;
         if (saved && saved.original?.id === definition?.id) return saved;
-        return sourceDraft(scope, definition);
+        return sourceDraft(scope, definition, audioCast);
       });
       setReview(undefined);
       setError('');
     },
-    [draftKey, drafts, scope],
+    [draftKey, drafts, scope, audioCast],
   );
 
   function changeDraft(next: StudioBehaviorDraft) {
@@ -573,7 +583,7 @@ export function StudioBehaviorEditor({
     const originalSource = original?.draftSource ?? original?.source;
     if (
       next.name !== (original?.name ?? '') ||
-      next.source !== (originalSource ?? studioBehaviorStarterSource(scope))
+      next.source !== (originalSource ?? studioBehaviorStarterSource(scope, audioCast))
     )
       drafts.set(draftKey, next);
     else drafts.delete(draftKey);
@@ -764,7 +774,10 @@ export function StudioBehaviorEditor({
   const starterEvents =
     draft && !draft.original && scope !== 'module' && scope !== 'parent'
       ? Object.entries(studioBehaviorLanguageContract().events)
-          .filter(([, event]) => event.context === `studio-${scope}`)
+          .filter(
+            ([name, event]) =>
+              event.context === `studio-${scope}` && (!audioCast || isAudioCastEvent(name)),
+          )
           .map(([name]) => (name === 'movieStarted' ? 'startMovie' : name))
       : [];
   const starterEvent = starterEvents.find((event) => draft?.source === `on ${event}\nend`);
@@ -824,13 +837,16 @@ export function StudioBehaviorEditor({
       {draftCheck && !draftCheck.ok && (
         <BehaviorDiagnosticMessage diagnostic={draftCheck.error} studio />
       )}
+      {missingAudioEvent && (
+        <p role="status">Add castCuePassed or castMediaEnded to attach this script to audio.</p>
+      )}
       {sourceOnly && pending && <p role="status">Saving source…</p>}
       <div className="studio-behavior-actions">
         {!draft.original && !sourceOnly && onSaveAndAttach && (
           <button
             type="submit"
             value="attach"
-            disabled={busy || !draft.name.trim() || !draftCheck?.ok}
+            disabled={busy || !draft.name.trim() || !draftCheck?.ok || missingAudioEvent}
           >
             Save and attach
           </button>
@@ -932,8 +948,8 @@ export function StudioBehaviorEditor({
           </label>
           {scope === 'cast' && (
             <p>
-              Attach this script to a Cast member to handle messages, pointer and keyboard events
-              for all its Stage placements.
+              Attach this script to a Cast member to handle media cues and playback ending, or
+              messages, pointer and keyboard events for its Stage placements.
             </p>
           )}
           {scope === 'module' && (
@@ -985,12 +1001,18 @@ export function StudioBehaviorEditor({
       aria-label={scope === 'movie' ? editorLabel : `${editorLabel} for ${targetLabel}`}
     >
       <h3>{editorLabel}</h3>
-      {scope === 'cast' && (
-        <p>
-          Handles messages, pointer and keyboard events for every Stage placement of this Cast
-          member.
-        </p>
-      )}
+      {scope === 'cast' &&
+        (audioCast ? (
+          <p>
+            Use castCuePassed at a cue point or castMediaEnded when the sound ends. Set cues in Cast
+            under Preview media.
+          </p>
+        ) : (
+          <p>
+            Handles messages, pointer and keyboard events for every Stage placement. Video also
+            supports castCuePassed and castMediaEnded.
+          </p>
+        ))}
       <a href="/help/visual-nerve-script/#studio-events" target="_blank" rel="noreferrer">
         Studio events and actions
       </a>
@@ -1072,6 +1094,7 @@ export function StudioBehaviorEditor({
             busy ||
             !onEditBinding ||
             !selected?.compiled.ok ||
+            (audioCast && !handlesAudioCastEvent(selected.compiled.program)) ||
             bindings.some(({ definitionId }) => definitionId === selectedId)
           }
           onClick={attach}

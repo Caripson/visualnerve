@@ -1000,6 +1000,7 @@ function StudioWorkspaceView({
     documentSession: number;
     definition: BehaviorDefinition;
     scopes: readonly BehaviorStudioScope[];
+    acceptsAudio: boolean;
   }>();
   const behaviorAttachment =
     attachmentDraft?.documentSession === documentSession ? attachmentDraft : undefined;
@@ -5113,6 +5114,12 @@ function StudioWorkspaceView({
           : undefined
       }
       onEditContent={editable && !run ? editCastContent : undefined}
+      onSaveMedia={
+        editable && !run
+          ? (id, original, content) =>
+              workspace.saveStudioCastContent({ diagramId, documentSession }, id, original, content)
+          : undefined
+      }
       onOpenMemberScripts={editable ? openMemberScripts : undefined}
       onOpenBehavior={openCastBehavior}
       onEditScript={editable ? openCastScript : undefined}
@@ -5135,9 +5142,10 @@ function StudioWorkspaceView({
       onOpenCollections={editable ? () => setCastCollectionsOpen(true) : undefined}
       onAttachBehavior={
         editable && project
-          ? (definitionId, scopes) => {
+          ? (definitionId, scopes, acceptsAudio) => {
               const definition = behaviorDefinitions.find(({ id }) => id === definitionId);
-              if (definition) setBehaviorAttachment({ documentSession, definition, scopes });
+              if (definition)
+                setBehaviorAttachment({ documentSession, definition, scopes, acceptsAudio });
             }
           : undefined
       }
@@ -6359,7 +6367,7 @@ function StudioWorkspaceView({
         )}
       </div>
       {codeScope === 'cast' && !codeMember && (
-        <p className="studio-empty-panel">Add a visual member to Cast to write a Cast Behavior.</p>
+        <p className="studio-empty-panel">Add a member to Cast to write a Cast Behavior.</p>
       )}
       {codeUsesScene && !codeScene && (
         <p className="studio-empty-panel">Create a scene in Score to write {codeScope} code.</p>
@@ -6369,6 +6377,7 @@ function StudioWorkspaceView({
           key={`${documentSession}:${codeTargetKey}`}
           graph={graph}
           scope={codeScope}
+          audioCast={codeScope === 'cast' && codeMember?.audio}
           targetLabel={codeTargetLabel}
           retainedDraft={{ drafts: codeDrafts, key: codeTargetKey }}
           selectionRequest={
@@ -6953,6 +6962,7 @@ function StudioWorkspaceView({
           project={project}
           name={behaviorAttachment.definition.name}
           scopes={behaviorAttachment.scopes}
+          acceptsAudio={behaviorAttachment.acceptsAudio}
           selectedCastId={castId}
           selectedSpriteId={selected?.id}
           selectedSpanId={selection.spanId}

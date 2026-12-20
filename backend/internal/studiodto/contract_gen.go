@@ -1239,6 +1239,7 @@ type StudioAuthoringCapabilities struct {
 	StudioInputState                *bool    `json:"studioInputState,omitempty"`
 	StudioKeyboardEvents            *bool    `json:"studioKeyboardEvents,omitempty"`
 	StudioLifecycle                 *bool    `json:"studioLifecycle,omitempty"`
+	StudioMediaCues                 *bool    `json:"studioMediaCues,omitempty"`
 	StudioMediaRanges               *bool    `json:"studioMediaRanges,omitempty"`
 	StudioMediaTransport            *bool    `json:"studioMediaTransport,omitempty"`
 	StudioMessageArguments          *bool    `json:"studioMessageArguments,omitempty"`
@@ -1288,12 +1289,15 @@ type StudioBehaviorEvent struct {
 	BodyID               *string                      `json:"bodyId,omitempty"`
 	Button               *string                      `json:"button,omitempty"`
 	CastID               *string                      `json:"castId,omitempty"`
+	Channel              *int64                       `json:"channel,omitempty"`
 	CharIndex            *int64                       `json:"charIndex,omitempty"`
 	Code                 *string                      `json:"code,omitempty"`
 	ColliderID           *string                      `json:"colliderId,omitempty"`
 	ContactID            *string                      `json:"contactId,omitempty"`
 	ContactKind          *string                      `json:"contactKind,omitempty"`
 	Ctrl                 *bool                        `json:"ctrl,omitempty"`
+	CuePointName         *string                      `json:"cuePointName,omitempty"`
+	CuePointNumber       *int64                       `json:"cuePointNumber,omitempty"`
 	DueTick              *int64                       `json:"dueTick,omitempty"`
 	Frame                int64                        `json:"frame"`
 	Handler              *string                      `json:"handler,omitempty"`
@@ -1303,6 +1307,7 @@ type StudioBehaviorEvent struct {
 	Key                  *string                      `json:"key,omitempty"`
 	Kind                 string                       `json:"kind"`
 	LineIndex            *int64                       `json:"lineIndex,omitempty"`
+	MediaKind            *string                      `json:"mediaKind,omitempty"`
 	Message              *string                      `json:"message,omitempty"`
 	Meta                 *bool                        `json:"meta,omitempty"`
 	NormalImpulseMilliNs *int64                       `json:"normalImpulseMilliNs,omitempty"`
@@ -1322,6 +1327,7 @@ type StudioBehaviorEvent struct {
 	SpanID               *string                      `json:"spanId,omitempty"`
 	SpriteID             *string                      `json:"spriteId,omitempty"`
 	Tick                 int64                        `json:"tick"`
+	TimeMs               *int64                       `json:"timeMs,omitempty"`
 	TimerName            *string                      `json:"timerName,omitempty"`
 	WordIndex            *int64                       `json:"wordIndex,omitempty"`
 	X                    *int64                       `json:"x,omitempty"`
@@ -1521,7 +1527,7 @@ func (value StudioBehaviorScalar) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTarget. Select one sprite, saved Score span, non-audio Cast member (castId), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.
+// StudioBehaviorTarget. Select one sprite, saved Score span, Cast member (castId, including WAV members for scripted media events), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.
 type StudioBehaviorTarget struct{ Value StudioBehaviorTargetVariant }
 
 type StudioBehaviorTargetVariant interface{ isStudioBehaviorTargetVariant() }
@@ -2186,7 +2192,7 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background.
+// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events.
 type StudioBehaviorTrialEvent struct {
 	Activity             *StudioTimeoutActivity       `json:"activity,omitempty"`
 	Alt                  *bool                        `json:"alt,omitempty"`
@@ -2195,12 +2201,15 @@ type StudioBehaviorTrialEvent struct {
 	BodyID               *string                      `json:"bodyId,omitempty"`
 	Button               *string                      `json:"button,omitempty"`
 	CastID               *string                      `json:"castId,omitempty"`
+	Channel              *int64                       `json:"channel,omitempty"`
 	CharIndex            *int64                       `json:"charIndex,omitempty"`
 	Code                 *string                      `json:"code,omitempty"`
 	ColliderID           *string                      `json:"colliderId,omitempty"`
 	ContactID            *string                      `json:"contactId,omitempty"`
 	ContactKind          *string                      `json:"contactKind,omitempty"`
 	Ctrl                 *bool                        `json:"ctrl,omitempty"`
+	CuePointName         *string                      `json:"cuePointName,omitempty"`
+	CuePointNumber       *int64                       `json:"cuePointNumber,omitempty"`
 	DueTick              *int64                       `json:"dueTick,omitempty"`
 	Frame                int64                        `json:"frame"`
 	Handler              *string                      `json:"handler,omitempty"`
@@ -2210,6 +2219,7 @@ type StudioBehaviorTrialEvent struct {
 	Key                  *string                      `json:"key,omitempty"`
 	Kind                 string                       `json:"kind"`
 	LineIndex            *int64                       `json:"lineIndex,omitempty"`
+	MediaKind            *string                      `json:"mediaKind,omitempty"`
 	Message              *string                      `json:"message,omitempty"`
 	Meta                 *bool                        `json:"meta,omitempty"`
 	NormalImpulseMilliNs *int64                       `json:"normalImpulseMilliNs,omitempty"`
@@ -2229,6 +2239,7 @@ type StudioBehaviorTrialEvent struct {
 	SpanID               *string                      `json:"spanId,omitempty"`
 	SpriteID             *string                      `json:"spriteId,omitempty"`
 	Tick                 int64                        `json:"tick"`
+	TimeMs               *int64                       `json:"timeMs,omitempty"`
 	TimerName            *string                      `json:"timerName,omitempty"`
 	WordIndex            *int64                       `json:"wordIndex,omitempty"`
 	X                    *int64                       `json:"x,omitempty"`
@@ -3122,6 +3133,11 @@ func (value StudioMediaAssetMetadata) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("StudioMediaAssetMetadata variant does not match its JSON discriminator")
 	}
 	return data, nil
+}
+
+type StudioMediaCuePoint struct {
+	Name   string `json:"name"`
+	TimeMs int64  `json:"timeMs"`
 }
 
 // StudioMediaData. Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. The complete batch must fit the separate 32 MiB transport envelope.
@@ -4746,7 +4762,7 @@ type StoryboardViewValue3d struct {
 	Mode   string        `json:"mode"`
 }
 
-// StudioActionCastUpsert. Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.
+// StudioActionCastUpsert. Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.
 type StudioActionCastUpsert struct {
 	Member StudioCastMember `json:"member"`
 	Type   string           `json:"type"`
@@ -8099,8 +8115,9 @@ type StudioCastMemberContentAsset struct {
 }
 
 type StudioCastMemberContentMedia struct {
-	AssetID string `json:"assetId"`
-	Kind    string `json:"kind"`
+	AssetID   string                 `json:"assetId"`
+	CuePoints *[]StudioMediaCuePoint `json:"cuePoints,omitempty"`
+	Kind      string                 `json:"kind"`
 }
 
 type StudioCastMemberContentShape struct {

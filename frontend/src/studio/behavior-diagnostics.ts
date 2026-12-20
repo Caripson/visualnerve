@@ -40,6 +40,12 @@ import {
   studioBehaviorLanguageContract,
   studioBehaviorScopes,
   STUDIO_PLACEMENT_LIMIT,
+  STUDIO_SCORE_CHANNEL_LIMIT,
+  STUDIO_CUE_NAME_LIMIT,
+  STUDIO_CUE_POINT_LIMIT,
+  isStudioCuePointName,
+  isStudioCueEvent,
+  isStudioMediaEvent,
   studioPointerButtons,
   studioPointerPhases,
   studioPointerTypes,
@@ -583,6 +589,20 @@ export function defaultStudioBehaviorTrialEvent(
   const position = { sceneId: 'test-scene', frame: 0, tick: 0, arrivalOrdinal: 1 };
   if (isStudioPositionEvent(kind)) return { ...position, kind };
   const sprite = { ...position, spriteId: 'test-sprite', spanId: '', bodyId: '' };
+  if (isStudioMediaEvent(kind)) {
+    const video = studioBehaviorEventScope(kind) === 'sprite';
+    const media = {
+      ...sprite,
+      spriteId: video ? sprite.spriteId : '',
+      castId: 'test-cast',
+      mediaKind: video ? ('video' as const) : ('audio' as const),
+      channel: 1,
+      timeMs: 1000,
+    };
+    return isStudioCueEvent(kind)
+      ? { ...media, kind, cuePointNumber: 1, cuePointName: 'Intro' }
+      : { ...media, kind };
+  }
   if (isStudioKeyEvent(kind)) {
     const targeted = kind === 'spriteKey' || kind === 'castKey';
     return {
@@ -706,6 +726,57 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
     arrivalOrdinal: eventNumber(record.arrivalOrdinal, 'arrivalOrdinal'),
   };
   if (isStudioPositionEvent(kind)) return { ...position, kind, ...timerInstance(record, 'event') };
+  if (isStudioMediaEvent(kind)) {
+    const mediaKind = record.mediaKind;
+    if (mediaKind !== 'audio' && mediaKind !== 'video')
+      throw new TrialInputError('event.mediaKind', 'Choose audio or video.');
+    const audio = mediaKind === 'audio';
+    if (audio && scope === 'sprite')
+      throw new TrialInputError(
+        'event.mediaKind',
+        'A sprite can receive media events only for video.',
+      );
+    const channel = eventNumber(record.channel, 'channel');
+    if (audio ? channel < 1 || channel > 8 : channel > STUDIO_SCORE_CHANNEL_LIMIT)
+      throw new TrialInputError(
+        'event.channel',
+        audio
+          ? 'Choose a sound channel from 1 to 8.'
+          : 'Enter a Score channel or 0 for an untimed sprite.',
+        'limit',
+      );
+    if (audio)
+      for (const field of ['spriteId', 'spanId', 'bodyId'])
+        if (record[field] !== '')
+          throw new TrialInputError(
+            `event.${field}`,
+            'Leave sprite, span and body IDs empty for audio.',
+          );
+    const media = {
+      ...position,
+      castId: eventText(record.castId, 'castId'),
+      spriteId: eventText(record.spriteId, 'spriteId', audio),
+      spanId: eventText(record.spanId, 'spanId', true),
+      bodyId: eventText(record.bodyId, 'bodyId', true),
+      mediaKind,
+      channel,
+      timeMs: eventNumber(record.timeMs, 'timeMs'),
+    } as const;
+    if (!isStudioCueEvent(kind)) return { ...media, kind };
+    const cuePointNumber = eventNumber(record.cuePointNumber, 'cuePointNumber');
+    if (cuePointNumber < 1 || cuePointNumber > STUDIO_CUE_POINT_LIMIT)
+      throw new TrialInputError(
+        'event.cuePointNumber',
+        `Choose a cue number from 1 to ${STUDIO_CUE_POINT_LIMIT}.`,
+        'limit',
+      );
+    if (!isStudioCuePointName(record.cuePointName))
+      throw new TrialInputError(
+        'event.cuePointName',
+        `Leave the cue unnamed or enter up to ${STUDIO_CUE_NAME_LIMIT} printable characters without surrounding spaces.`,
+      );
+    return { ...media, kind, cuePointNumber, cuePointName: record.cuePointName };
+  }
   if (isStudioKeyEvent(kind)) {
     const target = stageTargetFields(record, kind === 'spriteKey' || kind === 'castKey');
     if (!isStudioKeyData(record))

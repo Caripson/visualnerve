@@ -140,7 +140,7 @@ it('opens scripts for an unplaced Cast member and protects its bindings from acc
   });
 });
 
-it('targets video and unplaced members by ID, disambiguates names and excludes Score audio', async () => {
+it('targets video and unplaced members by ID and offers audio only to media event handlers', async () => {
   const props = panelProps();
   const { project } = props;
   project.sprites = [];
@@ -163,13 +163,15 @@ it('targets video and unplaced members by ID, disambiguates names and excludes S
     { id: 'audio', name: 'Tune', content: { kind: 'media', assetId: 'sound' } },
     { id: 'video', name: 'Circle', content: { kind: 'media', assetId: 'clip' } },
   );
+  const onOpenMemberScripts = vi.fn();
   const view = render(
-    <StudioCastPanel {...props} selectedCastId="audio" onOpenMemberScripts={vi.fn()} />,
+    <StudioCastPanel {...props} selectedCastId="audio" onOpenMemberScripts={onOpenMemberScripts} />,
   );
-  expect(screen.queryByRole('button', { name: /Open Cast scripts/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open Cast scripts · Tune' }));
+  expect(onOpenMemberScripts).toHaveBeenCalledWith('audio');
   view.unmount();
   const onAttach = vi.fn().mockResolvedValue(undefined);
-  render(
+  const attachment = render(
     <StudioCastBehaviorAttachment
       project={project}
       selectedCastId={shapeId}
@@ -188,6 +190,24 @@ it('targets video and unplaced members by ID, disambiguates names and excludes S
   fireEvent.click(screen.getByRole('button', { name: 'Attach Behavior' }));
   await waitFor(() =>
     expect(onAttach).toHaveBeenCalledWith({ castId: 'video' }, expect.any(String)),
+  );
+  attachment.unmount();
+  render(
+    <StudioCastBehaviorAttachment
+      project={project}
+      selectedCastId="audio"
+      scopes={['cast']}
+      acceptsAudio
+      name="On cue"
+      onAttach={onAttach}
+      onAttached={vi.fn()}
+      close={vi.fn()}
+    />,
+  );
+  expect(screen.getByLabelText('Cast member for attachment')).toHaveValue('audio');
+  fireEvent.click(screen.getByRole('button', { name: 'Attach Behavior' }));
+  await waitFor(() =>
+    expect(onAttach).toHaveBeenCalledWith({ castId: 'audio' }, expect.any(String)),
   );
 });
 

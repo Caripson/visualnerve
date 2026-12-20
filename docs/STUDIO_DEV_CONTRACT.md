@@ -732,6 +732,15 @@ Check `capabilities.studioMediaRanges`. In `state.behaviors.media`, both endpoin
 
 [Inspect the run and its captured trial](STUDIO_DEV_MCP.md#inspect-media-ranges). The trial proposes `setMovieStartTime` and `setMovieStopTime` with `spriteId` and `time`. The `playSound` and `queueSound` proposals carry the optional millisecond endpoints. See [VNS 4 ranges and limits](BEHAVIOR_LANGUAGE_CONTRACT.md#video-sprites-and-sound-channels).
 
+### Media cue points
+
+Check `capabilities.studioMediaCues`. Cast content of kind `media` accepts an optional `cuePoints` array. Each entry has a trimmed `name` and an absolute integer `timeMs` before the original's duration. Use distinct positions in increasing order, at most 256 per member. Names may be empty or repeated. See the [event fields and routes](BEHAVIOR_LANGUAGE_CONTRACT.md#media-cue-points-and-playback-end) and [REST and MCP walkthrough](STUDIO_DEV_MCP.md#inspect-media-cue-points).
+
+- In **Cast → Preview media**, seek and choose **Add cue at playhead**. Save, edit and delete all use the encrypted Cast content transaction. Replacing the media retains its cue positions and rejects a replacement too short for the final point. A full `cast.upsert` must supply the cue list to keep it.
+- A script starts independent playback with `play sound` or takes control of a video sprite. Ordinary Score-following media stay tied to the Score frame. A waiting Score can receive `signal score` from the independent source's cue or end handler. A Hold can resume with `play score`.
+- The worker schedules each crossing on the first run tick at or after its source time, with an explicit start cue deferred one tick. Global pause freezes playback. A seek skips intervening cues. Stopping, leaving the span, removing the physics body or switching scenes cancels the affected deadlines without synthesizing end events.
+- At a shared tick, physics updates membership first. Media callbacks then run before contact handlers, queued messages, timers, Stage inputs and Score transitions. Simultaneous media crossings are collected before the first handler can replace a channel. End positions are rounded to the nearest millisecond. Full-speed and fast-forward replay use the same timeline regardless of the decoding or paint rate.
+
 ### Channel pan and fades
 
 Start with the [Night mix](../hugo/content/help/studio-templates.md#night-mix) template. Its movie script places two animated reels and starts two sound loops. Six buttons share a single script with a different choice for each placement.

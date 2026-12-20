@@ -675,6 +675,67 @@ func TestStudioMediaRangesContract(t *testing.T) {
 	}
 }
 
+func TestStudioMediaCueContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(schema any) object { return schema.(object)["properties"].(object) }
+	if properties(schemas["StudioAuthoringCapabilities"])["studioMediaCues"].(object)["type"] != "boolean" {
+		t.Fatal("Media cue support must be discoverable")
+	}
+	for _, raw := range properties(schemas["StudioCastMember"])["content"].(object)["oneOf"].([]any) {
+		fields := properties(raw)
+		kind := fields["kind"].(object)["enum"].([]any)[0]
+		if kind != "media" {
+			if fields["cuePoints"] != nil {
+				t.Errorf("Unexpected cue points on %s", kind)
+			}
+			continue
+		}
+		points := fields["cuePoints"].(object)
+		if slices.Contains(raw.(object)["required"].([]any), "cuePoints") || points["type"] != "array" ||
+			points["minItems"] != float64(0) || points["maxItems"] != float64(256) ||
+			points["items"].(object)["$ref"] != "#/components/schemas/StudioMediaCuePoint" {
+			t.Fatal("Media members must allow omission, an empty list or up to 256 cue points")
+		}
+	}
+	point := schemas["StudioMediaCuePoint"].(object)
+	name, timeMs := properties(point)["name"].(object), properties(point)["timeMs"].(object)
+	if point["additionalProperties"] != false || !reflect.DeepEqual(point["required"], []any{"name", "timeMs"}) ||
+		name["maxLength"] != float64(80) || name["minLength"] != nil || timeMs["type"] != "integer" ||
+		timeMs["minimum"] != float64(0) || timeMs["maximum"] != float64(604800000) {
+		t.Fatal("Cue points must carry a bounded name and whole source milliseconds")
+	}
+	invalid := regexp.MustCompile(name["not"].(object)["pattern"].(string))
+	for _, value := range []string{" extra", "extra ", "a\x00b", "c\x7fd", "e\u009ff"} {
+		if !invalid.MatchString(value) {
+			t.Errorf("Invalid cue name accepted: %q", value)
+		}
+	}
+	for _, key := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent"} {
+		fields := properties(schemas[key])
+		for _, kind := range []string{"cuePassed", "castCuePassed", "frameCuePassed", "spriteCuePassed", "mediaEnded", "castMediaEnded", "frameMediaEnded", "spriteMediaEnded"} {
+			if !slices.Contains(fields["kind"].(object)["enum"].([]any), any(kind)) {
+				t.Errorf("%s missing %s", key, kind)
+			}
+		}
+		number, channel := fields["cuePointNumber"].(object), fields["channel"].(object)
+		if !reflect.DeepEqual(fields["cuePointName"], name) || number["minimum"] != float64(1) ||
+			number["maximum"] != float64(256) || channel["minimum"] != float64(0) || channel["maximum"] != float64(1000000) ||
+			!reflect.DeepEqual(fields["mediaKind"].(object)["enum"], []any{"audio", "video"}) ||
+			fields["timeMs"].(object)["type"] != "integer" || fields["timeMs"].(object)["minimum"] != float64(0) {
+			t.Errorf("Invalid %s media fields", key)
+		}
+		media := schemas[key].(object)["oneOf"].([]any)[1].(object)
+		kinds := media["oneOf"].([]any)
+		audio := properties(media["anyOf"].([]any)[0])
+		if !reflect.DeepEqual(media["required"], []any{"spriteId", "spanId", "bodyId", "castId", "mediaKind", "channel", "timeMs"}) ||
+			!reflect.DeepEqual(kinds[0].(object)["required"], []any{"cuePointNumber", "cuePointName"}) ||
+			kinds[1].(object)["maxProperties"] != float64(12) || audio["channel"].(object)["minimum"] != float64(1) ||
+			audio["channel"].(object)["maximum"] != float64(8) || audio["spriteId"].(object)["maxLength"] != float64(0) {
+			t.Errorf("%s must distinguish cue and end fields and limit audio to eight channels without a sprite", key)
+		}
+	}
+}
+
 func TestStudioSoundMixContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(schema any) object { return schema.(object)["properties"].(object) }

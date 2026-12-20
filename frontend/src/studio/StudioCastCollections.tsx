@@ -141,7 +141,11 @@ function MemberArtwork({ member, originals }: { member: CastMember; originals: O
   }
   if (content.kind === 'media') {
     const asset = originals.mediaAssets.find(({ id }) => id === content.assetId);
-    return asset ? <CastMediaPreview asset={asset} /> : <p>Media original unavailable.</p>;
+    return asset ? (
+      <CastMediaPreview asset={asset} content={content} />
+    ) : (
+      <p>Media original unavailable.</p>
+    );
   }
   if (content.kind === 'shape')
     return (

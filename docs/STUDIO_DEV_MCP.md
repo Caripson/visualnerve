@@ -907,6 +907,74 @@ Read `capabilities.studioMediaRanges`. Use the [two-second video and sound examp
 2. At 4,500 ticks the same WAV restarts from zero. The channel revision changes, the queue empties and `queueRanges` disappears. The current `endTimeMs` is now 500. At 6,000 ticks both entries report `ended`. The video reads `timeSeconds` of 3 and the sound reads 0.5. Both positions refer to the original recording.
 3. Pause and try the captured `movieStarted` handler. Check the `time` values on `setMovieStartTime` and `setMovieStopTime` and the millisecond endpoints on `playSound` and `queueSound`. Compare the [source ranges](STUDIO_DEV_CONTRACT.md#media-source-ranges) before and after replay.
 
+### Inspect media cue points
+
+Read `GET /studio` and check `capabilities.studioMediaCues`. Start with a scene that lasts several seconds and [import a WAV](#import-and-place-cast-audio-and-video) longer than 1.2 seconds. Give it the unique Cast name **Theme**. Find the member in `project.cast` and its original in `project.mediaAssets` by `content.assetId`.
+
+Use the current revision, member UUID and asset UUID in this batch. Validate it at `POST /studio/commands/validate` and commit it at `POST /studio/commands` with a reserved operation ID.
+
+```json
+{
+  "baseVersion": 7,
+  "actions": [
+    {
+      "type": "cast.upsert",
+      "member": {
+        "id": "6dd258e6-e5d7-4486-aac1-1b7a2787e9fd",
+        "name": "Theme",
+        "content": {
+          "kind": "media",
+          "assetId": "0cb33c81-b159-49ee-9cfc-2252b6765be0",
+          "cuePoints": [
+            {"name": "", "timeMs": 0},
+            {"name": "Release", "timeMs": 1200}
+          ]
+        }
+      }
+    }
+  ]
+}
+```
+
+Each member can have up to 256 cue points. Both fields are required. Use whole source milliseconds from 0 through 604800000 in strictly increasing order, each less than the original's `durationMs`. Names can be empty or trimmed Unicode text up to 80 UTF-16 units. Exclude control characters and unpaired surrogates. Send the full list on each edit. An empty list clears the cues.
+
+On the opening frame, use `cue.upsert` to save a Score cue with `action: {"kind":"wait","signal":"release"}`. Attach this [movie script](#attach-a-movie-or-scene-script).
+
+```text
+on movieStarted
+  play sound 1 member "Theme"
+end
+```
+
+Save a second VNS 4 definition with scope `cast` and use `behavior.binding.upsert` with `target: {"castId":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"}`, substituting the WAV member's actual ID. The sound needs no sprite.
+
+```text
+on castCuePassed
+  if event.cuePointName == "Release" then
+    signal score "release"
+  end if
+end
+```
+
+Enable both bindings, review and allow their sources in Studio, and start a fresh run. The playhead waits while the sound plays. At the second cue, check `state.behaviors.trace[].event` for `cuePointNumber: 2`, `cuePointName: "Release"` and `timeMs: 1200`. The signal clears the matching entry in `state.score.waits`. Pause and [try the captured handler](#try-a-studio-behavior-handler). The trial proposes a `signalScore` effect with `signal: "release"` and leaves the live playhead alone.
+
+Only playback under explicit VNS 4 media commands emits these events. A WAV placed on Score or a video following its authored span alone emits none. Delivery visits the following scopes in order, skipping missing handlers. Use `pass` to forward a handled event or `stopEvent` to end delivery immediately.
+
+| Scope | Cue reached | Playback ended |
+| --- | --- | --- |
+| Sprite or active span, video only | `spriteCuePassed` | `spriteMediaEnded` |
+| Cast member | `castCuePassed` | `castMediaEnded` |
+| Current frame | `frameCuePassed` | `frameMediaEnded` |
+| Movie | `cuePassed` | `mediaEnded` |
+
+Trace events and explicit trials carry `kind`, `sceneId`, `frame`, `tick`, `arrivalOrdinal`, `castId`, `mediaKind`, `channel`, `timeMs`, `spriteId`, `spanId` and `bodyId`.
+
+- For `audio`, supply a sound channel from 1 through 8 and empty strings for `spriteId`, `spanId` and `bodyId`.
+- For `video`, supply the sprite ID and the channel's one-based position in the scene, or zero for an untimed sprite. Use empty strings for an absent span or body.
+- `timeMs` is the position in the original recording. Cue events alone also require `cuePointNumber` (one-based in the full list) and `cuePointName`, including `""` for unnamed cues.
+
+Playback ranges include the start and exclude the end. Seeking past a cue skips it. A looping sound repeats the cues in its range without ending. When a queue advances, the outgoing sound's end precedes any cue at the next sound's starting position.
+
 ### Inspect a stereo fade
 
 Read `capabilities.studioSoundMix`. Try [Pan and fade a sound](../hugo/content/help/visual-nerve-script.md#pan-and-fade-a-sound). Activate **Fade in** while Theme plays and find channel 1 in `state.behaviors.media.sounds`.
@@ -1500,7 +1568,7 @@ To reproduce a [Score source edit](../hugo/content/help/studio-templates.md#edit
 
 Use `keyframe.remove` with `trackId` and `keyframeId` to delete a key. Removing the last key deletes its track.
 
-`behavior.binding.upsert` takes a `binding` with `id`, `definitionId`, `enabled` and `parameters`. Use a `target` shaped as `{spriteId}` for the whole sprite, `{spanId}` for an individual Score span, or `{sceneId, frame}` for absolute frame code. With `capabilities.studioLifecycle`, use `{movie: true}` for the whole movie or `{sceneId}` for a scene. Include `frame: 0` to target the first frame specifically. Check `capabilities.spanBehaviorBindings` to discover span support. A span binding derives its `spriteId` from the saved span and preserves both IDs when the span moves. Reusing an attachment ID on a different target returns 409. Use `behavior.binding.remove` with the exact `target` and `bindingId` to detach it. The saved definition remains available for reuse. Source approval stays in Studio or Player. [Studio parity matrix](STUDIO_PARITY.md)
+`behavior.binding.upsert` takes a `binding` with `id`, `definitionId`, `enabled` and `parameters`. Use a `target` shaped as `{spriteId}` for the whole sprite, `{spanId}` for an individual Score span, or `{sceneId, frame}` for absolute frame code. With `capabilities.studioLifecycle`, use `{movie: true}` for the whole movie or `{sceneId}` for a scene. Include `frame: 0` to target the first frame specifically. For a shared Cast member, use `{castId}` with a `cast` definition. With `capabilities.studioMediaCues`, this includes [WAV members without sprites](#inspect-media-cue-points). Check `capabilities.spanBehaviorBindings` to discover span support. A span binding derives its `spriteId` from the saved span and preserves both IDs when the span moves. Reusing an attachment ID on a different target returns 409. Use `behavior.binding.remove` with the exact `target` and `bindingId` to detach it. The saved definition remains available for reuse. Source approval stays in Studio or Player. [Studio parity matrix](STUDIO_PARITY.md)
 
 To match a new attachment from Cast, submit a fresh binding ID with `enabled: false` and `parameters: {}` against the saved `baseVersion` you used to choose the source and target.
 

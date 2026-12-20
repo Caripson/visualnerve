@@ -309,10 +309,8 @@ export function replaceStudioCastMedia(
   const previous = member.content.assetId;
   const { asset, assets } = attachMedia(project.mediaAssets ?? [], media);
   if (previous === asset.id) return { graph, assetId: asset.id };
-  const cast = project.cast.map(
-    (item): CastMember =>
-      item === member ? { ...item, content: { kind: 'media', assetId: asset.id } } : item,
-  );
+  const replacement = { ...member, content: { ...member.content, assetId: asset.id } };
+  const cast = project.cast.map((item) => (item === member ? replacement : item));
   return {
     graph: withStudioProject(graph, {
       ...project,

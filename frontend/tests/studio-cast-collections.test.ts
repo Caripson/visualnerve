@@ -10,6 +10,8 @@ import { compileStudioBehavior } from '../src/behaviors/language';
 import { blankGraph } from '../src/model/types';
 import { useEditor } from '../src/state/editor';
 import { withStudioProject } from '../src/studio/authoring';
+import { updateStudioCastContent } from '../src/studio/cast-authoring';
+import { studioCastBehaviors } from '../src/studio/cast-behaviors';
 import {
   createStudioCastCollection,
   importStudioCastCollection,
@@ -370,7 +372,61 @@ end`,
   ]);
 });
 
-it('retargets event.castId only for selected members and rejects audio attachments', () => {
+it('preserves cue edits through undo, transfer and collection import while reusing audio bytes', () => {
+  const { graph, project } = fixture();
+  const audio = project.cast[4];
+  const cuePoints = [{ name: 'Intro', timeMs: 0 }];
+  useEditor.getState().setGraph(graph);
+  useEditor.getState().command('Edit cue', (current) =>
+    updateStudioCastContent(current, audio.id, {
+      kind: 'media',
+      assetId: project.mediaAssets[0].id,
+      cuePoints,
+    }),
+  );
+  useEditor.getState().undo();
+  expect(getStudioProject(useEditor.getState().graph!)!.cast[4].content).toEqual(audio.content);
+  useEditor.getState().redo();
+  const marked = decodeProjectTransfer(
+    JSON.parse(JSON.stringify(encodeProjectTransfer(useEditor.getState().graph!))),
+  );
+  const selection = { memberIds: [audio.id], behaviorIds: [] };
+  const collection = createStudioCastCollection(marked, 'Music', selection);
+  const imported = importStudioCastCollection(graph, collection, selection);
+  const copy = getStudioProject(imported.graph)!;
+  expect(copy.mediaAssets).toHaveLength(1);
+  expect(copy.cast.find(({ id }) => id === audio.id)?.content).toEqual(audio.content);
+  expect(copy.cast.find(({ id }) => id === imported.memberIds[0])?.content).toEqual({
+    ...audio.content,
+    cuePoints,
+  });
+});
+
+it.each(['castCuePassed', 'castMediaEnded'])(
+  'binds %s to audio without a Stage sprite',
+  (event) => {
+    const { graph, project } = fixture();
+    const audio = project.cast[4];
+    const handler = { id: 'relay', name: 'Relay', version: 4, source: `on ${event}\nend` };
+    const source = setBehaviorLibrary(graph, { definitions: [handler], bindings: [] });
+    const binding = {
+      id: id(),
+      castId: audio.id,
+      definitionId: handler.id,
+      enabled: true,
+      parameters: {},
+    };
+    const saved = withStudioProject(source, { ...project, castBehaviors: [binding] });
+    expect(studioCastBehaviors(saved, getStudioProject(saved))).toMatchObject([
+      {
+        acceptsAudio: true,
+        target: { kind: 'cast', castId: audio.id, bindingId: binding.id },
+      },
+    ]);
+  },
+);
+
+it('retargets event.castId only for selected members and rejects message-only audio attachments', () => {
   const { graph, project } = fixture();
   const [logo, , , , audio] = project.cast;
   const handler = {

@@ -10,6 +10,16 @@ export const STUDIO_DRAWING_LIMIT = 256;
 export const STUDIO_PLACEMENT_LIMIT = 128;
 export const STUDIO_BITMAP_SIDE_LIMIT = 256;
 export const STUDIO_SCORE_CHANNEL_LIMIT = 1_000_000;
+export const STUDIO_CUE_NAME_LIMIT = 80;
+export const STUDIO_CUE_POINT_LIMIT = 256;
+export function isStudioCuePointName(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= STUDIO_CUE_NAME_LIMIT &&
+    value === value.trim() &&
+    !/[\p{Cc}\p{Cs}]/u.test(value)
+  );
+}
 
 /** Director spellings apply to handler headers and endings, never to method names. */
 export const studioHandlerAliases = [
@@ -295,11 +305,33 @@ export type StudioMessageEventKind = (typeof messageEvents)[number];
 export function isStudioMessageEvent(kind: string | undefined): kind is StudioMessageEventKind {
   return messageEvents.some((event) => event === kind);
 }
+export const studioCueEvents = [
+  'spriteCuePassed',
+  'castCuePassed',
+  'frameCuePassed',
+  'cuePassed',
+] as const;
+export const studioMediaEndEvents = [
+  'spriteMediaEnded',
+  'castMediaEnded',
+  'frameMediaEnded',
+  'mediaEnded',
+] as const;
+export const studioMediaEvents = [...studioCueEvents, ...studioMediaEndEvents] as const;
+export type StudioCueEventKind = (typeof studioCueEvents)[number];
+export type StudioMediaEventKind = (typeof studioMediaEvents)[number];
+export function isStudioCueEvent(kind: string | undefined): kind is StudioCueEventKind {
+  return studioCueEvents.some((event) => event === kind);
+}
+export function isStudioMediaEvent(kind: string | undefined): kind is StudioMediaEventKind {
+  return studioMediaEvents.some((event) => event === kind);
+}
 export type BehaviorStudioEventKind =
   | 'spriteEntered'
   | 'spriteExited'
   | 'spriteActivated'
   | StudioMessageEventKind
+  | StudioMediaEventKind
   | StudioPointerEventKind
   | StudioKeyEventKind
   | 'timer'
@@ -836,6 +868,18 @@ const messageFields = {
   'event.argumentCount': 'number',
 } as const;
 const forwardedFields = { ...messageFields, 'event.castId': 'text' } as const;
+const mediaFields = {
+  ...spriteEventFields,
+  'event.castId': 'text',
+  'event.mediaKind': 'text',
+  'event.channel': 'number',
+  'event.timeMs': 'number',
+} as const;
+const cueFields = {
+  ...mediaFields,
+  'event.cuePointNumber': 'number',
+  'event.cuePointName': 'text',
+} as const;
 const clockFields = {
   'event.periodMs': 'number',
   'event.dueTick': 'number',
@@ -874,6 +918,8 @@ const studioSpriteEvents = [
   'castPointer',
   'spriteKey',
   'castKey',
+  'spriteCuePassed',
+  'spriteMediaEnded',
 ] as const;
 const studioEvents = [
   ...studioSpriteEvents,
@@ -886,6 +932,12 @@ const studioEvents = [
   'primaryKey',
   'frameKey',
   'movieKey',
+  'castCuePassed',
+  'frameCuePassed',
+  'cuePassed',
+  'castMediaEnded',
+  'frameMediaEnded',
+  'mediaEnded',
 ] as const;
 function selectAction<const Chunk extends string>(chunk: Chunk) {
   return {
@@ -1023,14 +1075,25 @@ const stepEvents = [
   'spriteTimer',
   'timeOut',
   ...messageEvents,
+  ...studioMediaEvents,
 ] as const;
 const stepUnavailable =
-  'Step the Score from a spriteActivated, pointer, key, frameEntered, timer, timeOut or message handler.';
-const goEvents = ['spriteActivated', ...studioPointerEvents, 'frameExited'] as const;
-const goUnavailable = 'Use go in a spriteActivated, Stage pointer or frameExited handler.';
-const playEvents = ['spriteActivated', ...studioPointerEvents, 'frameEntered'] as const;
+  'Step the Score from a spriteActivated, pointer, key, frameEntered, timer, timeOut, message or media handler.';
+const goEvents = [
+  'spriteActivated',
+  ...studioPointerEvents,
+  'frameExited',
+  ...studioMediaEvents,
+] as const;
+const goUnavailable = 'Use go in a spriteActivated, Stage pointer, frameExited or media handler.';
+const playEvents = [
+  'spriteActivated',
+  ...studioPointerEvents,
+  'frameEntered',
+  ...studioMediaEvents,
+] as const;
 const playUnavailable =
-  'Use play marker or play done in a spriteActivated, Stage pointer or frameEntered handler.';
+  'Use play marker or play done in a spriteActivated, Stage pointer, frameEntered or media handler.';
 const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, BehaviorStudioEventKind> = {
   version: BEHAVIOR_STUDIO_VERSION,
   contexts: studioContexts,
@@ -1137,6 +1200,18 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     castKey: { context: 'studio-cast', syntax: 'on castKey', fields: keyFields },
     frameKey: { context: 'studio-frame', syntax: 'on frameKey', fields: keyFields },
     movieKey: { context: 'studio-movie', syntax: 'on movieKey', fields: keyFields },
+    spriteCuePassed: { context: 'studio-sprite', syntax: 'on spriteCuePassed', fields: cueFields },
+    castCuePassed: { context: 'studio-cast', syntax: 'on castCuePassed', fields: cueFields },
+    frameCuePassed: { context: 'studio-frame', syntax: 'on frameCuePassed', fields: cueFields },
+    cuePassed: { context: 'studio-movie', syntax: 'on cuePassed', fields: cueFields },
+    spriteMediaEnded: {
+      context: 'studio-sprite',
+      syntax: 'on spriteMediaEnded',
+      fields: mediaFields,
+    },
+    castMediaEnded: { context: 'studio-cast', syntax: 'on castMediaEnded', fields: mediaFields },
+    frameMediaEnded: { context: 'studio-frame', syntax: 'on frameMediaEnded', fields: mediaFields },
+    mediaEnded: { context: 'studio-movie', syntax: 'on mediaEnded', fields: mediaFields },
   },
   actions: {
     spriteSend: {

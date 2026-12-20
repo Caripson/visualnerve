@@ -386,6 +386,10 @@ A new image, audio clip or video appears in Cast after its encrypted save. Durin
 - **Edit an audio clip in Score.** Click or tap the clip, or focus it and press **Enter**. Adjust its name, timing, source range or volume and choose **Save audio clip**. The trash icon removes the clip from Score. **Escape** closes the editor and returns keyboard focus to the clip.
 - **Edit a video in Score.** Select the video sprite's span. Adjust its source range or volume, then choose **Apply range**.
 
+**Add a cue point.** Select an audio or video original in **Cast** and expand **Preview media**. Play the recording or drag the cue playhead to the sound or image you want. Choose **Add cue at playhead**, adjust **Cue time (ms)** and enter an optional **Cue name**. Choose **Save cue point**. Click a saved cue to return to it. The pencil opens its time and name, along with **Delete cue point**.
+
+Cue times belong to the Cast member. Starting a clip partway through the original keeps those times and cue numbers. To change a caption or continue a waiting Score, [start playback from a script and handle the cue](/help/visual-nerve-script/#wait-for-a-cue-point-and-the-end-of-a-sound). Media following the Score alone will pause with it.
+
 **Choose which part plays.** In either editor, **Source in (frames)** skips part of the recording while keeping the same length on Score. **Source out (exclusive)** sets the first source frame to leave out and moves the end on Score. Changing the length on Score also updates the out point.
 
 Count 30 source frames per second. For example, set **Source in** to 30 and **Source out** to 90 to play two seconds starting one second into the original at normal tempo. A clip starting at Score frame 120 now ends at 180. The complete recording stays in Cast. You can also [choose a section in a script](/help/visual-nerve-script/#play-part-of-a-recording).

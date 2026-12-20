@@ -1,5 +1,6 @@
 import type { BehaviorAction, StudioMediaAction } from '../behaviors/language';
 import { studioBehaviorMediaCatalog } from './behavior-media';
+import type { StudioMediaCuePoint } from './media-definition';
 import type { StudioProjectV1 } from './document';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
 
@@ -38,6 +39,7 @@ interface Anchor {
 }
 
 interface Movie extends Anchor {
+  castId: string;
   spriteId: string;
   duration: number;
   startTime?: number;
@@ -65,6 +67,25 @@ interface Sound extends Anchor {
   fade?: { from: number; to: number; startTick: number; endTick: number };
   muted: boolean;
   loop: boolean;
+}
+
+interface MediaNotice {
+  castId: string;
+  timeMs: number;
+  cue?: { cuePointNumber: number; cuePointName: string };
+}
+
+interface Deadline {
+  tick: number;
+  notices: MediaNotice[];
+}
+
+function passed(castId: string, point: StudioMediaCuePoint, index: number): MediaNotice {
+  return {
+    castId,
+    timeMs: point.timeMs,
+    cue: { cuePointNumber: index + 1, cuePointName: point.name },
+  };
 }
 
 export interface StudioMediaSnapshot {
@@ -117,11 +138,20 @@ export class StudioMediaTransport {
   private readonly catalog: ReturnType<typeof studioBehaviorMediaCatalog>;
   private revision = 0;
 
-  constructor(project: StudioProjectV1) {
+  private readonly points = new Map<string, StudioMediaCuePoint[]>();
+  // Sound channel numbers and video sprite ids occupy separate key spaces.
+  private readonly deadlines = new Map<number | string, Deadline>();
+  private readonly atStart = new Set<number | string>();
+
+  constructor(
+    project: StudioProjectV1,
+    private readonly observe = true,
+  ) {
     this.catalog = studioBehaviorMediaCatalog(project.cast, project.mediaAssets);
     const assets = new Map(project.mediaAssets?.map((asset) => [asset.id, asset]));
     for (const { id, content } of project.cast) {
       if (content.kind !== 'media') continue;
+      if (content.cuePoints?.length) this.points.set(id, content.cuePoints);
       const asset = assets.get(content.assetId);
       if (asset && asset.durationMs > 0) this.durations.set(id, asset.durationMs * ticksPerMs);
     }
@@ -135,10 +165,14 @@ export class StudioMediaTransport {
       this.revision = Math.max(this.revision, this.soundAt(sound, tick).revision);
     this.movies.clear();
     this.sounds.clear();
+    this.deadlines.clear();
+    this.atStart.clear();
   }
 
   release(spriteId: string) {
     this.movies.delete(spriteId);
+    this.deadlines.delete(spriteId);
+    this.atStart.delete(spriteId);
   }
 
   video(
@@ -156,6 +190,7 @@ export class StudioMediaTransport {
       const { frame, rate } = initial();
       anchor = {
         spriteId,
+        castId,
         duration,
         offset: frame * studioScoreFrameTicks,
         movieRate: rate,
@@ -164,6 +199,11 @@ export class StudioMediaTransport {
       };
     }
     const movie = movieAt(anchor, tick);
+    const includeStart =
+      !this.movies.has(spriteId) ||
+      action.kind === 'setMovieStartTime' ||
+      action.kind === 'setMovieTime' ||
+      (this.atStart.has(spriteId) && anchor.offset === movie.offset);
     const start = (movie.startTime ?? 0) * movieUnit;
     switch (action.kind) {
       case 'setMovieStartTime':
@@ -188,6 +228,7 @@ export class StudioMediaTransport {
     if (movie.offset >= movieEnd(movie)) movie.movieRate = 0;
     movie.revision = ++this.revision;
     this.movies.set(spriteId, movie);
+    if (this.observe) this.schedule(movie, includeStart);
     return spriteId + ' · ' + action.kind + ' ' + ('time' in action ? action.time : action.rate);
   }
 
@@ -249,6 +290,10 @@ export class StudioMediaTransport {
           loop: false,
           revision: 0,
         };
+    let includeStart =
+      this.atStart.has(channel) &&
+      anchor?.offset === sound.offset &&
+      anchor.revision === sound.revision;
     switch (action.kind) {
       case 'playSound':
       case 'queueSound': {
@@ -281,6 +326,7 @@ export class StudioMediaTransport {
           sound.queue.push(clip);
         } else {
           sound.clip = clip;
+          includeStart = true;
           sound.status = 'playing';
           sound.offset = soundStart(sound.clip);
           sound.queue = [];
@@ -295,6 +341,7 @@ export class StudioMediaTransport {
         if (sound.clip && sound.status !== 'ended') sound.status = 'playing';
         break;
       case 'stopSound':
+        includeStart = true;
         sound.status = 'stopped';
         sound.offset = soundStart(sound.clip);
         sound.queue = [];
@@ -336,9 +383,123 @@ export class StudioMediaTransport {
         break;
     }
     this.sounds.set(channel, sound);
+    if (this.observe) this.schedule(sound, includeStart);
     return (
       'Sound ' + channel + ' · ' + action.kind + ('member' in action ? ' · ' + action.member : '')
     );
+  }
+
+  // Calculate the next crossing from the immutable playback anchor. A seek
+  // starts a new interval. Deliver a cue exactly at its start one tick later
+  // so a callback restarting the clip can never re-enter this same boundary.
+  private movieDeadline(movie: Movie, includeStart: boolean): Deadline | undefined {
+    const { castId, tick, offset, movieRate } = movie;
+    if (!movieRate) return;
+    const end = movieEnd(movie);
+    const anchor = this.movies.get(movie.spriteId)!;
+    const due = (position: number) => {
+      const candidate = Math.max(
+        tick + 1,
+        anchor.tick + Math.ceil((position - anchor.offset) / movieRate),
+      );
+      // Fractional rates can round a quotient either side of an exact tick.
+      const at = (t: number) => anchor.offset + (t - anchor.tick) * movieRate;
+      if (candidate > tick + 1 && at(candidate - 1) >= position) return candidate - 1;
+      return at(candidate) < position ? candidate + 1 : candidate;
+    };
+    let next = due(end);
+    const notices: MediaNotice[] = [];
+    const points = this.points.get(castId) ?? [];
+    for (const [index, point] of points.entries()) {
+      const position = point.timeMs * ticksPerMs;
+      if (position < offset || (position === offset && !includeStart)) continue;
+      if (position >= end) break;
+      const crossing = due(position);
+      if (crossing > next) break;
+      next = crossing;
+      notices.push(passed(castId, point, index));
+    }
+    if (next === due(end)) notices.push({ castId, timeMs: Math.round(end / ticksPerMs) });
+    return { tick: next, notices };
+  }
+
+  private soundDeadline(sound: Sound, includeStart: boolean): Deadline | undefined {
+    if (!sound.clip || sound.status !== 'playing') return;
+    const { castId, endTimeMs } = sound.clip;
+    const end = endTimeMs === undefined ? this.durations.get(castId)! : endTimeMs * ticksPerMs;
+    const start = soundStart(sound.clip);
+    const points = this.points.get(castId) ?? [];
+    const untilEnd = sound.tick + end - sound.offset;
+    let loop: Deadline | undefined;
+    for (const [index, point] of points.entries()) {
+      const position = point.timeMs * ticksPerMs;
+      if (position < start) continue;
+      if (position >= end) break;
+      if (position > sound.offset || (includeStart && position === sound.offset))
+        return {
+          tick: sound.tick + Math.max(1, position - sound.offset),
+          notices: [passed(castId, point, index)],
+        };
+      if (sound.loop && !loop)
+        loop = { tick: untilEnd + position - start, notices: [passed(castId, point, index)] };
+    }
+    // A continuous loop never ends. A queue advances to a distinct clip and
+    // can deliver its first cue at the same tick as the outgoing clip's end.
+    if (sound.loop) return loop;
+    const notices: MediaNotice[] = [{ castId, timeMs: end / ticksPerMs }];
+    const next = sound.queue[0];
+    if (next) {
+      const cues = this.points.get(next.castId);
+      const index = cues?.findIndex((point) => point.timeMs * ticksPerMs === soundStart(next));
+      if (cues && index !== undefined && index >= 0)
+        notices.push(passed(next.castId, cues[index], index));
+    }
+    return { tick: untilEnd, notices };
+  }
+
+  private schedule(source: Movie | Sound, includeStart: boolean) {
+    const key = 'spriteId' in source ? source.spriteId : source.channel;
+    if (includeStart) this.atStart.add(key);
+    else this.atStart.delete(key);
+    const deadline =
+      'spriteId' in source
+        ? this.movieDeadline(source, includeStart)
+        : this.soundDeadline(source, includeStart);
+    if (deadline) this.deadlines.set(key, deadline);
+    else this.deadlines.delete(key);
+  }
+
+  nextTick() {
+    let next = Infinity;
+    for (const { tick } of this.deadlines.values()) next = Math.min(next, tick);
+    return next;
+  }
+
+  // Snapshot simultaneous crossings before any script can replace a channel.
+  takeDue(tick: number) {
+    const batch: (MediaNotice & { source: string | number })[] = [];
+    for (const [source, deadline] of this.deadlines) {
+      if (deadline.tick !== tick) continue;
+      for (const notice of deadline.notices) batch.push({ ...notice, source });
+      const now =
+        typeof source === 'string'
+          ? movieAt(this.movies.get(source)!, tick)
+          : this.soundAt(this.sounds.get(source)!, tick);
+      this.schedule(now, false);
+    }
+    return batch;
+  }
+
+  defer(elapsed: number) {
+    for (const movie of this.movies.values()) movie.tick += elapsed;
+    for (const sound of this.sounds.values()) {
+      sound.tick += elapsed;
+      if (sound.fade) {
+        sound.fade.startTick += elapsed;
+        sound.fade.endTick += elapsed;
+      }
+    }
+    for (const deadline of this.deadlines.values()) deadline.tick += elapsed;
   }
 
   snapshot(tick: number): StudioMediaSnapshot | undefined {

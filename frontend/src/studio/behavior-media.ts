@@ -28,6 +28,14 @@ export interface StudioMediaBindingTarget {
   castId?: string;
 }
 
+export function isAudioCastEvent(kind: string) {
+  return kind === 'castCuePassed' || kind === 'castMediaEnded';
+}
+
+export function handlesAudioCastEvent(program: BehaviorProgram) {
+  return program.handlers.some(({ kind }) => isAudioCastEvent(kind));
+}
+
 /** Match literal names across the whole Cast. A shape with the same name as a sound
  * makes the sound ambiguous too, even if a Player export would omit the shape. */
 export function studioBehaviorMediaCatalog(

@@ -6,6 +6,7 @@ import { blankGraph } from '../src/model/types';
 import { WorkspaceDatabase } from '../src/storage/database';
 import { Repository } from '../src/storage/repository';
 import { withStudioProject } from '../src/studio/authoring';
+import { updateStudioCastContent } from '../src/studio/cast-authoring';
 import { getStudioProject } from '../src/studio/document';
 import {
   importStudioMedia,
@@ -145,6 +146,33 @@ it('retains the original MIME, bytes and digest and releases aborted native deco
   control.abort();
   await cancelled;
   expect(revokeObjectUrl).toHaveBeenCalledTimes(3);
+});
+
+it('preserves member cues on replacement and rejects a shorter recording before losing any cue', async () => {
+  const first = importStudioMedia(blankGraph('Cast media'), await prepareStudioMedia(file(wave())));
+  const cuePoints = [{ name: 'Last', timeMs: 99 }];
+  const marked = updateStudioCastContent(first.graph, first.castId, {
+    kind: 'media',
+    assetId: first.assetId,
+    cuePoints,
+  });
+  const replacement = await prepareStudioMedia(file(wave(64)));
+  const replaced = replaceStudioCastMedia(marked, first.castId, replacement);
+  expect(replaced.assetId).not.toBe(first.assetId);
+  const short = wave(44).slice(0, 444);
+  const header = new DataView(short);
+  header.setUint32(4, short.byteLength - 8, true);
+  header.setUint32(40, short.byteLength - 44, true);
+  decodedSeconds = 0.05;
+  const shorter = await prepareStudioMedia(file(short));
+  expect(() => replaceStudioCastMedia(replaced.graph, first.castId, shorter)).toThrow(
+    /cue at 99 ms.*50 ms/,
+  );
+  expect(getStudioProject(replaced.graph)?.cast[0].content).toEqual({
+    kind: 'media',
+    assetId: replaced.assetId,
+    cuePoints,
+  });
 });
 
 it('deduplicates Cast originals and removes the old bytes only after the final replacement', async () => {

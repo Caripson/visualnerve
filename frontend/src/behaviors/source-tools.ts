@@ -22,6 +22,7 @@ import {
   studioPointerTypes,
   studioTimeoutActivities,
   isStudioMessageEvent,
+  isStudioMediaEvent,
   isStudioPointerEvent,
   type BehaviorLanguageContract,
   type BehaviorLanguageEventKind,
@@ -1383,7 +1384,10 @@ function candidateList(
       ...(fn ? [choice('return', fn.result)] : []),
       ...(studio &&
       !fn &&
-      (isStudioMessageEvent(event) || isStudioPointerEvent(event) || isStudioKeyEvent(event))
+      (isStudioMessageEvent(event) ||
+        isStudioPointerEvent(event) ||
+        isStudioKeyEvent(event) ||
+        isStudioMediaEvent(event))
         ? [
             choice('pass', 'Leave this handler immediately and forward the event'),
             choice('stopEvent', 'Finish this handler and stop further delivery of this event'),
@@ -1878,6 +1882,17 @@ function candidateList(
         !scope.functions.has('fieldFocus')
       )
         return [...fieldFocusModes, ...operands('text')];
+      if (
+        comparison === 1 &&
+        isStudioMediaEvent(event) &&
+        condition[0].text === 'event.mediaKind'
+      ) {
+        return [
+          choice('"video"', 'Video sprite'),
+          ...(event.startsWith('sprite') ? [] : [choice('"audio"', 'Sound channel')]),
+          ...operands('text'),
+        ];
+      }
       if (comparison === 1 && (isStudioPointerEvent(event) || isStudioKeyEvent(event))) {
         const field = condition[0].text;
         const values = isStudioKeyEvent(event)

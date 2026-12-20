@@ -534,6 +534,8 @@ func TestStudioPointerNavigationMCPGuide(t *testing.T) {
 		"capabilities.studioMediaTransport", "state.behaviors.media.videos", "state.behaviors.media.sounds", "set movieTime of sprite screen to 180",
 		"capabilities.studioMediaRanges", "set startTime of sprite screen to 60", "set stopTime of sprite screen to 180",
 		`play sound 1 member "Theme" from 1000 ms to 3000 ms`, `queue sound 1 member "Theme" to 500 ms`, "queueRanges",
+		"capabilities.studioMediaCues", "content.cuePoints", "event.cuePointNumber", "event.cuePointName", "event.channel", "event.timeMs", "bind a WAV by castId",
+		"cuePassed", "mediaEnded", "frameCuePassed", "frameMediaEnded", "castCuePassed", "castMediaEnded", "spriteCuePassed", "spriteMediaEnded", `signal score "release"`,
 		"capabilities.studioSoundMix", "set pan of sound 1 to -100", "fade in sound 1 over 2000 ms", "fade out sound 1 over 1500 ms", "fade sound 1 to 0.6 over 2000 ms", "pendingPan",
 		"studio-postcards, studio-night-mix, studio-sunrise", "studio-night-mix (Night mix)", "Tape start and Mix", "Bass line and Bells", "Bass, Bells, Both, Swap, Fade out and Fade in",
 		"capabilities.studioScoreTransport", "state.score.scriptTempoFps", "frameTempo()", "step score forward", "puppetTempo 0", "authoredFrameTempo",

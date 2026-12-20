@@ -13,7 +13,9 @@ import {
 } from '../behaviors/language';
 import {
   BEHAVIOR_LIMITS,
+  isStudioCuePointName,
   isStudioFieldText,
+  STUDIO_CUE_POINT_LIMIT,
   STUDIO_FIELD_LIMIT,
 } from '../behaviors/language-contract';
 import { studioScriptKind } from '../behaviors/studio-scripts';
@@ -35,7 +37,11 @@ import {
 } from '../presentation/storyboard';
 import { jsonBytes } from '../security/vault-codec';
 import { VaultCryptoError } from '../security/vault-errors';
-import { studioMediaLimits, type StudioMediaAssetV1 } from './media-definition';
+import {
+  studioMediaLimits,
+  type StudioMediaAssetV1,
+  type StudioMediaCuePoint,
+} from './media-definition';
 import { isStudioBackdropInkKind, type StudioBackdropInkKind } from './ink-modes';
 import { studioMatteError, studioInkError } from './sprite-matte';
 import {
@@ -65,6 +71,7 @@ import {
   type StudioBehaviorCollections,
 } from './behavior-references';
 import {
+  handlesAudioCastEvent,
   studioBehaviorMediaCatalog,
   studioBehaviorMediaReferences,
   validateStudioBehaviorMedia,
@@ -211,7 +218,7 @@ export type CastContent =
   | StudioFilmLoop
   | StudioVector
   | { kind: 'asset'; assetId: UUID; regPoint?: StudioRegistrationPoint }
-  | { kind: 'media'; assetId: UUID }
+  | { kind: 'media'; assetId: UUID; cuePoints?: StudioMediaCuePoint[] }
   | {
       kind: 'shape';
       shape: 'rectangle' | 'ellipse';
@@ -1206,6 +1213,30 @@ function vectorContent(content: Record<string, unknown>, path: string, fields: F
   }
 }
 
+function mediaCuePoints(value: unknown, path: string, fields: FieldCheck) {
+  requireValue(Array.isArray(value), path, 'Expected a list of media cue points.');
+  if (value.length > STUDIO_CUE_POINT_LIMIT)
+    limit(path, 'A Cast member can have up to 256 cue points.');
+  let previous = -1;
+  for (const [index, item] of value.entries()) {
+    const at = path + '.' + index;
+    const { name, timeMs } = fields(item, at, ['name', 'timeMs']);
+    requireValue(
+      isStudioCuePointName(name),
+      at + '.name',
+      'Leave the cue unnamed or use up to 80 characters without surrounding spaces or control characters.',
+    );
+    integer(timeMs, 0, at + '.timeMs');
+    requireValue(
+      timeMs <= studioMediaLimits.cueTimeMs,
+      at + '.timeMs',
+      'Choose a cue time up to 604800000 ms.',
+    );
+    requireValue(timeMs > previous, at + '.timeMs', 'Use distinct cue times in increasing order.');
+    previous = timeMs;
+  }
+}
+
 export function validateStudioCastContent(
   content: unknown,
   path: string,
@@ -1240,8 +1271,10 @@ export function validateStudioCastContent(
         validateStudioRegistrationPoint(content.regPoint, `${path}.regPoint`, fields);
       return;
     case 'media':
-      fields(content, path, ['kind', 'assetId']);
+      fields(content, path, ['kind', 'assetId'], ['cuePoints']);
       identity(content.assetId, `${path}.assetId`);
+      if (Object.hasOwn(content, 'cuePoints'))
+        mediaCuePoints(content.cuePoints, path + '.cuePoints', fields);
       return;
     case 'shape':
       fields(content, path, ['kind', 'shape'], ['intrinsicSize', 'style']);
@@ -2720,6 +2753,7 @@ function validateBehaviorInstances(
       nodeExists: (id) => nodeIds?.has(id) ?? true,
     });
     if (!result.ok) requireValue(false, `${path}.parameters`, result.error.message);
+    return compiled.program;
   };
   for (const [index, instance] of [...(spriteInstances?.values() ?? [])].entries()) {
     const path = `${projectPath}.behaviorInstances.${index}`;
@@ -2755,12 +2789,14 @@ function validateBehaviorInstances(
   for (const [index, instance] of [...(castInstances?.values() ?? [])].entries()) {
     const path = `${projectPath}.castBehaviors.${index}`;
     const content = cast.get(instance.castId)?.content;
-    requireValue(
-      content && (content.kind !== 'media' || mediaAssets?.get(content.assetId)?.kind === 'video'),
-      `${path}.castId`,
-      'Choose a Cast member that can be placed on Stage.',
-    );
-    validateDefinition(instance, path, 'cast');
+    requireValue(content, `${path}.castId`, 'Choose a Cast member in this project.');
+    const program = validateDefinition(instance, path, 'cast');
+    if (program && content.kind === 'media' && mediaAssets?.get(content.assetId)?.kind === 'audio')
+      requireValue(
+        handlesAudioCastEvent(program),
+        `${path}.castId`,
+        'Use castCuePassed or castMediaEnded for audio, or choose a Cast member that can be placed on Stage.',
+      );
   }
 }
 
@@ -3022,6 +3058,14 @@ function readStudioProject(
         `${projectPath}.cast.${index}.content.assetId`,
         'Choose an audio or video original in this project.',
       );
+      const points = member.content.cuePoints;
+      const last = points?.at(-1);
+      if (points && last)
+        requireValue(
+          last.timeMs < original.durationMs,
+          `${projectPath}.cast.${index}.content.cuePoints.${points.length - 1}.timeMs`,
+          `The cue at ${last.timeMs} ms must be before the end of the ${original.durationMs} ms recording. Move or remove the cue or choose a longer recording.`,
+        );
       mediaByMember.set(member.id, original);
     }
     if (member.content.kind === 'button' && member.content.action)

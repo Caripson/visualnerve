@@ -155,6 +155,8 @@ end`,
       'frameMessage',
       'framePointer',
       'frameKey',
+      'frameCuePassed',
+      'frameMediaEnded',
     ]);
     expect(studioBehaviorTrialEventKinds('movie')).toEqual([
       'moviePrepared',
@@ -167,6 +169,8 @@ end`,
       'moviePointer',
       'primaryKey',
       'movieKey',
+      'cuePassed',
+      'mediaEnded',
     ]);
     expect(studioBehaviorTrialEventKinds('scene')).toEqual([
       'scenePrepared',
@@ -186,6 +190,8 @@ end`,
       'spriteTimer',
       'spritePointer',
       'spriteKey',
+      'spriteCuePassed',
+      'spriteMediaEnded',
     ]);
     for (const scope of ['frame', 'sprite', 'movie', 'scene', 'cast'] as const) {
       for (const kind of studioBehaviorTrialEventKinds(scope)) {

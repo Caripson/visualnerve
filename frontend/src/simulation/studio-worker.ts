@@ -660,7 +660,7 @@ export class StudioWorkerRun {
       const elapsed = tick - fromTick;
       // Play can arrive during a sliced edit. Keep Score and physics frozen through the edit.
       if (this.capture.project.scenes.length) this.score.deferForPausedExplore(fromTick, tick);
-      this.behaviors?.timers.defer(elapsed);
+      this.behaviors?.deferPausedPlayback(elapsed);
       if (this.physics) this.physicsDelayTicks += elapsed;
       this.pausedExploreThrough = tick;
       this.pauseAfterExplore = tick;
@@ -1173,7 +1173,10 @@ export class StudioWorkerRun {
           this.pending[0]?.tick ?? Infinity,
           this.nextSpriteMessageTick() ?? Infinity,
           this.pauseAfterExplore === undefined
-            ? (this.behaviors?.timers.nextTick() ?? Infinity)
+            ? Math.min(
+                this.behaviors?.timers.nextTick() ?? Infinity,
+                this.behaviors?.nextMediaTick() ?? Infinity,
+              )
             : Infinity,
           this.pauseAfterTick ?? Infinity,
           this.pauseAfterExplore ?? Infinity,
@@ -1678,16 +1681,17 @@ export class StudioWorkerRun {
     };
     const inputs = this.takeScoreInputs(tick);
     const behaviorEffects: StudioScoreBehaviorEffect[] = [];
+    let contacts: readonly StudioPhysicsContact[] | undefined;
+    let membershipDepths: Map<string, number> | undefined;
     if (physics && this.physics) {
       const solverTick = tick - this.physicsDelayTicks;
       const stepContacts = this.physics.step(
         solverTick,
         commands.map(({ command }) => command),
       );
-      const contacts =
+      contacts =
         solverTick === tick ? stepContacts : stepContacts.map((contact) => ({ ...contact, tick }));
       this.physicsTick = solverTick;
-      let membershipDepths: Map<string, number> | undefined;
       for (const { command, source, contactDepth, pauseRelease } of commands) {
         this.physicsCommands.push({
           tick,
@@ -1723,9 +1727,24 @@ export class StudioWorkerRun {
           }
         }
       }
-      const effects = contacts.length
-        ? this.behaviors?.contacts(contacts, this.score.snapshot(), membershipDepths)
-        : undefined;
+    }
+    // Resolve elapsed media before contacts, messages and inputs can replace
+    // a source at this tick. The Score still owns the outgoing placement.
+    if (
+      this.behaviors &&
+      this.pauseAfterExplore === undefined &&
+      this.behaviors.nextMediaTick() === tick
+    ) {
+      const effects = this.behaviors.deliverMedia(tick, this.score.snapshot());
+      if (effects.fault) {
+        this.keepAppliedInputs(journalStart, 0, tracksDowns);
+        this.halt(effects.fault.message, effects.fault);
+        return;
+      }
+      behaviorEffects.push(...effects.signals);
+    }
+    if (contacts?.length) {
+      const effects = this.behaviors?.contacts(contacts, this.score.snapshot(), membershipDepths);
       if (effects?.fault) {
         this.keepAppliedInputs(journalStart, 0, tracksDowns);
         this.halt(effects.fault.message, effects.fault);

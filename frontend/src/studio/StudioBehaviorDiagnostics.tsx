@@ -123,6 +123,11 @@ const traceLabels: Record<string, string> = {
   repeating: 'Repeating',
   persistent: 'Persistent',
   activity: 'Activity',
+  mediaKind: 'Media type',
+  channel: 'Channel',
+  timeMs: 'Source time (ms)',
+  cuePointNumber: 'Cue number',
+  cuePointName: 'Cue name',
   phase: 'Phase',
   key: 'Key',
   code: 'Physical code',
@@ -140,6 +145,7 @@ const traceLabels: Record<string, string> = {
   lineIndex: 'Line index',
 };
 const fieldOptions: Partial<Record<string, readonly string[]>> = {
+  mediaKind: ['audio', 'video'],
   input: ['pointer', 'touch', 'keyboard', 'api'],
   contactKind: ['begin', 'impact', 'end'],
   activity: studioTimeoutActivities,
@@ -779,6 +785,8 @@ function HandlerTrial({
       : defaultStudioBehaviorTrialEvent(kind)
     : undefined;
   const primary = kind === 'primaryKey' || kind === 'primaryPointer';
+  const media = initialEvent && 'mediaKind' in initialEvent ? initialEvent : undefined;
+  const audio = (eventEdits.mediaKind ?? media?.mediaKind) === 'audio';
   const handlerOptions =
     (primary || kind === 'timer' || kind === 'spriteTimer') &&
     initialEvent &&
@@ -795,12 +803,19 @@ function HandlerTrial({
     }),
     ...initialEvent,
   })
-    .filter(([name]) => name !== 'kind' && name !== 'payload' && name !== 'args')
+    .filter(
+      ([name]) =>
+        name !== 'kind' &&
+        name !== 'payload' &&
+        name !== 'args' &&
+        !(audio && ['spriteId', 'spanId', 'bodyId'].includes(name)),
+    )
     .map(([name, value]) => trialField(name, value, eventEdits[name]));
   const message = initialEvent && 'message' in initialEvent ? initialEvent : undefined;
   const eventValues = Object.fromEntries(
     eventFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
   );
+  if (audio) Object.assign(eventValues, { spriteId: '', spanId: '', bodyId: '' });
   if (eventValues.handler === kind && initialEvent && !('handler' in initialEvent))
     delete eventValues.handler;
   const capturedInput = fromCapture?.event.kind === kind ? fromCapture?.inputState : undefined;
@@ -1140,6 +1155,14 @@ function HandlerTrial({
       {eventFields.length > 0 && (
         <fieldset>
           <legend>Event values</legend>
+          {media && (
+            <small>
+              {audio
+                ? 'Choose sound channel 1–8. Audio events identify the Cast member directly.'
+                : 'Enter both the sprite and Cast member IDs. Use channel 0 for an untimed video.'}
+              {'cuePointNumber' in media && ' Cue numbers start at 1. The name can be empty.'}
+            </small>
+          )}
           {initialEvent && 'phase' in initialEvent && (
             <small>
               {scope === 'movie' || scope === 'frame'
@@ -1165,12 +1188,25 @@ function HandlerTrial({
                 options={
                   name === 'phase' && keyEvent
                     ? studioKeyPhasesFor(keyEvent.kind)
-                    : name === 'handler'
-                      ? handlerOptions
-                      : fieldOptions[name]
+                    : name === 'mediaKind' && scope === 'sprite'
+                      ? ['video']
+                      : name === 'handler'
+                        ? handlerOptions
+                        : fieldOptions[name]
                 }
                 onChange={(raw) => {
-                  setEventEdits((before) => ({ ...before, [name]: raw }));
+                  setEventEdits((before) => {
+                    if (name !== 'mediaKind' || !media) return { ...before, [name]: raw };
+                    const channel = Number(before.channel ?? media.channel);
+                    return {
+                      ...before,
+                      mediaKind: raw,
+                      ...(raw === 'audio' && (channel < 1 || channel > 8) && { channel: '1' }),
+                      ...(raw === 'video' &&
+                        !before.spriteId &&
+                        !media.spriteId && { spriteId: 'test-sprite' }),
+                    };
+                  });
                   setResult(undefined);
                 }}
               />
@@ -1605,6 +1641,7 @@ export function StudioBehaviorDiagnostics({
           key: `${identity}:${occurrence}`,
           row,
           target: traceTarget(event, sprites, members, scenes, spans),
+          mediaName: 'mediaKind' in event ? (members.get(event.castId) ?? event.castId) : undefined,
           inputTarget:
             'phase' in event
               ? (sprites.get(event.spriteId) ?? (event.spriteId || 'Stage background'))
@@ -1872,6 +1909,15 @@ export function StudioBehaviorDiagnostics({
                         <GeometryTraceDetails entries={row.spriteGeometry} />
                       )}
                       {row.propagation && <small>Propagation · {row.propagation}</small>}
+                      {'mediaKind' in event && (
+                        <p>
+                          {entry.mediaName} · {event.mediaKind} ·{' '}
+                          {event.channel ? `Channel ${event.channel}` : 'Untimed'} · {event.timeMs}{' '}
+                          ms
+                          {'cuePointNumber' in event &&
+                            ` · Cue ${event.cuePointNumber}${event.cuePointName ? ` · ${event.cuePointName}` : ''}`}
+                        </p>
+                      )}
                       {'phase' in event && (
                         <StageInputDetails event={event} target={entry.inputTarget} />
                       )}

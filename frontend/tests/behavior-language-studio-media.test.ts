@@ -1,7 +1,16 @@
 import { expect, it } from 'vitest';
 import { compileBehavior, compileStudioBehavior, runBehavior } from '../src/behaviors/language';
-import { studioBehaviorLanguageContract } from '../src/behaviors/language-contract';
+import {
+  studioBehaviorLanguageContract,
+  studioCueEvents,
+  studioMediaEndEvents,
+  studioMediaEvents,
+} from '../src/behaviors/language-contract';
 import { behaviorCompletions, highlightBehaviorSource } from '../src/behaviors/source-tools';
+import {
+  defaultStudioBehaviorTrialEvent,
+  studioBehaviorEventScope,
+} from '../src/studio/behavior-diagnostics';
 
 const start = {
   kind: 'movieStarted',
@@ -18,6 +27,87 @@ function program(source: string) {
   if (!result.ok) throw new Error(JSON.stringify(result.error));
   return result.program;
 }
+
+it('provides source position, target and typed cue fields at each level of media delivery', () => {
+  for (const kind of studioCueEvents) {
+    const source = `on ${kind}
+  if event.spriteId == "film" and event.castId == "test-cast" and event.mediaKind == "video" then
+    if event.channel == 2 and event.cuePointNumber == 3 and event.timeMs == 750 then
+      signal score event.cuePointName
+      pass
+    end if
+  end if
+  hold score
+end`;
+    const result = compileStudioBehavior(source, 4, studioBehaviorEventScope(kind));
+    if (!result.ok) throw Error(result.error.message);
+    const event = {
+      ...start,
+      kind,
+      castId: 'test-cast',
+      spriteId: 'film',
+      bodyId: '',
+      spanId: 'shot',
+      mediaKind: 'video' as const,
+      channel: 2,
+      timeMs: 750,
+      cuePointNumber: 3,
+      cuePointName: 'Reveal',
+    };
+    expect(runBehavior(result.program, {}, event)).toMatchObject({
+      ok: true,
+      propagation: 'pass',
+      actions: [{ kind: 'signalScore', signal: 'Reveal' }],
+    });
+    expect(compileStudioBehavior(source, 4, 'scene').ok).toBe(false);
+    expect(compileBehavior(source, 3).ok).toBe(false);
+  }
+});
+
+it('makes media navigation and delivery controls contextual and keeps cue fields out of end events', () => {
+  for (const kind of studioMediaEvents) {
+    const suggestions = (prefix: string) => {
+      const source = `on ${kind}\n  ${prefix}`;
+      return behaviorCompletions(source, 4, source.length).map(({ label }) => label);
+    };
+    expect(suggestions('')).toEqual(
+      expect.arrayContaining(['pass', 'stopEvent', 'play score', 'go to frame']),
+    );
+    expect(suggestions('if event.')).toEqual(
+      expect.arrayContaining(['event.channel', 'event.mediaKind', 'event.timeMs']),
+    );
+    const media = suggestions('if event.mediaKind == ');
+    expect(media).toContain('"video"');
+    expect(media.includes('"audio"')).toBe(!kind.startsWith('sprite'));
+    for (const command of [
+      'go loop',
+      'go to frame 1',
+      'play done',
+      'play marker target',
+      'send "next" to sprite target',
+    ])
+      expect(
+        compileStudioBehavior(
+          `parameter target as text\non ${kind}\n  ${command}\nend`,
+          4,
+          studioBehaviorEventScope(kind),
+        ).ok,
+        command,
+      ).toBe(true);
+    if (kind.startsWith('sprite')) expect(suggestions('')).toContain('set opacity of sprite to');
+    else expect(suggestions('')).not.toContain('set opacity of sprite to');
+  }
+  for (const kind of studioMediaEndEvents) {
+    const code = program(`on ${kind}\n  stopEvent\n  go to frame event.channel\nend`);
+    expect(runBehavior(code, {}, defaultStudioBehaviorTrialEvent(kind))).toMatchObject({
+      ok: true,
+      propagation: 'stopEvent',
+      actions: [{ kind: 'gotoScoreFrame', frame: 1 }],
+    });
+    for (const command of ['signal score event.cuePointName', 'go to frame event.cuePointNumber'])
+      expect(compileStudioBehavior(`on ${kind}\n  ${command}\nend`).ok).toBe(false);
+  }
+});
 
 const ranges = `set startTime of sprite screen to 60
   set stopTime of sprite screen to 180

@@ -672,3 +672,53 @@ test('edits source in and out on Score and plays the saved excerpts from the ori
     .toBeCloseTo(14 / 30, 2);
   await expect(sound).toHaveJSProperty('paused', true);
 });
+test('authors Cast cue points at the playhead and preserves them across an encrypted reopen', async ({
+  page,
+}) => {
+  const { cast, password, member, tone } = await openAudioProject(page);
+  const preview = cast.getByText('Preview media', { exact: true });
+  await preview.click();
+  const cues = cast.getByRole('group', { name: 'Media cue points' });
+  const playhead = cues.getByLabel('Cue playhead (ms)');
+  const button = (name: string) => cues.getByRole('button', { name, exact: true });
+  const time = cues.getByLabel('Cue time (ms)');
+  const name = cues.getByLabel('Cue name');
+  await playhead.press('Home');
+  await playhead.press('ArrowRight');
+  await button('Add cue at playhead').click();
+  await expect(time).toHaveValue('1');
+  await name.fill('Hamnen');
+  await time.fill('500');
+  await button('Save cue point').click();
+  await expect(button('Go to cue 1')).toContainText('Hamnen');
+  await button('Add cue at playhead').click();
+  await time.fill('500');
+  await expect(button('Save cue point')).toBeDisabled();
+  await time.fill('100');
+  await button('Save cue point').click();
+  await expect(button('Go to cue 2')).toContainText('Hamnen');
+  await button('Go to cue 1').click();
+  await expect(playhead).toHaveValue('100');
+  await button('Edit cue 2').click();
+  await name.fill('Fyr');
+  await button('Save cue point').click();
+  await expect(button('Go to cue 2')).toContainText('Fyr');
+  const content = async () =>
+    authored(await exportStudio(page)).cast.find((item) => item.name === tone.name)?.content;
+  await expect.poll(content).toMatchObject({
+    cuePoints: [
+      { timeMs: 100, name: '' },
+      { timeMs: 500, name: 'Fyr' },
+    ],
+  });
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await member.click();
+  await preview.click();
+  await button('Go to cue 2').click();
+  await expect(playhead).toHaveValue('500');
+  await button('Edit cue 1').click();
+  await button('Delete cue point').click();
+  await expect(button('Go to cue 1')).toContainText('Fyr');
+  expect(await content()).toMatchObject({ cuePoints: [{ timeMs: 500, name: 'Fyr' }] });
+});
