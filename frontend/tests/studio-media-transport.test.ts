@@ -3,6 +3,10 @@ import type { StudioRunCapture, StudioRuntimeIntent } from '../src/simulation/pr
 import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import {
+  evaluateStudioBehaviorTrial,
+  studioBehaviorTraceTrialSeed,
+} from '../src/studio/behavior-diagnostics';
 import { StudioBehaviorRuntime } from '../src/studio/behavior-runtime';
 import { suggestedStudioPlaybackSeconds } from '../src/studio/score-duration';
 import { StudioScoreRuntime } from '../src/studio/score-runtime';
@@ -1033,4 +1037,95 @@ it('reserves playback time for media waits even on a short, fast Score', () => {
   expect(suggestedStudioPlaybackSeconds(project)).toBeGreaterThanOrEqual(1.3);
   delete project.cues;
   expect(suggestedStudioPlaybackSeconds(project)).toBe(1);
+});
+
+function cueProbe(capture: StudioRunCapture) {
+  capture.behaviorSources![1].source = `parameter screen as text
+property latest as number = 0
+property named as number = 0
+property third as number = 0
+property unnamed as number = 0
+property video as number = 0
+on spriteActivated
+  set latest to mostRecentCuePoint(1)
+  set named to isPastCuePoint(1, "crossing")
+  set third to isPastCuePoint(1,3)
+  set unnamed to isPastCuePoint(1,"")
+  set video to mostRecentCuePoint(screen)
+end`;
+  const { advance, run, press, verify } = play(capture);
+  function at(tick: number) {
+    advance(tick - 1);
+    press();
+    expect(run.state().behaviors!.trace.at(-1)?.event.tick).toBe(tick);
+    return run.state().behaviors!.instanceProperties.find((entry) => entry.instanceId === 'button')!
+      .values;
+  }
+  return { at, run, verify };
+}
+
+it('reads absolute positions after trim, wrap and seek and reuses live samples in isolated trace trials', () => {
+  const capture = film(`play sound 1 member "music" from 300 ms to 700 ms
+set loop of sound 1 to true
+set movieTime of sprite screen to 120
+set movieRate of sprite screen to 0`);
+  mark(capture, 'music', 50, 400, 600, 800);
+  mark(capture, 'video', 0, 2000, 3100);
+  const { at, run, verify } = cueProbe(capture);
+  expect(at(30)).toEqual({ latest: 1, named: 0, third: 0, unnamed: 1, video: 2 });
+  const seen = at(960);
+  expect(seen).toEqual({ latest: 3, named: 2, third: 1, unnamed: 1, video: 2 });
+  const row = run
+    .state()
+    .behaviors!.trace.filter((r) => r.instanceId === 'button')
+    .at(-1)!;
+  expect(row.mediaCuePositions).toEqual([
+    { channel: 1, castId: 'music', timeMs: 620 },
+    { spriteId: screen, castId: 'video', timeMs: 2000 },
+  ]);
+  expect(at(1220)).toEqual({ latest: 1, named: 0, third: 0, unnamed: 1, video: 2 });
+  const seed = studioBehaviorTraceTrialSeed(
+    row,
+    capture.behaviorSources![1],
+    1,
+    { screen },
+    capture.behaviorSources,
+    capture.project,
+  );
+  expect(evaluateStudioBehaviorTrial(seed)).toMatchObject({ ok: true, properties: seen });
+  verify();
+});
+
+it('switches to the current queued original, including the zero-time cue, and follows video during a Score wait', () => {
+  const capture = film(`play sound 1 member "click"
+queue sound 1 member "music"`);
+  mark(capture, 'click', 5, 50, 100);
+  mark(capture, 'music', 0, 100, 1000);
+  mark(capture, 'video', 0, 100, 250, 450, 600);
+  capture.project.cues = [
+    {
+      id: 'wait',
+      sceneId: 'a',
+      frame: 0,
+      action: { kind: 'waitMedia', target: 'video', targetId: 'span', cuePointMs: 450 },
+    },
+  ];
+  const { at, verify } = cueProbe(capture);
+  expect(at(360)).toMatchObject({ latest: 3, video: 2 });
+  expect(at(450)).toMatchObject({ latest: 1, video: 2 });
+  expect(at(900)).toMatchObject({ latest: 2, video: 3 });
+  expect(at(1600)).toMatchObject({ latest: 2, video: 4 });
+  expect(at(2100)).toMatchObject({ latest: 2, video: 5 });
+  verify();
+});
+
+it('sees a Score video cue on its exact millisecond during a partial frame', () => {
+  const capture = film('');
+  mark(capture, 'video', 3, 10, 30);
+  const { at, verify } = cueProbe(capture);
+  expect(at(8)).toMatchObject({ video: 0 });
+  expect(at(9)).toMatchObject({ video: 1 });
+  expect(at(30)).toMatchObject({ video: 2 });
+  expect(at(90)).toMatchObject({ video: 3 });
+  verify();
 });

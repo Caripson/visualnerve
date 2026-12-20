@@ -4,6 +4,7 @@ import {
   type StudioInputState,
   type StudioPointerHit,
 } from '../behaviors/input-state';
+import { studioCueReader, type StudioMediaCueSample } from './media-cue-readers';
 import { isMediaAction, StudioMediaTransport, type StudioMediaSnapshot } from './media-transport';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
 import { RuntimeBitmaps, type RuntimeBitmap } from './runtime-bitmaps';
@@ -493,6 +494,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   detail?: string;
   listenerSpriteIds?: readonly string[];
   timers?: readonly StudioTimerSnapshot[];
+  mediaCuePositions?: readonly StudioMediaCueSample[];
   inputState?: StudioInputState;
   spriteGeometry?: (StudioSpriteGeometry & { spriteId: string })[];
   spriteHits?: StudioSpriteHit[];
@@ -756,6 +758,7 @@ export class StudioBehaviorRuntime {
     private readonly flushInputEvents?: (tick: number) => number,
     private readonly readTempo?: () => TempoSample,
     private readonly readNextBoundary?: () => number | undefined,
+    private readonly videoSourceTick?: (spanId: string, tick: number, base: number) => number,
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     for (const scene of project.scenes) this.sceneLengths.set(scene.id, scene.frameCount);
@@ -1598,18 +1601,51 @@ export class StudioBehaviorRuntime {
   private mediaOrigin(spriteId: string, tick: number) {
     const id = this.activeSpans.get(spriteId);
     const span = id && this.spans.get(id);
-    if (!span) return { frame: 0, rate: 0 };
+    if (!span) return { frame: 0, sourceTick: 0, rate: 0 };
     const pinned = this.puppets.get(spriteId)?.frame;
     const next = pinned === undefined ? this.readNextBoundary?.() : undefined;
     const fps = this.readTempo?.().frameTempo ?? studioScoreTicksPerSecond / studioScoreFrameTicks;
-    const fraction =
+    const frame = (pinned ?? this.liveFrame) - span.firstFrame + (span.sourceOffsetFrames ?? 0);
+    // Keep an exact source tick at cue boundaries. Subtracting a rounded
+    // fraction from 1 first can put tick 9 just below the 3 ms cue.
+    const elapsed =
       next === undefined
         ? 0
-        : Math.max(0, Math.min(1, 1 - ((next - tick) * fps) / studioScoreTicksPerSecond));
+        : Math.max(
+            0,
+            Math.min(studioScoreTicksPerSecond, studioScoreTicksPerSecond - (next - tick) * fps),
+          );
+    const sourceTick =
+      frame * studioScoreFrameTicks + (elapsed * studioScoreFrameTicks) / studioScoreTicksPerSecond;
     return {
-      frame:
-        (pinned ?? this.liveFrame) - span.firstFrame + (span.sourceOffsetFrames ?? 0) + fraction,
+      sourceTick,
+      frame: sourceTick / studioScoreFrameTicks,
       rate: next === undefined ? 0 : (fps * studioScoreFrameTicks) / studioScoreTicksPerSecond,
+    };
+  }
+
+  private mediaTransport() {
+    return (this.media ??= new StudioMediaTransport(this.project, this.observeMedia));
+  }
+
+  private sampleCue(target: string | number, tick: number): StudioMediaCueSample | undefined {
+    const media = this.mediaTransport();
+    const placed = media.cuePosition(target, tick);
+    if (placed || typeof target === 'number') return placed;
+    const castId = this.activeCast(target);
+    if (!castId || !media.catalog.videoMembers.has(castId)) return;
+    const id = this.activeSpans.get(target);
+    if (!id && this.scheduledSprites.has(target)) return;
+    if (!id) return { spriteId: target, castId, timeMs: 0 };
+    const span = this.spans.get(id)!;
+    const base = this.mediaOrigin(target, tick).sourceTick;
+    const end =
+      (span.endFrame - span.firstFrame + (span.sourceOffsetFrames ?? 0)) * studioScoreFrameTicks;
+    const current = Math.min(end, this.videoSourceTick?.(id, tick, base) ?? base);
+    return {
+      spriteId: target,
+      castId,
+      timeMs: Math.floor(current / (studioScoreTicksPerSecond / 1000)),
     };
   }
 
@@ -2697,6 +2733,7 @@ export class StudioBehaviorRuntime {
       const identity = { instanceId: entry.binding.id, definitionId, name };
       let listenerSpriteIds: readonly string[] | undefined;
       let timers: readonly StudioTimerSnapshot[] | undefined;
+      let mediaCuePositions: StudioMediaCueSample[] | undefined;
       let inputState: StudioInputState | undefined;
       let editShortCutsEnabled: boolean | undefined;
       let itemDelimiter: string | undefined;
@@ -2733,6 +2770,7 @@ export class StudioBehaviorRuntime {
           ...(continuation && { resumedFromLine: continuation.line }),
           ...(listenerSpriteIds && { listenerSpriteIds }),
           ...(timers && { timers }),
+          ...(mediaCuePositions && { mediaCuePositions }),
           ...(inputState && { inputState }),
           ...(spriteGeometry && { spriteGeometry }),
           ...(spriteHits && { spriteHits }),
@@ -2789,6 +2827,17 @@ export class StudioBehaviorRuntime {
         globals: this.globals,
         globalDeclarations: this.globalDeclarations,
         timers: () => (timers ??= this.timers.registered()),
+        mediaCues: entry.program.usesMediaCues
+          ? studioCueReader(
+              () => this.mediaTransport().catalog,
+              (target) => {
+                const position = this.sampleCue(target, event.tick);
+                mediaCuePositions ??= [];
+                if (position) mediaCuePositions.push(position);
+                return position;
+              },
+            )
+          : undefined,
         timerBindingId: identity.instanceId,
         inputState: this.currentInputState(),
         onReadInputState: (sample) => {
@@ -2915,10 +2964,7 @@ export class StudioBehaviorRuntime {
             continue;
           }
           try {
-            const media = (this.media ??= new StudioMediaTransport(
-              this.project,
-              this.observeMedia,
-            ));
+            const media = this.mediaTransport();
             if ('channel' in effect) {
               record('applied', effect, media.sound(effect, event.tick));
             } else {

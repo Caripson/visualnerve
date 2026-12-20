@@ -736,6 +736,35 @@ func TestStudioMediaCueContract(t *testing.T) {
 	}
 }
 
+func TestStudioMediaCueReads(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(schema any) object { return schema.(object)["properties"].(object) }
+	if properties(schemas["StudioAuthoringCapabilities"])["studioMediaCueReads"].(object)["type"] != "boolean" {
+		t.Fatal("WAV cue import and VNS cue readers must be discoverable")
+	}
+	row := properties(schemas["StudioBehaviorRunProjection"])["trace"].(object)["items"].(object)
+	positions := properties(row)["mediaCuePositions"].(object)
+	if slices.Contains(row["required"].([]any), "mediaCuePositions") || positions["type"] != "array" ||
+		positions["items"].(object)["$ref"] != "#/components/schemas/StudioMediaCuePosition" {
+		t.Fatal("Behavior trace rows can optionally capture source positions")
+	}
+	sample := schemas["StudioMediaCuePosition"].(object)
+	fields := properties(sample)
+	channel, sourceTime := fields["channel"].(object), fields["timeMs"].(object)
+	if sample["additionalProperties"] != false || !reflect.DeepEqual(sample["required"], []any{"castId", "timeMs"}) ||
+		!reflect.DeepEqual(sample["oneOf"], []any{object{"required": []any{"channel"}}, object{"required": []any{"spriteId"}}}) ||
+		fields["castId"].(object)["format"] != "uuid" || fields["spriteId"].(object)["format"] != "uuid" ||
+		channel["type"] != "integer" || channel["minimum"] != float64(1) || channel["maximum"] != float64(8) ||
+		sourceTime["type"] != "integer" || sourceTime["minimum"] != float64(0) {
+		t.Fatal("Each sample needs a Cast ID, source milliseconds and exactly one sound channel or video sprite")
+	}
+	for _, key := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent", "StudioBehaviorTrialInput", "StudioBehaviorTrialSuccess", "StudioBehaviorTrialFailure", "StudioBehaviorRunProjection"} {
+		if properties(schemas[key])["mediaCuePositions"] != nil {
+			t.Errorf("Trace samples are not a field of %s", key)
+		}
+	}
+}
+
 func TestStudioScoreMediaWaitContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(schema any) object { return schema.(object)["properties"].(object) }

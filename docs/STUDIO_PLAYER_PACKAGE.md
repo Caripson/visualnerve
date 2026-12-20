@@ -204,6 +204,8 @@ Try [playing two sections of one WAV](../hugo/content/help/visual-nerve-script.m
 
 Player executes [Score media waits](STUDIO_DEV_CONTRACT.md#score-media-waits) without script approval. Review the selected clip, point or end, and optional destination in the playback summary. During a wait, Player shows the actual point or end. The selected clip advances at normal speed. Pause freezes its progress. A repeated placement of the same original keeps its own clock.
 
+An included script that [reads a Cast cue list](BEHAVIOR_LANGUAGE_CONTRACT.md#inspect-cast-and-playback-cues) brings that sound or video into the package even without a Score placement. Review those originals before sharing. The Player reads the saved list including any author edits. Opening the package never scans the WAV again.
+
 [Media cue points](../hugo/content/help/visual-nerve-script.md#wait-for-a-cue-point-and-the-end-of-a-sound) travel with their Cast originals. Player includes the attached scripts and their dependencies even when the audio is only played by name. Review the sources before allowing them. A script-controlled sound can release a Score wait, and a video can change a caption on each cue. These events follow the run clock and work offline. The cue at a range's start counts, and the out point is excluded. Looping repeats the cues without firing an end event.
 
 Try the [stereo fade example](../hugo/content/help/visual-nerve-script.md#pan-and-fade-a-sound) with headphones. A pan change during a fade waits until the fade ends. The master control scales the result. If the browser suspends audio output, choose **Enable media playback**. Browsers without Web Audio keep the mix centered and apply volume at the run update rate.

@@ -744,6 +744,10 @@ A **Tempo → Wait for media** edit creates a cue on the **Cues** row. It preser
 
 ### Media cue points
 
+With `capabilities.studioMediaCueReads`, WAV import reads [RIFF/WAVE cue entries and associated labels](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/Docs/riffmci.pdf#page=62). A single `data` chunk and the sample rate determine source positions. Studio rounds sample offsets to the nearest millisecond, links `LIST/adtl` labels by ID and uses a note when the label is absent. It keeps the first 256 valid, distinct IDs and positions, sorted by time. Cues at or beyond the duration are skipped. Names use UTF-8 with Windows-1252 fallback and the Cast label limits. The file stays byte-for-byte intact. The UI reports skipped entries and adjusted labels. Existing Cast cues take precedence on replacement. Imported project documents use their saved lists and never re-extract deleted cues on open.
+
+See [Inspect Cast and playback cues](BEHAVIOR_LANGUAGE_CONTRACT.md#inspect-cast-and-playback-cues) for the VNS 4 readers and captured trials.
+
 Check `capabilities.studioMediaCues`. Cast content of kind `media` accepts an optional `cuePoints` array. Each entry has a trimmed `name` and an absolute integer `timeMs` before the original's duration. Use distinct positions in increasing order, at most 256 per member. Names may be empty or repeated. See the [event fields and routes](BEHAVIOR_LANGUAGE_CONTRACT.md#media-cue-points-and-playback-end) and [REST and MCP walkthrough](STUDIO_DEV_MCP.md#inspect-media-cue-points).
 
 - In **Cast → Preview media**, seek and choose **Add cue at playhead**. Save, edit and delete all use the encrypted Cast content transaction. Replacing the media retains its cue positions and rejects a replacement too short for the final point. A full `cast.upsert` must supply the cue list to keep it.

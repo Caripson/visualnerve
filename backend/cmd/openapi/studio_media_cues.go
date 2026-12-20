@@ -14,6 +14,19 @@ func studioCuePointName() object {
 	}
 }
 
+func studioMediaCuePosition() object {
+	position := strictObject([]string{"castId", "timeMs"}, object{
+		"castId": studioUUID(), "timeMs": behaviorInteger(0),
+		"channel": studioSoundChannel(), "spriteId": studioUUID(),
+	})
+	position["oneOf"] = []any{
+		object{"required": []string{"channel"}},
+		object{"required": []string{"spriteId"}},
+	}
+	position["description"] = "Source position in whole milliseconds at handler entry for a queried script sound channel or video sprite. Captured trials reuse these trace samples internally. A fresh trial uses the supplied media event's source position, otherwise no playback is assumed."
+	return position
+}
+
 func studioMediaWaitTarget() object {
 	target := behaviorChoice("audio", "video")
 	target["description"] = "For audio, targetId is the Score audio clip UUID. For video, targetId is the Score span UUID."

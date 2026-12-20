@@ -380,6 +380,7 @@ type StudioCastAssetDraft = {
   documentSession: number;
   workspaceIdentity: string | undefined;
   asset: StudioPreparedCastAsset;
+  cueNotice?: string;
   replacement?: StudioCastReplacement;
   error?: string;
 };
@@ -862,6 +863,7 @@ function StudioWorkspaceView({
     fromCast: boolean;
     initialIndex: number;
   }>();
+  const [cueNotice, setCueNotice] = useState<{ id: string; text: string }>();
   const [castAssetDraft, setCastAssetDraft] = useState<StudioCastAssetDraft>();
   const castAssetWrite = useRef<StudioCastAssetDraft>(undefined);
   const scoreSequenceWrite = useRef<StudioScoreSequenceDraft>(undefined);
@@ -2358,9 +2360,14 @@ function StudioWorkspaceView({
       operation = capture.operation;
       const signal = AbortSignal.any([operation.signal, cancel.signal]);
       let asset: StudioPreparedCastAsset;
+      let notice: string | undefined;
       if (action.media) {
-        const { prepareStudioMedia } = await import('./media-assets');
+        const { prepareStudioMedia, studioCueImportNotice } = await import('./media-assets');
         asset = { kind: 'media', original: await prepareStudioMedia(file, signal) };
+        notice = studioCueImportNotice(
+          asset.original,
+          project?.cast.find((m) => m.id === replaceCastId),
+        );
       } else asset = { kind: 'image', original: await prepareStudioImage(file, signal) };
       const savedVersion = await capture.check();
       if (
@@ -2372,6 +2379,7 @@ function StudioWorkspaceView({
       await saveCastAsset({
         documentSession,
         workspaceIdentity: capture.workspaceIdentity,
+        cueNotice: notice,
         asset,
         replacement,
       });
@@ -2408,6 +2416,7 @@ function StudioWorkspaceView({
       );
       if (!isCurrent()) return;
       setCastAssetDraft(undefined);
+      setCueNotice(draft.cueNotice ? { id: castId, text: draft.cueNotice } : undefined);
       setCastId(castId);
     } catch (issue) {
       if (!isCurrent()) return;
@@ -5065,10 +5074,14 @@ function StudioWorkspaceView({
       documentSession={documentSession}
       compact={!!castHost && !fullscreen.mode && layout.panels.cast.placement === 'left'}
       selectedCastId={castId}
+      cueNotice={cueNotice && cueNotice.id === castId ? cueNotice.text : undefined}
       stagePlacementToReveal={
         newStagePlacement?.documentSession === documentSession ? newStagePlacement : undefined
       }
-      onSelect={setCastId}
+      onSelect={(id) => {
+        setCueNotice(undefined);
+        setCastId(id);
+      }}
       onVector={editable && !run ? editVector : undefined}
       onEditFilmLoop={editable && !run && !filmEditPending ? editFilm : undefined}
       onDropFilmLoop={canEditMotion && !filmEditPending ? captureFilm : undefined}

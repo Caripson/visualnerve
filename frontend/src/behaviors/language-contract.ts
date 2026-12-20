@@ -95,6 +95,29 @@ export const studioTimerReaders = {
   timerBindingId: { args: ['text'], result: 'text' },
   timerHandler: { args: ['text'], result: 'text' },
 } as const;
+// Cast lists accept a one-based start position for projects with more cues than
+// fit in one VNS list. Playback targets are a sound channel or a video sprite ID.
+const cueListArgs = [['text'], ['text', 'number']] as const;
+export const studioMediaReaders = {
+  cuePointNames: { args: cueListArgs, result: 'list of text' },
+  cuePointTimes: { args: cueListArgs, result: 'list of number' },
+  cuePointCount: { args: [['text']], result: 'number' },
+  mostRecentCuePoint: { args: [['number'], ['text']], result: 'number' },
+  isPastCuePoint: {
+    args: [
+      ['number', 'number'],
+      ['number', 'text'],
+      ['text', 'number'],
+      ['text', 'text'],
+    ],
+    result: 'number',
+  },
+} as const;
+
+export function isStudioCastCueReader(name: string) {
+  return name === 'cuePointNames' || name === 'cuePointTimes' || name === 'cuePointCount';
+}
+
 export const studioInputReaders = {
   mouseDown: { args: [], result: 'boolean' },
   mouseUp: { args: [], result: 'boolean' },

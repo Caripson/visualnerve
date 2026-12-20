@@ -65,6 +65,7 @@ import {
 import type { StudioProjectV1 } from './document';
 import { RuntimeVectors } from './runtime-vectors';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
+import { studioCueReader, type StudioMediaCueSample } from './media-cue-readers';
 import type { StudioTimerSnapshot } from './timers';
 
 export type StudioBehaviorTrialEventKind = BehaviorStudioEvent['kind'];
@@ -91,6 +92,7 @@ export interface StudioBehaviorTrialInput {
   authoredFrameTempo?: unknown;
   timers?: unknown;
   /** Private to a captured trial. Fresh trials start timers as "trial". */
+  mediaCuePositions?: readonly StudioMediaCueSample[];
   timerBindingId?: string;
 }
 
@@ -113,6 +115,7 @@ export interface StudioBehaviorTrialSeed {
   frameTempo?: number;
   authoredFrameTempo?: number;
   timers?: readonly StudioTimerSnapshot[];
+  mediaCuePositions?: readonly StudioMediaCueSample[];
   timerBindingId?: string;
 }
 
@@ -158,6 +161,7 @@ export function studioBehaviorTraceTrialSeed(
       authoredFrameTempo: row.authoredFrameTempo,
     }),
     ...(row.timers && { timers: row.timers }),
+    ...(row.mediaCuePositions && { mediaCuePositions: row.mediaCuePositions }),
     timerBindingId: row.instanceId,
   };
 }
@@ -1109,6 +1113,23 @@ export function evaluateStudioBehaviorTrial(
     },
     timers,
     timerBindingId: input.timerBindingId,
+    mediaCues: studioCueReader(
+      () =>
+        (catalog ??= studioBehaviorMediaCatalog(
+          input.project?.cast,
+          input.project?.mediaAssets,
+          input.project?.sprites,
+        )),
+      (target) => {
+        if (input.mediaCuePositions)
+          return input.mediaCuePositions.find((p) => (p.channel ?? p.spriteId) === target);
+        if (!('mediaKind' in event)) return;
+        const { castId, timeMs, channel, spriteId } = event;
+        if (event.mediaKind === 'audio')
+          return target === channel ? { channel, castId, timeMs } : undefined;
+        return target === spriteId ? { spriteId, castId, timeMs } : undefined;
+      },
+    ),
     spriteHit: (a, b) => {
       const hit = hits.get(a + ':' + b);
       if (hit) observedHits.push(hit);

@@ -76,6 +76,7 @@ const exampleVersions = {
   'opening-media': 4,
   'media-buttons': 4,
   'media-ranges': 4,
+  'count-cues': 4,
   'media-cues': 4,
   'sound-fades': 4,
   'wait-for-click': 4,
@@ -138,6 +139,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
           : id === 'opening-tempo' ||
               id === 'opening-media' ||
               id === 'media-ranges' ||
+              id === 'count-cues' ||
               id === 'media-cues' ||
               id === 'movie-id' ||
               id === 'count-calls-id' ||
@@ -1214,6 +1216,31 @@ describe('published Visual Nerve Script reference', () => {
       { kind: 'playSound', channel: 1, member: 'Theme', startTimeMs: 1000, endTimeMs: 2500 },
       { kind: 'queueSound', channel: 1, member: 'Theme', endTimeMs: 500 },
     ]);
+  });
+
+  it('releases the documented crossing on the second named cue', () => {
+    const id = 'count-cues';
+    const cue = defaultStudioBehaviorTrialEvent('cuePassed');
+    if (cue.kind !== 'cuePassed') throw Error('Expected media event');
+    expect(execute(id, {}, defaultStudioBehaviorTrialEvent('movieStarted')).actions).toMatchObject([
+      { kind: 'playSound', channel: 1, member: 'Bell' },
+    ]);
+    for (const [index, name] of ['Departure', '', 'Departure'].entries()) {
+      const result = execute(
+        id,
+        {},
+        { ...cue, cuePointName: name, cuePointNumber: index + 1, timeMs: (index + 1) * 1000 },
+        {
+          mediaCues(reader, target, match) {
+            expect([reader, target, match]).toEqual(['isPastCuePoint', 1, 'Departure']);
+            return index === 2 ? 2 : 1;
+          },
+        },
+      );
+      expect(result.actions).toMatchObject(
+        index === 2 ? [{ kind: 'signalScore', signal: 'depart' }] : [],
+      );
+    }
   });
 
   it('releases two Score waits at the named audio cue and at the end of the sound', () => {

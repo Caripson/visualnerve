@@ -159,6 +159,22 @@ func TestStudioMediaCuesRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStudioMediaCuePositionRoundTrip(t *testing.T) {
+	const trace = `"instanceId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","definitionId":"listener","name":"Watch cues",
+		"event":{"kind":"frameExited","sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0,"tick":3600,"arrivalOrdinal":1},
+		"outcome":"handled","line":2,"column":3`
+	for _, samples := range []string{
+		"",
+		`,"mediaCuePositions":[]`,
+		`,"mediaCuePositions":[
+			{"channel":8,"castId":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","timeMs":0},
+			{"spriteId":"5046e1bf-19d1-457f-8224-23a5e2896cb0","castId":"ec2da2f2-6183-4f82-a367-316cdca379d2","timeMs":1200}
+		]`,
+	} {
+		roundTrip(t, []byte(`{`+trace+samples+`}`), &StudioBehaviorRunProjectionTraceItem{})
+	}
+}
+
 func TestReadyRunReplacementRoundTrip(t *testing.T) {
 	for _, payload := range []string{
 		`{"baseVersion":7,"replaceReady":{"runId":"254178ca-7c27-4403-a151-3a7be7459b0a","snapshotId":2,"resetRevision":0}}`,

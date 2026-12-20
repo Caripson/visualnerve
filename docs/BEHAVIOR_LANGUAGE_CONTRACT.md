@@ -273,6 +273,24 @@ Use the table in delivery order, starting at Cast for audio. Missing handlers al
 - Only a cue event supplies `event.cuePointNumber` and `event.cuePointName`. Each Cast member can have 256 cues at distinct, increasing millisecond positions. Cue numbers begin at 1 in the original, including points outside the current excerpt. Names may be empty or contain up to 80 UTF-16 code units without surrounding whitespace, control characters or unpaired surrogates.
 - A cue exactly at an explicit playback start fires on the next run tick. A cue at the out point is excluded. Looping repeats cues without sending end events. A queued sound with a cue at its in point can deliver that cue on the same tick as the outgoing sound's end, after the end event.
 
+### Inspect Cast and playback cues
+
+[Count matching cues](../hugo/content/help/visual-nerve-script.md#count-matching-cues-in-a-recording) demonstrates the five VNS 4 readers. Cast and playback queries work from any Studio handler, including handlers outside the sound or video.
+
+| Call | Type | Meaning |
+| --- | --- | --- |
+| `cuePointCount("Bell")` | number | Total points on the named Cast member, from 0 to 256 |
+| `cuePointNames("Bell"[, first])` | list of text | Cue labels in source order, preserving empty strings and repetitions |
+| `cuePointTimes("Bell"[, first])` | list of number | Corresponding absolute times in whole milliseconds |
+| `mostRecentCuePoint(target)` | number | One-based ordinal at or before the current position, or 0 |
+| `isPastCuePoint(target, id)` | number | For an integer ordinal, 1 if reached and 0 otherwise. For text, the number of reached points with that exact name, including an empty name |
+
+A Cast name is a quoted literal unique across all member types. Only audio and video members qualify. The list readers return up to 64 values starting at one-based `first` (default 1). A start beyond the last point gives an empty list. Player export follows these references even when a member has no placements. A Cast collection carries those originals and rewrites just their references when the destination needs new names.
+
+Use a channel number (1–8) for independent sounds and a sprite UUID for video. This includes video following Score and its media waits. An empty or stopped sound channel and an inactive placement yield zero. Paused and ended media retain their position. Results use the original's absolute playhead, including cues preceding a trimmed in point. Earlier loop passes do not accumulate. A queued sound uses the current original. Reads sample the handler's entry state, so a preceding command in the same handler has no effect on a read until the next handler.
+
+Trace records the queried playheads in `mediaCuePositions`. Captured trials reuse them. New media event trials take the event's source and time as the single known playhead. Other fresh trials start without playback. All list readers use Cast data from the trial project.
+
 ### Choose the next frame
 
 Attach [the title and animation scripts](../hugo/content/help/visual-nerve-script.md#wait-for-a-click-and-loop-an-animation) to Score frames 10 and 50 and a button. VNS 4 accepts the case-insensitive alias `on exitFrame` for `on frameExited` with `end` or `end exitFrame`. The two names share one frame handler slot. An active child can still have a separate `function exitFrame()` method.

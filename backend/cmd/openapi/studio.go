@@ -218,7 +218,7 @@ func addStudioSchemas(schemas object) {
 	}}
 	mediaData := clone(schemas["StudioImageData"].(object))
 	mediaData["maxLength"] = studioMediaEncodedLimit
-	mediaData["description"] = "Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. The complete batch must fit the separate 32 MiB transport envelope."
+	mediaData["description"] = "Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. With capabilities.studioMediaCueReads, WAV import copies embedded cue points to the Cast member. Replacement keeps any existing cue points, otherwise it reads the new WAV. The complete batch must fit the separate 32 MiB transport envelope."
 	schemas["StudioMediaData"] = mediaData
 	schemas["StudioMediaCuePoint"] = strictObject([]string{"name", "timeMs"}, object{
 		"name":   studioCuePointName(),
@@ -856,6 +856,7 @@ func addStudioSchemas(schemas object) {
 		"studioMediaTransport":     object{"type": "boolean", "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback."},
 		"studioMediaRanges":        object{"type": "boolean", "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds."},
 		"studioMediaCues":          object{"type": "boolean", "description": "Cast media supports cuePoints. Script-controlled sounds and video sprites emit VNS 4 cue and end events. Use signal score in a handler to release a matching Score wait."},
+		"studioMediaCueReads":      object{"type": "boolean", "description": "WAV import reads embedded cue points. In VNS 4, cuePointCount, cuePointNames and cuePointTimes read Cast cues by unique literal member name. Lists return up to 64 values starting at an optional one-based index. mostRecentCuePoint and isPastCuePoint read a sound channel or video sprite at handler entry. Captured trials reuse trace samples."},
 		"studioMediaWaits":         object{"type": "boolean", "description": "A waitMedia Score cue can wait for an active audio clip or video span to reach a Cast cue point or its trimmed end without a script."},
 		"studioSoundMix":           object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
 		"studioScoreTransport":     object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
@@ -1091,6 +1092,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"chartActivation": strictObject([]string{"nodeId", "bindingId"}, object{"nodeId": id, "bindingId": id}),
 	})
 	addStudioScoreMediaTraceFields(schemas["StudioScoreTraceRow"].(object))
+	schemas["StudioMediaCuePosition"] = studioMediaCuePosition()
 	schemas["StudioBehaviorEvent"] = withStudioEventFields(withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
 		"kind":    studioBehaviorEventKinds(),
 		"sceneId": id, "frame": count, "tick": count, "arrivalOrdinal": count, "spriteId": spriteReference, "castId": spriteReference, "spanId": spriteReference,
@@ -1171,6 +1173,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"outcome": behaviorChoice("handled", "applied", "conflict", "error"), "detail": text, "line": ordinal, "column": ordinal,
 			"resumedFromLine":      object{"type": "integer", "minimum": 1, "description": "Source line of the play marker call that suspended this handler. Its event preserves the calling frame and uses the tick and arrival ordinal of the return."},
 			"inputState":           ref("StudioInputState"),
+			"mediaCuePositions":    behaviorArray(ref("StudioMediaCuePosition")),
 			"itemDelimiter":        studioItemDelimiterSample(),
 			"frameTempo":           studioFrameTempo("Observed frames per second at handler entry."),
 			"authoredFrameTempo":   studioFrameTempo("Saved Score rate in frames per second at handler entry."),

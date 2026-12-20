@@ -11,6 +11,7 @@ import {
   type StudioMediaAssetV1,
   type StudioMediaMetadata,
 } from './media-definition';
+import type { StudioMediaCueReport } from './wav-cue-points';
 
 export { studioMediaLimits, studioMediaMimes, type StudioMediaAssetV1 } from './media-definition';
 
@@ -21,6 +22,14 @@ export type PreparedStudioMedia = Readonly<StudioMediaAssetFields> & {
   readonly name: string;
   readonly [verifiedMedia]: true;
 };
+
+// Embedded markers seed new Cast members. They never become properties of a shared asset.
+const embeddedCues = new WeakMap<PreparedStudioMedia, StudioMediaCueReport>();
+
+export function studioMediaCueReport(media: PreparedStudioMedia): StudioMediaCueReport | undefined {
+  const report = embeddedCues.get(media);
+  return report && { ...report, points: report.points.map((point) => ({ ...point })) };
+}
 
 type MediaFormat =
   | { kind: 'audio'; mime: 'audio/wav' }
@@ -202,7 +211,7 @@ export async function prepareStudioMedia(
   const metadata = await decodeMedia(buffer, mediaFormat(buffer), signal);
   const sha256 = await mediaDigest(buffer, signal);
   const unpadded = base64url(new Uint8Array(buffer)).replaceAll('-', '+').replaceAll('_', '/');
-  return Object.freeze({
+  const prepared: PreparedStudioMedia = Object.freeze({
     ...metadata,
     [verifiedMedia]: true as const,
     name: file.name.trim() || (metadata.kind === 'audio' ? 'Audio' : 'Video'),
@@ -212,6 +221,13 @@ export async function prepareStudioMedia(
     byteLength: buffer.byteLength,
     sha256,
   });
+  if (metadata.kind === 'audio') {
+    const { readWavCuePoints } = await import('./wav-cue-points');
+    signal?.throwIfAborted();
+    const report = readWavCuePoints(buffer, metadata.durationMs);
+    if (report) embeddedCues.set(prepared, report);
+  }
+  return prepared;
 }
 
 export async function verifyStudioMediaAssets(
@@ -275,6 +291,21 @@ export function removeUnusedStudioMediaAsset(
     : assets.filter(({ id }) => id !== assetId);
 }
 
+export function studioCueImportNotice(media: PreparedStudioMedia, previous?: CastMember) {
+  const report = studioMediaCueReport(media);
+  if (!report) return;
+  if (previous?.content.kind === 'media' && previous.content.cuePoints?.length)
+    return 'Kept existing Cast cue points. Import this WAV separately to use its embedded cues.';
+  const count = report.points.length;
+  return [
+    `Imported ${count} WAV cue point${count === 1 ? '' : 's'}.`,
+    report.skipped && `Skipped ${report.skipped} unsupported or duplicate entries.`,
+    report.adjusted && `Adjusted ${report.adjusted} labels.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 export function importStudioMedia(
   graph: Graph,
   media: PreparedStudioMedia,
@@ -285,7 +316,12 @@ export function importStudioMedia(
     : emptyStudioProject();
   if (!project) throw new StorageError(422, 'Open a supported Studio project to edit media.');
   const { asset, assets } = attachMedia(project.mediaAssets ?? [], media);
-  const member: CastMember = { id: castId, name, content: { kind: 'media', assetId: asset.id } };
+  const cuePoints = studioMediaCueReport(media)?.points;
+  const member: CastMember = {
+    id: castId,
+    name,
+    content: { kind: 'media', assetId: asset.id, ...(cuePoints?.length && { cuePoints }) },
+  };
   return {
     graph: withStudioProject(graph, {
       ...project,
@@ -308,8 +344,14 @@ export function replaceStudioCastMedia(
     throw new StorageError(422, 'Choose a Cast audio or video member to replace.');
   const previous = member.content.assetId;
   const { asset, assets } = attachMedia(project.mediaAssets ?? [], media);
-  if (previous === asset.id) return { graph, assetId: asset.id };
-  const replacement = { ...member, content: { ...member.content, assetId: asset.id } };
+  const cuePoints = member.content.cuePoints?.length
+    ? undefined
+    : studioMediaCueReport(media)?.points;
+  if (previous === asset.id && !cuePoints?.length) return { graph, assetId: asset.id };
+  const replacement = {
+    ...member,
+    content: { ...member.content, assetId: asset.id, ...(cuePoints?.length && { cuePoints }) },
+  };
   const cast = project.cast.map((item) => (item === member ? replacement : item));
   return {
     graph: withStudioProject(graph, {

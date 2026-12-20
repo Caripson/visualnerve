@@ -9,18 +9,20 @@ import type { CastMember, SpriteInstance, StudioProjectV1 } from './document';
 import type { StudioMediaAssetV1 } from './media-definition';
 
 type Statement = BehaviorProgram['handlers'][number]['body'][number];
-type MediaReference = Extract<
-  Statement,
-  {
-    kind:
-      | 'setMovieRate'
-      | 'setMovieTime'
-      | 'setMovieStartTime'
-      | 'setMovieStopTime'
-      | 'playSound'
-      | 'queueSound';
-  }
->;
+type MediaReference =
+  | NonNullable<BehaviorProgram['mediaCueMembers']>[number]
+  | Extract<
+      Statement,
+      {
+        kind:
+          | 'setMovieRate'
+          | 'setMovieTime'
+          | 'setMovieStartTime'
+          | 'setMovieStopTime'
+          | 'playSound'
+          | 'queueSound';
+      }
+    >;
 
 export interface StudioMediaBindingTarget {
   scope: BehaviorStudioScope;
@@ -45,17 +47,21 @@ export function studioBehaviorMediaCatalog(
 ) {
   const kinds = new Map<string, 'video' | 'audio'>();
   for (const asset of assets) kinds.set(asset.id, asset.kind);
+  const members = new Map<string, CastMember | undefined>();
+  const byId = new Map<string, CastMember>();
   const sounds = new Map<string, CastMember | undefined>();
   const videoMembers = new Set<string>();
   for (const member of cast) {
     const { name, content } = member;
     const kind = content.kind === 'media' && kinds.get(content.assetId);
     if (kind === 'video') videoMembers.add(member.id);
+    members.set(name, kind && !members.has(name) ? member : undefined);
+    if (kind) byId.set(member.id, member);
     sounds.set(name, kind === 'audio' && !sounds.has(name) ? member : undefined);
   }
   const videoSprites = new Set<string>();
   for (const { id, castId } of sprites) if (videoMembers.has(castId)) videoSprites.add(id);
-  return { sounds, videoMembers, videoSprites };
+  return { members, byId, sounds, videoMembers, videoSprites };
 }
 
 export function resolveStudioSound(
@@ -66,7 +72,7 @@ export function resolveStudioSound(
 }
 
 export function studioBehaviorMediaReferences(program: BehaviorProgram): MediaReference[] {
-  const references: MediaReference[] = [];
+  const references: MediaReference[] = [...(program.mediaCueMembers ?? [])];
   for (const { body } of program.handlers)
     for (const statement of studioBehaviorStatements(body))
       if (
@@ -90,13 +96,14 @@ export function validateStudioBehaviorMedia(
 ): { parameter?: string; diagnostic: BehaviorDiagnostic } | undefined {
   for (const statement of references) {
     if ('member' in statement) {
-      if (catalog.sounds.get(statement.member)) continue;
+      const cue = statement.kind === 'mediaCueMember';
+      if ((cue ? catalog.members : catalog.sounds).get(statement.member)) continue;
       return {
         diagnostic: {
           code: 'binding',
           line: statement.memberLocation.line,
           column: statement.memberLocation.column,
-          message: `Choose an audio Cast member uniquely named “${statement.member}”.`,
+          message: `Choose an ${cue ? 'audio or video' : 'audio'} Cast member uniquely named “${statement.member}”.`,
         },
       };
     }

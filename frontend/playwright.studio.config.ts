@@ -130,6 +130,7 @@ const compiledAlphaCases = new RegExp(
     'REST and MCP wait for the next Score audio cue and trimmed end without scripts',
     'discards a Studio workflow review when another tab edits the scene',
     'previews a Studio workflow, applies an editable Score animation and undoes it in one step',
+    'imports embedded WAV cues and reads them in a movie script in Studio and the offline Player',
     'waits for Score audio and video from Tempo without scripts in Studio and the offline Player',
     'sound and video cue points release the Score and change captions in Studio and the offline Player',
     'movie and sprite scripts operate native video and sound channels in Studio and the offline Player',

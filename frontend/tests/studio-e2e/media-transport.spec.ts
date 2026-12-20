@@ -1,8 +1,13 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { authored, exportStudio, openWorkspace } from './fixtures';
-import { ferryCues, mediaTransport } from './media-transport-fixtures';
+import {
+  ferryCues,
+  ferrySignalSource,
+  ferrySignalWav,
+  mediaTransport,
+} from './media-transport-fixtures';
 import { offlinePackage } from './offline-playback';
-import { button } from './player-preview-fixtures';
+import { button, windowMenu } from './player-preview-fixtures';
 
 test.use({ viewport: { width: 1660, height: 1080 }, actionTimeout: 10_000 });
 
@@ -143,13 +148,17 @@ async function exercise(stage: Locator, controls: Locator) {
   await expect.poll(() => time(theme)).toBeCloseTo(0, 2);
 }
 
-async function crossSound(stage: Locator, controls: Locator) {
+async function crossSound(stage: Locator, controls: Locator, signals = false) {
   const page = stage.page();
   await button(controls, 'Play').click();
   const caption = (text: string) =>
     expect(stage.getByText(text, { exact: true }).first()).toBeVisible();
   await caption('Snart går sista färjan.');
   await expect(page.locator('audio[data-sound-channel="1"]')).toHaveJSProperty('paused', false);
+  if (signals) {
+    await caption('Avgång om 2 s');
+    await caption('Stänger landgången.');
+  }
   await caption('Vi lämnar kajen.');
   await expect(page.locator('audio[data-sound-channel="1"]')).toHaveCount(0);
   const theme = page.locator('audio[data-sound-channel="2"]');
@@ -164,6 +173,61 @@ async function crossSound(stage: Locator, controls: Locator) {
   await expect(theme).toHaveCount(0);
   await expect(stage.locator('video')).toHaveJSProperty('paused', true);
   await expect.poll(() => time(stage.locator('video'))).toBeCloseTo(355 / 60, 1);
+  if (signals) {
+    await button(controls, 'Pause').click();
+    await button(controls, 'Verify replay').click();
+    await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  }
+}
+
+const ferrySignals = (page: Page) => ferryCues(page, 'signal');
+
+async function importSignals(page: Page, cast: Locator) {
+  const file = ferrySignalWav();
+  await cast.getByLabel('Import audio or video to Cast', { exact: true }).setInputFiles(file);
+  await expect(cast.getByText('Imported 3 WAV cue points.', { exact: true })).toBeVisible();
+  const preview = cast.getByText('Preview media', { exact: true });
+  await preview.click();
+  const audio = cast.locator('audio[aria-label="Cast audio preview"]');
+  await expect(audio).toHaveJSProperty('duration', 6);
+  const cues = cast.getByRole('group', { name: 'Media cue points' });
+  for (const [index, title] of ['Avgång', 'Cue 2', 'Avgång'].entries()) {
+    const seek = button(cues, 'Go to cue ' + (index + 1));
+    await expect(seek).toContainText(title);
+    await seek.click();
+    await expect.poll(() => time(audio)).toBeCloseTo(index + 1, 2);
+  }
+  await preview.click();
+  const project = authored(await exportStudio(page));
+  const original = file.buffer.toString('base64');
+  const asset = project.mediaAssets!.find((item) => item.data === original);
+  expect(asset).toBeDefined();
+  expect(project.cast.find(({ name }) => name === file.name)?.content).toEqual({
+    kind: 'media',
+    assetId: asset!.id,
+    cuePoints: [
+      { name: 'Avgång', timeMs: 1000 },
+      { name: '', timeMs: 2000 },
+      { name: 'Avgång', timeMs: 3000 },
+    ],
+  });
+}
+
+// By the time the ferry arrives, both sound channels have been released.
+// The trial must use the original handler's channel position, not the live one.
+async function retryDeparture(page: Page) {
+  await windowMenu(page).click();
+  await button(page, 'Open Behavior diagnostics').click();
+  const panel = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
+  const cue = panel
+    .locator('[data-event="cuePassed"][data-outcome="handled"]')
+    .filter({ hasText: 'Sound 1 at handler entry · 3000 ms' });
+  await expect(cue).toContainText('Cue 3 · Avgång');
+  await button(cue, 'Use event in trial').click();
+  await button(panel, 'Run isolated trial').click();
+  const result = panel.getByRole('region', { name: 'Trial result', exact: true });
+  await expect(result).toContainText('"signal": "depart"');
+  await button(panel, 'Close Behavior diagnostics panel').click();
 }
 
 for (const [title, fixture, exerciseFilm] of [
@@ -176,6 +240,11 @@ for (const [title, fixture, exerciseFilm] of [
     'sound and video cue points release the Score and change captions in Studio and the offline Player',
     ferryCues,
     crossSound,
+  ],
+  [
+    'imports embedded WAV cues and reads them in a movie script in Studio and the offline Player',
+    ferrySignals,
+    (stage: Locator, controls: Locator) => crossSound(stage, controls, true),
   ],
 ] as const)
   test(title, async ({ page, browser }) => {
@@ -206,12 +275,23 @@ for (const [title, fixture, exerciseFilm] of [
       await expect(departure).toBeVisible();
     }
     const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+    if (fixture === ferrySignals) {
+      await importSignals(page, cast);
+      definitions[0].source = ferrySignalSource;
+    }
     for (const { name, source } of definitions) {
       if (!(await cast.getByRole('list', { name: 'Behavior definitions' }).isVisible()))
         await cast.getByText('Behaviors (' + definitions.length + ')', { exact: true }).click();
       const panel = source.includes('on spriteEntered') ? 'Inspector' : 'Code';
       await button(cast, `Open in ${panel} · ${name}`).click();
       const editor = page.getByRole('region', { name: panel + ' panel', exact: true });
+      if (source === ferrySignalSource) {
+        await button(editor, 'Edit source').click();
+        const form = editor.getByRole('form', { name: 'Edit Studio Behavior source' });
+        await form.getByRole('textbox', { name: 'Visual Nerve Script · v4' }).fill(source);
+        await button(form, 'Save source').click();
+        await expect(form).toBeHidden();
+      }
       await button(editor, 'Review saved source').click();
       const review = editor.getByRole('group', { name: 'Review ' + name, exact: true });
       expect(await review.locator('code').textContent()).toBe(source);
@@ -223,6 +303,7 @@ for (const [title, fixture, exerciseFilm] of [
     const controls = page.getByRole('region', { name: 'Score controls', exact: true });
     await button(stage, 'Preview Stage').click();
     await exerciseFilm(stage, controls);
+    if (fixture === ferrySignals) await retryDeparture(page);
     await button(controls, 'Stop run').click();
 
     await offlinePackage(page, browser, async (player) => {
@@ -245,7 +326,7 @@ test('waits for Score audio and video from Tempo without scripts in Studio and t
 }) => {
   test.setTimeout(120_000);
   await openWorkspace(page);
-  const { envelope } = await ferryCues(page, true);
+  const { envelope } = await ferryCues(page, 'score');
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'turlistan.json',
     mimeType: 'application/json',

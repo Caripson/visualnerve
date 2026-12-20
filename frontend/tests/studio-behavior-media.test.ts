@@ -338,3 +338,52 @@ end`);
   );
   expect(dependencies.castIds).toEqual(expect.arrayContaining([movie.id, theme.id, outro.id]));
 });
+
+it('copies and renames both kinds of medium for cue list reads and excludes unrelated assets', () => {
+  const source = `on startMovie
+  local label as text = "Theme"
+  local names as list of text = cuePointNames("Theme")
+  local times as list of number = cuePointTimes("Movie")
+  local total as number = cuePointCount("Movie")
+end`;
+  const { graph, project, definition, theme, movie, binding, intro } = fixture(source);
+  project.movieBehaviors = [{ ...binding, parameters: {} }];
+  const saved = withStudioProject(graph, project);
+  const selection = { memberIds: [], behaviorIds: [definition.id] };
+  const collection = createStudioCastCollection(saved, 'Cues', selection);
+  expect(collection.members).toEqual([movie, theme]);
+  const copy = importStudioCastCollection(saved, collection, selection);
+  const imported = getBehaviorLibrary(copy.graph).definitions.find(
+    (d) => d.id === copy.behaviorIds[0],
+  );
+  expect(imported?.source).toBe(
+    source.replaceAll('("Movie")', '("Movie (2)")').replace('("Theme")', '("Theme (2)")'),
+  );
+  expect(() => renameStudioCastMember(saved, theme.id, 'Changed')).toThrow(/Theme/);
+  const { content, dependencies } = projectStudioPlayer(
+    saved,
+    { sceneIds: [intro.id], controlIds: [], explainStepIds: [] },
+    { seed: 1, durationSeconds: 10 },
+  );
+  expect(dependencies.assetIds).toEqual(project.mediaAssets!.slice(0, 2).map((m) => m.id));
+  expect(validateStudioPlayerContent(content)).toBeDefined();
+});
+
+it('links video read targets to their placements when copying or packaging only the movie script', () => {
+  const { graph, project, binding, intro, screen, feature } = fixture(`parameter screen as text
+on startMovie
+  local ordinal as number = mostRecentCuePoint(screen)
+  local seen as number = isPastCuePoint(screen, 1)
+end`);
+  project.movieBehaviors = [binding];
+  const saved = withStudioProject(graph, project);
+  const copy = getStudioProject(remapStudioGraph(saved, new Map(), { clone: true }))!;
+  expect(copy.movieBehaviors![0].parameters.screen).toBe(copy.sprites[0].id);
+  expect(copy.movieBehaviors![0].parameters.screen).not.toBe(screen.id);
+  const { dependencies } = projectStudioPlayer(
+    saved,
+    { sceneIds: [intro.id], controlIds: [], explainStepIds: [] },
+    { seed: 1, durationSeconds: 10 },
+  );
+  expect(dependencies.sceneIds).toEqual([intro.id, feature.id]);
+});

@@ -201,6 +201,7 @@ interface StudioCastPanelProps {
   graph?: Graph;
   documentSession?: number;
   selectedCastId?: string;
+  cueNotice?: string;
   stagePlacementToReveal?: { castId?: string; spanId: string };
   onSelect: (id: string) => void;
   onImport: (file: File, media?: boolean) => void;
@@ -284,6 +285,7 @@ export function StudioCastPanel({
   graph,
   documentSession = 0,
   selectedCastId,
+  cueNotice,
   stagePlacementToReveal,
   onSelect,
   onImport,
@@ -1088,6 +1090,11 @@ export function StudioCastPanel({
       {showMembers && onDelete && hasSelectedScripts && (
         <small id={scriptHelp}>
           Detach the Behaviors in Code before deleting this Cast member.
+        </small>
+      )}
+      {showMembers && selectedMedia && selected?.id === selectedCastId && cueNotice && (
+        <small role="status" className="studio-cast-status">
+          {cueNotice}
         </small>
       )}
       {showMembers && selectedMedia && selected?.content.kind === 'media' && (

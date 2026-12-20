@@ -1021,6 +1021,28 @@ Trace events and explicit trials carry `kind`, `sceneId`, `frame`, `tick`, `arri
 
 Playback ranges include the start and exclude the end. Seeking past a cue skips it. A looping sound repeats the cues in its range without ending. When a queue advances, the outgoing sound's end precedes any cue at the next sound's starting position.
 
+### Read Cast cues and playback positions
+
+Check `capabilities.studioMediaCueReads` in `GET /studio`. The [Theme example](#inspect-media-cue-points) has an unnamed cue at 0 ms and a second cue named **Release** at 1200 ms. Replace its Cast handler with this VNS 4 script and start a fresh run.
+
+```text
+on castCuePassed
+  local names as list of text = cuePointNames("Theme")
+  local times as list of number = cuePointTimes("Theme")
+  local current as number = mostRecentCuePoint(1)
+  if current == cuePointCount("Theme") and isPastCuePoint(1, "Release") == 1 then
+    if at(names, current) == "Release" and at(times, current) == 1200 then
+      signal score "release"
+    end if
+  end if
+end
+```
+
+- Use the exact unique Cast name as a text literal. `cuePointCount("Theme")` returns 2. `cuePointNames("Theme")` returns `["", "Release"]` and `cuePointTimes("Theme")` returns `[0, 1200]`. Each list holds up to 64 entries. Set an optional one-based first index, for example `cuePointTimes("Theme", 65)` for the second page. A page beyond the last point is empty.
+- For a script sound channel from 1 through 8 or a video sprite UUID, `mostRecentCuePoint(target)` returns the one-based ordinal of the last cue at or before the source position, or zero. `isPastCuePoint(target, 2)` returns 1 when the second cue has been reached and 0 otherwise. A text argument counts all matching names through that position. Repeated names count separately. Seeking and looping change the position without accumulating visits.
+- At **Release**, inspect the handler's row in `state.behaviors.trace`. Its `mediaCuePositions` contains the Cast ID, `channel: 1` and `timeMs: 1200`. A video sample has `spriteId` in place of `channel`. These are positions at handler entry for the targets the script queried. An empty array records that none of the queried targets had a position.
+- [Try the captured handler](#try-a-studio-behavior-handler) after playback has advanced. The trial uses the recorded samples automatically. Leave `mediaCuePositions` out of the request. A fresh trial can read the position of its supplied media event. Other targets have no playback and return zero.
+
 ### Inspect a stereo fade
 
 Read `capabilities.studioSoundMix`. Try [Pan and fade a sound](../hugo/content/help/visual-nerve-script.md#pan-and-fade-a-sound). Activate **Fade in** while Theme plays and find channel 1 in `state.behaviors.media.sounds`.
@@ -1607,6 +1629,8 @@ When a cut splits a video or Film Loop span, `span.sourceOffsetFrames` records h
 ### Import and place Cast audio and video
 
 Use `cast.media.import {castId, name, mime, data}` with a new Cast ID, or `cast.media.replace {castId, mime, data}` with an existing media member. Supported MIME values are `audio/wav`, `video/mp4` and `video/webm`. Send the original as canonical padded standard base64. The browser verifies the declared type and decodes the original before saving. One file can contain up to 8 MiB and one project can hold up to 16 MiB of original audio and video. One batch still fits the 32 MiB transport envelope. An oversized file returns 413 `STUDIO_MEDIA_TOO_LARGE`. A malformed encoding or unsupported file returns 422. Replacement stays within the media kind and preserves placements and volume. The result gives `{type,id,assetId}`, and `GET /studio` returns the metadata under `project.mediaAssets` without `data`.
+
+With `capabilities.studioMediaCueReads`, check `project.cast[].content.cuePoints` after importing a WAV. Studio converts sample offsets in a single data chunk to the nearest millisecond. It keeps the first 256 valid, distinct cue IDs and times in file order, then sorts the points by time. It reads `LIST/adtl` labels by cue ID, falls back to notes and leaves unnamed points empty. Labels use UTF-8 with a Windows-1252 fallback. Control characters become spaces and names are trimmed and limited to 80 UTF-16 units. Each member has an editable copy independent of the original bytes. Replacement reads embedded cues only if the member has none. [Read these cues from VNS 4](#read-cast-cues-and-playback-positions).
 
 Place video by its Cast ID using `sprite.place` or `sprite.placeAtPlayhead`. An omitted position dimension uses the video's saved original dimensions, scaled proportionally to fit within 480 × 480 pixels. An explicit width or height takes precedence on that axis. Use `span.upsert` to set `span.mediaVolume` from 0 to 1. A span defaults to volume 1 and retains its saved volume when later range changes omit the field. For audio use `audioClip.upsert` with `clip:{id,sceneId,castId,name,firstFrame,endFrame,volume}` and remove it with `audioClip.remove {clipId}`. Include an optional nonnegative integer `clip.offsetFrames` to skip that many WAV source frames at 30 frames per second. The default is zero. Retain the saved offset when editing an existing clip to preserve its start in the recording. These ranges include the first frame and exclude the end frame. They must fit the scene. These authored clips follow Score until a video script takes control. See [scripted media](#inspect-scripted-media) for independent sound channels. Read-only seek samples video silently.
 

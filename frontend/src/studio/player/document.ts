@@ -364,6 +364,12 @@ function collectScriptMembers(project: StudioProjectV1, add: (id: string) => voi
   return (program: BehaviorProgram) => {
     if (visited.has(program)) return;
     visited.add(program);
+    for (const { member } of program.mediaCueMembers ?? []) {
+      media ??= studioBehaviorMediaCatalog(project.cast, project.mediaAssets);
+      const original = media.members.get(member);
+      requireValue(original, `Choose an audio or video Cast member uniquely named “${member}”.`);
+      add(original.id);
+    }
     for (const { body } of program.handlers)
       for (const statement of studioBehaviorStatements(body)) {
         if (statement.kind === 'placeSprite' && !names.has(statement.member)) {

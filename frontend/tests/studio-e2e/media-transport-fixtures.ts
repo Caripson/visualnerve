@@ -185,6 +185,44 @@ function wave(click: boolean) {
   return pcm;
 }
 
+// Two departure signals and an unlabeled beat in between. The IDs and order on
+// disk are deliberately different from the one-based ordinals used by VNS.
+export function ferrySignalWav() {
+  const pcm = wave(false);
+  const rate = pcm.readUInt32LE(24);
+  function chunk(tag: string, data: Buffer) {
+    const header = Buffer.alloc(8);
+    header.write(tag);
+    header.writeUInt32LE(data.length, 4);
+    return Buffer.concat([header, data, Buffer.alloc(data.length % 2)]);
+  }
+  const points = Buffer.alloc(4 + 3 * 24);
+  points.writeUInt32LE(3);
+  for (const [index, [id, second]] of [
+    [37, 3],
+    [10, 1],
+    [91, 2],
+  ].entries()) {
+    const offset = 4 + index * 24;
+    points.writeUInt32LE(id, offset);
+    points.write('data', offset + 8);
+    points.writeUInt32LE(second * rate, offset + 20);
+  }
+  function label(id: number) {
+    const data = Buffer.alloc(4 + Buffer.byteLength('Avgång') + 1);
+    data.writeUInt32LE(id);
+    data.write('Avgång', 4);
+    return chunk('labl', data);
+  }
+  const buffer = Buffer.concat([
+    pcm,
+    chunk('cue ', points),
+    chunk('LIST', Buffer.concat([Buffer.from('adtl'), label(10), label(37)])),
+  ]);
+  buffer.writeUInt32LE(buffer.length - 8, 4);
+  return { name: 'Avgångssignal.wav', mimeType: 'audio/wav', buffer };
+}
+
 export function mediaAsset(bytes: Buffer, metadata: StudioMediaMetadata) {
   return {
     id: randomUUID(),
@@ -383,8 +421,48 @@ export async function mediaTransport(page: Page) {
   return { envelope, definitions };
 }
 
+const crossingScript = `  if event.mediaKind == "video" then
+    if event.cuePointNumber == 1 then
+      place sprite 1 from member "Textremsa" at 14, 331 size 595, 49
+    end if
+    set text of sprite 1 to event.cuePointName
+  end if
+end
+on mediaEnded
+  if event.mediaKind == "video" then
+    remove sprite 1
+    signal score "arrive"
+  end if
+end`;
+
+export const ferrySignalSource = `on startMovie
+  play sound 1 member "Avgångssignal.wav"
+end
+on cuePassed
+  if event.mediaKind == "audio" and event.channel == 1 then
+    local names as list of text = cuePointNames("Avgångssignal.wav")
+    local times as list of number = cuePointTimes("Avgångssignal.wav")
+    local current as number = mostRecentCuePoint(1)
+    if current == 1 then
+      place sprite 1 from member "Textremsa" at 355, 331 size 245, 49
+    end if
+    if isPastCuePoint(1, "Avgång") == 2 then
+      remove sprite 1
+      signal score "depart"
+    else
+      if at(names, current) == "" then
+        set text of sprite 1 to "Stänger landgången."
+      else
+        local seconds as number = round((at(times, 3) - event.timeMs) / 1000)
+        set text of sprite 1 to concat("Avgång om ", concat(asText(seconds), " s"))
+      end if
+    end if
+  end if
+${crossingScript}`;
+
 /** A Cast sound, a video sprite and a movie script share three waiting scenes. */
-export async function ferryCues(page: Page, scoreOnly = false) {
+export async function ferryCues(page: Page, mode: 'script' | 'score' | 'signal' = 'script') {
+  const scoreOnly = mode === 'score';
   const film = mediaAsset(await ferry(page), {
     kind: 'video',
     mime: 'video/webm',
@@ -394,7 +472,8 @@ export async function ferryCues(page: Page, scoreOnly = false) {
   });
   const theme = mediaAsset(wave(false), { kind: 'audio', mime: 'audio/wav', durationMs: 6000 });
   const { graph, studio, add, block, place } = interactiveExample(
-    scoreOnly ? 'Sista färjan · Turlistan' : 'Sista färjan · Tre scener',
+    'Sista färjan · ' +
+      (scoreOnly ? 'Turlistan' : mode === 'signal' ? 'Två signaler' : 'Tre scener'),
     'Vid kajen',
     { widthPx: 624, heightPx: 394, background: '#112437' },
   );
@@ -554,23 +633,14 @@ export async function ferryCues(page: Page, scoreOnly = false) {
     id: randomUUID(),
     name: 'Resan',
     version: 4,
-    source: `on startMovie
+    source:
+      mode === 'signal'
+        ? 'on startMovie\n  hold score\nend'
+        : `on startMovie
   play sound 1 member "Kvällstoner"
 end
 on cuePassed
-  if event.mediaKind == "video" then
-    if event.cuePointNumber == 1 then
-      place sprite 1 from member "Textremsa" at 14, 331 size 595, 49
-    end if
-    set text of sprite 1 to event.cuePointName
-  end if
-end
-on mediaEnded
-  if event.mediaKind == "video" then
-    remove sprite 1
-    signal score "arrive"
-  end if
-end`,
+${crossingScript}`,
   };
   const boarding = {
     id: randomUUID(),
@@ -606,9 +676,10 @@ end`,
       parameters: {},
     },
   ];
-  studio.castBehaviors = [
-    { id: randomUUID(), definitionId: boarding.id, enabled: true, castId: sound, parameters: {} },
-  ];
+  if (mode === 'script')
+    studio.castBehaviors = [
+      { id: randomUUID(), definitionId: boarding.id, enabled: true, castId: sound, parameters: {} },
+    ];
   studio.behaviorInstances = screens.slice(1).map((screen, index) => ({
     id: randomUUID(),
     definitionId: voyage.id,
@@ -616,7 +687,7 @@ end`,
     spriteId: screen,
     parameters: { screen, last: index === 1 },
   }));
-  const definitions = [opening, boarding, voyage];
+  const definitions = mode === 'signal' ? [opening, voyage] : [opening, boarding, voyage];
   graph.diagram.settings.behaviors = { definitions, bindings: [] };
   graph.diagram.settings.studio = studio;
   const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };

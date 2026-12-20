@@ -135,7 +135,7 @@ export class StudioMediaTransport {
   private readonly movies = new Map<string, Movie>();
   private readonly sounds = new Map<number, Sound>();
   private readonly durations = new Map<string, number>();
-  private readonly catalog: ReturnType<typeof studioBehaviorMediaCatalog>;
+  readonly catalog: ReturnType<typeof studioBehaviorMediaCatalog>;
   private revision = 0;
 
   private readonly points = new Map<string, StudioMediaCuePoint[]>();
@@ -500,6 +500,28 @@ export class StudioMediaTransport {
       }
     }
     for (const deadline of this.deadlines.values()) deadline.tick += elapsed;
+  }
+
+  cuePosition(target: string | number, tick: number) {
+    if (typeof target === 'number') {
+      const anchor = this.sounds.get(target);
+      if (!anchor || anchor.status === 'stopped') return;
+      const sound = this.soundAt(anchor, tick);
+      if (sound.clip)
+        return {
+          channel: target,
+          castId: sound.clip.castId,
+          timeMs: Math.floor(sound.offset / ticksPerMs),
+        };
+    } else {
+      const anchor = this.movies.get(target);
+      if (anchor)
+        return {
+          spriteId: target,
+          castId: anchor.castId,
+          timeMs: Math.floor(movieAt(anchor, tick).offset / ticksPerMs),
+        };
+    }
   }
 
   snapshot(tick: number): StudioMediaSnapshot | undefined {

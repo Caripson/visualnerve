@@ -1306,6 +1306,7 @@ export class StudioWorkerRun {
       (tick) => this.flushInputEvents(tick),
       () => this.score.tempo,
       () => this.score.nextFrameTick(),
+      (id, tick, base) => this.score.videoSourceTick(id, tick, base),
     );
   }
 

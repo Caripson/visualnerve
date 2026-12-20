@@ -614,6 +614,8 @@ With `capabilities.studioMediaRanges`, [inspect two sections of the same recordi
 
 With `capabilities.studioMediaCues`, [release a Score wait at a cue point](STUDIO_DEV_MCP.md#inspect-media-cue-points). Send a full `cast.upsert` with the media member's saved `assetId` and `content.cuePoints`. Start playback from VNS 4 and inspect cue and end events in `state.behaviors.trace`. A WAV accepts a Cast binding by `castId` without a sprite. An ordinary Score clip alone does not dispatch these events.
 
+With `capabilities.studioMediaCueReads`, import a marked WAV and [read the cues and playback positions](STUDIO_DEV_MCP.md#read-cast-cues-and-playback-positions). Inspect `project.cast[].content.cuePoints`. VNS 4 reads Cast lists in pages of 64. Use `mostRecentCuePoint` and `isPastCuePoint` for script sound channels or video sprites. Captured trials reuse `state.behaviors.trace[].mediaCuePositions` automatically.
+
 With `capabilities.studioSoundMix`, [inspect a stereo fade](STUDIO_DEV_MCP.md#inspect-a-stereo-fade). Use `pan` for the position in effect and `pendingPan` for the next position. A captured trial proposes the duration in milliseconds. The run reports progress in ticks.
 
 With `capabilities.studioFrameNavigation`, [inspect a repeating frame](STUDIO_DEV_MCP.md#inspect-a-repeating-frame) in a captured trial. Compare `gotoScoreFrame` and `loopScoreMarker` proposals with `frame` and `marker-loop` arrivals.

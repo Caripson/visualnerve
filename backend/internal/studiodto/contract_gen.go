@@ -1239,6 +1239,7 @@ type StudioAuthoringCapabilities struct {
 	StudioInputState                *bool    `json:"studioInputState,omitempty"`
 	StudioKeyboardEvents            *bool    `json:"studioKeyboardEvents,omitempty"`
 	StudioLifecycle                 *bool    `json:"studioLifecycle,omitempty"`
+	StudioMediaCueReads             *bool    `json:"studioMediaCueReads,omitempty"`
 	StudioMediaCues                 *bool    `json:"studioMediaCues,omitempty"`
 	StudioMediaRanges               *bool    `json:"studioMediaRanges,omitempty"`
 	StudioMediaTransport            *bool    `json:"studioMediaTransport,omitempty"`
@@ -3147,7 +3148,15 @@ type StudioMediaCuePoint struct {
 	TimeMs int64  `json:"timeMs"`
 }
 
-// StudioMediaData. Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. The complete batch must fit the separate 32 MiB transport envelope.
+// StudioMediaCuePosition. Source position in whole milliseconds at handler entry for a queried script sound channel or video sprite. Captured trials reuse these trace samples internally. A fresh trial uses the supplied media event's source position, otherwise no playback is assumed.
+type StudioMediaCuePosition struct {
+	CastID   string  `json:"castId"`
+	Channel  *int64  `json:"channel,omitempty"`
+	SpriteID *string `json:"spriteId,omitempty"`
+	TimeMs   int64   `json:"timeMs"`
+}
+
+// StudioMediaData. Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. With capabilities.studioMediaCueReads, WAV import copies embedded cue points to the Cast member. Replacement keeps any existing cue points, otherwise it reads the new WAV. The complete batch must fit the separate 32 MiB transport envelope.
 type StudioMediaData string
 
 // StudioMessageArguments. Ordered arguments. Text values together may use up to 16,384 UTF-16 code units. Use payload for a single argument.
@@ -5376,6 +5385,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	Keyboard             *StudioKeyboardState         `json:"keyboard,omitempty"`
 	Line                 int64                        `json:"line"`
 	ListenerSpriteIDs    *StudioMessageListeners      `json:"listenerSpriteIds,omitempty"`
+	MediaCuePositions    *[]StudioMediaCuePosition    `json:"mediaCuePositions,omitempty"`
 	Message              *StudioBehaviorMessageTrace  `json:"message,omitempty"`
 	Name                 string                       `json:"name"`
 	Outcome              string                       `json:"outcome"`

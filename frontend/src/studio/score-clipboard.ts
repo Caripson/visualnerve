@@ -222,6 +222,11 @@ export function scoreClipboardDependencies(
   const commandTargets = new Map(
     [...programs].map(([definitionId, program]) => {
       const actions = new Set<string>();
+      for (const { member } of program.mediaCueMembers ?? []) {
+        media ??= studioBehaviorMediaCatalog(studio.cast, studio.mediaAssets);
+        const original = media.members.get(member);
+        if (original) remember('Cast member', original.id);
+      }
       for (const { body } of program.handlers)
         for (const statement of studioBehaviorStatements(body)) {
           actions.add(statement.kind);

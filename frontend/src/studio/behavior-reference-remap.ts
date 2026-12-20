@@ -196,6 +196,11 @@ function analyzeStudioReferences(program: BehaviorProgram) {
     if (expression.kind === 'logical' || expression.kind === 'if') {
       conditions.push(...expression.conditions);
     } else if (expression.kind === 'call') {
+      if (
+        (expression.media === 'mostRecentCuePoint' || expression.media === 'isPastCuePoint') &&
+        expression.args[0].type === 'text'
+      )
+        targets.set(expression.args[0], 'sprites');
       if (expression.spriteGeometry) {
         targets.set(expression.args[0], 'sprites');
         if (isStudioSpriteHitReader(expression.name)) targets.set(expression.args[1], 'sprites');
@@ -898,8 +903,14 @@ function remapSource(
   for (const [target, location] of computedComparisons) checkComputed(target, location);
   const edits: SourceEdit[] = [];
   if (maps.soundNames?.size)
-    for (const statement of analysis.statements) {
-      if (statement.kind !== 'playSound' && statement.kind !== 'queueSound') continue;
+    for (const statement of [...analysis.statements, ...(compiled.program.mediaCueMembers ?? [])]) {
+      if (
+        statement.kind !== 'mediaCueMember' &&
+        statement.kind !== 'playSound' &&
+        statement.kind !== 'queueSound'
+      )
+        continue;
+      if (statement.kind === 'mediaCueMember' && statement.scriptId) continue;
       const replacement = maps.soundNames.get(statement.member);
       if (replacement && replacement !== statement.member)
         edits.push({ ...statement.memberLocation, replacement, literal: statement.memberLocation });

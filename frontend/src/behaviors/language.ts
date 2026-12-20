@@ -3,6 +3,7 @@ import {
   BEHAVIOR_PREVIEW_VERSION,
   BEHAVIOR_STUDIO_VERSION,
   STUDIO_CONTINUATION_LOCAL_BYTES,
+  STUDIO_CUE_POINT_LIMIT,
   STUDIO_FUNCTION_LIMITS,
   STUDIO_FIELD_LIMIT,
   STUDIO_FIELD_SCROLL_LIMIT,
@@ -17,6 +18,9 @@ import {
   studioGeometryReaders,
   isStudioSpriteHitReader,
   studioStateReaders,
+  studioMediaReaders,
+  isStudioCastCueReader,
+  isStudioCuePointName,
   studioInputReaders,
   studioTimerReaders,
   studioFieldReaders,
@@ -105,6 +109,7 @@ import {
   isCollectionType,
   isGeometryType,
   runStudioBuiltin,
+  STUDIO_COLLECTION_LIMIT,
   sameGeometry,
   studioReservedBuiltinNames,
   studioBuiltinType,
@@ -872,6 +877,12 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   vector?: (operation: StudioVectorOperation) => number | boolean | StudioPoint | void;
   keyboard?: StudioKeyboardState;
   timers?: readonly StudioTimerSnapshot[] | (() => readonly StudioTimerSnapshot[]);
+  /** Read the handler's entry snapshot. The interpreter pages complete Cast lists. */
+  mediaCues?: (
+    reader: keyof typeof studioMediaReaders,
+    target: string | number,
+    cue?: string | number,
+  ) => readonly string[] | readonly number[] | number;
   inputState?: StudioInputState;
   onReadInputState?: (state: StudioInputState) => void;
   timerBindingId?: string;
@@ -934,6 +945,7 @@ type Expression =
       vector?: keyof typeof studioVectorReaders;
       keyboard?: true;
       timer?: keyof typeof studioTimerReaders;
+      media?: keyof typeof studioMediaReaders;
       input?: keyof typeof studioInputReaders;
       field?: true;
     });
@@ -1200,6 +1212,14 @@ function invokesReader(
   return false;
 }
 
+export interface StudioMediaCueMember {
+  kind: 'mediaCueMember';
+  member: string;
+  memberLocation: BehaviorLocation & { kind: 'literal'; type: 'text'; value: string };
+  /** Omitted for literals in this source. Imported locations belong to their original script. */
+  scriptId?: string;
+}
+
 export interface BehaviorProgram {
   readonly version: number;
   readonly scriptKind?: StudioScriptKind;
@@ -1214,6 +1234,8 @@ export interface BehaviorProgram {
   readonly usesBitmaps?: true;
   readonly usesVectors?: true;
   readonly usesTimers?: true;
+  readonly usesMediaCues?: true;
+  readonly mediaCueMembers?: readonly StudioMediaCueMember[];
   readonly usesFrameTempo?: true;
   readonly usesInputState?: true;
   readonly usesPointer?: true;
@@ -1626,6 +1648,26 @@ function soundChannel(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, 8, where, 'Sound channel', 1);
 }
 
+function mediaCueTarget(value: BehaviorValue, where: BehaviorLocation) {
+  return typeof value === 'number'
+    ? soundChannel(value, where)
+    : studioBindingId(value, where, 'Choose a saved video sprite UUID.');
+}
+
+function mediaCueIndex(
+  reader: keyof typeof studioMediaReaders,
+  value: BehaviorValue,
+  where: BehaviorLocation,
+) {
+  if (reader !== 'isPastCuePoint')
+    return integerInRange(value, Number.MAX_SAFE_INTEGER, where, 'Cue position', 1);
+  // A missing ordinal (including the zero returned before the first cue)
+  // is a valid query, distinct from an invalid list start.
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return value;
+  if (!isStudioCuePointName(value)) fail('type', where, 'Choose a valid cue point name.');
+  return value;
+}
+
 function movieTime(value: BehaviorValue, where: BehaviorLocation, stop = false) {
   return integerInRange(
     value,
@@ -1831,6 +1873,8 @@ class Parser {
   private usesBitmaps = false;
   private usesVectors = false;
   private usesTimers = false;
+  private usesMediaCues = false;
+  private readonly mediaCueMembers: StudioMediaCueMember[] = [];
   private usesFrameTempo = false;
   private parsingAdjustment = false;
   private readonly keyboardReaders = new Set<StateReader>();
@@ -1957,9 +2001,17 @@ class Parser {
     }
     if (globals.size > BEHAVIOR_LIMITS.globals)
       fail('limit', START, 'Too many globals across scripts.');
-    const dependencies = new Set(
-      imports.flatMap(({ id, program }) => [id, ...(program.dependencies ?? [])]),
-    );
+    const dependencies = new Set<string>();
+    for (const { id, program } of imports) {
+      if (dependencies.has(id)) continue;
+      // Preserve every literal's position once, even through a diamond of imports.
+      for (const ref of program.mediaCueMembers ?? []) {
+        if (ref.scriptId && dependencies.has(ref.scriptId)) continue;
+        this.mediaCueMembers.push(ref.scriptId ? ref : { ...ref, scriptId: id });
+      }
+      dependencies.add(id);
+      for (const child of program.dependencies ?? []) dependencies.add(child);
+    }
     const contexts = this.contract.contexts.filter((context) =>
       this.handlers.some((handler) => this.contract.events[handler.kind]?.context === context),
     );
@@ -2013,6 +2065,10 @@ class Parser {
       ...((this.usesTimers || imports.some(({ program }) => program.usesTimers)) && {
         usesTimers: true as const,
       }),
+      ...((this.usesMediaCues || imports.some(({ program }) => program.usesMediaCues)) && {
+        usesMediaCues: true as const,
+      }),
+      ...(this.mediaCueMembers.length && { mediaCueMembers: this.mediaCueMembers }),
       ...((this.usesFrameTempo || imports.some(({ program }) => program.usesFrameTempo)) && {
         usesFrameTempo: true as const,
       }),
@@ -4339,6 +4395,38 @@ class Parser {
         this.localCallers.set(token.text, callers);
       }
     }
+    if (!definition && Object.hasOwn(studioMediaReaders, token.text)) {
+      const name = token.text as keyof typeof studioMediaReaders;
+      const { args: signatures, result } = studioMediaReaders[name];
+      if (
+        !signatures.some(
+          (types) =>
+            args.length === types.length && types.every((type, i) => type === args[i].type),
+        )
+      )
+        fail(
+          'type',
+          token,
+          `Invalid argument types for ${name}(${args.map((arg) => arg.type).join(', ')}).`,
+        );
+      const [target, cue] = args;
+      if (isStudioCastCueReader(name)) {
+        // The offline Player must know which originals the script needs before it runs.
+        if (target.kind !== 'literal' || typeof target.value !== 'string' || !target.value.trim())
+          fail('binding', target, 'Use an exact, quoted Cast member name.');
+        const member = target.value;
+        this.mediaCueMembers.push({
+          kind: 'mediaCueMember',
+          member,
+          memberLocation: { ...location(target), kind: 'literal', type: 'text', value: member },
+        });
+      } else if (target.kind === 'literal') mediaCueTarget(target.value, target);
+      else if (target.kind === 'parameter' && target.type === 'text')
+        this.spriteGeometryParameters.add(target.name);
+      if (cue?.kind === 'literal') mediaCueIndex(name, cue.value, cue);
+      this.usesMediaCues = true;
+      return { ...location(token), kind: 'call', name, media: name, type: result, args };
+    }
     if (!definition && Object.hasOwn(studioStateReaders, token.text)) {
       const name = token.text as keyof typeof studioStateReaders;
       const signature = studioStateReaders[name];
@@ -5602,6 +5690,53 @@ export function runBehavior(
     actions.push(action);
   }
 
+  function mediaCueRead(
+    reader: keyof typeof studioMediaReaders,
+    [source, index]: Expression[],
+    where: BehaviorLocation,
+  ) {
+    if (!options.mediaCues)
+      fail('binding', where, 'Media cue points are unavailable in this host.');
+    const raw = read(source);
+    // Trial and runtime sprite events can carry host IDs rather than saved UUIDs.
+    const target =
+      isStudioCastCueReader(reader) || (source.kind === 'field' && source.name === 'event.spriteId')
+        ? String(raw)
+        : mediaCueTarget(raw, source);
+    const id = index && mediaCueIndex(reader, read(index), index);
+    let result: ReturnType<NonNullable<BehaviorRunOptions['mediaCues']>>;
+    try {
+      result =
+        reader === 'isPastCuePoint'
+          ? options.mediaCues(reader, target, id)
+          : options.mediaCues(reader, target);
+    } catch (error) {
+      fail('binding', where, (error instanceof Error && error.message) || 'Media cue read failed.');
+    }
+    const { result: type } = studioMediaReaders[reader];
+    if (type === 'number') {
+      const max =
+        reader === 'isPastCuePoint' && typeof id === 'number' ? 1 : STUDIO_CUE_POINT_LIMIT;
+      if (
+        typeof result === 'number' &&
+        Number.isSafeInteger(result) &&
+        result >= 0 &&
+        result <= max
+      )
+        return result;
+    } else if (Array.isArray(result) && result.length <= STUDIO_CUE_POINT_LIMIT) {
+      // Copy the requested page before the value can enter saved script state.
+      const start = typeof id === 'number' ? id - 1 : 0;
+      const page = result.slice(start, start + STUDIO_COLLECTION_LIMIT);
+      if (
+        validCollection(type, page) &&
+        (type === 'list of text' ? page.every(isStudioCuePointName) : page.every((ms) => ms >= 0))
+      )
+        return page;
+    }
+    fail('binding', where, `Invalid result from ${reader}.`);
+  }
+
   function vectorRead(
     kind: keyof typeof studioVectorReaders,
     args: Expression[],
@@ -5818,6 +5953,7 @@ export function runBehavior(
       return readStudioInput(inputAtEntry(expression), expression.input, event.tick);
     }
     if (expression.timer) return timerCall(expression.timer, expression.args, expression);
+    if (expression.media) return mediaCueRead(expression.media, expression.args, expression);
     if (expression.field) return fieldCall(expression);
     if (expression.keyboard) {
       if (expression.name === 'lastKey') return options.keyboard?.lastKey ?? '';

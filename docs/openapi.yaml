@@ -41651,6 +41651,10 @@
             "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival.",
             "type": "boolean"
           },
+          "studioMediaCueReads": {
+            "description": "WAV import reads embedded cue points. In VNS 4, cuePointCount, cuePointNames and cuePointTimes read Cast cues by unique literal member name. Lists return up to 64 values starting at an optional one-based index. mostRecentCuePoint and isPastCuePoint read a sound channel or video sprite at handler entry. Captured trials reuse trace samples.",
+            "type": "boolean"
+          },
           "studioMediaCues": {
             "description": "Cast media supports cuePoints. Script-controlled sounds and video sprites emit VNS 4 cue and end events. Use signal score in a handler to release a matching Score wait.",
             "type": "boolean"
@@ -43178,6 +43182,12 @@
                 },
                 "listenerSpriteIds": {
                   "$ref": "#/components/schemas/StudioMessageListeners"
+                },
+                "mediaCuePositions": {
+                  "items": {
+                    "$ref": "#/components/schemas/StudioMediaCuePosition"
+                  },
+                  "type": "array"
                 },
                 "message": {
                   "$ref": "#/components/schemas/StudioBehaviorMessageTrace"
@@ -51149,8 +51159,50 @@
         ],
         "type": "object"
       },
+      "StudioMediaCuePosition": {
+        "additionalProperties": false,
+        "description": "Source position in whole milliseconds at handler entry for a queried script sound channel or video sprite. Captured trials reuse these trace samples internally. A fresh trial uses the supplied media event's source position, otherwise no playback is assumed.",
+        "oneOf": [
+          {
+            "required": [
+              "channel"
+            ]
+          },
+          {
+            "required": [
+              "spriteId"
+            ]
+          }
+        ],
+        "properties": {
+          "castId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "channel": {
+            "description": "Script sound channel, independent of Score channels and runtime sprite channels.",
+            "maximum": 8,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "timeMs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "castId",
+          "timeMs"
+        ],
+        "type": "object"
+      },
       "StudioMediaData": {
-        "description": "Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. The complete batch must fit the separate 32 MiB transport envelope.",
+        "description": "Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. With capabilities.studioMediaCueReads, WAV import copies embedded cue points to the Cast member. Replacement keeps any existing cue points, otherwise it reads the new WAV. The complete batch must fit the separate 32 MiB transport envelope.",
         "format": "byte",
         "maxLength": 11184812,
         "minLength": 4,

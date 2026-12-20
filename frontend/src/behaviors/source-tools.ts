@@ -10,6 +10,8 @@ import {
   studioGeometryReaders,
   isStudioSpriteHitReader,
   studioStateReaders,
+  studioMediaReaders,
+  isStudioCastCueReader,
   studioTimerReaders,
   studioFieldReaders,
   studioKeyPhasesFor,
@@ -709,9 +711,21 @@ function typeChoices(
   return [];
 }
 
+const cueArgs: Record<keyof typeof studioMediaReaders, string> = {
+  cuePointNames: '"member" [, first]',
+  cuePointTimes: '"member" [, first]',
+  cuePointCount: '"member"',
+  mostRecentCuePoint: 'sound channel or sprite ID',
+  isPastCuePoint: 'sound channel or sprite ID, cue number or name',
+};
+
 function signatures(scope: Scope, name: string) {
   const declared = scope.functions.get(name);
   if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
+  if (Object.hasOwn(studioMediaReaders, name)) {
+    const { args, result } = studioMediaReaders[name as keyof typeof studioMediaReaders];
+    return args.map((types) => ({ args: [...types], result }));
+  }
   if (Object.hasOwn(studioStateReaders, name)) {
     const signature = studioStateReaders[name as keyof typeof studioStateReaders];
     return [{ args: [...signature.args], result: signature.result }];
@@ -796,9 +810,13 @@ function argumentTypes(
       types,
       index: previous.length,
       builtin,
+      cueMember: builtin && !previous.length && isStudioCastCueReader(name),
+      cueTarget:
+        builtin && !previous.length && (name === 'mostRecentCuePoint' || name === 'isPastCuePoint'),
       oneBased:
         builtin &&
         (Object.hasOwn(studioMessageReaders, name) ||
+          Object.hasOwn(studioMediaReaders, name) ||
           Object.hasOwn(studioVectorReaders, name) ||
           name === 'timerName'),
       characterIndex: builtin && previous.length === 1 && name === 'charPosToLoc',
@@ -1307,8 +1325,10 @@ function candidateList(
       scope.functions.size ||
       isStudioKeyEvent(event) ||
       first === 'puppetTempo');
-  if (offerStateReaders)
+  if (offerStateReaders) {
     calls.push(...Object.keys(studioStateReaders).filter((name) => !scope.functions.has(name)));
+    calls.push(...Object.keys(studioMediaReaders).filter((name) => !scope.functions.has(name)));
+  }
   if (studio && currentEvent && !scope.functions.has('getPixel')) calls.push('getPixel');
   if (studio && currentEvent && (studioScope || prefix || hasGeometry))
     calls.push(...Object.keys(studioVectorReaders).filter((name) => !scope.functions.has(name)));
@@ -1334,10 +1354,14 @@ function candidateList(
     ...calls.flatMap((name) => {
       const signature = signatures(scope, name).find(({ result }) => !type || result === type);
       if (!signature) return [];
+      const inputs =
+        !scope.functions.has(name) && Object.hasOwn(cueArgs, name)
+          ? cueArgs[name as keyof typeof cueArgs]
+          : signature.args.join(', ');
       return [
         {
           label: `${name}()`,
-          detail: `(${signature.args.join(', ')}) → ${signature.result}`,
+          detail: `(${inputs}) → ${signature.result}`,
           cursor: name.length + (signature.args.length ? 1 : 2),
         },
       ];
@@ -1473,6 +1497,14 @@ function candidateList(
           ? 'number'
           : undefined,
       );
+    if (args.cueMember) return [{ label: '"name"', detail: 'Exact Cast member name', cursor: 1 }];
+    if (args.cueTarget)
+      return [
+        choice('1', 'Sound channel (1–8)'),
+        ...spriteTargets(),
+        ...operands('number').filter(({ label }) => label !== '0'),
+        ...operands('text').filter(({ label }) => label !== '""'),
+      ];
     if (args.spriteTarget) return spriteTargets();
     if (args.bitmapName || args.vectorName)
       return operands('text').map((item) =>

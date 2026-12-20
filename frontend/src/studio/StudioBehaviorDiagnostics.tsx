@@ -1026,6 +1026,8 @@ function HandlerTrial({
             ),
             timers,
             timerBindingId: fromCapture?.timerBindingId,
+            mediaCuePositions:
+              fromCapture?.event.kind === kind ? fromCapture.mediaCuePositions : undefined,
             inputState:
               inputFields &&
               Object.fromEntries(
@@ -1942,6 +1944,12 @@ export function StudioBehaviorDiagnostics({
                           Clipboard at handler entry · {row.editShortCutsEnabled ? 'On' : 'Off'}
                         </small>
                       )}
+                      {row.mediaCuePositions?.map(({ channel, spriteId, timeMs }) => (
+                        <small key={channel ?? spriteId}>
+                          {channel ? `Sound ${channel}` : `Video ${spriteId}`} at handler entry ·{' '}
+                          {timeMs} ms
+                        </small>
+                      ))}
                       {row.timers && <small>Timers at handler entry · {row.timers.length}</small>}
                       {'instance' in event && event.instance && (
                         <small>Child instance · {event.instance}</small>

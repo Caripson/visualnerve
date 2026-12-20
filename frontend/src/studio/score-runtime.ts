@@ -916,6 +916,16 @@ export class StudioScoreRuntime {
     this.schedule(boundary);
   }
 
+  videoSourceTick(spanId: string, tick: number, base: number) {
+    const wait = this.mediaWait;
+    if (wait?.target === 'video' && wait.targetId === spanId)
+      return Math.min(
+        wait.sourceTick + Math.max(0, tick - wait.fromTick),
+        Math.max(wait.sourceTick, wait.targetTick),
+      );
+    return base + (this.mediaOffsets.get('video:' + spanId)?.extraTicks ?? 0);
+  }
+
   private startMediaWait(boundary: Boundary, cueId: string, action: StudioScoreMediaWaitAction) {
     const { target, targetId, nextCue, markerId } = action;
     const {

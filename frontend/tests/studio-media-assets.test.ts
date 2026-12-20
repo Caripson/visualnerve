@@ -12,6 +12,7 @@ import {
   importStudioMedia,
   prepareStudioMedia,
   replaceStudioCastMedia,
+  studioMediaCueReport,
   verifyStudioMediaAssets,
 } from '../src/studio/media-assets';
 import { studioMediaLimits } from '../src/studio/media-definition';
@@ -21,6 +22,7 @@ import {
   openStudioPlayerPackage,
   validateStudioPlayerRuntime,
 } from '../src/studio/player/package';
+import { readWavCuePoints } from '../src/studio/wav-cue-points';
 
 function wave(sample = 0) {
   const buffer = new ArrayBuffer(844);
@@ -41,6 +43,34 @@ function wave(sample = 0) {
   bytes.fill(128, 44);
   bytes[44] = sample;
   return buffer;
+}
+
+function dword(value: number) {
+  const result = Buffer.alloc(4);
+  result.writeUInt32LE(value);
+  return result;
+}
+
+function chunk(id: string, ...parts: Buffer[]) {
+  const body = Buffer.concat(parts);
+  return Buffer.concat([Buffer.from(id), dword(body.length), body, Buffer.alloc(body.length % 2)]);
+}
+
+function marker(id: number, sample: number, block = 0) {
+  return Buffer.concat([
+    dword(id),
+    dword(0),
+    Buffer.from('data'),
+    dword(0),
+    dword(block),
+    dword(sample),
+  ]);
+}
+
+function markedWave(...parts: Buffer[]) {
+  const result = Buffer.concat([Buffer.from(wave()), ...parts]);
+  result.writeUInt32LE(result.length - 8, 4);
+  return Uint8Array.from(result).buffer;
 }
 
 function file(buffer: ArrayBuffer, name = 'misleading.mp4') {
@@ -127,6 +157,7 @@ it('retains the original MIME, bytes and digest and releases aborted native deco
   );
   expect(revokeObjectUrl).toHaveBeenCalledWith('blob:local-media');
   expect(Object.isFrozen(asset)).toBe(true);
+  expect(studioMediaCueReport(asset)).toBeUndefined();
 
   await expect(prepareStudioMedia(file(original.slice(0, -4)))).rejects.toMatchObject({
     status: 422,
@@ -146,6 +177,136 @@ it('retains the original MIME, bytes and digest and releases aborted native deco
   control.abort();
   await cancelled;
   expect(revokeObjectUrl).toHaveBeenCalledTimes(3);
+});
+
+it('imports WAV cues as independent Cast points, joining labels by ID and leaving the WAV unchanged', async () => {
+  const bytes = markedWave(
+    chunk('JUNK', Buffer.of(1)),
+    chunk(
+      'LIST',
+      Buffer.from('adtl'),
+      chunk('labl', dword(18), Buffer.from('Up\0')),
+      chunk('note', dword(7), Buffer.from('Not the title\0')),
+      chunk('note', dword(8), Buffer.from('Kajen\0')),
+    ),
+    chunk('cue ', dword(4), marker(8, 640), marker(7, 404), marker(18, 200), marker(0, 0)),
+    chunk(
+      'LIST',
+      Buffer.from('adtl'),
+      chunk('labl', dword(7), Buffer.from('Avgång\0')),
+      chunk('labl', dword(99), Buffer.from('Missing cue\0')),
+    ),
+  );
+  const points = [
+    { timeMs: 0, name: '' },
+    { timeMs: 25, name: 'Up' },
+    { timeMs: 51, name: 'Avgång' },
+    { timeMs: 80, name: 'Kajen' },
+  ];
+  const prepared = await prepareStudioMedia(file(bytes));
+  const report = studioMediaCueReport(prepared)!;
+  expect(report).toEqual({ points, skipped: 0, adjusted: 0 });
+  report.points[0].name = 'Local change';
+  const one = importStudioMedia(blankGraph('Cast'), prepared);
+  const two = importStudioMedia(one.graph, prepared);
+  const project = getStudioProject(two.graph)!;
+  expect(project.mediaAssets).toHaveLength(1);
+  expect(project.mediaAssets![0]).toMatchObject({
+    data: Buffer.from(bytes).toString('base64'),
+    sha256: sha(bytes),
+  });
+  expect(project.mediaAssets![0]).not.toHaveProperty('cuePoints');
+  for (const member of project.cast) {
+    expect(member.content).toEqual({ kind: 'media', assetId: one.assetId, cuePoints: points });
+  }
+  const [a, b] = project.cast.map((member) => member.content);
+  if (a.kind !== 'media' || b.kind !== 'media') throw Error('Expected two audio members');
+  expect(a.cuePoints![0]).not.toBe(b.cuePoints![0]);
+});
+
+it('seeds empty members on replacement, keeping an existing cue sheet intact', async () => {
+  const marked = await prepareStudioMedia(
+    file(markedWave(chunk('cue ', dword(1), marker(5, 400)))),
+  );
+  const one = importStudioMedia(blankGraph('Cast'), await prepareStudioMedia(file(wave())));
+  const withMarkers = replaceStudioCastMedia(one.graph, one.castId, marked);
+  const expected = {
+    kind: 'media',
+    assetId: withMarkers.assetId,
+    cuePoints: [{ name: '', timeMs: 50 }],
+  };
+  expect(getStudioProject(withMarkers.graph)!.cast[0].content).toEqual(expected);
+  const unmarked = updateStudioCastContent(withMarkers.graph, one.castId, {
+    kind: 'media',
+    assetId: withMarkers.assetId,
+  });
+  const reimport = replaceStudioCastMedia(unmarked, one.castId, marked);
+  expect(getStudioProject(reimport.graph)!.cast[0].content).toEqual(expected);
+  const cuePoints = [{ name: 'Edited', timeMs: 19 }];
+  const edited = updateStudioCastContent(one.graph, one.castId, {
+    kind: 'media',
+    assetId: one.assetId,
+    cuePoints,
+  });
+  const kept = replaceStudioCastMedia(edited, one.castId, marked);
+  expect(getStudioProject(kept.graph)!.cast[0].content).toEqual({
+    ...expected,
+    assetId: kept.assetId,
+    cuePoints,
+  });
+});
+
+it('reports discarded offsets and cleaned labels without crossing broken RIFF boundaries', () => {
+  const bytes = markedWave(
+    chunk(
+      'cue ',
+      dword(8),
+      marker(1, 200),
+      marker(2, 203),
+      marker(1, 222),
+      marker(3, 800),
+      marker(4, 280, 1),
+      marker(5, 280),
+      marker(6, 480),
+      marker(7, 240),
+    ),
+    chunk(
+      'LIST',
+      Buffer.from('adtl'),
+      chunk('labl', dword(1), Buffer.from(' Å\tB  \0')),
+      chunk('labl', dword(5), Buffer.from('Grön\0', 'latin1')),
+      chunk('labl', dword(6), Buffer.from('x'.repeat(79) + '🎼'.repeat(100))),
+      Buffer.from('labl'),
+      dword(0xffffffff),
+      dword(7),
+    ),
+    chunk('cue ', dword(0xffffffff), marker(8, 600)),
+  );
+  expect(readWavCuePoints(bytes, 100)).toEqual({
+    points: [
+      { timeMs: 25, name: 'Å B' },
+      { timeMs: 30, name: '' },
+      { timeMs: 35, name: 'Grön' },
+      { timeMs: 60, name: 'x'.repeat(79) },
+      { timeMs: 75, name: '' },
+    ],
+    skipped: 5,
+    adjusted: 2,
+  });
+  new DataView(bytes).setUint32(24, 0, true);
+  expect(readWavCuePoints(bytes, 100)?.points).toEqual([]);
+});
+
+it('applies the Cast limit in file order before sorting by time', () => {
+  const entries = Array.from({ length: 270 }, (_, i) => marker(i, (269 - i) * 8));
+  const result = readWavCuePoints(
+    markedWave(chunk('cue ', dword(entries.length), ...entries)),
+    300,
+  )!;
+  expect(result.points).toHaveLength(256);
+  expect(result.points[0].timeMs).toBe(14);
+  expect(result.points.at(-1)!.timeMs).toBe(269);
+  expect(result.skipped).toBe(14);
 });
 
 it('preserves member cues on replacement and rejects a shorter recording before losing any cue', async () => {

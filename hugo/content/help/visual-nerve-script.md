@@ -1136,6 +1136,44 @@ Save, review and allow the script. Choose **Preview Stage → Play**. The video 
 
 Measure both points from the beginning of the original. Playback starts at the in point and stops before playing the out point. Each command must leave the in point before the out point, with both inside the recording. The maximum is seven days (36,288,000 video units or 604,800,000 milliseconds). Setting these points leaves the original in Cast unchanged.
 
+### Count matching cues in a recording
+
+Give two points in the same WAV the name `Departure`. Suppose the first one warns passengers and the second one starts the crossing. An unnamed point between them can time another action.
+
+1. Import a WAV at least four seconds long and name the Cast member **Bell**. Open **Preview media**. If the file has no embedded markers, add `Departure` at 1000 ms, an unnamed point at 2000 ms and `Departure` at 3000 ms.
+2. On frame 0, add **Wait for signal** with the signal `depart`. Place the next action on frame 1.
+3. Save this movie script in Cast, attach it, review the source and play the movie.
+
+<!-- vn-script: count-cues v4 -->
+```text
+on startMovie
+  play sound 1 member "Bell"
+end
+
+on cuePassed
+  if event.mediaKind == "audio" and event.channel == 1 then
+    if event.cuePointName == "Departure" and isPastCuePoint(1, "Departure") == 2 then
+      signal score "depart"
+    end if
+  end if
+end
+```
+
+Score advances at the third point. In **Behavior diagnostics**, select that event and choose **Use event in trial**. The trial uses the channel position recorded when the handler ran, even after the film has moved to another scene.
+
+| Expression | Result at the second bell |
+| --- | --- |
+| `cuePointCount("Bell")` | 3 |
+| `cuePointNames("Bell")` | A list containing `"Departure"`, `""` and `"Departure"` |
+| `cuePointTimes("Bell")` | A list of times in milliseconds, 1000, 2000 and 3000 |
+| `mostRecentCuePoint(1)` | 3, the position of the latest cue in the original |
+| `isPastCuePoint(1, 2)` | 1, because the unnamed cue has passed |
+| `isPastCuePoint(1, "Departure")` | 2, the number of matching cues so far |
+
+Use a unique, quoted Cast name for the lists and total. Each list holds up to 64 entries. For a longer recording, read the next page with `cuePointNames("Bell", 65)` and `cuePointTimes("Bell", 65)`. The original can have 256 points.
+
+For the two playback queries, pass a sound channel number from 1 to 8 or a video sprite ID, such as `mostRecentCuePoint(event.spriteId)` in a video handler. The result is zero before the first cue or when no cue matches. A seek or loop changes the result to match the current position in the recording. The readings reflect the position when the handler began. Commands in that handler take effect after it returns.
+
 ### Wait for a cue point and the end of a sound
 
 For a clip already placed on the timeline you can [wait directly in Score](/help/studio-templates/#edit-on-score-stage-and-cast) with **Tempo → Wait for media**. The example below uses an independent sound channel. A video span with a saved media wait remains under Score control. A script trying to change its movie clock records a conflict in Trace.
