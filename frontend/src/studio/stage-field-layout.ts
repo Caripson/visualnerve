@@ -52,10 +52,8 @@ export function measureFieldLayout(field: HTMLElement): StudioFieldLayout | unde
     return;
   const doc = field.ownerDocument;
   const style = getComputedStyle(field);
-  const height = Math.max(
-    1,
-    Math.round(field.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)),
-  );
+  const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  const height = Math.max(1, Math.round(field.clientHeight - padding));
   const maxTop = Math.max(0, field.scrollHeight - field.clientHeight);
   if (
     !Number.isFinite(height) ||
@@ -65,7 +63,6 @@ export function measureFieldLayout(field: HTMLElement): StudioFieldLayout | unde
     return;
   const text = field instanceof HTMLTextAreaElement ? field.value : field.textContent;
   const lineTops = [0];
-  if (!text) return { lineTops, maxTop, height };
   if (text.length > BEHAVIOR_LIMITS.sourceLength) return;
 
   const mirror = createFieldMirror(field, style);
@@ -87,23 +84,31 @@ export function measureFieldLayout(field: HTMLElement): StudioFieldLayout | unde
       }
     }
   }
-  if (text.endsWith('\n')) probe.append(doc.createElement('br'));
+  if (!text || text.endsWith('\n')) probe.append(doc.createElement('br'));
   mirror.append(probe);
   doc.body.append(mirror);
   try {
     const rects = probe.getClientRects();
     if (!rects.length) return;
     const origin = rects[0].top;
+    let lastOffset = 0;
     for (const rect of rects) {
       // Some engines return several fragments for one line, e.g. at a newline.
-      const top = Math.round(rect.top - origin);
+      const offset = rect.top - origin;
+      lastOffset = Math.max(lastOffset, offset);
+      const top = Math.round(offset);
       if (top > STUDIO_FIELD_SCROLL_LIMIT) return;
       // The native scroll box is authoritative even when the mirror lays out
       // extra blank rows in a field narrower than its padding.
       if (top >= maxTop + height) continue;
       if (top > lineTops[lineTops.length - 1]) lineTops.push(top);
     }
-    return { lineTops, maxTop, height };
+    // The inline fragment only measures the base font. The auto-height block
+    // includes the tallest inline run, without any unused viewport space.
+    // Subtract before rounding so fractional leading does not accumulate.
+    const lastLineHeight = Math.round(mirror.getBoundingClientRect().height - padding - lastOffset);
+    if (!(lastLineHeight > 0) || lastLineHeight > STUDIO_FIELD_SCROLL_LIMIT) return;
+    return { lineTops, maxTop, height, lastLineHeight };
   } finally {
     mirror.remove();
   }

@@ -74,6 +74,7 @@ const exampleVersions = {
   'held-keys': 4,
   'digits-only': 4,
   'scroll-field': 4,
+  'measure-lines': 4,
   'field-clipboard': 4,
   'lock-fields': 4,
   'proof-sheet': 4,
@@ -595,6 +596,47 @@ describe('published Visual Nerve Script reference', () => {
     expect(press('x')).toMatchObject({ actions: [], propagation: 'pass' });
     for (const modifiers of [{ ctrl: true }, { meta: true }])
       expect(press('p', 'down', modifiers)).toMatchObject({ actions: [], propagation: 'pass' });
+  });
+
+  it('keeps a line of context in the measured paging example', () => {
+    const event = defaultStudioBehaviorTrialEvent('spriteKey');
+    if (event.kind !== 'spriteKey') throw Error('Expected spriteKey');
+    const { spriteId } = event;
+    const run = (height: number, key = 'u') =>
+      execute(
+        'measure-lines',
+        {},
+        { ...event, key, phase: 'down' },
+        {
+          fields: {
+            focus: spriteId,
+            values: [
+              {
+                spriteId,
+                text: 'Notes',
+                start: 0,
+                end: 0,
+                scrollTop: 52,
+                layout: {
+                  lineTops: [0, 20, 50, 80, 100],
+                  height,
+                  maxTop: 120 - height,
+                  lastLineHeight: 20,
+                },
+              },
+            ],
+          },
+        },
+      );
+    expect(run(60)).toMatchObject({
+      actions: [{ kind: 'setScrollTop', spriteId, amount: 20 }],
+      propagation: 'stopEvent',
+    });
+    expect(run(25)).toMatchObject({
+      actions: [{ kind: 'scrollByPage', spriteId, amount: -1 }],
+      propagation: 'stopEvent',
+    });
+    expect(run(60, 'a')).toMatchObject({ actions: [], propagation: 'pass' });
   });
 
   it('toggles clipboard commands on Shift+Enter once per press and passes other keys', () => {

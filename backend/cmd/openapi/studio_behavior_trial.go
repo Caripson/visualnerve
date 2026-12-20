@@ -301,17 +301,20 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"lineTops": object{"type": "array", "minItems": 1, "maxItems": 16385, "uniqueItems": true,
 			"items":       fieldScrollPixels(0, "Top of a rendered line in local CSS pixels."),
 			"description": "Start with zero and strictly increase at each soft wrap or hard break, including blank lines. Allow at most one more entry than UTF-16 units of field text. The final offset must be less than maxTop plus height. The run can log 2,097,152 total visual line offsets."},
-		"height": fieldScrollPixels(1, "Visible text height in local CSS pixels, excluding padding."),
-		"maxTop": fieldScrollPixels(0, "Maximum vertical offset in local CSS pixels, from scrollHeight minus clientHeight."),
+		"height":         fieldScrollPixels(1, "Visible text height in local CSS pixels, excluding padding."),
+		"maxTop":         fieldScrollPixels(0, "Maximum vertical offset in local CSS pixels, from scrollHeight minus clientHeight."),
+		"lastLineHeight": fieldScrollPixels(1, "Rendered height of the last visual line in local CSS pixels. If omitted, lineHeight uses height plus maxTop minus the final line top when maxTop is positive, otherwise zero."),
 	})
 	schemas["StudioFieldValue"] = strictObject([]string{"spriteId", "text", "start", "end"}, object{
 		"spriteId": explicitID, "text": fieldText, "start": studioFieldOffset(), "end": studioFieldOffset(),
 		"scrollTop":      fieldScrollPixels(0, "Current vertical offset of this placement. The VNS 4 scrollTop(target) reader uses its value at handler entry, defaulting to zero."),
 		"scrollRevision": behaviorInteger(0),
+		"layout":         ref("StudioFieldLayout"),
 		"scrollMeasured": object{"type": "boolean", "description": "True once the worker has received a layout for the current text. Refresh after reflow."},
 		"editable":       object{"type": "boolean", "default": true, "description": "Effective field entry permission. False preserves text and selection while the field is read-only. Studio v4 fieldEditable(id) returns this boolean."},
 		"style":          ref("StudioFieldStyle"), "runs": ref("StudioTextRuns"),
 	})
+	schemas["StudioFieldValue"].(object)["description"] = "A trace or trial can include the field layout at handler entry. When supplying layout, omit scrollMeasured or set it to true, keep scrollTop at most layout.maxTop and include at most the field's UTF-16 length plus one line top. Live snapshots refer to the accepted layout through fields.scrollLayouts."
 	fieldState := object{"focus": object{"type": "string", "minLength": 1, "maxLength": 16384, "description": "Sprite ID, score for normal Stage focus, or disabled to suspend field entry."},
 		"values": object{"type": "array", "maxItems": 64, "items": ref("StudioFieldValue"), "description": "One value per sprite, with ordered selection offsets and exclusive end. In trace rows only fields read by the handler are retained."},
 	}

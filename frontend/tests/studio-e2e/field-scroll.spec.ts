@@ -46,6 +46,16 @@ on primaryKey
     if event.key == "z" then
       pass
     end if
+    if event.key == "m" then
+      local id as text = event.spriteId
+      local rows as number = lineCount(id)
+      local y as number = linePosToLocV(id, 2)
+      local report as text = concat(asText(rows), concat("/", asText(pageHeight(id))))
+      set report to concat(report, concat("/", asText(lineHeight(id, 1))))
+      set report to concat(report, concat("/", asText(lineHeight(id, rows))))
+      set report to concat(report, concat("/", asText(y)))
+      set text of sprite 1 to concat(report, concat("/", asText(locVToLinePos(id, y))))
+    end if
     if event.key == "i" then
       set text of sprite 1 to concat("Top ", asText(scrollTop(event.spriteId)))
     end if
@@ -103,6 +113,10 @@ async function exercise(stage: Locator, controls: Locator) {
   await button(controls, 'Play').click();
   await expect.poll(() => top(first)).toBe(7);
   const maxima = [];
+  const metrics = async (field: Locator) => {
+    await field.press('m');
+    return status.textContent();
+  };
   for (const field of [first, second]) {
     await field.focus();
     await field.press('h');
@@ -113,6 +127,16 @@ async function exercise(stage: Locator, controls: Locator) {
     await field.press('j');
     await expect.poll(() => top(field)).toBeCloseTo(line, -1);
     const one = await top(field);
+    const usable = await field.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return Math.round(
+        el.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom),
+      );
+    });
+    const rows = 1 + Math.round((max + usable - one) / 28);
+    expect(rows).toBeGreaterThan(text.split('\n').length);
+    const expected = [rows, usable, one, 28, one, 2].join('/');
+    await expect.poll(() => metrics(field)).toBe(expected);
     await field.press('k');
     await expect.poll(() => top(field)).toBe(0);
     await field.press('d');
@@ -133,6 +157,10 @@ async function exercise(stage: Locator, controls: Locator) {
       .toBe(true);
     await field.press('e');
     await expect.poll(() => top(field)).toBe(max);
+    // Pixel positions are relative to the whole text, even at the bottom.
+    await field.press('i');
+    await expect(status).toHaveText('Top ' + max);
+    await expect.poll(() => metrics(field)).toBe(expected);
     const point = await field.evaluate((el) => {
       const rect = el.getBoundingClientRect();
       const scale = rect.width / (el as HTMLElement).offsetWidth;
@@ -173,6 +201,8 @@ async function exercise(stage: Locator, controls: Locator) {
         return status.textContent();
       })
       .toBe('Top 0');
+    // A single short line occupies less than the available page.
+    await expect.poll(() => metrics(field)).toMatch(/^1\/101\/(28|42)\/\1\/-1\/0$/);
   }
   await button(controls, 'Pause').click();
   await button(controls, 'Reset').click();

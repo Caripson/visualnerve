@@ -231,6 +231,11 @@ The worker starts each field with the authored text and a collapsed caret at off
 | `fieldStart(id)`, `fieldEnd(id)` | Read zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair. |
 | `selectedText(id)` | Read the selected substring. A collapsed selection returns an empty string. |
 | `selectionStyle(id, attribute)` | Read the selected character attribute as text. Accepted names are `fontWeight`, `fontStyle`, `fontSizePx` and `color`. Resolve per character against the saved base attributes. Return `"mixed"` for varying values and `""` for an unspecified value. Colors are lowercase. |
+| `lineCount(id)` | Count measured visual lines including soft wraps. |
+| `lineHeight(id, n)` | Height of one-based visual line `n` in Stage CSS pixels. |
+| `pageHeight(id)` | Visible text height in Stage CSS pixels, excluding padding. |
+| `linePosToLocV(id, n)` | Top of one-based line `n` relative to the beginning of the text. |
+| `locVToLinePos(id, y)` | One-based visual line containing unscrolled CSS pixel `y`. Add the scroll offset to a viewport-relative position first. |
 | `scrollTop(id)` | Read the vertical offset in Stage pixels at handler entry. A newly opened field starts at zero. |
 | `scrollByLine target, amount`, `scrollByPage target, amount` | Scroll down for a positive amount or up for a negative amount. A line includes soft wrapping. A page advances by the whole lines that fit in the viewport, or by one viewport for an oversized line. |
 | `set scrollTop of target to amount` | Scroll to an absolute pixel offset, clamped to the field’s visible range. |
@@ -248,6 +253,10 @@ The worker starts each field with the authored text and a collapsed caret at off
 | `contains(text, part)` | Case-sensitive substring test. A saved helper with the same name takes precedence. |
 
 The scroll commands follow Director MX’s *Lingo Dictionary* (pp. 577–578) with per-placement targets. The target is a field sprite ID supplied as a text expression. In handlers with `event.spriteId`, the unbound name `sprite` is shorthand for that field. The reader always takes an ID expression. A field can scroll without taking focus or changing its selection. The number of visual lines depends on the field width, text and styles. `mouseLine()` still counts only explicit line breaks. [Try line, page and pixel keys](../hugo/content/help/visual-nerve-script.md#scroll-a-text-field)
+
+Layout readers use the handler-entry measurement of the addressed placement. Each line starts at its top pixel and ends just before the following line or the end of the last row. Line and pixel arguments must be integers from −8,000,000 to 8,000,000. A position outside the measured text or an unavailable measurement returns 0, except that `linePosToLocV` returns −1. An unknown field ID is a binding error. [Try paging with a one-line overlap](../hugo/content/help/visual-nerve-script.md#measure-wrapped-text)
+
+For explicit and captured trials a field can carry a `layout` with increasing integer `lineTops` starting at 0, positive `height`, nonnegative `maxTop` and optional positive `lastLineHeight`. One field may have at most `text.length + 1` line tops. Its `scrollTop` cannot exceed `maxTop` and `scrollMeasured` cannot be false when layout is present. Older measurements without the final height imply `height + maxTop - lastTop` only when `maxTop > 0`. Otherwise the final height is unknown and reads as 0.
 
 The proposals `scrollByLine`, `scrollByPage` and `setScrollTop` include `spriteId`, `amount`, `line` and `column`. Amounts are whole numbers from −8,000,000 to 8,000,000. The evaluator validates the field against the entry snapshot before proposing a change. Trials can supply a `scrollTop` from 0 to 8,000,000 on each field. Captured state can include a nonnegative `scrollRevision` and a boolean `scrollMeasured`. A missing offset reads as zero. If `startMovie` runs before Stage has measured a field, its commands wait for that first measurement. An absolute command supersedes any pending scrolls on that placement.
 

@@ -959,6 +959,33 @@ For a controlled test, include `"layout":{"lineTops":[0,20,40,60,80,100,120],"he
 
 Use integers from 0 through 8,000,000 for measurements, with a positive visible height. The line offsets start at zero, increase strictly and end below `maxTop + height`. Include at most the field's UTF-16 length plus one entry, up to 16,385. Invalid measurements return 422. If the field changed or the initial layout is missing, a 409 means you should reread the state and measure again. A run can record up to 2,097,152 total line offsets. Reset to record more layouts after reaching this limit.
 
+### Measure visual lines
+
+Check `capabilities.studioFieldMetrics`. Attach this VNS 4 Behavior to a text sprite with several lines. Review it, enable it and choose **Play**. These readers enable `state.behaviors.observeFieldScroll` even when the script never scrolls.
+
+```text
+property rowsSeen as number = 0
+property pagePixels as number = 0
+property finalHeight as number = 0
+property secondTop as number = 0
+property rowAtTop as number = 0
+on spritePointer
+  if event.phase == "up" then
+    set rowsSeen to lineCount(event.spriteId)
+    set pagePixels to pageHeight(event.spriteId)
+    set finalHeight to lineHeight(event.spriteId, rowsSeen)
+    set secondTop to linePosToLocV(event.spriteId, 2)
+    set rowAtTop to locVToLinePos(event.spriteId, secondTop)
+  end if
+end
+```
+
+1. Wait for the [accepted field layout](#scroll-a-stage-field). Send a [pointer release](#inspect-a-stage-pointer-event) with `phase: "up"` and the field sprite ID. Check `state.behaviors.instanceProperties`. The page height excludes padding. Lines start at one and include soft wraps. The second line starts at `lineTops[1]` and converting that position back gives 2, regardless of `scrollTop`.
+2. Pause and run a captured trial on the handled `spritePointer` release. Compare `fields.values[].layout` in the trace and the trial result. Both describe the text at handler entry. The live field snapshot links to the accepted input through `scrollLayouts`.
+3. For an explicit comparison, copy the trial's `fields` beside `source`, keep the same sprite ID and use `"layout":{"lineTops":[0,12,24],"height":20,"maxTop":22,"lastLineHeight":18}` with `scrollTop: 17`. Expect `rowsSeen` 3, `pagePixels` 20, `finalHeight` 18, `secondTop` 12 and `rowAtTop` 2. A layout with `scrollMeasured: false`, an offset above `maxTop` or more rows than the text's UTF-16 length plus one gives a `parameters` diagnostic at `fields`.
+
+Line numbers and positions take integers from −8,000,000 through 8,000,000. Missing measurements or positions outside the text give −1 for `linePosToLocV` and zero for the other readers. Use a positive `lastLineHeight` up to 8,000,000. For an older layout without it, an overflowing field gives `height + maxTop` minus the last line top. A field with `maxTop: 0` leaves that height unknown, so `lineHeight` returns zero for its last row.
+
 ### Select field text under the pointer
 
 Check `capabilities.studioTextHits`. Create two editable text sprites containing `A,red pen` and `B|blue ball`. Add this movie script in **Window > Code > Movie**, review it and allow execution. Choose **Play**.

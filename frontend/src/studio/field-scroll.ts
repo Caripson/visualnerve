@@ -1,42 +1,11 @@
-import { BEHAVIOR_LIMITS, STUDIO_FIELD_SCROLL_LIMIT } from '../behaviors/language-contract';
+import { isStudioFieldLayout, isFieldPixelOffset, lowerBound } from '../behaviors/field-layout';
+import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import type { StudioFieldLayout, StudioFieldScrollIntent } from '../simulation/protocol';
 
 export type FieldScrollAction = {
   kind: 'scrollByLine' | 'scrollByPage' | 'setScrollTop';
   amount: number;
 };
-
-function pixels(n: unknown): n is number {
-  return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= STUDIO_FIELD_SCROLL_LIMIT;
-}
-
-function validLayout(value: unknown): value is StudioFieldLayout {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const { height, maxTop, lineTops } = value as StudioFieldLayout;
-  if (
-    Object.keys(value).length !== 3 ||
-    !['lineTops', 'height', 'maxTop'].every((key) => Object.hasOwn(value, key)) ||
-    !pixels(height) ||
-    !height ||
-    !pixels(maxTop) ||
-    !Array.isArray(lineTops) ||
-    !Object.hasOwn(lineTops, 0) ||
-    lineTops[0] !== 0 ||
-    lineTops.length > BEHAVIOR_LIMITS.sourceLength + 1 ||
-    Object.keys(lineTops).length !== lineTops.length
-  )
-    return false;
-  for (let i = 1; i < lineTops.length; i++) {
-    if (
-      !Object.hasOwn(lineTops, i) ||
-      !pixels(lineTops[i]) ||
-      lineTops[i] <= lineTops[i - 1] ||
-      lineTops[i] >= maxTop + height
-    )
-      return false;
-  }
-  return true;
-}
 
 export function isStudioFieldScrollIntent(value: unknown): value is StudioFieldScrollIntent {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -59,21 +28,9 @@ export function isStudioFieldScrollIntent(value: unknown): value is StudioFieldS
     observedRevision >= 0 &&
     Number.isSafeInteger(scrollRevision) &&
     scrollRevision >= 0 &&
-    pixels(top) &&
-    (!measured ? layout === undefined : validLayout(layout) && top <= layout.maxTop)
+    isFieldPixelOffset(top) &&
+    (!measured ? layout === undefined : isStudioFieldLayout(layout) && top <= layout.maxTop)
   );
-}
-
-// Find the first row at or below the requested pixel.
-function lowerBound(rows: readonly number[], pixel: number) {
-  let lo = 0,
-    hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid] < pixel) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
 }
 
 export function scrollField(

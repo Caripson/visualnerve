@@ -2444,6 +2444,17 @@ export class StudioBehaviorRuntime {
         },
         onReadFieldFocus: captureFields,
         onReadField: (id) => captureFields().values.push(this.fields.get(id)!),
+        fieldLayout: (id) => {
+          // The trace owns an entry sample only for a script that read row
+          // metrics. The live snapshot already links to the journal by sequence.
+          const layout = this.fields.layout(id);
+          if (layout) {
+            const values = captureFields().values;
+            const index = values.findIndex((value) => value.spriteId === id);
+            if (index >= 0) values[index] = { ...values[index], layout };
+          }
+          return layout;
+        },
         spriteMessageListeners: () =>
           (listenerSpriteIds ??= this.messageListeners(this.liveSpanIds ?? activeSpanIds)),
         spriteHit: (firstId, secondId) => {

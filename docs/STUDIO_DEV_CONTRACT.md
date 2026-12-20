@@ -653,6 +653,14 @@ Manual scrolling stays local unless an enabled script uses field scrolling. In t
 
 After a measurement, `state.behaviors.fields.scrollLayouts` follows the order of `values`. A positive sequence identifies the accepted measurement in `state.inputs`. Zero means the field still needs measuring. Use this sequence because an earlier edit or command on the same tick can invalidate a queued measurement. A stale revision at admission returns 409. Invalid coordinates return 422. Replay uses recorded positions and layouts, including after a resize. A run allows up to 2,097,152 recorded row offsets and shares the 3,840 input sampling threshold with pointer movement.
 
+### Read visual lines
+
+With `capabilities.studioFieldMetrics`, [measure visual lines](STUDIO_DEV_MCP.md#measure-visual-lines) on a live field. VNS 4 reads the layout at handler entry. `lineCount(id)` counts the rows that all the text occupies at this width, including blank lines. `pageHeight(id)` reads the height available for text, excluding padding. `lineHeight(id, n)` gives the height of one row. An empty field has one empty row. A trailing newline adds another. The browser measures the last row separately so unused space below it does not count.
+
+Line numbers start at 1. Pixel offsets start at 0. `linePosToLocV(id, n)` returns a row’s top, and `locVToLinePos(id, y)` finds the row containing a pixel. Both use the entire text from its beginning. Add `scrollTop(id)` to a vertical offset within the visible text before looking up its row. Until the first measurement arrives, or if the argument falls outside the text, the top lookup returns −1 and the other readers return 0.
+
+Opening **Use event in trial** on a handler that read a measurement restores its entry layout for that placement. In **Text fields at handler entry**, expand the field and **Visual lines**. Try a page height of 30 and line heights of `21, 17`. The two rows begin at 0 and 21 and allow eight pixels of scrolling. Editing the trial text clears the sample. The live field keeps its own text and measurements.
+
 ### Movie clipboard commands
 
 When `capabilities.studioEditShortCuts` is available, all editable Stage fields in one movie share `state.behaviors.editShortCutsEnabled`. Play starts with the switch on. Pause and resume preserve the value. Reset restores the default. Use `set editShortCutsEnabled to false` to block cut, copy and paste. The switch leaves focus, selection, ordinary typing and input method composition available. It does not affect the Code editor or Score commands.

@@ -11,6 +11,7 @@ function sameLayout(a: StudioFieldLayout | undefined, b: StudioFieldLayout) {
   return (
     a &&
     a.height === b.height &&
+    a.lastLineHeight === b.lastLineHeight &&
     a.maxTop === b.maxTop &&
     a.lineTops.length === b.lineTops.length &&
     a.lineTops.every((top, i) => top === b.lineTops[i])

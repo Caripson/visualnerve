@@ -539,6 +539,20 @@ func TestStudioFieldScrollRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStudioFieldMetricsRoundTrip(t *testing.T) {
+	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const layout = `{"lineTops":[0,18,40],"maxTop":20,"height":40,"lastLineHeight":20}`
+	const intent = `{"kind":"stage-field-scroll","spriteId":` + id + `,"top":0,"observedRevision":0,"scrollRevision":0,"layout":` + layout + `}`
+	const fields = `{"focus":"score","values":[{"spriteId":` + id + `,"text":"News","start":0,"end":0,"scrollMeasured":true,"scrollTop":12,"layout":` + layout + `}]}`
+	const event = `{"kind":"framePrepared","sceneId":` + id + `,"frame":1,"arrivalOrdinal":1,"tick":120}`
+	const row = `{"instanceId":` + id + `,"definitionId":"measure","name":"Measure","event":` + event + `,"outcome":"handled","line":2,"column":1,"fields":` + fields + `}`
+	roundTrip(t, []byte(intent), &StudioRunControl{})
+	roundTrip(t, []byte(`{"tick":1,"sequence":1,"intent":`+intent+`}`), &StudioRunStateInputsItem{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[`+row+`],"observeFieldScroll":true}`), &StudioBehaviorRunProjection{})
+	roundTrip(t, []byte(`{"source":{"kind":"captured","runId":`+id+`,"snapshotId":1,"traceIndex":0},"fields":`+fields+`}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},"initialProperties":{},"properties":{},"fields":`+fields+`,"effects":[],"handler":{"line":2,"column":1}}`), &StudioBehaviorTrialSuccess{})
+}
+
 func TestStudioTextHitRoundTrip(t *testing.T) {
 	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const hit = `"spriteId":` + id + `,"x":35,"y":50,"button":"primary","charIndex":9,"wordIndex":3,"lineIndex":2`

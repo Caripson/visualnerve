@@ -1477,3 +1477,60 @@ it('observes scroll only in opted-in live runs and supports locked fields withou
   });
   verify();
 });
+
+it('reads independent layouts of the same Cast member, invalidates one on edit, and retains the original trace for trials and replay', () => {
+  const capture = fixture('Nine words in a little box', {
+    movie: `global narrow as number = -1
+global wide as number = -1
+global visibleRow as number = -1
+on startMovie
+  set narrow to lineCount("${first}")
+end
+on moviePointer
+  set narrow to lineCount("${first}")
+  set wide to lineCount("${second}")
+  set visibleRow to locVToLinePos("${first}", scrollTop("${first}"))
+end`,
+  });
+  capture.project.sprites[1].transform.widthPx = 140;
+  const { run, send, fields, verify } = start(capture);
+  const globals = () => run.state().behaviors?.globals;
+  run.advance(0);
+  expect(globals()).toMatchObject({ narrow: 0 });
+  expect(run.state().behaviors?.observeFieldScroll).toBe(true);
+  const narrow = { height: 24, maxTop: 60, lineTops: [0, 14, 42, 70], lastLineHeight: 14 };
+  const wide = { height: 24, maxTop: 8, lineTops: [0, 14], lastLineHeight: 18 };
+  send({ ...observation(42, 0), layout: narrow });
+  send({ ...observation(0, 0, 0, second), layout: wide });
+  send(pointer());
+  run.advance(1);
+  expect(globals()).toMatchObject({ narrow: 4, wide: 2, visibleRow: 3 });
+  const traced = run
+    .state()
+    .behaviors!.trace.find((t) => t.outcome === 'handled' && t.event.kind === 'moviePointer')!;
+  expect(traced.fields?.values).toMatchObject([
+    { spriteId: first, layout: narrow },
+    { spriteId: second, layout: wide },
+  ]);
+  send(selection(0, 5));
+  send(insert('New'));
+  send(pointer());
+  run.advance(2);
+  expect(globals()).toMatchObject({ narrow: 0, wide: 2, visibleRow: 0 });
+  expect(fields().scrollLayouts).toEqual([0, 2]);
+  const reflow = { height: 24, maxTop: 18, lineTops: [0, 14, 28], lastLineHeight: 14 };
+  send({
+    ...observation(14, fields().values[0].scrollRevision!, fields().revision),
+    layout: reflow,
+  });
+  send(pointer());
+  run.advance(3);
+  expect(globals()).toMatchObject({ narrow: 3, wide: 2, visibleRow: 2 });
+  const seed = studioBehaviorTraceTrialSeed(traced, capture.behaviorSources![0], 1, {});
+  expect(evaluateStudioBehaviorTrial(seed)).toMatchObject({
+    ok: true,
+    globals: { narrow: 4, wide: 2, visibleRow: 3 },
+  });
+  expect(globals()).toMatchObject({ narrow: 3, wide: 2, visibleRow: 2 });
+  verify();
+});

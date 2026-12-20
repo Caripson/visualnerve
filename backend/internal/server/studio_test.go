@@ -476,6 +476,8 @@ func TestStudioFieldScrollMCPGuide(t *testing.T) {
 		"capabilities.studioFieldScroll", "state.behaviors.observeFieldScroll", "stage-field-scroll",
 		"scrollTop(target)", "scrollByLine target, 1", "scrollByPage target, -1", "set scrollTop of target to 0",
 		"setScrollTop", "lineTops", "maxTop", "scrollMeasured", "scrollRevision", "observedRevision",
+		"capabilities.studioFieldMetrics", "lineCount(id)", "lineHeight(id, n)", "pageHeight(id)",
+		"linePosToLocV(id, n)", "locVToLinePos(id, y)", "lastLineHeight", "scrollLayouts",
 	} {
 		if !strings.Contains(mcpAPIGuide, phrase) {
 			t.Errorf("Missing field scroll guidance for %q", phrase)
@@ -581,7 +583,7 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioSpan", "StudioCastFrame", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioTextRun", "StudioFilmLoopSource", "StudioFilmLoopChanges", "StudioFilmLoopBounds", "StudioMotionTake", "StudioPositionSegmentEdit"}},
 		{"POST", studio + "/commands/validate", "StudioCommandBatch", "200", "StudioCommandValidation", []string{"StudioAction", "StudioSpan", "StudioCastFrame", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioFilmLoopSource", "StudioFilmLoopChanges", "StudioFilmLoopBounds", "StudioMotionTake", "StudioPositionSegmentEdit"}},
 		{"POST", studio + "/duplicate", "StudioDuplicateInput", "201", "StudioDuplicateResult", nil},
-		{"POST", studio + "/behavior-trials", "StudioBehaviorTrialInput", "200", "StudioBehaviorTrial", []string{"StudioBehaviorTrialSavedSelector", "StudioBehaviorTrialCapturedSelector", "StudioBehaviorTrialEffect", "StudioSpriteGeometry", "StudioDrawRectangle", "StudioDrawEllipse", "StudioDrawLine", "StudioBehaviorTrialDiagnostic", "StudioFieldValue", "StudioFieldStyle", "StudioTextRun"}},
+		{"POST", studio + "/behavior-trials", "StudioBehaviorTrialInput", "200", "StudioBehaviorTrial", []string{"StudioBehaviorTrialSavedSelector", "StudioBehaviorTrialCapturedSelector", "StudioBehaviorTrialEffect", "StudioSpriteGeometry", "StudioDrawRectangle", "StudioDrawEllipse", "StudioDrawLine", "StudioBehaviorTrialDiagnostic", "StudioFieldValue", "StudioFieldStyle", "StudioTextRun", "StudioFieldLayout"}},
 		{"GET", castCatalog, "", "200", "StudioCastCollectionCatalog", []string{"StudioCastCollectionSummary", "StudioCastCollectionMember", "StudioCastCollectionBehavior"}},
 		{"POST", castCatalog, "StudioCastCollectionCreate", "201", "StudioCastCollectionSummary", []string{"StudioCastCollectionMember", "StudioCastCollectionBehavior"}},
 		{"POST", castPreview, "StudioCastCollectionSelection", "200", "StudioCastCollectionPreview", []string{"StudioCastCollectionSourceMarker", "StudioCastCollectionBehaviorReference", "StudioMarker"}},

@@ -44,7 +44,18 @@ export function FieldTraceDetails({ fields }: { fields: NonNullable<TraceRow['fi
       <summary>Text fields ({fields.values.length})</summary>
       <small>Focus · {fields.focus}</small>
       {fields.values.map(
-        ({ spriteId, text, start, end, style, runs, editable, scrollTop, scrollMeasured }) => (
+        ({
+          spriteId,
+          text,
+          start,
+          end,
+          style,
+          runs,
+          editable,
+          scrollTop,
+          scrollMeasured,
+          layout,
+        }) => (
           <small key={spriteId}>
             {spriteId} · Selection {start}–{end} · <code>{JSON.stringify(text)}</code>
             {editable === false && ' · Read-only'}
@@ -52,6 +63,13 @@ export function FieldTraceDetails({ fields }: { fields: NonNullable<TraceRow['fi
               (scrollMeasured === false
                 ? ' · Waiting for layout'
                 : ' · Scroll top ' + scrollTop + ' px')}
+            {layout && (
+              <>
+                {' '}
+                · {layout.lineTops.length} visual {layout.lineTops.length === 1 ? 'line' : 'lines'}{' '}
+                · Page height {layout.height} px
+              </>
+            )}
             {start !== end && (
               <>
                 {' '}

@@ -2202,11 +2202,7 @@ test('Studio, REST and MCP synchronize editable fields, validated paste, trial o
   }
 });
 
-test('REST and MCP scroll fields by visual lines, pages and pixels and replay the recorded layout', async ({
-  page,
-  playwright,
-}) => {
-  const bridge = new URL(bridgeOrigin!);
+function newsFieldFixture() {
   const fixture = scriptedStageFixture();
   const { graph } = fixture.envelope;
   const { spriteId } = fixture;
@@ -2223,6 +2219,27 @@ test('REST and MCP scroll fields by visual lines, pages and pixels and replay th
     style: { fontSizePx: 12, textAlign: 'left' },
   };
   fixture.definition.name = 'Read the news';
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  return { fixture, graph, spriteId, text };
+}
+
+function acceptedFieldLayout(state: StudioRunState) {
+  const snapshot = state.behaviors!.fields!;
+  const entry = state.inputs.find(({ sequence }) => sequence === snapshot.scrollLayouts?.[0]);
+  const intent = entry?.intent;
+  if (intent?.kind !== 'stage-field-scroll' || !intent.layout)
+    throw new Error('Missing accepted Stage field layout');
+  expect(intent.spriteId).toBe(snapshot.values[0].spriteId);
+  expect(snapshot.values[0]).not.toHaveProperty('layout');
+  return intent.layout;
+}
+
+test('REST and MCP scroll fields by visual lines, pages and pixels and replay the recorded layout', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const { fixture, graph, spriteId, text } = newsFieldFixture();
   fixture.definition.source = `property previous as number = 0
 on spritePointer
   if event.phase == "up" then
@@ -2238,7 +2255,6 @@ on spritePointer
     end if
   end if
 end`;
-  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
   await openScriptedStage(page, fixture);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
@@ -2270,13 +2286,7 @@ end`;
     const before = await current();
     expect(before.behaviors?.observeFieldScroll).toBe(true);
     const snapshot = before.behaviors!.fields!;
-    const [layout] = before.inputs
-      .flatMap(({ intent }) =>
-        intent.kind === 'stage-field-scroll' && intent.spriteId === spriteId && intent.layout
-          ? [intent.layout]
-          : [],
-      )
-      .slice(-1);
+    const layout = acceptedFieldLayout(before);
     expect(layout.lineTops[0]).toBe(0);
     expect(layout.lineTops.length).toBeGreaterThan(text.split('\n').length);
     expect(layout.maxTop).toBe(await field.evaluate((el) => el.scrollHeight - el.clientHeight));
@@ -2296,6 +2306,8 @@ end`;
       { layout: { ...layout, lineTops: [0, 20, 19] } },
       { layout: { ...layout, lineTops: [0, 20, 20] } },
       { layout: { ...layout, height: 0 } },
+      { layout: { ...layout, lastLineHeight: 0 } },
+      { layout: { ...layout, lastLineHeight: 8_000_001 } },
     ])
       await rest(controls, 'POST', { ...scroll, ...invalid }, 422);
     await mcp(controls, 'POST', scroll);
@@ -2364,6 +2376,153 @@ end`;
     expect(verified.state!.behaviors).toEqual(state.behaviors);
     await mcp(controls, 'POST', { kind: 'reset' });
     expect((await sample()).scrollTop ?? 0).toBe(0);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP read visual field metrics from Stage and captured trials', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const { fixture, graph, spriteId, text } = newsFieldFixture();
+  fixture.definition.source = `property rowsSeen as number = 0
+property pagePixels as number = 0
+property firstHeight as number = 0
+property finalHeight as number = 0
+property secondTop as number = 0
+property rowAtTop as number = 0
+on spritePointer
+  if event.phase == "up" then
+    set rowsSeen to lineCount(event.spriteId)
+    set pagePixels to pageHeight(event.spriteId)
+    set firstHeight to lineHeight(event.spriteId, 1)
+    set finalHeight to lineHeight(event.spriteId, rowsSeen)
+    set secondTop to linePosToLocV(event.spriteId, 2)
+    set rowAtTop to locVToLinePos(event.spriteId, secondTop)
+  end if
+end`;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const original = await mcp<StudioDocument>(path);
+    expect(original.capabilities.studioFieldMetrics).toBe(true);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: original.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const current = async () => (await rest<Run>(run)).state!;
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(async () => (await current()).behaviors?.fields?.values[0])
+      .toMatchObject({ spriteId, scrollMeasured: true });
+    const before = await current();
+    expect(before.behaviors?.observeFieldScroll).toBe(true);
+    const layout = acceptedFieldLayout(before);
+    expect(layout.lineTops.length).toBeGreaterThan(text.split('\n').length);
+    expect(layout.lastLineHeight).toBeGreaterThan(0);
+    const properties = {
+      rowsSeen: layout.lineTops.length,
+      pagePixels: layout.height,
+      firstHeight: layout.lineTops[1],
+      finalHeight: layout.lastLineHeight,
+      secondTop: layout.lineTops[1],
+      rowAtTop: 2,
+    };
+    await rest(controls, 'POST', {
+      kind: 'stage-pointer',
+      spriteId,
+      phase: 'up',
+      pointerType: 'mouse',
+      button: 'primary',
+      x: 25,
+      y: 45,
+      ctrl: false,
+      shift: false,
+      alt: false,
+      meta: false,
+    });
+    await expect
+      .poll(async () => (await current()).behaviors?.instanceProperties[0]?.values)
+      .toEqual(properties);
+    const paused = await mcp<Run>(controls, 'POST', { kind: 'pause' });
+    const state = paused.state!.behaviors!;
+    const traceIndex = state.trace.findIndex(
+      ({ event, outcome }) =>
+        event.kind === 'spritePointer' && event.phase === 'up' && outcome === 'handled',
+    );
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    const sample = state.trace[traceIndex].fields!.values[0];
+    expect(sample).toMatchObject({ spriteId, layout });
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    expect(await mcp(trials, 'POST', { source })).toMatchObject({
+      result: { ok: true, properties, fields: { values: [sample] }, effects: [] },
+    });
+    const trial = (override: object) => ({
+      source,
+      fields: { focus: 'score', values: [{ spriteId, text, start: 0, end: 0, ...override }] },
+    });
+    const legacy = { lineTops: [0, 12, 24], height: 20, maxTop: 22 };
+    expect(await rest(trials, 'POST', trial({ layout: legacy, scrollTop: 17 }))).toMatchObject({
+      result: {
+        ok: true,
+        properties: {
+          rowsSeen: 3,
+          pagePixels: 20,
+          firstHeight: 12,
+          finalHeight: 18,
+          secondTop: 12,
+          rowAtTop: 2,
+        },
+      },
+    });
+    expect(
+      await mcp(trials, 'POST', trial({ layout: { ...legacy, height: 60, maxTop: 0 } })),
+    ).toMatchObject({
+      result: { ok: true, properties: { finalHeight: 0 } },
+    });
+    expect(await rest(trials, 'POST', trial({}))).toMatchObject({
+      result: {
+        ok: true,
+        properties: {
+          rowsSeen: 0,
+          pagePixels: 0,
+          firstHeight: 0,
+          finalHeight: 0,
+          secondTop: -1,
+          rowAtTop: 0,
+        },
+      },
+    });
+    for (const invalid of [
+      { layout: legacy, scrollMeasured: false },
+      { layout: legacy, scrollTop: 23 },
+      { layout: legacy, text: 'a' },
+      { layout: { ...legacy, lastLineHeight: 0.5 } },
+    ])
+      expect(await mcp(trials, 'POST', trial(invalid))).toMatchObject({
+        result: { ok: false, stage: 'parameters', path: 'fields' },
+      });
+    expect((await rest<Run>(controls, 'POST', { kind: 'replay' })).state?.behaviors).toEqual(state);
   } finally {
     await request.dispose();
   }

@@ -19,6 +19,7 @@ import {
   studioInputReaders,
   studioTimerReaders,
   studioFieldReaders,
+  studioFieldLayoutReaders,
   studioMouseSelections,
   type StudioMouseChunk,
   isStudioItemDelimiter,
@@ -66,6 +67,12 @@ export {
   isStudioInputState,
   type StudioInputState,
 } from './input-state';
+import {
+  fieldLayoutMetric,
+  isFieldPixelOffset,
+  isStudioFieldLayout,
+  type StudioFieldLayout,
+} from './field-layout';
 import { mouseFieldRange, readSelectionStyle, selectionAttributes } from './field-text';
 import {
   isStudioTextOffset as isStudioFieldOffset,
@@ -348,6 +355,8 @@ export interface StudioFieldValue {
   scrollTop?: number;
   scrollRevision?: number;
   scrollMeasured?: boolean;
+  /** Measured visual lines for an explicit or captured trial. */
+  layout?: StudioFieldLayout;
   spriteId: string;
   editable?: boolean;
   style?: StudioRunStyle;
@@ -396,21 +405,23 @@ export function isStudioFieldValue(value: unknown): value is StudioFieldValue {
         'scrollTop',
         'scrollRevision',
         'scrollMeasured',
+        'layout',
       ].includes(key),
     ) &&
     ['spriteId', 'text', 'start', 'end'].every((key) => Object.hasOwn(field, key)) &&
     isFieldId(field.spriteId) &&
     isStudioFieldText(field.text) &&
-    (!Object.hasOwn(field, 'scrollTop') ||
-      (typeof field.scrollTop === 'number' &&
-        Number.isInteger(field.scrollTop) &&
-        field.scrollTop >= 0 &&
-        field.scrollTop <= STUDIO_FIELD_SCROLL_LIMIT)) &&
+    (!Object.hasOwn(field, 'scrollTop') || isFieldPixelOffset(field.scrollTop)) &&
     (!Object.hasOwn(field, 'scrollRevision') ||
       (typeof field.scrollRevision === 'number' &&
         Number.isSafeInteger(field.scrollRevision) &&
         field.scrollRevision >= 0)) &&
     (!Object.hasOwn(field, 'scrollMeasured') || typeof field.scrollMeasured === 'boolean') &&
+    (!Object.hasOwn(field, 'layout') ||
+      (isStudioFieldLayout(field.layout) &&
+        field.layout.lineTops.length <= field.text.length + 1 &&
+        field.scrollMeasured !== false &&
+        (field.scrollTop ?? 0) <= field.layout.maxTop)) &&
     (!Object.hasOwn(field, 'editable') || typeof field.editable === 'boolean') &&
     (!Object.hasOwn(field, 'style') || isStudioRunStyle(field.style)) &&
     (!Object.hasOwn(field, 'runs') || isStudioTextRuns(field.text, field.runs)) &&
@@ -779,6 +790,8 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   onReadInputState?: (state: StudioInputState) => void;
   timerBindingId?: string;
   fields?: StudioFieldState;
+  /** Trusted Stage measurements are resolved only for placements queried by the script. */
+  fieldLayout?: (spriteId: string) => StudioFieldLayout | undefined;
   editShortCutsEnabled?: boolean;
   onReadEditShortCutsEnabled?: () => void;
   itemDelimiter?: string;
@@ -1329,6 +1342,16 @@ function scrollAmount(value: BehaviorValue, where: BehaviorLocation) {
     STUDIO_FIELD_SCROLL_LIMIT,
     where,
     'Scroll amount',
+    -STUDIO_FIELD_SCROLL_LIMIT,
+  );
+}
+
+function linePosition(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(
+    value,
+    STUDIO_FIELD_SCROLL_LIMIT,
+    where,
+    'Line number or vertical position',
     -STUDIO_FIELD_SCROLL_LIMIT,
   );
 }
@@ -3680,7 +3703,9 @@ class Parser {
         this.usesTimers = true;
         return { ...location(token), kind: 'call', timer, type: signature.result, name, args };
       }
-      if (name === 'scrollTop') this.fieldScrollReaders.add(caller);
+      const metric = Object.hasOwn(studioFieldLayoutReaders, name);
+      if (name === 'scrollTop' || metric) this.fieldScrollReaders.add(caller);
+      if (metric && args[1]?.kind === 'literal') linePosition(args[1].value, args[1]);
       const field = Object.hasOwn(studioFieldReaders, name);
       if (args[0]?.kind === 'literal') {
         if (field && !isFieldId(args[0].value))
@@ -4667,6 +4692,7 @@ export function runBehavior(
     | {
         focus: string;
         values: Map<string, StudioFieldValue>;
+        layouts: Map<string, StudioFieldLayout | undefined>;
         read: Set<string>;
         readFocus: boolean;
       }
@@ -4679,6 +4705,7 @@ export function runBehavior(
       fieldSnapshot = {
         focus: fields.focus,
         values: new Map(fields.values.map((entry) => [entry.spriteId, { ...entry }])),
+        layouts: new Map(),
         read: new Set(),
         readFocus: false,
       };
@@ -4717,6 +4744,14 @@ export function runBehavior(
     const [target, attribute] = expression.args;
     const value = fieldAtEntry(read(target), target);
     if (expression.name === 'scrollTop') return value.scrollTop ?? 0;
+    if (Object.hasOwn(studioFieldLayoutReaders, expression.name)) {
+      const position = attribute && linePosition(read(attribute), attribute);
+      const { layouts } = getFields(expression);
+      const { spriteId } = value;
+      if (!layouts.has(spriteId))
+        layouts.set(spriteId, options.fieldLayout?.(spriteId) ?? value.layout);
+      return fieldLayoutMetric(expression.name, layouts.get(spriteId), position);
+    }
     if (expression.name === 'fieldEditable') return value.editable !== false;
     if (expression.name === 'selectedText') return value.text.slice(value.start, value.end);
     if (expression.name === 'selectionStyle')

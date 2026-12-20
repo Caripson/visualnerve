@@ -129,6 +129,10 @@ export class StudioFields {
     return placement && this.snapshot.values[placement.index];
   }
 
+  layout(id: string) {
+    return this.placements.get(id)?.viewport?.layout;
+  }
+
   editable(id: string) {
     return this.has(id) && this.get(id)?.editable !== false;
   }

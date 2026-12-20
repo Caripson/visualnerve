@@ -1133,6 +1133,42 @@ A long sentence may wrap onto three lines. `scrollByLine` steps through all thre
 
 **Choose the field.** In these commands, `sprite` means the current event sprite. You can also use its ID, a text parameter or an expression such as `fieldFocus()` when a field has focus. In a movie or frame handler without a current sprite, supply the field ID. `scrollTop(id)` reads the vertical distance from the top in Stage pixels at handler entry. To check a change, read it again in a later handler. Scrolling stops at the first and last visible positions and keeps the selected text. A scroll requested in `startMovie` waits until Stage has measured the field.
 
+### Measure wrapped text
+
+When you page back through a long field, it helps to keep one familiar line in view. Use the same editable field as above and replace its script with this one. Play the movie, scroll down several lines, click the field and press **U**. The first visible line moves to the bottom of the box unless you reach the start of the field. If one line fills the box, the script scrolls up one page.
+
+<!-- vn-script: measure-lines v4 -->
+```text
+on spriteKey
+  if event.phase == "down" and event.key == "u" and event.ctrl == false and event.meta == false then
+    local id as text = event.spriteId
+    local first as number = locVToLinePos(id, scrollTop(id))
+    if first > 0 and first <= lineCount(id) then
+      local space as number = pageHeight(id) - lineHeight(id, first)
+      if space > 0 then
+        set scrollTop of sprite to linePosToLocV(id, first) - space
+      else
+        scrollByPage sprite, -1
+      end if
+    end if
+    stopEvent
+  end if
+  pass
+end
+```
+
+| Reader | What it measures |
+| --- | --- |
+| `lineCount(id)` | Number of visual lines, including wrapped lines. The first line is 1. |
+| `lineHeight(id, n)` | Height of line `n` in pixels. Different font sizes can produce different heights. |
+| `pageHeight(id)` | Visible height of the text area in pixels, excluding padding. |
+| `linePosToLocV(id, n)` | Pixel offset at the top of line `n`. The first line starts at 0. |
+| `locVToLinePos(id, y)` | Number of the line containing pixel `y`, measured from the beginning of the text. |
+
+To look up a point in the visible box, add `scrollTop(id)` to its vertical offset in the text area. Stage zoom leaves these pixel measurements unchanged. A missing measurement or an out-of-range position returns 0, except that `linePosToLocV` returns −1 so you can distinguish it from the first line. Stage may still be measuring the field during `startMovie`. Read again on a later event.
+
+**Try a different layout.** Pause the movie. In **Window → Behavior diagnostics → Trace**, choose **Use event in trial** on the key press. Under **Text fields at handler entry**, open the field and expand **Visual lines**. Try changing the page height and the comma-separated list of line heights. Run the trial and compare the proposed scroll position. Changing the sample text clears its measurements. The movie stays unchanged.
+
 ### Control cut, copy and paste
 
 Open **Parcel label** and choose **Cast → New movie script**. Save and attach this script, review and allow it, then enable it. Choose **Preview Stage → Play**. Type `123` in **Postal code**, select the digits, copy them and paste them into **City**.

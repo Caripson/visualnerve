@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { initialStudioInputState } from '../src/behaviors/language';
 import { blankGraph } from '../src/model/types';
-import type { StudioStagePointerIntent } from '../src/simulation/protocol';
+import type { StudioFieldLayout, StudioStagePointerIntent } from '../src/simulation/protocol';
 import type { StudioSimulationView } from '../src/simulation/service';
 import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
@@ -70,7 +70,7 @@ end`,
 };
 const definitions = [owner, child, observer, movie];
 
-function capture(childOnly = false, fieldScript?: typeof movie) {
+function capture(childOnly = false, fieldScript?: typeof movie, layout?: StudioFieldLayout) {
   const behaviorSources = fieldScript ? [fieldScript] : definitions;
   const project = emptyStudioProject();
   project.scenes = [{ id: 'opening', name: 'Opening', frameCount: 60 }];
@@ -105,6 +105,15 @@ function capture(childOnly = false, fieldScript?: typeof movie) {
   const run = new StudioWorkerRun({ project, model, behaviorSources, options });
   run.play();
   run.advance(0);
+  if (layout)
+    run.input({
+      kind: 'stage-field-scroll',
+      spriteId: first,
+      scrollRevision: 0,
+      observedRevision: 0,
+      top: layout.maxTop,
+      layout,
+    });
   const down: StudioStagePointerIntent = {
     kind: 'stage-pointer',
     spriteId: first,
@@ -468,4 +477,62 @@ it('inspects live and historic Stage hits and edits a trial independently of the
   expect(screen.getByRole('list', { name: 'Behavior trace' })).toHaveTextContent(
     'Elapsed ticks · Press 99 · Movement 94 · Key 100',
   );
+});
+
+it('trials retain the measured rows at entry, allow other heights and discard stale geometry when the sample text changes', () => {
+  const script = {
+    ...movie,
+    source: `property rows as number = 0
+property lastHeight as number = 0
+property visible as number = 0
+on moviePointer
+  if event.phase == "down" then
+    set rows to lineCount(event.spriteId)
+    set lastHeight to lineHeight(event.spriteId, rows)
+    set visible to pageHeight(event.spriteId)
+  end if
+end`,
+  };
+  const layout = { height: 24, maxTop: 38, lineTops: [0, 14, 42], lastLineHeight: 20 };
+  const { view, state, trace } = capture(false, script, layout);
+  const target = trace.find((t) => t.fields?.values[0]?.layout);
+  expect(target?.fields?.values[0]).toMatchObject({ layout, scrollTop: 38 });
+  expect(state.behaviors?.fields?.values[0]).not.toHaveProperty('layout');
+  render(
+    <StudioBehaviorDiagnostics
+      open
+      definitions={[script]}
+      run={view}
+      project={view.project}
+      onOpenTarget={vi.fn()}
+    />,
+  );
+  const row = screen.getAllByText(/3 visual lines · Page height 24 px/)[0].closest('li')!;
+  fireEvent.click(within(row).getByRole('button', { name: 'Use event in trial' }));
+  const trial = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Run isolated trial' }));
+    return screen.getByRole('region', { name: 'Trial result' });
+  };
+  const page = screen.getByLabelText('Page height in red (px)');
+  const rows = screen.getByLabelText('Line heights in red (px)');
+  const top = screen.getByLabelText('Scroll top in red (px)');
+  expect(page).toHaveValue(24);
+  expect(rows).toHaveValue('14, 28, 20');
+  expect(top).toHaveValue(38);
+  expect(trial()).toHaveTextContent('"lastHeight": 20');
+  fireEvent.change(page, { target: { value: '30' } });
+  fireEvent.change(rows, { target: { value: '21, 17' } });
+  expect(top).toHaveValue(8);
+  const changed = trial();
+  expect(changed).toHaveTextContent('"rows": 2');
+  expect(changed).toHaveTextContent('"visible": 30');
+  expect(changed).toHaveTextContent('"lastHeight": 17');
+  fireEvent.change(rows, { target: { value: '21, 0' } });
+  expect(rows).toBeInvalid();
+  fireEvent.change(rows, { target: { value: '21, 19' } });
+  expect(rows).toBeValid();
+  fireEvent.change(screen.getByLabelText('Text in red'), { target: { value: 'New' } });
+  expect(screen.getByLabelText('Line heights in red (px)')).toHaveValue('');
+  expect(trial()).toHaveTextContent('"rows": 0');
+  expect(target?.fields?.values[0]).toMatchObject({ layout, scrollTop: 38, text: 'red||blue' });
 });

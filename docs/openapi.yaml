@@ -41534,6 +41534,10 @@
             "description": "Edit text per sprite during playback. Use stage-field to focus, select, blur, cut or insert. Observe state.behaviors.fields.",
             "type": "boolean"
           },
+          "studioFieldMetrics": {
+            "description": "VNS 4 reads lineCount(id), lineHeight(id, n), pageHeight(id), linePosToLocV(id, n) and locVToLinePos(id, y) from the layout at handler entry. Count visual lines from one. Use unscrolled CSS pixels for y. Supply n and y as integers from -8000000 to 8000000. Missing or out-of-range data returns -1 for linePosToLocV and zero otherwise.",
+            "type": "boolean"
+          },
           "studioFieldScroll": {
             "description": "VNS 4 scrollTop(target), scrollByLine, scrollByPage and set scrollTop for one field sprite. Observe the rendered layout and manual scrolling with stage-field-scroll when state.behaviors.observeFieldScroll is true.",
             "type": "boolean"
@@ -42323,7 +42327,7 @@
             "uniqueItems": true
           },
           "observeFieldScroll": {
-            "description": "True when the movie uses field scrolling. Hosts report each visible field's line positions and manual scroll offset for deterministic replay.",
+            "description": "True when the movie uses field scrolling or reads rendered line metrics. Hosts report each visible field's line positions and manual scroll offset for deterministic replay.",
             "type": "boolean"
           },
           "observeKeyActivity": {
@@ -48379,6 +48383,12 @@
             "minimum": 1,
             "type": "integer"
           },
+          "lastLineHeight": {
+            "description": "Rendered height of the last visual line in local CSS pixels. If omitted, lineHeight uses height plus maxTop minus the final line top when maxTop is positive, otherwise zero.",
+            "maximum": 8000000,
+            "minimum": 1,
+            "type": "integer"
+          },
           "lineTops": {
             "description": "Start with zero and strictly increase at each soft wrap or hard break, including blank lines. Allow at most one more entry than UTF-16 units of field text. The final offset must be less than maxTop plus height. The run can log 2,097,152 total visual line offsets.",
             "items": {
@@ -48504,6 +48514,7 @@
       },
       "StudioFieldValue": {
         "additionalProperties": false,
+        "description": "A trace or trial can include the field layout at handler entry. When supplying layout, omit scrollMeasured or set it to true, keep scrollTop at most layout.maxTop and include at most the field's UTF-16 length plus one line top. Live snapshots refer to the accepted layout through fields.scrollLayouts.",
         "properties": {
           "editable": {
             "default": true,
@@ -48515,6 +48526,9 @@
             "maximum": 16384,
             "minimum": 0,
             "type": "integer"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/StudioFieldLayout"
           },
           "runs": {
             "$ref": "#/components/schemas/StudioTextRuns"

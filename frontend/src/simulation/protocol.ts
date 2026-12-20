@@ -1,3 +1,4 @@
+import type { StudioFieldLayout } from '../behaviors/field-layout';
 import type { StudioPointerHit } from '../behaviors/input-state';
 import type { StudioKeyData, StudioPointerData } from '../behaviors/language';
 import type { StudioProjectV1 } from '../studio/document';
@@ -105,12 +106,7 @@ export type StudioStageFieldIntent = {
   | { action: 'cut'; start: number; end: number; observedRevision?: number }
   | { action: 'insert'; text: string; input: 'paste' | 'composition' }
 );
-export interface StudioFieldLayout {
-  /** Visual row offsets in CSS pixels, independent of Stage zoom. */
-  lineTops: number[];
-  height: number;
-  maxTop: number;
-}
+export type { StudioFieldLayout } from '../behaviors/field-layout';
 export interface StudioFieldScrollIntent {
   kind: 'stage-field-scroll';
   spriteId: string;

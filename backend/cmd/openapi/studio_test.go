@@ -2356,6 +2356,7 @@ func TestStudioFieldScrollContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
 	if props("StudioAuthoringCapabilities")["studioFieldScroll"].(object)["type"] != "boolean" ||
+		props("StudioAuthoringCapabilities")["studioFieldMetrics"].(object)["type"] != "boolean" ||
 		props("StudioBehaviorRunProjection")["observeFieldScroll"].(object)["type"] != "boolean" {
 		t.Fatal("The bridge and each run must advertise support for scroll observations")
 	}
@@ -2368,6 +2369,7 @@ func TestStudioFieldScrollContract(t *testing.T) {
 	value := props("StudioFieldValue")
 	checkRange(value["scrollTop"].(object), 0)
 	if value["scrollMeasured"].(object)["type"] != "boolean" ||
+		value["layout"].(object)["$ref"] != "#/components/schemas/StudioFieldLayout" ||
 		value["scrollRevision"].(object)["maximum"] != float64(9007199254740991) ||
 		!reflect.DeepEqual(schemas["StudioFieldValue"].(object)["required"], []any{"spriteId", "text", "start", "end"}) {
 		t.Fatal("Field scroll samples must remain optional in trials and run state")
@@ -2392,6 +2394,7 @@ func TestStudioFieldScrollContract(t *testing.T) {
 	}
 	checkRange(lines["items"].(object), 0)
 	checkRange(props("StudioFieldLayout")["height"].(object), 1)
+	checkRange(props("StudioFieldLayout")["lastLineHeight"].(object), 1)
 	checkRange(props("StudioFieldLayout")["maxTop"].(object), 0)
 	effects := studioTrialEffectsByKind(schemas)
 	for _, kind := range []string{"scrollByLine", "scrollByPage", "setScrollTop"} {

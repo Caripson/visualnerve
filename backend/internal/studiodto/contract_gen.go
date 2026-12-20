@@ -1222,6 +1222,7 @@ type StudioAuthoringCapabilities struct {
 	StudioDrawings                  *bool    `json:"studioDrawings,omitempty"`
 	StudioEditShortCuts             *bool    `json:"studioEditShortCuts,omitempty"`
 	StudioEditableFields            *bool    `json:"studioEditableFields,omitempty"`
+	StudioFieldMetrics              *bool    `json:"studioFieldMetrics,omitempty"`
 	StudioFieldScroll               *bool    `json:"studioFieldScroll,omitempty"`
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
 	StudioGeometryValues            *bool    `json:"studioGeometryValues,omitempty"`
@@ -2755,9 +2756,10 @@ func (value StudioExploreValue) MarshalJSON() ([]byte, error) {
 }
 
 type StudioFieldLayout struct {
-	Height   int64   `json:"height"`
-	LineTops []int64 `json:"lineTops"`
-	MaxTop   int64   `json:"maxTop"`
+	Height         int64   `json:"height"`
+	LastLineHeight *int64  `json:"lastLineHeight,omitempty"`
+	LineTops       []int64 `json:"lineTops"`
+	MaxTop         int64   `json:"maxTop"`
 }
 
 type StudioFieldSnapshot struct {
@@ -2780,17 +2782,19 @@ type StudioFieldStyle struct {
 	FontWeight *string  `json:"fontWeight,omitempty"`
 }
 
+// StudioFieldValue. A trace or trial can include the field layout at handler entry. When supplying layout, omit scrollMeasured or set it to true, keep scrollTop at most layout.maxTop and include at most the field's UTF-16 length plus one line top. Live snapshots refer to the accepted layout through fields.scrollLayouts.
 type StudioFieldValue struct {
-	Editable       *bool             `json:"editable,omitempty"`
-	End            int64             `json:"end"`
-	Runs           *StudioTextRuns   `json:"runs,omitempty"`
-	ScrollMeasured *bool             `json:"scrollMeasured,omitempty"`
-	ScrollRevision *int64            `json:"scrollRevision,omitempty"`
-	ScrollTop      *int64            `json:"scrollTop,omitempty"`
-	SpriteID       string            `json:"spriteId"`
-	Start          int64             `json:"start"`
-	Style          *StudioFieldStyle `json:"style,omitempty"`
-	Text           string            `json:"text"`
+	Editable       *bool              `json:"editable,omitempty"`
+	End            int64              `json:"end"`
+	Layout         *StudioFieldLayout `json:"layout,omitempty"`
+	Runs           *StudioTextRuns    `json:"runs,omitempty"`
+	ScrollMeasured *bool              `json:"scrollMeasured,omitempty"`
+	ScrollRevision *int64             `json:"scrollRevision,omitempty"`
+	ScrollTop      *int64             `json:"scrollTop,omitempty"`
+	SpriteID       string             `json:"spriteId"`
+	Start          int64              `json:"start"`
+	Style          *StudioFieldStyle  `json:"style,omitempty"`
+	Text           string             `json:"text"`
 }
 
 // StudioFilmLoopBounds. Source rectangle in Stage pixels. Both dimensions must be finite and positive.

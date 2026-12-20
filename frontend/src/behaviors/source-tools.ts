@@ -672,6 +672,8 @@ function argumentTypes(
         (Object.hasOwn(studioMessageReaders, name) ||
           Object.hasOwn(studioVectorReaders, name) ||
           name === 'timerName'),
+      visualLine:
+        builtin && previous.length === 1 && (name === 'lineHeight' || name === 'linePosToLocV'),
       timerLookup:
         builtin &&
         !previous.length &&
@@ -1206,7 +1208,11 @@ function candidateList(
       ];
     return args.types
       .flatMap(operands)
-      .map((item) => (args.oneBased && item.label === '0' ? choice('1', 'First argument') : item))
+      .map((item) => {
+        if (item.label !== '0') return item;
+        if (args.visualLine) return choice('1', 'First visual line');
+        return args.oneBased ? choice('1', 'First argument') : item;
+      })
       .filter(({ label }) => !args.builtin || (label !== '[]' && label !== '{}'));
   }
   const beforeOperator = tokens.at(-2);

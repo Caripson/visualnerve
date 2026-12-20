@@ -62,6 +62,7 @@ import {
   type StudioCastBehaviorTarget,
 } from './cast-behaviors';
 import { studioFieldCastIds, type StudioProjectV1 } from './document';
+import { StudioFieldLayoutTrial } from './StudioFieldLayoutTrial';
 import { StudioHitTrial } from './StudioHitTrial';
 import { StudioTimerTrial } from './StudioTimerTrial';
 import type { StudioTimerSnapshot } from './timers';
@@ -1241,6 +1242,12 @@ function HandlerTrial({
                   if (value !== field) return value;
                   const edited = { ...value, ...patch };
                   if (!edited.runs) delete edited.runs;
+                  if (!edited.layout) delete edited.layout;
+                  if (edited.text !== value.text && value.layout) {
+                    delete edited.layout;
+                    edited.scrollMeasured = false;
+                    edited.scrollTop = 0;
+                  }
                   return edited;
                 }),
               });
@@ -1281,6 +1288,14 @@ function HandlerTrial({
                     }}
                   />
                 </label>
+                {(program?.usesFieldScroll || field.layout) && (
+                  <StudioFieldLayoutTrial
+                    key={JSON.stringify([sourceId, scope, kind, field.text])}
+                    name={name}
+                    field={field}
+                    update={update}
+                  />
+                )}
                 <div className="studio-diagnostics-fields">
                   {(program?.usesFieldScroll || field.scrollTop !== undefined) && (
                     <label>
@@ -1288,7 +1303,7 @@ function HandlerTrial({
                       <input
                         type="number"
                         min={0}
-                        max={STUDIO_FIELD_SCROLL_LIMIT}
+                        max={field.layout?.maxTop ?? STUDIO_FIELD_SCROLL_LIMIT}
                         value={field.scrollTop ?? 0}
                         onChange={(event) =>
                           update({ scrollTop: Number(event.currentTarget.value) })

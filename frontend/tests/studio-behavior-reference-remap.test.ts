@@ -151,6 +151,34 @@ end`;
     });
   });
 
+  it.each([
+    ['lineCount', ''],
+    ['lineHeight', ', 1'],
+    ['pageHeight', ''],
+    ['linePosToLocV', ', 2'],
+    ['locVToLinePos', ', 25'],
+  ])('tracks %s even when it is the only field dependency', (reader, position) => {
+    const source = `parameter page as text
+on frameEntered
+  local target as text = "${original}"
+  local n as number = ${reader}(target${position}) + ${reader}(page${position})
+  signal score "${original}"
+end`;
+    const copy = remapStudioBehaviorDefinitionReferences(definition(source), {
+      sprites: maps.sprites,
+    });
+    expect(copy.source).toContain(`${reader}("${sprite}"${position})`);
+    expect(copy.source).toContain(`signal score "${original}"`);
+    const compiled = compileStudioBehavior(copy.source);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    const uses = studioBehaviorParameterUses(compiled.program);
+    expect(remapStudioBehaviorParameter(original, uses.get('page'), undefined, maps)).toBe(sprite);
+    expect(studioFieldDependencies(compiled.program)({ page: originalAlternate })).toEqual({
+      ids: new Set([sprite, originalAlternate]),
+      computed: false,
+    });
+  });
+
   it('updates all scroll targets, including aliased and saved references, without replacing ordinary text', () => {
     const source = `parameter page as text
 on frameEntered

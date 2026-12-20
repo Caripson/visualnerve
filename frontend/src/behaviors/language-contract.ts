@@ -27,7 +27,15 @@ export const studioKeyboardReaders = {
   lastKey: { args: [], result: 'text' },
   lastKeyCode: { args: [], result: 'text' },
 } as const;
+export const studioFieldLayoutReaders = {
+  lineCount: { args: ['text'], result: 'number' },
+  lineHeight: { args: ['text', 'number'], result: 'number' },
+  pageHeight: { args: ['text'], result: 'number' },
+  linePosToLocV: { args: ['text', 'number'], result: 'number' },
+  locVToLinePos: { args: ['text', 'number'], result: 'number' },
+} as const;
 export const studioFieldReaders = {
+  ...studioFieldLayoutReaders,
   fieldText: { args: ['text'], result: 'text' },
   scrollTop: { args: ['text'], result: 'number' },
   fieldEditable: { args: ['text'], result: 'boolean' },

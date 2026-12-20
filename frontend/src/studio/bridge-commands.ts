@@ -316,6 +316,7 @@ export interface StudioBridgeProjection {
     studioEditShortCuts?: boolean;
     studioTextHits?: boolean;
     studioFieldScroll?: boolean;
+    studioFieldMetrics?: boolean;
     studioSpriteEditability?: boolean;
     studioDrawings?: boolean;
     studioRuntimeSprites?: boolean;
@@ -616,6 +617,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioEditShortCuts: true,
       studioTextHits: true,
       studioFieldScroll: true,
+      studioFieldMetrics: true,
       studioSpriteEditability: true,
       studioDrawings: true,
       studioRuntimeSprites: true,
