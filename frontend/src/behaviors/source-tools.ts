@@ -382,11 +382,13 @@ interface Scope {
   scriptKind?: StudioScriptKind;
   hasHandler: boolean;
   hasDeclaration: boolean;
+  endsWithPlay?: boolean;
   functions: Map<string, FunctionSignature>;
   currentFunction?: FunctionSignature;
   blocks: {
     kind: 'if' | 'repeat';
     otherwise?: boolean;
+    playedInThen?: boolean;
     locals: Map<string, SourceType>;
   }[];
   locals: Map<string, SourceType>;
@@ -526,17 +528,22 @@ function readScope(
     ) {
       scope.hasHandler = true;
       scope.event = handlerEvent(tokens[1], contract);
+      scope.endsWithPlay = false;
       scope.currentFunction = undefined;
       scope.blocks = [];
       scope.locals.clear();
     } else if (head === 'end' || endsMovie(scope.event, head, second)) {
-      if (second && scope.blocks.at(-1)?.kind === second) scope.blocks.pop();
+      if (second && scope.blocks.at(-1)?.kind === second) {
+        const closed = scope.blocks.pop();
+        if (closed?.playedInThen) scope.endsWithPlay = true;
+      }
       if (
         !second ||
         endsMovie(scope.event, head, second) ||
         (scope.currentFunction && second === 'function')
       ) {
         scope.event = undefined;
+        scope.endsWithPlay = false;
         scope.currentFunction = undefined;
         scope.blocks = [];
         scope.locals.clear();
@@ -545,8 +552,16 @@ function readScope(
       const block = scope.blocks.at(-1);
       if (block?.kind === 'if' && !block.otherwise) {
         block.otherwise = true;
+        block.playedInThen = scope.endsWithPlay;
+        scope.endsWithPlay = false;
         block.locals.clear();
       }
+    } else if (
+      head === 'play' &&
+      scope.event &&
+      contract.actions.playDone?.events.includes(scope.event)
+    ) {
+      scope.endsWithPlay = true;
     } else if (
       (scope.event || scope.currentFunction) &&
       (head === 'if' || (head === 'repeat' && contract.repeatCount !== undefined))
@@ -1052,12 +1067,31 @@ function dispatchChoices(
   if (!depth && tokens.at(-1)?.text === ',') return args[index] ? operands(args[index]) : [];
 }
 
+/** A final if may still have an else. Only its sibling branch can contain further statements. */
+function canFinishHandler(scope: Scope, afterLine: string) {
+  if (scope.blocks.some(({ kind }) => kind === 'repeat')) return false;
+  let siblingDepth = 0;
+  for (const line of afterLine.split(behaviorLineBreak)) {
+    const [head, second] = words(line, true);
+    if (!head) continue;
+    if (head.text === 'end') {
+      if (!second) return true;
+      if (siblingDepth) siblingDepth--;
+    } else if (siblingDepth) {
+      if (head.text === 'if' || head.text === 'repeat') siblingDepth++;
+    } else if (head.text === 'else') siblingDepth++;
+    else return false;
+  }
+  return true;
+}
+
 function candidateList(
   tokens: BehaviorSourceToken[],
   scope: Scope,
   contract: SourceContract,
   studioScope: BehaviorStudioScope | StudioScriptKind | undefined,
   prefix: string,
+  afterLine: string,
   primaryNames: (kind: string) => Candidate[],
 ): Candidate[] {
   const [first, second, third] = tokens.map(({ text }) => text);
@@ -1235,16 +1269,27 @@ function candidateList(
     }),
   ];
 
+  const block = scope.blocks.at(-1);
+  if (!first && scope.endsWithPlay)
+    return [
+      choice(block ? `end ${block.kind}` : 'end'),
+      ...(block?.kind === 'if' && !block.otherwise ? [choice('else')] : []),
+    ];
+  const canPlay =
+    event &&
+    contract.actions.playDone?.events.includes(event) &&
+    canFinishHandler(scope, afterLine);
   const actions = Object.values(contract.actions).filter(
     (entry) =>
       event &&
       entry.events.includes(event) &&
+      (canPlay ||
+        (entry !== contract.actions.playScoreMarker && entry !== contract.actions.playDone)) &&
       (entry !== contract.actions.setFieldFocus || !variables.has('fieldFocus')) &&
       (entry !== contract.actions.setItemDelimiter || !variables.has('itemDelimiter')) &&
       (entry !== contract.actions.setEditShortCutsEnabled ||
         !variables.has('editShortCutsEnabled')),
   );
-  const block = scope.blocks.at(-1);
   if (!block && !second && endsMovie(event, first)) return [choice('startMovie')];
   if (!first) {
     return [
@@ -1555,7 +1600,9 @@ function candidateList(
         if (
           studio &&
           part === 'target' &&
-          (entry === contract.actions.gotoScoreMarker || entry === contract.actions.startTimer)
+          (entry === contract.actions.gotoScoreMarker ||
+            entry === contract.actions.playScoreMarker ||
+            entry === contract.actions.startTimer)
         )
           return {
             type: 'text',
@@ -1758,6 +1805,7 @@ export function behaviorCompletions(
     contract,
     studioScope,
     prefix,
+    source.slice(lineStart + line.length),
     (kind) =>
       [source, ...definitions.filter((d) => d.version === version).map((d) => d.source)].flatMap(
         (text) =>

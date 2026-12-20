@@ -512,6 +512,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		withStudioMessageData(effect("spriteSend", []string{"name", "spriteId"}, object{"name": signal, "spriteId": id, "delayTicks": ordinal})),
 		withStudioMessageData(effect("spriteBroadcast", []string{"name", "spriteIds"}, object{"name": signal, "spriteIds": object{"type": "array", "uniqueItems": true, "maxItems": 128, "items": id}, "delayTicks": ordinal})),
 		effect("gotoScoreMarker", []string{"markerId"}, object{"markerId": id}),
+		effect("playScoreMarker", []string{"markerId"}, object{"markerId": id}),
+		effect("playDone", nil, object{}),
 		withTimerTarget(effect("startTimer", []string{"name", "periodMs", "repeating", "persistent"}, object{"name": timerText(), "periodMs": ref("StudioTimerPeriod"), "repeating": boolean, "persistent": boolean})),
 		effect("setTimerHandler", []string{"name", "handler"}, object{"name": timerText(), "handler": timerText()}),
 		effect("setTimerPeriod", []string{"name", "periodMs"}, object{"name": timerText(), "periodMs": ref("StudioTimerPeriod")}),

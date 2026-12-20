@@ -529,6 +529,7 @@ func TestStudioEditShortCutsMCPGuide(t *testing.T) {
 func TestStudioPointerNavigationMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioPointerEvents", "studio-postcards (Coast postcards)", "Turn card",
+		"capabilities.studioPlaySequences", "state.score.sequenceDepth", "play done",
 		"on castPointer", "go to marker target", `event.phase == "up"`, "upOutside",
 	} {
 		if !strings.Contains(mcpAPIGuide, phrase) {

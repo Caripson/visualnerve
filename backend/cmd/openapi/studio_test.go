@@ -561,7 +561,18 @@ func TestStudioScoreTransportContract(t *testing.T) {
 		t.Fatal("Score loop must be optional and bounded by whole frame numbers", loop)
 	}
 	via := properties(schemas["StudioScoreTraceRow"])["via"].(object)["enum"].([]any)
-	for _, cause := range []string{"step-forward", "step-backward", "range-loop"} {
+	depth := properties(score)["sequenceDepth"].(object)
+	if slices.Contains(score["required"].([]any), "sequenceDepth") || depth["minimum"] != float64(1) || depth["maximum"] != float64(32) ||
+		properties(schemas["StudioAuthoringCapabilities"])["studioPlaySequences"].(object)["type"] != "boolean" {
+		t.Fatal("Score must expose bounded optional sequence depth and sequence capability")
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	if !reflect.DeepEqual(effects["playScoreMarker"]["required"], []any{"kind", "line", "column", "markerId"}) ||
+		properties(effects["playScoreMarker"])["markerId"].(object)["format"] != "uuid" ||
+		!reflect.DeepEqual(effects["playDone"]["required"], []any{"kind", "line", "column"}) {
+		t.Fatal("Sequence trial effects require a marker only for play marker")
+	}
+	for _, cause := range []string{"step-forward", "step-backward", "range-loop", "play", "return"} {
 		if !slices.Contains(via, any(cause)) {
 			t.Error("Missing Score arrival cause", cause)
 		}

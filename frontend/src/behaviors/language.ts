@@ -775,6 +775,8 @@ export type BehaviorStudioAction = BehaviorLocation &
         delayTicks?: number;
       }
     | { kind: 'gotoScoreMarker'; markerId: string }
+    | { kind: 'playScoreMarker'; markerId: string }
+    | { kind: 'playDone' }
   );
 export type BehaviorAction =
   | BehaviorEditorAction
@@ -1012,6 +1014,8 @@ type Statement = BehaviorLocation &
     | { kind: 'setExploreControl'; control: Expression; value: Expression }
     | { kind: 'signalScore'; name: Expression }
     | { kind: 'gotoScoreMarker'; target: StudioBindingTarget }
+    | { kind: 'playScoreMarker'; target: StudioBindingTarget }
+    | { kind: 'playDone' }
   );
 
 type NamedEventKind = Exclude<BehaviorLanguageEventKind, 'message'>;
@@ -1619,6 +1623,25 @@ function returnsOnAllPaths(body: readonly Statement[]): boolean {
   );
 }
 
+// Score calls save a playback position, never a continuation inside a handler.
+function checkPlayPosition(body: readonly Statement[], canFinish = true): void {
+  for (const [index, statement] of body.entries()) {
+    const last = canFinish && index === body.length - 1;
+    if (statement.kind === 'if') {
+      checkPlayPosition(statement.body, last);
+      if (statement.otherwise) checkPlayPosition(statement.otherwise, last);
+    } else if (statement.kind === 'repeat') {
+      checkPlayPosition(statement.body, false);
+    } else if (!last && (statement.kind === 'playScoreMarker' || statement.kind === 'playDone')) {
+      fail(
+        'syntax',
+        statement,
+        'Place play marker or play done last in the handler or a final if branch, outside repeat blocks.',
+      );
+    }
+  }
+}
+
 class Parser {
   private index = 0;
   private readonly spriteGeometryParameters = new Set<string>();
@@ -2101,11 +2124,13 @@ class Parser {
       ) {
         fail('syntax', event, 'This event already has a handler.');
       }
+      const body = this.parseBlock(kind, 0).body;
+      if (this.studio) checkPlayPosition(body);
       this.handlers.push({
         ...location(start),
         kind,
         ...(callback && (primary ? { primaryHandler: callback } : { timerHandler: callback })),
-        body: this.parseBlock(kind, 0).body,
+        body,
       });
       return;
     }
@@ -2567,15 +2592,25 @@ class Parser {
         line.finish();
         return { ...where, kind: 'setSpriteConstraint' };
       }
-      case 'go': {
-        if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
-        const args = this.actionArguments('gotoScoreMarker', event, start);
-        line.expect('to');
+      case 'go':
+      case 'play': {
+        if (!this.studio) break;
+        const play = start.text === 'play';
+        if (play && line.accept('done')) {
+          this.actionArguments('playDone', event, start);
+          line.finish();
+          return { ...where, kind: 'playDone' };
+        }
+        const kind = play ? 'playScoreMarker' : 'gotoScoreMarker';
+        const args = this.actionArguments(kind, event, start);
+        if (!play) line.expect('to');
+        else if (line.peek().text !== 'marker')
+          fail('syntax', line.peek(), 'Expected marker or done after play.');
         line.expect('marker');
         const operand = this.parseExpression(line, event, args.target);
         line.finish();
         const target = this.studioBindingTarget(operand, 'marker');
-        return { ...where, kind: 'gotoScoreMarker', target };
+        return { ...where, kind, target };
       }
       case 'apply': {
         if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
@@ -2642,7 +2677,7 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go to marker, apply, add, delete or remove.',
+          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go to marker, play marker, play done, apply, add, delete or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
@@ -6048,10 +6083,14 @@ export function runBehavior(
           }
           break;
         }
+        case 'playDone':
+          actions.push({ ...where, kind: 'playDone' });
+          break;
         case 'gotoScoreMarker':
+        case 'playScoreMarker':
           actions.push({
             ...where,
-            kind: 'gotoScoreMarker',
+            kind: statement.kind,
             markerId: studioBindingId(
               read(statement.target),
               statement.target,

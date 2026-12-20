@@ -612,6 +612,7 @@ export function StudioScoreControls({
             Live frame {livePosition?.frame ?? 0}
             {liveScene && (playbackOnly || liveScene.id !== sceneId) ? ` · ${liveScene.name}` : ''}
           </span>
+          {snapshot?.sequenceDepth && <span>Sequence depth {snapshot.sequenceDepth}</span>}
           <span title={`Simulation tick ${modelTick}`}>
             Simulation {(modelTick / studioScoreTicksPerSecond).toFixed(3)} s
           </span>

@@ -371,6 +371,85 @@ test.describe('Scripted Stage input', () => {
   });
 });
 
+test('REST and MCP inspect play and return without mutating the stack in a captured trial', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  project.behaviorInstances = [fixture.binding];
+  fixture.definition.source = `parameter target as text
+on spriteActivated
+  if event.frame == 0 then
+    play marker target
+  else
+    play done
+  end if
+end`;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const { capabilities, baseVersion } = await rest<StudioDocument>(path);
+    expect(capabilities.studioPlaySequences).toBe(true);
+    const { id } = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + id;
+    const controls = run + '/controls';
+    for (const entering of [true, false]) {
+      await rest(controls, 'POST', { kind: 'play' });
+      const { acceptedActivationTick } = await mcp<Run>(controls, 'POST', {
+        kind: 'sprite-activate',
+        spriteId: fixture.spriteId,
+      });
+      const position = { sceneId: fixture.sceneId, frame: entering ? 30 : 0 };
+      await expect.poll(async () => (await rest<Run>(run)).state?.score.position).toEqual(position);
+      await mcp(controls, 'POST', { kind: 'pause' });
+      const { state, snapshotId } = await rest<Run>(run);
+      const { trace, behaviors, score } = state!;
+      expect(score.sequenceDepth).toBe(entering ? 1 : undefined);
+      expect(trace.filter((row) => row.kind === 'arrival').at(-1)).toMatchObject({
+        via: entering ? 'play' : 'return',
+        tick: acceptedActivationTick,
+        position,
+      });
+      const traceIndex = behaviors!.trace.findIndex(
+        (row) =>
+          row.event.kind === 'spriteActivated' &&
+          row.event.tick === acceptedActivationTick &&
+          row.outcome === 'handled',
+      );
+      expect(traceIndex).toBeGreaterThanOrEqual(0);
+      const source = { kind: 'captured', runId: id, snapshotId, traceIndex };
+      const effect = entering
+        ? { kind: 'playScoreMarker', markerId: fixture.markerId }
+        : { kind: 'playDone' };
+      expect(await mcp(path + '/behavior-trials', 'POST', { source })).toMatchObject({
+        result: { ok: true, effects: [effect] },
+      });
+      expect((await rest<Run>(run)).state?.score).toEqual(score);
+      const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+      expect(replay.state?.trace).toEqual(trace);
+      expect(replay.state?.score).toEqual(score);
+    }
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP navigate from a captured pointer release without a Score wait or native button', async ({
   page,
   playwright,

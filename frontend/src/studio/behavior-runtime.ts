@@ -98,6 +98,7 @@ import type { StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsContact } from './physics-runtime';
 import type {
   StudioScoreArrival,
+  StudioScoreNavigation,
   StudioScoreSnapshot,
   StudioScoreProjection,
 } from './score-runtime';
@@ -397,9 +398,7 @@ function compileStudioBehaviorPlan(
   };
 }
 
-export type StudioBehaviorScoreIntent =
-  | { kind: 'signal'; signal: string }
-  | { kind: 'goto'; markerId: string };
+export type StudioBehaviorScoreIntent = { kind: 'signal'; signal: string } | StudioScoreNavigation;
 
 export interface StudioSpriteOpacity {
   spriteId: string;
@@ -1587,7 +1586,7 @@ export class StudioBehaviorRuntime {
     arrival: StudioScoreArrival,
     depth: number,
     contactCause?: StudioPhysicsContactCause,
-  ): { signals: string[]; fault?: StudioBehaviorFault } {
+  ): { signals: (string | StudioScoreNavigation)[]; fault?: StudioBehaviorFault } {
     const {
       tick,
       arrivalOrdinal,
@@ -1702,8 +1701,27 @@ export class StudioBehaviorRuntime {
         if (fault) return { signals: [], fault };
       }
     }
-    const fault = positionEvent('frameEntered', this.frames.get(key));
-    return fault ? { signals: [], fault } : { signals };
+    const frame = this.frames.get(key);
+    if (!frame) return { signals };
+    const orderedScore: StudioBehaviorScoreIntent[] = [];
+    const fault = this.dispatch(
+      frame,
+      { ...context, kind: 'frameEntered' },
+      depth,
+      signals,
+      this.liveSpanIds,
+      {
+        contactCause,
+        orderedScore,
+      },
+    );
+    if (fault) return { signals: [], fault };
+    return {
+      signals: [
+        ...signals,
+        ...orderedScore.map((effect) => (effect.kind === 'signal' ? effect.signal : effect)),
+      ],
+    };
   }
 
   /** Close the last live visit. There is no next frame to consume generated Score signals. */
@@ -2065,7 +2083,7 @@ export class StudioBehaviorRuntime {
     score: StudioScoreSnapshot,
     pointerTextRevision?: number,
   ): {
-    signals: (StudioSpriteMessageSignal | { kind: 'goto'; markerId: string })[];
+    signals: (StudioSpriteMessageSignal | StudioScoreNavigation)[];
     fault?: StudioBehaviorFault;
   } {
     // Edits queued ahead of this sample invalidate the glyph, never the release.
@@ -2136,7 +2154,7 @@ export class StudioBehaviorRuntime {
       ? { signals: [], fault }
       : {
           signals: orderedScore.map((effect) =>
-            effect.kind === 'goto' ? effect : { signal: effect.signal, depth: 1 },
+            effect.kind === 'signal' ? { signal: effect.signal, depth: 1 } : effect,
           ),
         };
   }
@@ -2787,6 +2805,8 @@ export class StudioBehaviorRuntime {
           effect.kind === 'setExploreControl' ||
           effect.kind === 'physics' ||
           effect.kind === 'gotoScoreMarker' ||
+          effect.kind === 'playScoreMarker' ||
+          effect.kind === 'playDone' ||
           effect.kind === 'spriteSend' ||
           effect.kind === 'spriteBroadcast'
         ) {
@@ -2844,10 +2864,23 @@ export class StudioBehaviorRuntime {
                 );
             } else {
               if (!orderedScore)
-                throw new Error('Score marker jumps require activation or a Stage pointer event.');
-              this.applyMarker?.(effect.markerId);
-              orderedScore.push({ kind: 'goto', markerId: effect.markerId });
-              record('applied', effect, `Score marker: ${effect.markerId}`);
+                throw new Error('Score navigation is unavailable in this handler.');
+              if (effect.kind === 'playDone') {
+                orderedScore.push({ kind: 'return' });
+                record('applied', effect, 'End sequence');
+              } else {
+                const { markerId } = effect;
+                this.applyMarker?.(markerId);
+                if (effect.kind === 'playScoreMarker') {
+                  const next = event.kind === 'frameEntered' || event.kind === 'framePointer';
+                  const resumeAt = { sceneId: event.sceneId, frame: event.frame + Number(next) };
+                  orderedScore.push({ kind: 'play', markerId, resumeAt });
+                  record('applied', effect, `Play marker: ${markerId}`);
+                } else {
+                  orderedScore.push({ kind: 'goto', markerId });
+                  record('applied', effect, `Score marker: ${markerId}`);
+                }
+              }
             }
           } catch (cause) {
             const detail = cause instanceof Error ? cause.message : String(cause);

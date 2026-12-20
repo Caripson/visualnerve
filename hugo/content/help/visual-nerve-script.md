@@ -331,6 +331,8 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set control controlId to value` | All Studio handlers | Change an Explore control at a model boundary. Use its saved UUID and an allowed boolean, integer or decimal. |
 | `signal score name` | All Studio handlers | Send a named signal to Score. A matching wait can continue or go to its chosen marker. |
 | `go to marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
+| `play marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameEntered` | Open a sequence at a bound marker and remember where to resume. |
+| `play done` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameEntered` | Return from the most recent sequence. |
 
 Body actions resolve IDs in the captured world. Impulse, force and velocity components accept integers and decimals. For example, `apply impulse 4.25 0 to body event.bodyId` gives the linked dynamic body a horizontal impulse of 4.25 N·s. Use a `decimal` parameter to set a component per attachment. The **Mass and impulse** example under **Window → Physics examples** lets you compare the effect at two masses.
 
@@ -964,6 +966,47 @@ The movie can intercept input first with `on primaryPointer`. Delivery proceeds 
 Pointer scripts observe live playback, including Score holds. A paused or scrubbed preview does not accept pointer events. Replay uses recorded observations and text indices. The browser samples movement and skips unused phases for simple phase guards like the ones above. The journal includes Stage coordinates and modifier flags, without any text from the hit. If you pause during a press, the script can handle `cancel` when you resume.
 
 After 3,840 recorded inputs, Studio and Player stop recording motion and `within` events. A notice appears on Stage. You can still click and release. At 4,032 inputs, only release and cancellation events remain available to pointer scripts. At 4,064, the last 32 slots are reserved for other controls. Choose **Reset** to start a new recording.
+
+### Call a sequence and return
+
+To let a viewer open help from several places, put a **Help** marker on the first frame of the help scene. Attach this script to each help button in **Inspector → Behaviors**. Choose **Help** under **Score marker · target**. The parameter needs a binding and has no default.
+
+<!-- vn-script: open-help v4 -->
+```text
+parameter target as text
+
+on spriteActivated
+  play marker target
+end
+```
+
+Add a Back button to the help scene. Give it its own script.
+
+<!-- vn-script: back-from-help v4 -->
+```text
+on spriteActivated
+  play done
+end
+```
+
+Review and allow both scripts. Play the movie and open Help. **Sequence depth** in Score and Player shows how many return positions are waiting. Press Back to return to the exact frame that opened Help. Use a **Wait for signal** cue to keep a page open until the viewer chooses a button. Otherwise the end of the scene returns automatically after its last frame.
+
+To open a glossary from frame 13 of Help, bind the next script to that frame under **Window → Code → Frame**. Choose a glossary marker and put another copy of the Back button on the glossary page.
+
+<!-- vn-script: open-glossary v4 -->
+```text
+parameter target as text
+
+on frameEntered
+  play marker target
+end
+```
+
+The first Back press resumes Help at frame 14. The second returns to the original page. Both `frameEntered` and `framePointer` resume on the next frame. Other handlers resume on the calling frame. A frame script on the final frame has no following frame, so the new sequence inherits any earlier return position.
+
+- Put either command last in the handler or in a final `if` branch, outside a repeat block. Use the next frame to continue a frame script.
+- A plain `go to marker` changes the destination without adding a return position. With no caller, `play done` leaves playback unchanged.
+- Studio can remember 32 positions in the current project. **Reset** clears them. **Verify replay** checks the return positions as well as the visible scene.
 
 ### Switch primary handlers during playback
 

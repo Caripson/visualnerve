@@ -115,6 +115,88 @@ end`,
     expect(compileBehavior('on spriteActivated\nend', 3)).toMatchObject({ ok: false });
   });
 
+  it('proposes play and return actions in the selected final branch, with source locations', () => {
+    const markerId = 'c0bf4708-5cc1-44ed-abff-193068dc6cfe';
+    const code = program(
+      `parameter whereTo as text
+on frameEntered
+  signal score "here"
+  if event.frame == 5 then
+    if event.tick > 0 then
+      play marker whereTo
+    end if
+  else
+    play done
+  end if
+end`,
+      'frame',
+    );
+    const signal = { kind: 'signalScore', signal: 'here', line: 3, column: 3 };
+    const play = (event: BehaviorStudioEvent) => runBehavior(code, { whereTo: markerId }, event);
+    expect(play(frame)).toMatchObject({
+      ok: true,
+      actions: [signal, { kind: 'playScoreMarker', markerId, line: 6, column: 7 }],
+    });
+    expect(play({ ...frame, frame: 1 })).toMatchObject({
+      ok: true,
+      actions: [signal, { kind: 'playDone', line: 9, column: 5 }],
+    });
+    expect(play({ ...frame, tick: 0 })).toMatchObject({ ok: true, actions: [signal] });
+    expect(runBehavior(code, { whereTo: 'invalid' }, frame)).toMatchObject({
+      ok: false,
+      error: { code: 'type', message: expect.stringContaining('saved marker UUID') },
+    });
+  });
+
+  it.each(['play marker destination', 'play done'])(
+    'limits %s to the end of a supported handler',
+    (command) => {
+      const compile = (event: string, body = command) =>
+        compileStudioBehavior(`parameter destination as text\non ${event}\n  ${body}\nend`);
+      for (const event of [
+        'spriteActivated',
+        'spritePointer',
+        'castPointer',
+        'framePointer',
+        'moviePointer',
+        'primaryPointer',
+        'frameEntered',
+      ])
+        expect(compile(event)).toMatchObject({ ok: true });
+      for (const event of [
+        'framePrepared',
+        'frameExited',
+        'movieStarted',
+        'spriteEntered',
+        'sceneEntered',
+        'spriteMessage',
+        'castKey',
+      ])
+        expect(compile(event)).toMatchObject({ ok: false, error: { code: 'context', line: 3 } });
+      for (const body of [
+        `${command}\n  signal score "later"`,
+        `if true then\n    ${command}\n  end if\n  play done`,
+        `if true then\n  else\n    ${command}\n    pass\n  end if`,
+        `repeat 1\n    ${command}\n  end repeat`,
+        `repeat 2\n    if true then\n      ${command}\n    end if\n  end repeat`,
+      ]) {
+        expect(compile('spritePointer', body)).toMatchObject({
+          ok: false,
+          error: {
+            code: 'syntax',
+            line: 3 + body.split('\n').findIndex((line) => line.trim() === command),
+            message: expect.stringContaining('last in the handler'),
+          },
+        });
+      }
+      expect(compile('frameEntered', command + ' extra')).toMatchObject({
+        ok: false,
+        error: { code: 'syntax' },
+      });
+      expect(compileBehavior(`on run\n  ${command}\nend`, 3)).toMatchObject({ ok: false });
+    },
+  );
+
   it('keeps Studio admission explicit and ordinary language discovery unchanged', () => {
     const source = 'on frameEntered\n  signal score "rush"\nend';
     expect(behaviorLanguageContracts().map(({ version }) => version)).toEqual([1, 2, 3]);

@@ -594,7 +594,7 @@ function PlayerSession({
             <>
               {project.scenes.length > 1 && (
                 <label>
-                  Scene
+                  Start scene
                   <select
                     value={selectedPosition?.sceneId ?? ''}
                     disabled={playbackBusy || !!behaviorFault}
@@ -669,6 +669,7 @@ function PlayerSession({
         )}
         {scene && <span aria-label="Live scene">{scene.name}</span>}
         {position && <span>Live frame {position.frame}</span>}
+        {score?.sequenceDepth && <span>Sequence depth {score.sequenceDepth}</span>}
         <span
           className="standalone-player-score-status"
           role="status"

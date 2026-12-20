@@ -3,6 +3,7 @@ import { BoundedRing } from '../simulation/ring';
 import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type {
   StudioBehaviorFault,
+  StudioBehaviorScoreIntent,
   StudioPhysicsContactCause,
   StudioPhysicsContactSignal,
   StudioSpriteMessageSignal,
@@ -20,6 +21,7 @@ export { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo'
 
 export const studioScoreLimits = {
   cueHopsPerTick: 64,
+  sequenceDepth: 32,
   traceRows: 4_096,
 } as const;
 
@@ -86,10 +88,14 @@ export function resolveStudioScoreStartPosition(
 }
 
 type StudioScoreGoto = { kind: 'goto'; markerId: string };
+export type StudioScoreNavigation =
+  | StudioScoreGoto
+  | { kind: 'play'; markerId: string; resumeAt: StudioScorePosition }
+  | { kind: 'return' };
 export type StudioScoreBehaviorEffect =
   | StudioPhysicsContactSignal
   | StudioSpriteMessageSignal
-  | StudioScoreGoto;
+  | StudioScoreNavigation;
 
 export type StudioScoreIntent =
   | { kind: 'hold' }
@@ -126,7 +132,7 @@ export interface StudioScoreWait {
 }
 
 export interface StudioScoreFault {
-  code: 'invalid-marker' | 'cue-hop-limit' | 'tick-overflow' | 'behavior-limit';
+  code: 'invalid-marker' | 'cue-hop-limit' | 'tick-overflow' | 'behavior-limit' | 'sequence-limit';
   message: string;
   markerId?: string;
   cueId?: string;
@@ -147,12 +153,15 @@ export interface StudioScoreSnapshot extends StudioScoreProjection {
   waits: StudioScoreWait[];
   loopRange?: StudioScoreLoopRange;
   nextBoundaryTick?: number;
+  sequenceDepth?: number;
   fault?: StudioScoreFault;
 }
 
 type ArrivalCause =
   | { via: 'start'; markerId?: string }
   | { via: 'automatic' | 'next' | 'step-forward' | 'step-backward' | 'range-loop' }
+  | { via: 'play'; markerId: string }
+  | { via: 'return' }
   | { via: 'goto'; markerId: string; cueId?: string; chartActivation?: StudioChartActivation }
   | { via: 'loop' | 'signal'; markerId: string; cueId: string };
 
@@ -200,13 +209,13 @@ type ArrivalHandler = (
   arrival: StudioScoreArrival,
   depth: number,
   contactCause?: StudioPhysicsContactCause,
-) => { signals: string[]; fault?: StudioBehaviorFault };
+) => { signals: (string | StudioScoreNavigation)[]; fault?: StudioBehaviorFault };
 type ActivationHandler = (
   intent: StudioSpriteActivationIntent,
   snapshot: StudioScoreSnapshot,
 ) => {
   activated: boolean;
-  scoreIntents: (StudioScoreGoto | { kind: 'signal'; signal: string })[];
+  scoreIntents: StudioBehaviorScoreIntent[];
   fault?: StudioBehaviorFault;
 };
 
@@ -218,7 +227,12 @@ type CueJump = {
   depth: number;
   behaviorCause?: ScoreBehaviorCause;
 };
-type BehaviorJump = { kind: 'behavior-jump'; markerId: string };
+type BehaviorJump = {
+  kind: 'behavior-jump';
+  action: StudioScoreNavigation;
+  depth: number;
+  behaviorCause?: ScoreBehaviorCause;
+};
 type BehaviorSignal = {
   kind: 'behavior-signal';
   signal: string;
@@ -250,6 +264,7 @@ export class StudioScoreRuntime {
   private projection: StudioScoreProjection;
   private log = new BoundedRing<StudioScoreTraceRow>(studioScoreLimits.traceRows);
   private liveWaits: StudioScoreWait[] = [];
+  private readonly returns: StudioScorePosition[] = [];
   private tick = 0;
   private openingTick = 0;
   private sequence = 0;
@@ -371,10 +386,16 @@ export class StudioScoreRuntime {
       started: this.started,
       held: this.held,
       waits: structuredClone(this.liveWaits),
+      ...(this.returns.length && { sequenceDepth: this.returns.length }),
       ...(this.loopRange && { loopRange: { ...this.loopRange } }),
       ...(nextBoundaryTick === undefined ? {} : { nextBoundaryTick }),
       ...(this.fault ? { fault: structuredClone(this.fault) } : {}),
     };
+  }
+
+  // Two runs at the same depth can have different destinations waiting.
+  replayReturns() {
+    return structuredClone(this.returns);
   }
 
   trace(): StudioScoreTraceRow[] {
@@ -391,6 +412,7 @@ export class StudioScoreRuntime {
     this.loopRange = undefined;
     this.log = new BoundedRing(studioScoreLimits.traceRows);
     this.liveWaits = [];
+    this.returns.length = 0;
     this.tick = 0;
     this.openingTick = 0;
     this.sequence = 0;
@@ -422,7 +444,7 @@ export class StudioScoreRuntime {
       work: [
         ...intents,
         ...behaviorEffects.map((signal): BehaviorSignal | BehaviorJump => {
-          if ('markerId' in signal) return { kind: 'behavior-jump', markerId: signal.markerId };
+          if ('kind' in signal) return { kind: 'behavior-jump', action: signal, depth: 1 };
           const fromMessage = 'depth' in signal;
           return {
             kind: 'behavior-signal',
@@ -531,7 +553,7 @@ export class StudioScoreRuntime {
     if (
       this.held ||
       this.liveWaits.length ||
-      (!this.loopRange && frame + 1 >= this.scenes.get(sceneId)!)
+      (!this.loopRange && !this.returns.length && frame + 1 >= this.scenes.get(sceneId)!)
     )
       return;
     const rate = studioTempoRateAt(this.tempoPoints.get(sceneId), frame);
@@ -621,14 +643,19 @@ export class StudioScoreRuntime {
         });
       }
     }
-    for (const signal of effects?.signals ?? [])
-      boundary.work.push({
-        kind: 'behavior-signal',
-        signal,
-        depth: depth + 1,
-        arrivalOrdinal: this.arrivalOrdinal,
-        behaviorCause,
-      });
+    for (const effect of effects?.signals ?? []) {
+      const cause = { depth: depth + 1, behaviorCause };
+      boundary.work.push(
+        typeof effect === 'string'
+          ? {
+              kind: 'behavior-signal',
+              signal: effect,
+              arrivalOrdinal: this.arrivalOrdinal,
+              ...cause,
+            }
+          : { kind: 'behavior-jump', action: effect, ...cause },
+      );
+    }
     this.schedule(boundary);
   }
 
@@ -645,8 +672,15 @@ export class StudioScoreRuntime {
         : loop && adjacent < loop.firstFrame
           ? loop.endFrame - 1
           : adjacent;
-    if (target >= 0 && target < this.scenes.get(sceneId)!) {
-      const cause = via === 'automatic' ? this.automaticBehaviorCause : undefined;
+    const cause = via === 'automatic' ? this.automaticBehaviorCause : undefined;
+    if (target === this.scenes.get(sceneId) && this.returns.length) {
+      this.scriptJump(
+        boundary,
+        { kind: 'return' },
+        cause?.depth ?? 0,
+        cause && { ...cause.cause, automaticArrivalUsed: true },
+      );
+    } else if (target >= 0 && target < this.scenes.get(sceneId)!) {
       this.arrive(
         boundary,
         { sceneId, frame: target },
@@ -657,22 +691,49 @@ export class StudioScoreRuntime {
     }
   }
 
-  private scriptJump(boundary: Boundary, markerId: string) {
+  private scriptJump(
+    boundary: Boundary,
+    action: StudioScoreNavigation,
+    depth = 1,
+    behaviorCause?: ScoreBehaviorCause,
+  ) {
+    if (action.kind === 'return' && !this.returns.length) return;
     if (boundary.cueHops >= studioScoreLimits.cueHopsPerTick) {
       this.fail(boundary, {
         code: 'cue-hop-limit',
         message: `Score exceeded ${studioScoreLimits.cueHopsPerTick} marker jumps at tick ${this.tick}.`,
-        markerId,
+        ...('markerId' in action && { markerId: action.markerId }),
       });
       return;
     }
     boundary.cueHops++;
-    this.jump(boundary, { via: 'goto', markerId }, 1);
+    if (action.kind === 'return') {
+      this.arrive(boundary, this.returns.pop()!, { via: 'return' }, depth, behaviorCause);
+      return;
+    }
+    const { markerId } = action;
+    if (action.kind === 'play') {
+      // A call on the final frame has no following frame. Transfer control
+      // directly and preserve the outer caller, without re-entering this script.
+      const { resumeAt } = action;
+      if (resumeAt.frame !== this.scenes.get(resumeAt.sceneId)) {
+        if (this.returns.length >= studioScoreLimits.sequenceDepth) {
+          this.fail(boundary, {
+            code: 'sequence-limit',
+            message: `Score exceeded ${studioScoreLimits.sequenceDepth} nested play calls.`,
+            markerId,
+          });
+          return;
+        }
+        if (this.markers.has(markerId)) this.returns.push(this.checkedPosition(resumeAt));
+      }
+    }
+    this.jump(boundary, { via: action.kind, markerId }, depth, behaviorCause);
   }
 
   private jump(
     boundary: Boundary,
-    cause: Extract<ArrivalCause, { via: 'goto' | 'loop' | 'signal' }>,
+    cause: Extract<ArrivalCause, { via: 'goto' | 'loop' | 'signal' | 'play' }>,
     depth = 0,
     behaviorCause?: ScoreBehaviorCause,
   ) {
@@ -683,7 +744,7 @@ export class StudioScoreRuntime {
         code: 'invalid-marker',
         message: `Unknown Score marker "${cause.markerId}".`,
         markerId: cause.markerId,
-        ...(cause.cueId === undefined ? {} : { cueId: cause.cueId }),
+        ...('cueId' in cause && cause.cueId !== undefined && { cueId: cause.cueId }),
       });
     }
   }
@@ -715,7 +776,7 @@ export class StudioScoreRuntime {
         this.loopRange = undefined;
         const { sceneId, frame } = this.projection.position;
         // Preserve the remaining time on this frame unless there is no successor.
-        if (frame + 1 >= this.scenes.get(sceneId)!) {
+        if (!this.returns.length && frame + 1 >= this.scenes.get(sceneId)!) {
           this.automaticTick = undefined;
           this.clearPendingAutomaticBehaviorCause();
         }
@@ -749,14 +810,14 @@ export class StudioScoreRuntime {
               arrivalOrdinal: this.arrivalOrdinal,
             });
           } else {
-            this.scriptJump(boundary, effect.markerId);
+            this.scriptJump(boundary, effect);
           }
           if (this.fault) break;
         }
         break;
       }
       case 'behavior-jump':
-        this.scriptJump(boundary, intent.markerId);
+        this.scriptJump(boundary, intent.action, intent.depth, intent.behaviorCause);
         break;
       case 'cue-jump':
         this.jump(
@@ -798,7 +859,7 @@ export class StudioScoreRuntime {
           if (
             behaviorCause &&
             !behaviorCause.automaticArrivalUsed &&
-            (this.loopRange || frame + 1 < this.scenes.get(sceneId)!)
+            (this.loopRange || this.returns.length || frame + 1 < this.scenes.get(sceneId)!)
           )
             this.automaticBehaviorCause = {
               cause: behaviorCause,

@@ -1,0 +1,228 @@
+import { expect, it } from 'vitest';
+import type { StudioRunCapture, StudioRuntimeIntent } from '../src/simulation/protocol';
+import { createEmptySimulationModel } from '../src/simulation/starter';
+import { StudioReplayHistory } from '../src/simulation/studio-replay';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { emptyStudioProject } from '../src/studio/document';
+import { studioScoreFrameTicks as frameTicks } from '../src/studio/score-runtime';
+
+const open = '3c044158-a2c2-42de-9ae5-eacc86378c39';
+const back = 'b63cd705-1331-477f-87fd-aa2f761b91b6';
+const chapter = 'eebdab67-694b-4dbf-92e3-7ac1c2ba232d';
+const detail = '1ca580b7-908d-4c12-900f-ffed12bf3e29';
+
+function fixture(trigger: 'sprite' | 'cast' = 'sprite'): StudioRunCapture {
+  const project = emptyStudioProject();
+  project.scenes = [
+    { id: 'index', name: 'Index', frameCount: 4 },
+    { id: 'chapter', name: 'Chapter', frameCount: 3 },
+    { id: 'detail', name: 'Detail', frameCount: 2 },
+  ];
+  project.markers = [
+    { id: chapter, name: 'Chapter', sceneId: 'chapter', frame: 0 },
+    { id: detail, name: 'Detail', sceneId: 'detail', frame: 0 },
+  ];
+  // Keep both controls live in every scene so an accidental second click would still navigate.
+  project.cast = [
+    {
+      id: 'open',
+      name: 'Open',
+      content:
+        trigger === 'cast'
+          ? { kind: 'button', text: 'Open', action: { kind: 'goto', markerId: detail } }
+          : { kind: 'text', text: 'Open' },
+    },
+    { id: 'back', name: 'Back', content: { kind: 'text', text: 'Back' } },
+  ];
+  project.sprites = [open, back].map((id, i) => ({
+    id,
+    name: project.cast[i].name,
+    castId: project.cast[i].id,
+    opacity: 1,
+    transform: { xPx: i * 120, yPx: 0, widthPx: 100, heightPx: 40, rotationRad: 0 },
+  }));
+  const bind = (id: string, parameters: Record<string, string>) => ({
+    id,
+    definitionId: id,
+    enabled: true,
+    parameters,
+  });
+  project.behaviorInstances = [{ ...bind('return', {}), spriteId: back }];
+  const start = bind('open', { target: chapter });
+  if (trigger === 'cast') project.castBehaviors = [{ ...start, castId: 'open' }];
+  else project.behaviorInstances.push({ ...start, spriteId: open });
+  project.frameBehaviors = [
+    { ...bind('inspect', { target: detail }), sceneId: 'chapter', frame: 1 },
+  ];
+  const script = (id: string, source: string) => ({ id, name: id, version: 4, source });
+  return {
+    project,
+    behaviorSources: [
+      script(
+        'open',
+        trigger === 'cast'
+          ? `parameter target as text
+on castPointer
+  if event.phase == "up" and event.button == "primary" then
+    play marker target
+  end if
+end`
+          : 'parameter target as text\non spriteActivated\n  play marker target\nend',
+      ),
+      script('inspect', 'parameter target as text\non frameEntered\n  play marker target\nend'),
+      script('return', 'on spriteActivated\n  play done\nend'),
+    ],
+    model: createEmptySimulationModel(),
+    options: { durationSeconds: 2, seed: 1, runId: 'play-sequence' },
+  };
+}
+
+function setup(capture = fixture()) {
+  const run = new StudioWorkerRun(capture);
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  const advance = (tick: number) => {
+    while (!run.advance(tick)) {}
+    const state = run.state();
+    expect(state.behaviorFault).toBeUndefined();
+    expect(state.score.fault).toBeUndefined();
+    return state.score;
+  };
+  const send = (intent: StudioRuntimeIntent) =>
+    advance(history.apply(run, { kind: 'studio-input', intent }));
+  const activate = (spriteId: string) => send({ kind: 'sprite-activate', spriteId, input: 'api' });
+  const verify = () => {
+    history.apply(run, { kind: 'studio-pause' });
+    const replay = history.prepare(run);
+    for (let i = 0; i < 100; i++) {
+      if (replay.advance()) {
+        expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+        return replay.candidate;
+      }
+    }
+    throw new Error('Replay did not finish');
+  };
+  advance(frameTicks);
+  return { run, advance, send, activate, verify };
+}
+
+it('returns from a nested frame call to the following frame, then to the original sprite frame', () => {
+  const { run, activate, advance, verify } = setup();
+  const opened = activate(open);
+  expect(opened).toMatchObject({ sequenceDepth: 1, position: { sceneId: 'chapter', frame: 0 } });
+  expect(advance(opened.tick + frameTicks)).toMatchObject({
+    sequenceDepth: 2,
+    position: { sceneId: 'detail', frame: 0 },
+  });
+  expect(activate(back)).toMatchObject({
+    sequenceDepth: 1,
+    position: { sceneId: 'chapter', frame: 2 },
+  });
+  const returned = activate(back);
+  expect(returned.position).toEqual({ sceneId: 'index', frame: 1 });
+  expect(returned).not.toHaveProperty('sequenceDepth');
+  expect(
+    run
+      .state()
+      .trace.filter((row) => row.kind === 'arrival')
+      .map((row) => row.via),
+  ).toEqual(['start', 'automatic', 'play', 'automatic', 'play', 'return', 'return']);
+  verify();
+});
+
+it('ignores play done with no caller and keeps the original playback schedule', () => {
+  const { run, activate, advance, verify } = setup();
+  const { position, arrivalOrdinal, nextBoundaryTick } = run.state().score;
+  const result = activate(back);
+  expect(result).toMatchObject({ position, arrivalOrdinal, nextBoundaryTick });
+  expect(result).not.toHaveProperty('sequenceDepth');
+  expect(advance(2 * frameTicks).position).toEqual({ sceneId: 'index', frame: 2 });
+  verify();
+});
+
+it('shows each last frame for its full duration and automatically returns through both callers', () => {
+  const { activate, advance, verify } = setup();
+  const nested = activate(open).tick + frameTicks;
+  expect(advance(nested + 2 * frameTicks - 1)).toMatchObject({
+    sequenceDepth: 2,
+    position: { sceneId: 'detail', frame: 1 },
+  });
+  expect(advance(nested + 2 * frameTicks)).toMatchObject({
+    sequenceDepth: 1,
+    position: { sceneId: 'chapter', frame: 2 },
+  });
+  const returned = advance(nested + 3 * frameTicks);
+  expect(returned.position).toEqual({ sceneId: 'index', frame: 1 });
+  expect(returned).not.toHaveProperty('sequenceDepth');
+  verify();
+});
+
+it.each(['hold', 'wait'])('defers the automatic return during a %s on the last frame', (mode) => {
+  const capture = fixture();
+  const position = { sceneId: 'detail', frame: 1 };
+  if (mode === 'wait')
+    capture.project.cues = [
+      { id: 'wait', ...position, action: { kind: 'wait', signal: 'proceed' } },
+    ];
+  const { activate, advance, send, verify } = setup(capture);
+  const last = activate(open).tick + 2 * frameTicks;
+  expect(advance(last).position).toEqual(position);
+  if (mode === 'hold') send({ kind: 'hold' });
+  expect(advance(last + 3 * frameTicks)).toMatchObject({ sequenceDepth: 2, position });
+  const resumed = send(
+    mode === 'hold' ? { kind: 'resume' } : { kind: 'signal', signal: 'proceed' },
+  );
+  expect(advance(resumed.tick + frameTicks)).toMatchObject({
+    sequenceDepth: 1,
+    position: { sceneId: 'chapter', frame: 2 },
+  });
+  verify();
+});
+
+it('clears pending returns on reset while replay can still resume inside the nested sequence', () => {
+  const { run, activate, advance, verify } = setup();
+  const nested = advance(activate(open).tick + frameTicks);
+  expect(nested).toMatchObject({ sequenceDepth: 2 });
+  const replay = verify();
+  run.reset();
+  expect(run.state().score).not.toHaveProperty('sequenceDepth');
+  run.play();
+  run.advance(run.input({ kind: 'sprite-activate', spriteId: back, input: 'api' }));
+  expect(run.state().score).toMatchObject({
+    arrivalOrdinal: 1,
+    position: { sceneId: 'index', frame: 0 },
+  });
+  replay.play();
+  for (const [sceneId, frame] of [
+    ['chapter', 2],
+    ['index', 1],
+  ] as const) {
+    replay.advance(replay.input({ kind: 'sprite-activate', spriteId: back, input: 'api' }));
+    expect(replay.state().score.position).toEqual({ sceneId, frame });
+  }
+});
+
+it('uses a primary Cast release once even when the button has its own marker action', () => {
+  const { run, send, activate, verify } = setup(fixture('cast'));
+  const before = run.state().score;
+  send({
+    kind: 'stage-pointer',
+    spriteId: open,
+    phase: 'up',
+    button: 'primary',
+    pointerType: 'mouse',
+    x: 25,
+    y: 20,
+    shift: false,
+    alt: false,
+    ctrl: false,
+    meta: false,
+  });
+  expect(send({ kind: 'sprite-activate', spriteId: open, input: 'pointer' })).toMatchObject({
+    arrivalOrdinal: before.arrivalOrdinal + 1,
+    sequenceDepth: 1,
+    position: { sceneId: 'chapter', frame: 0 },
+  });
+  expect(activate(back).position).toEqual(before.position);
+  verify();
+});

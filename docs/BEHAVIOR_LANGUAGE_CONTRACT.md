@@ -206,6 +206,17 @@ end
 
 Bind `destination` to a saved Score marker in that attachment. `go to marker` takes a required text parameter without a source default. Each instance can choose its own destination. The saved binding retains the marker reference on document copies, and a Player export includes the destination scene. Inspect and allow the exact source before playback. The Studio bridge reports `capabilities.spriteActivation` for builds that provide this host operation. [Studio run controls](STUDIO_DEV_MCP.md#activate-a-stage-sprite) · [Player source review](STUDIO_PLAYER_PACKAGE.md)
 
+### Play a sequence
+
+The [help and glossary example](../hugo/content/help/visual-nerve-script.md#call-a-sequence-and-return) uses `play marker target` to open a sequence at a captured marker. Bind a required text parameter without a default, just as for `go to marker`. The interpreter emits `playScoreMarker` with the marker ID. The host saves the calling position. `play done` emits `playDone` and consumes the most recent saved position. A command must finish the handler or a branch of the final `if`. Loops cannot contain either command.
+
+| Handler | Where playback resumes |
+| --- | --- |
+| `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `moviePointer` | Same scene and frame as the event |
+| `frameEntered`, `framePointer` | Next frame of the calling scene, or the outer caller when the final frame had no successor |
+
+Calls stay within the captured project. Only a position is saved. The handler finishes before the called sequence begins. A return is a fresh Score arrival that runs entry handlers and cues. A plain marker jump preserves pending callers. See [runtime limits and scheduling](STUDIO_DEV_CONTRACT.md#sequence-calls).
+
 ### Stage keyboard handlers
 
 During playback, tab to or click a listening Stage or sprite. V4 supports the following delivery order.

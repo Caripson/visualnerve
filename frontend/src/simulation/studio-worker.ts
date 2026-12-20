@@ -286,6 +286,7 @@ export class StudioWorkerRun {
     return {
       state: this.state(),
       checkpoint: this.replayCheckpoint(),
+      sequenceReturns: this.score.replayReturns(),
       ...(this.trails && { trails: this.trails.replayProjection() }),
       pending: this.pending,
       ...(this.behaviors?.fields.size && {
@@ -1250,7 +1251,11 @@ export class StudioWorkerRun {
       scoreIntents: [],
     };
     const markerId = studioStageButtonMarker(project, spriteId);
-    if (!markerId || 'fault' in effects || effects.scoreIntents.some(({ kind }) => kind === 'goto'))
+    if (
+      !markerId ||
+      'fault' in effects ||
+      effects.scoreIntents.some(({ kind }) => kind !== 'signal')
+    )
       return effects;
     const bodyId = project.sprites.find(({ id }) => id === spriteId)?.bodyId;
     if (
@@ -1814,7 +1819,7 @@ export class StudioWorkerRun {
       if (
         intent.kind === 'stage-pointer' &&
         intent.phase === 'up' &&
-        effects.signals.some((effect) => 'markerId' in effect)
+        effects.signals.some((effect) => 'kind' in effect)
       )
         item.navigatedOnRelease = true;
       behaviorEffects.push(...effects.signals);

@@ -884,6 +884,12 @@ When `capabilities.studioTextRuns` is true, create a `studio-headline` copy, rev
 
 Send two `stage-key` observations to the run controls for that sprite. Use `key` and `code` both set to `Enter`, with `repeat`, `shift`, `ctrl`, `alt` and `meta` false. Send phase `down` then `up`. Read the run after delivery. Expect `A bright morning` with offsets 2–8. The final word's run now starts at 9. Pause and submit a captured trial of the `spriteKey` down handler. It proposes `setSelectedText` and `setFieldSelection`. The trial's sample still contains `quiet`. Override its start to zero and keep the original style and runs to check the mixed weight. The running film remains unchanged. Verify replay and reset.
 
+### Inspect sequence playback
+
+1. Read `capabilities.studioPlaySequences` from the Studio document. In Studio, review and allow the two sprite scripts in [Call a sequence and return](../hugo/content/help/visual-nerve-script.md#call-a-sequence-and-return). For a stable page, use a waiting cue at the destination.
+2. Start the run, send the `play` transport control, then [activate the help sprite](#activate-a-stage-sprite). Check `state.trace` for an arrival with `via: "play"`, the destination marker ID and the accepted tick. Expect `state.score.sequenceDepth` to be 1.
+3. Pause and submit a captured trial of that activation. The proposed effect is `playScoreMarker`. Verify replay and resume. Activate the return sprite. Expect an arrival with `via: "return"` and the original frame. With no remaining returns, `sequenceDepth` is absent. A captured trial of the Back button proposes `playDone`. Neither trial changes the live stack.
+
 ### Try Coast postcards
 
 Create a project with `POST /diagrams` and `{"name":"Two ports","template":"studio-postcards"}`. In Studio, review and allow **Turn card** under **Window → Code → Cast → Visit headland**. Both Cast attachments share this source. Their required text parameter `target` stores a distinct marker ID.

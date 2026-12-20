@@ -41608,6 +41608,10 @@
             "description": "Score spans can allow direct dragging during playback. In Studio v4 read moveableSprite(event.spriteId) and spriteConstraint(event.spriteId). Use set moveableSprite of sprite to enabled or set moveableSprite of channel 2 to true.",
             "type": "boolean"
           },
+          "studioPlaySequences": {
+            "description": "VNS 4 play marker and play done can call and return from sequences within the captured project.",
+            "type": "boolean"
+          },
           "studioPointerEvents": {
             "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers.",
             "type": "boolean"
@@ -43628,6 +43632,65 @@
               "line",
               "column",
               "markerId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "playScoreMarker"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "markerId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "playDone"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column"
             ],
             "type": "object"
           },
@@ -54220,7 +54283,8 @@
               "invalid-marker",
               "cue-hop-limit",
               "tick-overflow",
-              "behavior-limit"
+              "behavior-limit",
+              "sequence-limit"
             ],
             "type": "string"
           },
@@ -54333,6 +54397,12 @@
           },
           "position": {
             "$ref": "#/components/schemas/StudioPosition"
+          },
+          "sequenceDepth": {
+            "description": "Number of pending play returns. Omitted when none are pending. Reset clears them. Replay rebuilds them.",
+            "maximum": 32,
+            "minimum": 1,
+            "type": "integer"
           },
           "started": {
             "type": "boolean"
@@ -54505,7 +54575,9 @@
               "signal",
               "step-forward",
               "step-backward",
-              "range-loop"
+              "range-loop",
+              "play",
+              "return"
             ],
             "type": "string"
           }

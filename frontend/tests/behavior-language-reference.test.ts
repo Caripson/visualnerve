@@ -71,6 +71,9 @@ const exampleVersions = {
   'child-clock': 4,
   'pointer-release': 4,
   'turn-card': 4,
+  'open-help': 4,
+  'back-from-help': 4,
+  'open-glossary': 4,
   'primary-stamp': 4,
   'pointer-monitor': 4,
   'select-item': 4,
@@ -111,6 +114,7 @@ function compileExample(id: keyof typeof exampleVersions) {
 }
 
 function compileReferenceSource({ source, version, id }: (typeof examples)[number]) {
+  if (id === 'open-glossary') return compileStudioBehavior(source, version, 'frame', examples);
   const scope =
     id === 'member-forward' || id === 'turn-badge' || id === 'turn-card'
       ? 'cast'
@@ -1132,6 +1136,16 @@ describe('published Visual Nerve Script reference', () => {
     expect(on('up', 'secondary')).toEqual([]);
     expect(on('upOutside')).toEqual([]);
     expect(on('cancel')).toEqual([]);
+  });
+
+  it('proposes calls and returns in the documented help sequence', () => {
+    const target = '00000000-0000-4000-8000-000000000033';
+    const button = defaultStudioBehaviorTrialEvent('spriteActivated');
+    const frame = defaultStudioBehaviorTrialEvent('frameEntered');
+    const play = [{ kind: 'playScoreMarker', markerId: target }];
+    expect(execute('open-help', { target }, button).actions).toMatchObject(play);
+    expect(execute('open-glossary', { target }, frame).actions).toMatchObject(play);
+    expect(execute('back-from-help', {}, button).actions).toMatchObject([{ kind: 'playDone' }]);
   });
 
   it('tries the documented Cast handler with both forwarding and local consumption', () => {

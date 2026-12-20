@@ -328,6 +328,37 @@ on spriteActivated
     ).toEqual(['ticks']);
   });
 
+  it('offers play commands at handler exits and only suggests required text marker parameters', () => {
+    const source = `parameter destination as text
+parameter play as text = "ready"
+on frameEntered
+  `;
+    expect(suggestions(source + 'play ', 4)).toEqual(['marker', 'done']);
+    expect(suggestions(source + 'play marker ', 4)).toEqual(['destination']);
+    expect(suggestions(source + 'repeat 1\n    play ', 4)).toEqual([]);
+    expect(suggestions('on spriteEntered\n  play ', 4)).toEqual([]);
+    expect(suggestions('on spriteActivated\n  pla', 4)).toEqual(
+      expect.arrayContaining(['play marker', 'play done']),
+    );
+    const cursor = source + 'if true then\n    play ';
+    const sibling =
+      cursor + '\n  else\n    repeat 1\n      signal score play\n    end repeat\n  end if\n';
+    const options = (tail: string) =>
+      behaviorCompletions(sibling + tail, 4, cursor.length).map(({ label }) => label);
+    expect(options('end')).toEqual(['marker', 'done']);
+    expect(options('  signal score play\nend')).toEqual([]);
+    expect(suggestions(source + 'play done\n  ', 4)).toEqual(['end']);
+    expect(suggestions(cursor + 'done\n  ', 4)).toEqual(['end if', 'else']);
+    expect(suggestions(cursor + 'done\n  else\n    play ', 4)).toEqual(['marker', 'done']);
+    expect(suggestions(cursor + 'done\n  else\n    signal score play\n  end if\n  ', 4)).toEqual([
+      'end',
+    ]);
+    const highlighted = highlightBehaviorSource(source + 'play marker destination\nend', 4);
+    expect(highlighted[1]).toContainEqual({ kind: 'word', text: 'play' });
+    expect(highlighted[3]).toContainEqual({ kind: 'keyword', text: 'play' });
+    expect(highlighted[3]).toContainEqual({ kind: 'keyword', text: 'marker' });
+  });
+
   it('completes ordered sprite groups, scalar payloads and independently optional tick delays', () => {
     const source = `parameter left as text
 parameter right as text

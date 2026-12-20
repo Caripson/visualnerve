@@ -426,6 +426,7 @@ function behaviorReferences(
       for (const statement of studioBehaviorStatements(body)) {
         switch (statement.kind) {
           case 'gotoScoreMarker':
+          case 'playScoreMarker':
             add('marker', statement.target.name, stringDefault(statement.target.name));
             break;
           case 'startTimer':

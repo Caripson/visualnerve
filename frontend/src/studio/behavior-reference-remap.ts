@@ -366,6 +366,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         for (const argument of statement.args) recordSharedValue(argument);
         break;
       case 'gotoScoreMarker':
+      case 'playScoreMarker':
         targets.set(statement.target, 'markers');
         break;
     }

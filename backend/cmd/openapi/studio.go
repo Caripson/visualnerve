@@ -834,6 +834,7 @@ func addStudioSchemas(schemas object) {
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
 		"studioPrimaryScripts":     object{"type": "boolean", "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback."},
 		"studioInputState":         object{"type": "boolean", "description": "Studio v4 can read the last Stage hit, pointer position, held button, press origin and elapsed input ticks from other scripts. Inspect state.behaviors.inputState, observePointer and observeKeyActivity. Captured trials can reuse an inputState snapshot."},
+		"studioPlaySequences":      object{"type": "boolean", "description": "VNS 4 play marker and play done can call and return from sequences within the captured project."},
 		"studioPointerEvents":      object{"type": "boolean", "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers."},
 		"studioTimerObjects":       object{"type": "boolean", "description": "Studio v4 scripts can inspect named timers in registration order, set a custom handler and target a movie-owned child instance. Supply timers at handler entry in isolated trials."},
 		"studioTimers":             object{"type": "boolean", "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity."},
@@ -976,7 +977,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioScoreProjection"] = strictObject([]string{"position", "activeSpanIds", "activeSpriteIds"}, projection)
 	schemas["StudioScoreProjection"].(object)["description"] = "Scrubbing previews the authored placements at the requested position, independently of live Score channel pins."
 	schemas["StudioScoreFault"] = strictObject([]string{"code", "message"}, object{
-		"code": behaviorChoice("invalid-marker", "cue-hop-limit", "tick-overflow", "behavior-limit"), "message": text, "markerId": id, "cueId": id,
+		"code": behaviorChoice("invalid-marker", "cue-hop-limit", "tick-overflow", "behavior-limit", "sequence-limit"), "message": text, "markerId": id, "cueId": id,
 		"behavior": ref("StudioBehaviorFault"),
 	})
 	score := clone(projection)
@@ -985,6 +986,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	loopRange := strictObject(rangeRequired, rangeFields)
 	loopRange["description"] = "Active playback loop in the captured scene. firstFrame is zero-based and inclusive. endFrame is exclusive."
 	score["loopRange"] = loopRange
+	score["sequenceDepth"] = object{"type": "integer", "minimum": 1, "maximum": 32, "description": "Number of pending play returns. Omitted when none are pending. Reset clears them. Replay rebuilds them."}
 	score["tick"], score["arrivalOrdinal"], score["started"], score["held"] = count, count, boolean, boolean
 	score["waits"] = behaviorArray(strictObject([]string{"cueId", "signal", "arrivalOrdinal"}, object{"cueId": id, "signal": signal, "markerId": id, "arrivalOrdinal": ordinal}))
 	score["nextBoundaryTick"], score["fault"] = count, ref("StudioScoreFault")
@@ -993,7 +995,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioScoreTraceRow"] = strictObject([]string{"tick", "sequence", "position", "arrivalOrdinal", "kind"}, object{
 		"tick": count, "sequence": ordinal, "position": ref("StudioPosition"), "arrivalOrdinal": count,
 		"kind": behaviorChoice("arrival", "cue", "signal", "control", "spriteActivation", "error"),
-		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal", "step-forward", "step-backward", "range-loop"), "markerId": id, "cueId": id,
+		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal", "step-forward", "step-backward", "range-loop", "play", "return"), "markerId": id, "cueId": id,
 		"enteredSpanIds": behaviorArray(id), "exitedSpanIds": behaviorArray(id), "action": ref("StudioCueAction"),
 		"signal": signal, "outcome": behaviorChoice("matched", "ignored", "handled", "inactive"), "control": behaviorChoice("hold", "resume"), "fault": ref("StudioScoreFault"),
 		"spriteId": id, "input": activationInput,

@@ -46,6 +46,67 @@ function arrivals(rows: StudioScoreTraceRow[]) {
 }
 
 describe('Studio Score runtime', () => {
+  it('limits nested sequences independently of the jump budget and clears them on Reset', () => {
+    const score = new StudioScoreRuntime(program(), {
+      onArrival: ({ position }) => ({
+        signals: [{ kind: 'play', markerId: 'start', resumeAt: { ...position, frame: 1 } }],
+      }),
+    });
+    const { snapshot } = score.step(0);
+    expect(snapshot).toMatchObject({
+      sequenceDepth: studioScoreLimits.sequenceDepth,
+      fault: { code: 'sequence-limit', markerId: 'start' },
+    });
+    expect(score.replayReturns()).toHaveLength(studioScoreLimits.sequenceDepth);
+    expect(score.reset()).not.toHaveProperty('sequenceDepth');
+    expect(score.replayReturns()).toEqual([]);
+  });
+
+  it('leaves the outer return intact when a frame script calls from its last frame', () => {
+    const score = new StudioScoreRuntime(program(), {
+      onArrival: ({ position }) => ({
+        signals:
+          position.sceneId === 'normal' && position.frame === 5
+            ? [{ kind: 'play', markerId: 'peak', resumeAt: normal(6) }]
+            : [],
+      }),
+    });
+    score.step(0);
+    score.step(1, [], [{ kind: 'play', markerId: 'counter', resumeAt: normal(0) }]);
+    const nested = score.step(2, [{ kind: 'next' }]);
+    expect(nested.snapshot).toMatchObject({ sequenceDepth: 1, position: rush(2) });
+    expect(score.replayReturns()).toEqual([normal(0)]);
+    expect(score.step(3, [], [{ kind: 'return' }]).snapshot.position).toEqual(normal(0));
+  });
+
+  it('charges frame calls and returns to the same per-tick budget without recursive dispatch', () => {
+    const score = new StudioScoreRuntime(program(), {
+      onArrival: ({ position }) => ({
+        signals:
+          position.sceneId === 'normal'
+            ? [{ kind: 'play', markerId: 'peak', resumeAt: normal(0) }]
+            : [{ kind: 'return' }],
+      }),
+    });
+    const { snapshot } = score.step(0);
+    expect(snapshot.fault?.code).toBe('cue-hop-limit');
+    expect(snapshot.arrivalOrdinal).toBe(1 + studioScoreLimits.cueHopsPerTick);
+    expect(snapshot).not.toHaveProperty('sequenceDepth');
+  });
+
+  it('keeps the active return valid when a call has no matching marker', () => {
+    const score = new StudioScoreRuntime(program());
+    score.step(0);
+    score.step(1, [], [{ kind: 'play', markerId: 'peak', resumeAt: normal(0) }]);
+    const { snapshot } = score.step(
+      2,
+      [],
+      [{ kind: 'play', markerId: 'unknown', resumeAt: rush(2) }],
+    );
+    expect(snapshot.fault?.code).toBe('invalid-marker');
+    expect(score.replayReturns()).toEqual([normal(0)]);
+  });
+
   it.each(studioTempoRates)('uses an integral automatic delay at %sx', (rate) => {
     const tempoPoints = [{ id: 'start-tempo', ...normal(0), rate }];
     const runtime = new StudioScoreRuntime({ ...program(), tempoPoints });

@@ -374,7 +374,9 @@ export type BehaviorActionKind =
   | 'removeBody'
   | 'setExploreControl'
   | 'signalScore'
-  | 'gotoScoreMarker';
+  | 'gotoScoreMarker'
+  | 'playScoreMarker'
+  | 'playDone';
 
 export const behaviorDiagramSettings = {
   grid: { key: 'grid', type: 'boolean', default: true },
@@ -482,6 +484,7 @@ interface ActionArguments {
   setExploreControl: 'controlId';
   signalScore: 'name';
   gotoScoreMarker: 'target';
+  playScoreMarker: 'target';
 }
 
 type ActionContracts<Event extends BehaviorLanguageEventKind> = {
@@ -904,6 +907,9 @@ const constraintUnavailable = 'A sprite constraint can only be changed during a 
 const physicsArguments = { x: 'number', y: 'number', bodyId: 'text' } as const;
 const decimalPhysicsVector = ['x', 'y'] as const;
 const physicsUnavailable = 'Physics commands are only available during a Studio event.';
+const playEvents = ['spriteActivated', ...studioPointerEvents, 'frameEntered'] as const;
+const playUnavailable =
+  'Use play marker or play done in a spriteActivated, Stage pointer or frameEntered handler.';
 const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, BehaviorStudioEventKind> = {
   version: BEHAVIOR_STUDIO_VERSION,
   contexts: studioContexts,
@@ -1390,6 +1396,18 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: ['spriteActivated', ...studioPointerEvents],
       arguments: { target: 'text' },
       unavailable: 'A marker jump requires sprite activation or a Stage pointer handler.',
+    },
+    playScoreMarker: {
+      syntax: 'play marker target',
+      events: playEvents,
+      arguments: { target: 'text' },
+      unavailable: playUnavailable,
+    },
+    playDone: {
+      syntax: 'play done',
+      events: playEvents,
+      arguments: {},
+      unavailable: playUnavailable,
     },
   },
   limits: developmentContract.limits,

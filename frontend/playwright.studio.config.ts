@@ -118,6 +118,7 @@ const compiledAlphaCases = new RegExp(
     'a Stage button jumps to its saved marker by mouse, touch and keyboard in Preview and Player',
     'a shared Cast script turns Coast postcards on release in Studio and the offline Player',
     'a Score span and its native button visit the same marker once per release',
+    'nested play returns the frame and sprite callers in order in Studio and the offline Player',
     'drags Cast audio to an exact Score frame without creating a Stage sprite',
     'edits an audio clip directly from Score without changing the paused run',
     'mixes Score and video through one master volume without editing the project',

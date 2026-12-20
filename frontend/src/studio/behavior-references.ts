@@ -93,7 +93,8 @@ export function studioMarkerParameters(program: BehaviorProgram): ReadonlySet<st
   const names = new Set<string>();
   for (const { body } of program.handlers)
     for (const statement of studioBehaviorStatements(body))
-      if (statement.kind === 'gotoScoreMarker') names.add(statement.target.name);
+      if (statement.kind === 'gotoScoreMarker' || statement.kind === 'playScoreMarker')
+        names.add(statement.target.name);
   return names;
 }
 

@@ -43,7 +43,7 @@ vi.mock(import('../src/studio/feature'), async (original) => ({
 
 const id = () => crypto.randomUUID();
 
-function releaseProject(event = 'castPointer') {
+function releaseProject(event = 'castPointer', command = 'go to marker') {
   const project = emptyStudioProject();
   const [opening, selected, omitted] = ['Menu', 'East', 'West'].map((name) => ({
     id: id(),
@@ -72,14 +72,18 @@ function releaseProject(event = 'castPointer') {
   project.sprites.push(sprite);
   project.channels.push(channel);
   project.spans.push(span);
+  const condition =
+    event === 'frameEntered'
+      ? 'event.frame == 0'
+      : 'event.phase == "up" and event.button == "primary"';
   const definition = {
     id: id(),
     name: 'Turn',
     version: 4,
     source: `parameter whereTo as text
 on ${event}
-  if event.phase == "up" and event.button == "primary" then
-    go to marker whereTo
+  if ${condition} then
+    ${command} whereTo
   end if
 end`,
   };
@@ -88,7 +92,7 @@ end`,
       ? { spanId: span.id }
       : event === 'castPointer'
         ? { castId: member.id }
-        : event === 'framePointer'
+        : event === 'framePointer' || event === 'frameEntered'
           ? { sceneId: opening.id, frame: 0 }
           : { movie: true };
   const scope = studioBehaviorTargetScope(target);
@@ -107,18 +111,23 @@ end`,
   return { graph, scope, definition, binding, target, opening, marker, other };
 }
 
-it.each(['castPointer', 'spritePointer', 'framePointer', 'moviePointer', 'primaryPointer'])(
-  'tracks %s marker IDs through edits, cloning, transfer and selective Player export',
-  (event) => {
-    const { graph, scope, definition, target, binding, opening, marker, other } =
-      releaseProject(event);
+it.each([
+  ...['castPointer', 'spritePointer', 'framePointer', 'moviePointer', 'primaryPointer'].map(
+    (event) => [event, 'go to marker'],
+  ),
+  ['castPointer', 'play marker'],
+  ['frameEntered', 'play marker'],
+])(
+  'tracks %s %s IDs through edits, cloning, transfer and selective Player export',
+  (event, command) => {
+    const { graph, scope, definition, target, binding, opening, marker, other } = releaseProject(
+      event,
+      command,
+    );
     const selection = { sceneIds: [opening.id], explainStepIds: [], controlIds: [] };
     const options = { seed: 1, durationSeconds: 10 };
     expect(projectStudioPlayer(graph, selection, options).dependencies.addedSceneIds).toEqual([]);
-    const literal = definition.source.replace(
-      'go to marker whereTo',
-      `go to marker "${marker.id}"`,
-    );
+    const literal = definition.source.replace(`${command} whereTo`, `${command} "${marker.id}"`);
     expect(compileStudioBehavior(literal, 4, scope)).toMatchObject({
       ok: false,
       error: { message: expect.stringContaining('required text parameter') },
@@ -172,18 +181,21 @@ it.each(['castPointer', 'spritePointer', 'framePointer', 'moviePointer', 'primar
   },
 );
 
-it('warns about the Cast member on removal and keeps a portable script free of source marker IDs', () => {
-  const { graph, target, binding, definition, marker } = releaseProject();
-  const attached = setStudioBehaviorBinding(graph, target, binding);
-  expect(() => removeStudioMarker(attached, marker.id)).toThrow(
-    'Behavior “Turn” on Cast member “Arrow”',
-  );
-  const selection = { memberIds: [], behaviorIds: [definition.id] };
-  const collection = createStudioCastCollection(attached, 'Navigation', selection);
-  expect(JSON.stringify(collection)).not.toContain(marker.id);
-  const preview = previewStudioCastCollectionImport(graph, collection, selection);
-  expect(preview.behaviors[0].references).toEqual([{ kind: 'marker', name: 'whereTo' }]);
-});
+it.each(['go to marker', 'play marker'])(
+  'protects the %s target and keeps its ID out of a portable Cast script',
+  (command) => {
+    const { graph, target, binding, definition, marker } = releaseProject('castPointer', command);
+    const attached = setStudioBehaviorBinding(graph, target, binding);
+    expect(() => removeStudioMarker(attached, marker.id)).toThrow(
+      'Behavior “Turn” on Cast member “Arrow”',
+    );
+    const selection = { memberIds: [], behaviorIds: [definition.id] };
+    const collection = createStudioCastCollection(attached, 'Navigation', selection);
+    expect(JSON.stringify(collection)).not.toContain(marker.id);
+    const preview = previewStudioCastCollectionImport(graph, collection, selection);
+    expect(preview.behaviors[0].references).toEqual([{ kind: 'marker', name: 'whereTo' }]);
+  },
+);
 
 it('does not block removal of a scene that owns both the marker and the only referring frame', () => {
   const { graph, target, binding, marker, opening } = releaseProject('framePointer');
