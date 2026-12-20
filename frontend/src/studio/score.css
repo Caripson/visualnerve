@@ -483,7 +483,8 @@ button.studio-score-channel-name[aria-pressed='true'] {
   outline-offset: -2px;
 }
 
-.studio-score-event-dialog label {
+.studio-score-event-dialog label,
+.studio-score-point-dialog label {
   display: grid;
   gap: 0.25rem;
   min-width: 0;
@@ -551,6 +552,7 @@ button.studio-score-channel-name[aria-pressed='true'] {
 }
 
 .studio-score-point-form :is(input, select) {
+  min-width: 0;
   width: 100%;
 }
 
@@ -561,8 +563,15 @@ button.studio-score-channel-name[aria-pressed='true'] {
   font-size: 0.75rem;
 }
 
-.studio-score-point-form > :is(.studio-score-transition-kind, .studio-score-error) {
+.studio-score-point-form > :is(.studio-score-point-wide, .studio-score-error) {
   grid-column: 1 / -1;
+}
+
+.studio-score-transition-area {
+  place-self: center;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  fill: var(--accent);
 }
 
 .studio-score-point-actions {
@@ -575,6 +584,12 @@ button.studio-score-channel-name[aria-pressed='true'] {
 
 .studio-score-point-actions button[aria-label^='Remove'] {
   margin-inline-end: auto;
+}
+
+@media (max-height: 680px) {
+  .studio-score-point-dialog .studio-score-point-form {
+    row-gap: 0.375rem;
+  }
 }
 
 .studio-score-span,

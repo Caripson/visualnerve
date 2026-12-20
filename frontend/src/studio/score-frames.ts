@@ -2,6 +2,7 @@ import { getBehaviorLibrary } from '../behaviors/document';
 import { studioEventComparisonRemovalMessage } from './behavior-event-usage';
 import { studioMessageRecipientSource } from './behavior-references';
 import { markerReferences } from './score-authoring';
+import type { StudioTransitionPoint } from './score-transitions';
 import {
   remapCopiedBehaviors,
   scoreClipboardDependencies,
@@ -227,6 +228,14 @@ function collectFrames(
   );
   const count = endFrame - firstFrame;
   const info: StudioFrameClipboardInfo = { count, channelCount: channels.length, whole };
+  const transitions = points('transition', source.transitionPoints);
+  // Only a whole-frame copy includes the referenced Stage artwork. A copy
+  // of the effect row alone keeps its link to the original source picture.
+  const localSources = new Map<string, number>();
+  if (whole)
+    for (const { id, from } of transitions)
+      if (from?.sceneId === sceneId && from.frame >= firstFrame && from.frame < endFrame)
+        localSources.set(id, from.frame - firstFrame);
   return {
     diagramId: graph.diagram.id,
     sceneId,
@@ -244,7 +253,8 @@ function collectFrames(
     markers,
     cues: points('cue', source.cues),
     tempoPoints: points('tempo', source.tempoPoints),
-    transitionPoints: points('transition', source.transitionPoints).map((p) => ({
+    localSources,
+    transitionPoints: transitions.map((p) => ({
       ...p,
       durationFrames: Math.min(p.durationFrames, transitionEnd - firstFrame - p.frame),
     })),
@@ -391,6 +401,19 @@ function splicePoints<T extends Point>(items: T[], edit: Splice): T[] {
     );
 }
 
+function moveTransitionSource(point: StudioTransitionPoint, edit: Splice) {
+  const { from } = point;
+  const delta = deltaOf(edit);
+  if (!edit.whole || !delta || from?.sceneId !== edit.sceneId || from.frame < edit.from)
+    return point;
+  if (from.frame < edit.to)
+    throw new StorageError(
+      422,
+      `Frame ${from.frame} supplies a transition picture. Change or remove the transition before deleting this frame.`,
+    );
+  return { ...point, from: { ...from, frame: from.frame + delta } };
+}
+
 function spliceEffects(project: StudioProjectV1, edit: Splice, splitSpans: Map<string, string>) {
   const { effects, sceneId, from, to } = edit;
   if (effects.has('markers') && project.markers)
@@ -425,7 +448,7 @@ function spliceEffects(project: StudioProjectV1, edit: Splice, splitSpans: Map<s
           : Math.max(from, last - (to - from));
       return { ...p, durationFrames: nextLast - p.frame };
     });
-    project.transitionPoints = splicePoints(points, edit);
+    project.transitionPoints = splicePoints(points, edit).map((p) => moveTransitionSource(p, edit));
   }
 }
 
@@ -488,12 +511,13 @@ function fitFrameCopy(
   );
   if (part.transitionPoints.some((p) => p.durationFrames < 1))
     throw new StorageError(422, 'The pasted transition needs another empty frame to finish.');
-  // Never redirect a copied cue or script to its original target simply
+  // Never redirect a copied transition, cue or script to its original target simply
   // because the target fell outside the fitted selection.
   const markers = new Set(clip.markers.map((p) => p.id));
   const kept = new Set(part.markers.map((p) => p.id));
   const dependencies = new Set(clip.dependencies.map((d) => d.kind + ':' + d.id));
   if (
+    part.transitionPoints.some(({ id }) => (clip.localSources.get(id) ?? -1) >= part.info.count) ||
     part.cues.some(
       ({ action }) => action.markerId && markers.has(action.markerId) && !kept.has(action.markerId),
     ) ||
@@ -503,7 +527,7 @@ function fitFrameCopy(
       422,
       'A copied target would fall outside the empty frames. Choose a longer gap or shift later frames.',
     );
-  return part;
+  return { ...part, localSources: clip.localSources };
 }
 
 function destination(
@@ -658,7 +682,13 @@ function appendFrames(
   if (source.transitionPoints.length)
     project.transitionPoints = [
       ...(project.transitionPoints ?? []),
-      ...source.transitionPoints.map(newTime),
+      ...source.transitionPoints.map((point) => {
+        const offset = source.localSources.get(point.id);
+        const placed = newTime(point);
+        return offset === undefined
+          ? moveTransitionSource(placed, edit)
+          : { ...placed, from: { sceneId, frame: from + offset } };
+      }),
     ];
   if (source.audioClips.length)
     project.audioClips = [
@@ -795,6 +825,10 @@ export function editStudioFrames(
   const result = spliceSprites(graph, before, edit, budget);
   const project = result.project;
   spliceEffects(project, edit, result.splitIds);
+  if (copied && edit.whole && deltaOf(edit))
+    copied.transitionPoints = copied.transitionPoints.map((point) =>
+      copied.localSources.has(point.id) ? point : moveTransitionSource(point, edit),
+    );
   if (paste && clipboard) {
     project.channels = [...project.channels, ...paste.added];
     const appended = appendFrames(result.graph, project, clipboard, edit, paste.channelMap);

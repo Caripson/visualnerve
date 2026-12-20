@@ -1274,6 +1274,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMoveableSprites           *bool     `json:"studioMoveableSprites,omitempty"`
 	StudioPanoramaScripts           *bool     `json:"studioPanoramaScripts,omitempty"`
 	StudioPanoramas                 *bool     `json:"studioPanoramas,omitempty"`
+	StudioPictureTransitions        *bool     `json:"studioPictureTransitions,omitempty"`
 	StudioPlayContinuations         *bool     `json:"studioPlayContinuations,omitempty"`
 	StudioPlaySequences             *bool     `json:"studioPlaySequences,omitempty"`
 	StudioPointerEvents             *bool     `json:"studioPointerEvents,omitempty"`
@@ -4828,12 +4829,16 @@ type StudioTrack struct {
 	SpanID           string               `json:"spanId"`
 }
 
+// StudioTransitionPoint. Fade in or out over the Stage background. With capabilities.studioPictureTransitions, dissolve, wipe and push can also specify area and from. The outgoing picture is the saved artwork at from.sceneId and from.frame, without running scripts or physics. Omit from for the previous frame of the same scene, or an empty Stage at frame zero. An explicit source in another scene adds that scene and its dependencies to Player when transitions are enabled.
 type StudioTransitionPoint struct {
-	DurationFrames int64  `json:"durationFrames"`
-	Frame          int64  `json:"frame"`
-	ID             string `json:"id"`
-	Kind           string `json:"kind"`
-	SceneID        string `json:"sceneId"`
+	Area           *StudioTransitionPointArea `json:"area,omitempty"`
+	Direction      *string                    `json:"direction,omitempty"`
+	DurationFrames int64                      `json:"durationFrames"`
+	Frame          int64                      `json:"frame"`
+	From           *StudioPosition            `json:"from,omitempty"`
+	ID             string                     `json:"id"`
+	Kind           string                     `json:"kind"`
+	SceneID        string                     `json:"sceneId"`
 }
 
 // StudioTrialTimerSnapshot. Omit both spriteId and instance for the movie. Default handlers are timer and spriteTimer. A child instance requires an explicit handler method.
@@ -5399,13 +5404,13 @@ type StudioActionTempoRemove struct {
 	Type    string `json:"type"`
 }
 
-// StudioActionTransitionUpsert. Create or edit a Stage fade on the Score timeline. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fade in or out changes artwork opacity over the saved background and applies the final opacity until another transition or scene. The model and clocks are unchanged. Existing captures retain their transition track.
+// StudioActionTransitionUpsert. Create or replace a complete Stage transition on the Score timeline by ID. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fades keep their final opacity until another transition or scene. Dissolve blends two pictures, wipe reveals the new picture and push slides both pictures. The model and clocks are unchanged. Existing captures retain their transition track.
 type StudioActionTransitionUpsert struct {
 	Point StudioTransitionPoint `json:"point"`
 	Type  string                `json:"type"`
 }
 
-// StudioActionTransitionRemove. Remove the saved Stage fade point from Score. Returns the requested UUID as id, including when the target is already absent.
+// StudioActionTransitionRemove. Remove the saved Stage transition from Score. Returns the requested UUID as id, including when the target is already absent.
 type StudioActionTransitionRemove struct {
 	PointID string `json:"pointId"`
 	Type    string `json:"type"`
@@ -8458,6 +8463,14 @@ type StudioSpriteInkDarken struct {
 	Background string `json:"background"`
 	Foreground string `json:"foreground"`
 	Kind       string `json:"kind"`
+}
+
+// StudioTransitionPointArea. Optional rectangle in percentages of the Stage from the upper left. Use the saved dimensions or 1280 by 720 when no frame is saved. Both x + width and y + height must be at most 100. Outside the area the incoming picture appears immediately. Omit for the entire Stage.
+type StudioTransitionPointArea struct {
+	Height float64 `json:"height"`
+	Width  float64 `json:"width"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
 }
 
 type StudioVectorEffectFillNone struct {

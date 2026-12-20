@@ -16,7 +16,7 @@ import { projectStudioMedia } from './media-projection';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import { projectStudioPropertyBindings } from './property-bindings';
 import type { StudioScorePosition } from './score-runtime';
-import { scoreTransitionOpacity } from './score-transitions';
+import { scoreTransitionOpacity, studioPictureTransition } from './score-transitions';
 import type { StudioStageFrameExportSource } from './stage-frame-export';
 
 export interface StudioStageChart {
@@ -156,6 +156,38 @@ export function projectStudioStage(
   return projected ? { ...project, sprites } : project;
 }
 
+/** Sample only the authored placements at the source. Never execute scripts,
+ * inherit the destination's puppets or follow another transition backwards. */
+export function projectStudioPictureTransition(
+  project: StudioProjectV1 | undefined,
+  position: StudioScorePosition | undefined,
+  animationsEnabled = true,
+  visibility?: StudioChannelVisibility & { sceneId: string },
+) {
+  const sample = studioPictureTransition(project, position);
+  if (!project || !sample) return;
+  const { from } = sample;
+  if (!from) return { sample };
+  const animation = projectStudioKeyframes(project, from, animationsEnabled);
+  return {
+    sample,
+    outgoing: {
+      project: projectStudioStage(
+        project,
+        animation,
+        visibility?.sceneId === from.sceneId ? visibility : undefined,
+        from,
+      ),
+      animation,
+      media: projectStudioMedia(project, { position: from, preview: true }).videos,
+    },
+  };
+}
+
+export type StudioPictureTransition = NonNullable<
+  ReturnType<typeof projectStudioPictureTransition>
+>;
+
 export function projectStudioStageEffects(
   project: StudioProjectV1 | undefined,
   {
@@ -187,6 +219,9 @@ export function projectStudioStageEffects(
           .videos
       : media.videos,
     transitionOpacity: recording ? 1 : scoreTransitionOpacity(project, position),
+    transition: recording
+      ? undefined
+      : projectStudioPictureTransition(project, position, animationsEnabled),
     trails: preview || recording || !animationsEnabled ? undefined : live?.trails,
     behavior: preview || recording ? undefined : live?.behaviors,
     physics: preview || recording ? undefined : live?.physics,
@@ -234,6 +269,8 @@ export function captureStudioStageFrameExport(
     themeSource?: HTMLElement;
   },
 ): StudioStageFrameExportSource {
+  const theme = captureStudioStageTheme(themeSource);
+  const transition = effects.transition;
   return {
     frame,
     chart,
@@ -252,6 +289,12 @@ export function captureStudioStageFrameExport(
     boundProperties: effects.boundProperties,
     media: effects.videos,
     transitionOpacity: effects.transitionOpacity,
+    ...(transition && {
+      transition: {
+        sample: transition.sample,
+        outgoing: transition.outgoing && { ...transition.outgoing, frame, chart, theme },
+      },
+    }),
     trails: effects.trails,
     positionOverrides: effects.behavior?.spritePosition,
     opacityOverrides: effects.behavior?.spriteOpacity,
@@ -259,7 +302,7 @@ export function captureStudioStageFrameExport(
     drawings: effects.behavior?.drawings,
     spriteHighlights: effects.behavior?.spriteHighlights,
     physics: effects.physics,
-    theme: captureStudioStageTheme(themeSource),
+    theme,
   };
 }
 

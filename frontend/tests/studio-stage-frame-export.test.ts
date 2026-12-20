@@ -78,6 +78,16 @@ function parse(source: StudioStageFrameExportSource) {
   return svg;
 }
 
+async function downloadSVG(input: StudioStageFrameExportSource) {
+  const blob = await renderStudioStageFrame('svg', input);
+  const reader = new FileReader();
+  return new Promise<string>((resolve, reject) => {
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -116,6 +126,37 @@ it('freezes the saved Score frame and its theme before rendering', () => {
   } finally {
     style.setProperty('--surface', oldColor);
   }
+});
+
+it('freezes the pose before a saved cut, restores it on reverse seek and bypasses disabled transitions', () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const { graph } = JSON.parse(fixture) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const sceneId = project.scenes[0].id;
+  project.stageFrame = { widthPx: 550, heightPx: 240, background: '#123456' };
+  project.transitionPoints = [
+    { id: crypto.randomUUID(), sceneId, frame: 30, kind: 'dissolve', durationFrames: 4 },
+  ];
+  graph.diagram.settings.studio = project;
+  const at = (frame: number) =>
+    stageFrameExportAt(graph, { kind: 'saved', position: { sceneId, frame } });
+
+  const start = at(30);
+  expect(start.transition?.sample.from).toEqual({ sceneId, frame: 29 });
+  expect(parse(start).querySelector('#incoming')).toBeNull();
+  const middle = parse(at(32));
+  expect(middle.querySelector('#outgoing > g')?.getAttribute('transform')).toContain(
+    'translate(180 160)',
+  );
+  expect(middle.querySelector('#incoming > g')?.getAttribute('transform')).toContain(
+    'translate(440 160)',
+  );
+  const end = studioStageFrameSVG(at(34));
+  expect(end).not.toContain('outgoing');
+  expect(end).not.toContain('translate(180 160)');
+  expect(studioStageFrameSVG(at(30))).toBe(studioStageFrameSVG(start));
+  project.disabledScoreEffects = ['transition'];
+  expect(studioStageFrameSVG(at(32))).toBe(end);
 });
 
 it('exports an authored Stage without Score at its saved pose and rejects an invented position', () => {
@@ -483,6 +524,101 @@ it('exports faded overlapping sprites as one artwork group over the unmodified b
   expect(studioStageFrameSVG({ ...input, transitionOpacity: 1 })).toBe(studioStageFrameSVG(input));
 });
 
+const transition = { id: 'change', frame: 2, sceneId: 'film', durationFrames: 4 };
+
+it('clips a partial push in fixed Stage space and shares image definitions between two vector poses', async () => {
+  const input = source();
+  const outgoing = source();
+  input.frame.background = '#203040';
+  for (const [i, pose] of [input, outgoing].entries()) {
+    pose.project.assets = [image];
+    pose.project.cast = [
+      { id: 'image', name: 'Image', content: { kind: 'asset', assetId: image.id } },
+      {
+        id: 'emblem',
+        name: 'Triangle',
+        content: {
+          kind: 'vector',
+          intrinsicSize: { widthPx: 30, heightPx: 20 },
+          paths: [
+            {
+              closed: true,
+              vertices: [
+                { x: 0, y: 0 },
+                { x: 15, y: 20 },
+                { x: 30, y: 0 },
+              ],
+            },
+          ],
+          stroke: '#112233',
+          strokeWidthPx: 1,
+          fill: {
+            kind: 'linear',
+            start: i ? '#ff0000' : '#0000ff',
+            end: '#ffffff',
+            angle: 90,
+            cycles: 1,
+            spread: 50,
+            offsetX: 0,
+            offsetY: 0,
+          },
+        },
+      },
+    ];
+    pose.project.sprites = [sprite('flag', 'emblem', 60, 35), sprite('stamp', 'image', 110, 30)];
+  }
+  input.transition = {
+    outgoing,
+    sample: {
+      point: {
+        ...transition,
+        kind: 'push',
+        direction: 'left',
+        area: { x: 25, y: 20, width: 50, height: 60 },
+      },
+      progress: 0.5,
+    },
+  };
+  const svg = parse(input);
+  expect(await downloadSVG(input)).toBe(studioStageFrameSVG(input));
+  const ids = [...svg.querySelectorAll('[id]')].map((e) => e.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(svg.querySelectorAll('rect[fill="#203040"]')).toHaveLength(1);
+  expect(svg.querySelectorAll('image')).toHaveLength(1);
+  expect(svg.querySelectorAll('use[href="#asset-0"]')).toHaveLength(2);
+  expect(svg.querySelector('#incoming use[href="#vector-0"]')).not.toBeNull();
+  expect(svg.querySelector('#outgoing use[href="#vector-1"]')).not.toBeNull();
+  expect(svg.querySelector('#vector-0-paint stop')?.getAttribute('stop-color')).toBe('#0000ff');
+  expect(svg.querySelector('#vector-1-paint stop')?.getAttribute('stop-color')).toBe('#ff0000');
+  const uses = [...svg.querySelectorAll('g[clip-path] > use')];
+  expect(uses.map((node) => [node.getAttribute('href'), node.getAttribute('transform')])).toEqual([
+    ['#incoming', null],
+    ['#outgoing', 'translate(-45 0)'],
+    ['#incoming', 'translate(45 0)'],
+  ]);
+  expect(svg.querySelector('#transition-0 path')?.getAttribute('clip-rule')).toBe('evenodd');
+  expect(svg.querySelector('#transition-0 path')?.getAttribute('d')).toContain('M45 20h90v60');
+  expect(uses[1].parentElement?.getAttribute('clip-path')).toBe('url(#transition-1)');
+  expect(svg.querySelector('#transition-1 path')?.getAttribute('d')).toContain('M45 20h45v60');
+});
+
+it('weights both transparent foregrounds independently and leaves a missing source clear', async () => {
+  const input = source();
+  const outgoing = source();
+  input.transition = {
+    outgoing,
+    sample: { point: { ...transition, kind: 'dissolve' }, progress: 0.25 },
+  };
+  const svg = parse(input);
+  const layers = svg.querySelectorAll('g[style="isolation:isolate"] > g');
+  expect([...layers].map((e) => e.getAttribute('opacity'))).toEqual(['0.75', '0.25']);
+  expect(layers[1].getAttribute('style')).toBe('mix-blend-mode:plus-lighter');
+  expect(svg.querySelector('g[clip-path="url(#frame)"] > rect')).toBeNull();
+  delete input.transition.outgoing;
+  expect(parse(input).querySelector('use[href="#outgoing"]')).toBeNull();
+  expect(await downloadSVG(input)).toBe(studioStageFrameSVG(input));
+});
+
 it('keeps styled artwork and animated fill while exporting buttons as inert vector shapes', () => {
   const input = source();
   input.project.cast = [
@@ -716,6 +852,68 @@ it('seeks and rasterizes deduplicated detached local video at the captured time'
     'blob:http://localhost/studio-video-snapshot',
   );
 });
+
+it('samples both times of the same video sprite once each for a wipe and uses distinct stills', async () => {
+  const input = frameWithVideo();
+  const outgoing = frameWithVideo();
+  outgoing.media = new Map([['front', { ...outgoing.media!.get('front')!, timeSeconds: 0.2 }]]);
+  input.transition = {
+    outgoing,
+    sample: { point: { ...transition, kind: 'wipe' }, progress: 0.5 },
+  };
+  const still = new Map([['front', decodedFrame]]);
+  const previous = 'data:image/png;base64,AAAA';
+  expect(() => studioStageFrameSVG(input, still)).toThrow('no decoded frame');
+  const expected = studioStageFrameSVG(input, still, new Map([['front', previous]]));
+  const decoder = localVideoDecoder();
+  vi.mocked(HTMLCanvasElement.prototype.toDataURL)
+    .mockReturnValueOnce(decodedFrame)
+    .mockReturnValueOnce(previous);
+  const pending = downloadSVG(input);
+  decoder.video.dispatchEvent(new Event('loadedmetadata'));
+  expect(decoder.video.currentTime).toBe(0.6);
+  await vi.waitFor(() => expect(decoder.createVideo).toHaveBeenCalledTimes(2));
+  decoder.video.dispatchEvent(new Event('loadedmetadata'));
+  expect(decoder.video.currentTime).toBe(0.2);
+  expect(await pending).toBe(expected);
+  expect(decoder.drawImage).toHaveBeenCalledTimes(2);
+  expect(decoder.revoke).toHaveBeenCalledTimes(2);
+  const svg = new DOMParser().parseFromString(expected, 'image/svg+xml');
+  expect(svg.querySelector('#outgoing use')?.getAttribute('href')).toBe('#asset-1');
+  expect(svg.querySelector('#asset-1')?.getAttribute('href')).toBe(previous);
+  expect(svg.querySelector('#incoming use')?.getAttribute('href')).toBe('#asset-0');
+  expect(svg.querySelector('#asset-0')?.getAttribute('href')).toBe(decodedFrame);
+});
+
+it('reuses one decoded still across two poses when both sample the same video time', async () => {
+  const decoder = localVideoDecoder();
+  const input = frameWithVideo();
+  input.transition = {
+    outgoing: frameWithVideo(),
+    sample: { point: { ...transition, kind: 'push' }, progress: 0.5 },
+  };
+  const pending = downloadSVG(input);
+  decoder.video.dispatchEvent(new Event('loadedmetadata'));
+  const svg = new DOMParser().parseFromString(await pending, 'image/svg+xml');
+  expect(decoder.createVideo).toHaveBeenCalledOnce();
+  expect(svg.querySelectorAll('image')).toHaveLength(1);
+  expect(svg.querySelectorAll('use[href="#asset-0"]')).toHaveLength(2);
+});
+
+it.each(['wipe', 'push', 'dissolve'] as const)(
+  'skips the hidden video at the endpoints of a full %s',
+  async (kind) => {
+    const decoder = localVideoDecoder();
+    const input = frameWithVideo();
+    const outgoing = source();
+    input.transition = { outgoing, sample: { point: { ...transition, kind }, progress: 0 } };
+    expect(await downloadSVG(input)).toBe(studioStageFrameSVG(input));
+    const end = source();
+    end.transition = { outgoing: input, sample: { point: { ...transition, kind }, progress: 1 } };
+    expect(await downloadSVG(end)).toBe(studioStageFrameSVG(end));
+    expect(decoder.createVideo).not.toHaveBeenCalled();
+  },
+);
 
 it.each(['timeout', 'abort'] as const)('cleans up stalled video decoding on %s', async (reason) => {
   vi.useFakeTimers();

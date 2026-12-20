@@ -353,6 +353,7 @@ export function upsertStudioScene(graph: Graph, scene: Scene): Graph {
     for (const point of project.transitionPoints ?? []) {
       if (point.sceneId === scene.id)
         minimum = Math.max(minimum, point.frame + point.durationFrames + 1);
+      if (point.from?.sceneId === scene.id) minimum = Math.max(minimum, point.from.frame + 1);
     }
     for (const clip of project.audioClips ?? []) {
       if (clip.sceneId === scene.id) minimum = Math.max(minimum, clip.endFrame);
@@ -400,6 +401,16 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
   const { tempoPoints, transitionPoints, audioClips, ...remainingProject } = withoutSpans;
   const survivingTempo = tempoPoints?.filter((point) => point.sceneId !== sceneId);
   const survivingTransitions = transitionPoints?.filter((point) => point.sceneId !== sceneId);
+  const dependent = survivingTransitions?.find((point) => point.from?.sceneId === sceneId);
+  if (dependent) {
+    const target = project.scenes.find(({ id }) => id === dependent.sceneId);
+    throw new StudioDocumentError(
+      422,
+      'STUDIO_SCENE_IN_USE',
+      `diagram.settings.studio.scenes.${index}`,
+      `“${scene.name}” supplies the source picture for the transition at frame ${dependent.frame} in “${target?.name}”. Change or remove that transition first.`,
+    );
+  }
   const survivingAudio = audioClips?.filter((clip) => clip.sceneId !== sceneId);
   const next = {
     ...remainingProject,
@@ -607,13 +618,7 @@ export function upsertStudioTransitionPoint(graph: Graph, point: StudioTransitio
   const project = scoreProject(graph);
   const points = project.transitionPoints ?? [];
   const previous = points.find(({ id }) => id === point.id);
-  if (
-    previous?.sceneId === point.sceneId &&
-    previous.frame === point.frame &&
-    previous.kind === point.kind &&
-    previous.durationFrames === point.durationFrames
-  )
-    return graph;
+  if (previous && stableJson(previous) === stableJson(point)) return graph;
   return withStudioProject(graph, { ...project, transitionPoints: upsert(points, point) });
 }
 

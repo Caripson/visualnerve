@@ -44,6 +44,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal } from '../components/Modal';
+import { stableJson } from '../history/codec';
 import {
   studioSpanRangeEditLimit,
   type ScoreRange as SpanRange,
@@ -55,6 +56,7 @@ import {
   type ScoreChannel,
   type ScoreSpan,
   type StudioAudioClip,
+  defaultStudioStageFrame,
   type StudioProjectV1,
   type StudioTrack,
 } from './document';
@@ -105,8 +107,11 @@ import type { ScoreWindowDrag } from './score-window-drag';
 import type { ScoreWindowId } from './score-windows';
 import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
 import {
+  studioTransitionDirections,
   studioTransitionKinds,
   studioTransitionLabels,
+  type StudioTransitionArea,
+  type StudioTransitionDirection,
   type StudioTransitionPoint,
 } from './score-transitions';
 import './score.css';
@@ -1611,30 +1616,90 @@ function ScoreTempoEditor({
   );
 }
 
+const areaFields = [
+  ['x', 'Left (%)'],
+  ['y', 'Top (%)'],
+  ['width', 'Width (%)'],
+  ['height', 'Height (%)'],
+] as const;
+
 function ScoreTransitionEditor({
   sceneId,
+  scenes,
+  stageFrame,
   initialFrame,
   initialDuration,
   frameCount,
   point,
   onEdit,
   onClose,
-}: ScorePointEditorProps<StudioTransitionPoint> & { initialDuration: number }) {
+}: ScorePointEditorProps<StudioTransitionPoint> & {
+  initialDuration: number;
+  scenes: StudioProjectV1['scenes'];
+  stageFrame: StudioProjectV1['stageFrame'];
+}) {
   const [frame, setFrame] = useState(String(point?.frame ?? initialFrame));
   const [duration, setDuration] = useState(String(point?.durationFrames ?? initialDuration));
   const [kind, setKind] = useState<StudioTransitionPoint['kind']>(point?.kind ?? 'fadeIn');
+  const [direction, setDirection] = useState<StudioTransitionDirection>(point?.direction ?? 'left');
+  const [sourceSceneId, setSourceSceneId] = useState(point?.from?.sceneId ?? '');
+  const [sourceFrame, setSourceFrame] = useState(String(point?.from?.frame ?? 0));
+  const [customArea, setCustomArea] = useState(!!point?.area);
+  const [bounds, setBounds] = useState({
+    x: String(point?.area?.x ?? 25),
+    y: String(point?.area?.y ?? 25),
+    width: String(point?.area?.width ?? 50),
+    height: String(point?.area?.height ?? 50),
+  });
+  const directional = kind === 'wipe' || kind === 'push';
+  const picture = directional || kind === 'dissolve';
+  const { widthPx, heightPx } = stageFrame ?? defaultStudioStageFrame;
+  const aspect = widthPx / heightPx;
+  const source = scenes.find(({ id }) => id === sourceSceneId);
+  const explicit = picture && !!sourceSceneId;
+  const parsedSource = source && parsePointFrame(sourceFrame, source.frameCount - 1);
+  const area: StudioTransitionArea = {
+    x: parseFloat(bounds.x),
+    y: parseFloat(bounds.y),
+    width: parseFloat(bounds.width),
+    height: parseFloat(bounds.height),
+  };
+  const validArea =
+    area.x >= 0 &&
+    area.x < 100 &&
+    area.width > 0 &&
+    area.x + area.width <= 100 &&
+    area.y >= 0 &&
+    area.y < 100 &&
+    area.height > 0 &&
+    area.y + area.height <= 100;
   const lastFrame = frameCount - 2;
   const parsedFrame = parsePointFrame(frame, lastFrame);
   const durationFrames = Number(duration);
   const maxDuration = parsedFrame === undefined ? undefined : frameCount - 1 - parsedFrame;
-  const canSave =
+  const draft =
     parsedFrame !== undefined &&
     Number.isSafeInteger(durationFrames) &&
     durationFrames >= 1 &&
     parsedFrame + durationFrames < frameCount &&
-    (point?.frame !== parsedFrame ||
-      point.durationFrames !== durationFrames ||
-      point.kind !== kind);
+    (!explicit || parsedSource !== undefined) &&
+    (!picture || !customArea || validArea)
+      ? {
+          sceneId,
+          frame: parsedFrame,
+          durationFrames,
+          kind,
+          ...(directional &&
+            (direction !== 'left' || point?.direction || point?.kind !== kind) && { direction }),
+          ...(explicit &&
+            parsedSource !== undefined && {
+              from: { sceneId: sourceSceneId, frame: parsedSource },
+            }),
+          ...(picture && customArea && { area }),
+        }
+      : undefined;
+  const canSave =
+    !!draft && (!point || stableJson({ ...draft, id: point.id }) !== stableJson(point));
   return (
     <ScorePointEditorForm
       label="Transition"
@@ -1644,11 +1709,7 @@ function ScoreTransitionEditor({
       canSave={canSave}
       onFrameChange={setFrame}
       onSave={async (id) => {
-        if (parsedFrame !== undefined)
-          await onEdit({
-            point: { id, sceneId, frame: parsedFrame, durationFrames, kind },
-            original: point,
-          });
+        if (draft) await onEdit({ point: { id, ...draft }, original: point });
       }}
       onRemove={point && (() => onEdit({ original: point }))}
       onClose={onClose}
@@ -1666,7 +1727,7 @@ function ScoreTransitionEditor({
           onChange={(event) => setDuration(event.currentTarget.value)}
         />
       </label>
-      <label className="studio-score-transition-kind">
+      <label className={directional ? undefined : 'studio-score-point-wide'}>
         Kind
         <select
           aria-label="Transition kind"
@@ -1684,6 +1745,117 @@ function ScoreTransitionEditor({
           ))}
         </select>
       </label>
+      {directional && (
+        <label>
+          Direction
+          <select
+            aria-label="Transition direction"
+            value={direction}
+            onChange={(event) => {
+              const next = studioTransitionDirections.find((d) => d === event.currentTarget.value);
+              if (next) setDirection(next);
+            }}
+          >
+            {studioTransitionDirections.map((choice) => (
+              <option key={choice} value={choice}>
+                {choice[0].toUpperCase() + choice.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {picture && (
+        <>
+          <label className={explicit ? undefined : 'studio-score-point-wide'}>
+            Source scene
+            <select
+              value={sourceSceneId}
+              onChange={(event) => {
+                const id = event.currentTarget.value;
+                setSourceSceneId(id);
+                const scene = scenes.find((item) => item.id === id);
+                if (scene) setSourceFrame(String(scene.frameCount - 1));
+              }}
+            >
+              <option value="">{parsedFrame === 0 ? 'Empty Stage' : 'Previous frame'}</option>
+              {scenes.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {explicit && (
+            <label>
+              Source frame
+              <input
+                type="number"
+                min={0}
+                max={source && source.frameCount - 1}
+                required
+                value={sourceFrame}
+                onChange={(event) => setSourceFrame(event.currentTarget.value)}
+              />
+            </label>
+          )}
+          {explicit && sourceSceneId !== sceneId && (
+            <small className="studio-score-source-hint">
+              {source
+                ? 'Publishing this transition includes the entire source scene in Player.'
+                : 'Choose a source scene that still exists.'}
+            </small>
+          )}
+          <label>
+            Transition area
+            <select
+              value={customArea ? 'custom' : 'stage'}
+              onChange={(event) => setCustomArea(event.currentTarget.value === 'custom')}
+            >
+              <option value="stage">Whole Stage</option>
+              <option value="custom">Custom</option>
+            </select>
+          </label>
+          <svg
+            className="studio-score-transition-area"
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            style={{
+              width: `${Math.min(5, 3 * aspect)}rem`,
+              height: `${Math.min(3, 5 / aspect)}rem`,
+            }}
+          >
+            {!customArea || validArea ? (
+              <rect
+                x={customArea ? area.x : 0}
+                y={customArea ? area.y : 0}
+                width={customArea ? area.width : 100}
+                height={customArea ? area.height : 100}
+              />
+            ) : null}
+          </svg>
+          {customArea &&
+            areaFields.map(([key, label]) => (
+              <label key={key}>
+                {label}
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="any"
+                  required
+                  value={bounds[key]}
+                  onChange={(event) => setBounds({ ...bounds, [key]: event.currentTarget.value })}
+                />
+              </label>
+            ))}
+          {customArea && !validArea && (
+            <small role="status" className="studio-score-point-wide">
+              Use positive dimensions and keep the rectangle within the Stage.
+            </small>
+          )}
+        </>
+      )}
     </ScorePointEditorForm>
   );
 }
@@ -4192,6 +4364,8 @@ export function StudioScore({
         <ScoreTransitionEditor
           key={`${sceneId}/${transitionDraft.original?.id ?? 'new'}/${transitionDraft.initialFrame}`}
           sceneId={sceneId}
+          scenes={project.scenes}
+          stageFrame={project.stageFrame}
           initialFrame={transitionDraft.initialFrame}
           initialDuration={transitionDraft.durationFrames ?? 1}
           frameCount={frameCount}

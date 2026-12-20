@@ -347,6 +347,7 @@ export interface StudioBridgeProjection {
     studioAnimatedGifs?: boolean;
     studioAudioFormats?: StudioAudioMime[];
     studioScoreEffects?: boolean;
+    studioPictureTransitions?: boolean;
     studioScoreTransport?: boolean;
     studioFrameNavigation?: boolean;
     studioPlayContinuations?: boolean;
@@ -676,6 +677,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioAnimatedGifs: true,
       studioAudioFormats: [...studioAudioMimes],
       studioScoreEffects: true,
+      studioPictureTransitions: true,
       studioScoreTransport: true,
       studioFrameNavigation: true,
       studioPlayContinuations: true,

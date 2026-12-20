@@ -629,6 +629,7 @@ export function projectStudioPlayer(
   const spansBySprite = group(original.spans, ({ spriteId }) => spriteId);
   const clipsByScene = group(original.audioClips ?? [], ({ sceneId }) => sceneId);
   const cuesByScene = group(original.cues ?? [], ({ sceneId }) => sceneId);
+  const transitionsByScene = group(original.transitionPoints ?? [], ({ sceneId }) => sceneId);
   const enabledSpriteBehaviors = (original.behaviorInstances ?? []).filter(
     ({ enabled }) => enabled,
   );
@@ -837,6 +838,7 @@ export function projectStudioPlayer(
       addBehaviorDependencies(behaviorsByScene.get(id));
       for (const { action } of cuesByScene.get(id) ?? [])
         if (action.markerId !== undefined) addMarker(action.markerId);
+      for (const { from } of transitionsByScene.get(id) ?? []) if (from) add('scene', from.sceneId);
       for (const { nodeId } of bindingsByScene.get(id) ?? []) add('node', nodeId);
     }
   }

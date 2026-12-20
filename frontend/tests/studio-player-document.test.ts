@@ -994,6 +994,35 @@ it('retains only the transitions of selected and dependent Player scenes', () =>
   expect(() => validateStudioPlayerContent(leaked)).toThrow('Choose a scene in this project.');
 });
 
+it('publishes the whole scene supplying a transition picture only while the effect is on', () => {
+  const { graph, studio, opening, omitted, hidden } = projectedFixture();
+  const source = { sceneId: omitted.id, frame: 1 };
+  const start = { sceneId: opening.id, frame: 0 };
+  studio.transitionPoints = [
+    { id: id(), ...start, kind: 'push', direction: 'right', from: source, durationFrames: 2 },
+    { id: id(), ...source, kind: 'dissolve', from: start, durationFrames: 2 },
+  ];
+  const publish = () =>
+    projectStudioPlayer(
+      graph,
+      { sceneIds: [opening.id], explainStepIds: [], controlIds: [] },
+      defaultRun,
+    );
+  const { content, dependencies } = publish();
+  expect(dependencies.sceneIds).toContain(omitted.id);
+  const exported = getStudioProject(validateStudioPlayerContent(content).graph)!;
+  expect(exported.transitionPoints).toEqual(studio.transitionPoints);
+  expect(exported.sprites.map(({ id }) => id)).toContain(hidden);
+  expect(exported.assets).toHaveLength(2);
+  studio.disabledScoreEffects = ['transition'];
+  const muted = publish();
+  expect(muted.dependencies.sceneIds).not.toContain(omitted.id);
+  const withoutSource = getStudioProject(validateStudioPlayerContent(muted.content).graph)!;
+  expect(withoutSource.transitionPoints).toBeUndefined();
+  expect(withoutSource.assets).toHaveLength(1);
+  expect(JSON.stringify(muted.content)).not.toContain(hidden);
+});
+
 it('retains the complete cue, Stage button and Chart dependency chain without unpublished sprites or metadata', () => {
   const fixture = projectedFixture();
   const {

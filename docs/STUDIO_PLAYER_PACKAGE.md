@@ -36,7 +36,9 @@ Use **Additional Chart content** in the package selection to include nodes and c
 
 Expand **Chart actions** to see the included nodes with click actions and the destination marker, Score scene and zero-based frame for each one.
 
-Expand **Included Score scenes and timing** to see each published scene's zero-based frame range and the channels in Score order. The review shows how many placements each channel carries, including empty channels. Scenes included through references also appear here. For each scene, inspect its markers, waits, jumps, loops, tempo changes and fades. The review shows each cue's frame, its exact signal name for waits, and the marker, scene and frame it leads to. It lists the Score speed at each tempo point and the start frame and duration of each fade. A published wait responds to a matching signal from the packaged model or Behaviors.
+Expand **Included Score scenes and timing** to see each published scene's zero-based frame range and the channels in Score order. The review shows how many placements each channel carries, including empty channels. Scenes included through references also appear here. For each scene, inspect its markers, waits, jumps, loops, tempo changes and transitions. The review shows each cue's frame, its exact signal name for waits, and the marker, scene and frame it leads to. It lists the Score speed at each tempo point and the start frame, kind and duration of each transition. A published wait responds to a matching signal from the packaged model or Behaviors.
+
+**Review source scenes before sharing.** For dissolves, wipes and pushes, the review shows any explicit source scene and frame, custom rectangle and direction of travel. An enabled reference to another scene brings that entire scene into the package, including its scripts, media and further scene dependencies. For a private source, edit **Source scene** in Score or switch off **Transitions**. Check the selection again for other references to the same scene.
 
 Expand **Included image originals** to inspect the exact images carried in the ZIP. Each original is listed once with its Cast names, format and dimensions. Image, audio and video originals carry the metadata embedded in their files.
 
@@ -226,7 +228,7 @@ If **Enable media playback** is focused when permission is confirmed, focus move
 
 Select **Verify replay** after pausing or finishing a run. Player reconstructs the current run from the exact in-memory capture and prior controls. It verifies the clocks, model, Score, physics, effects and pending work before replacing the runtime. In a paused run, **Play** continues at the verified boundary. A reset, new run or closed session releases the recorded history.
 
-The package also retains Stage fades in those scenes. Player samples the artwork opacity for the current Score frame over the saved background. Artwork entirely outside the Stage frame or at zero opacity is hidden from assistive technology. When a Behavior highlights visible artwork, Player also shows the sprite name below Stage and announces the change as a status update.
+The package also retains Stage transitions in those scenes. Player samples fade opacity over the saved background. For a [dissolve, wipe or push](../hugo/content/help/studio-templates.md#combine-two-pictures), it combines the saved source picture with the current frame. The source picture does not run its scripts or receive input. Artwork entirely outside the Stage frame or at zero opacity is hidden from assistive technology. When a Behavior highlights visible artwork, Player also shows the sprite name below Stage and announces the change as a status update.
 
 Player also uses the saved property bindings to sample current Work and body values from its run. A binding can change a sprite's position, rotation, scale, fill or tint, or opacity. Before a source publishes a value or if its captured body is absent during the run, Player uses the sprite's authored value.
 
@@ -260,7 +262,7 @@ If the Chart view changes and a focused action leaves the diagram, Player moves 
 
 When you reach a Stage action with Tab, Player draws its focus outline in front of the artwork and shows its name below Stage. This also identifies an action covered by another sprite. Press Enter to activate it. When playback makes a focused Stage button invisible or moves it outside the presentation frame, keyboard focus moves to an available Stage action or to **Stage artwork**. When the artwork fades out entirely, the **Stage** region takes focus.
 
-When the system requests reduced motion, whole-Stage fades switch between visible and hidden at their usual endpoints. Score and simulation keep their authored timing, and sprite keyframes and video play normally.
+When the system requests reduced motion, fades switch between visible and hidden at their usual endpoints. Dissolves, wipes and pushes switch pictures at the finishing frame. Score and simulation keep their authored timing, and sprite keyframes and video play normally.
 
 Player uses transport icons for **Play**, **Pause**, **Reset** and **Stop run**. Hover over an icon to see its name. On a paused or completed run, **Verify replay** reconstructs the captured run and compares its result with the displayed state. **Cancel replay** returns to the paused or completed state so you can continue. Player ends the verification after 30 seconds in the foreground without progress or a result. **Stop run** releases the worker and returns the presentation to Ready, including during verification.
 

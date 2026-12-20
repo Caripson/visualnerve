@@ -6,6 +6,8 @@ import { emptyStudioProject, type StudioProjectV1 } from '../src/studio/document
 import { projectStudioStageEffects } from '../src/studio/stage-projection';
 import { PlayerStage } from '../src/studio/player/PlayerStage';
 import {
+  studioPictureTransition,
+  studioTransitionLayers,
   studioTransitionOpacity,
   type StudioTransitionPoint,
 } from '../src/studio/score-transitions';
@@ -133,4 +135,123 @@ it('uses the same scene sample when a detached Player changes position', () => {
   rerender(<PlayerStage {...props} position={afterward(2)} />);
   expect((artwork as HTMLElement).style.opacity).toBe('');
   expect(artwork).not.toHaveAttribute('inert');
+});
+
+it.each([
+  ['left', -50, 0],
+  ['right', 50, 0],
+  ['up', 0, -25],
+  ['down', 0, 25],
+] as const)(
+  'slides both pictures %s while clipping to the selected Stage area',
+  (direction, dx, dy) => {
+    const point: StudioTransitionPoint = {
+      ...opening(4),
+      id: 'slide',
+      durationFrames: 4,
+      kind: 'push',
+      direction,
+      area: { x: 25, y: 25, width: 50, height: 50 },
+    };
+    const project = { transitionPoints: [point] };
+    const sample = studioPictureTransition(project, opening(6))!;
+    expect(sample).toMatchObject({ progress: 0.5, from: opening(3) });
+    const [outside, prior, inside] = studioTransitionLayers(sample, {
+      widthPx: 200,
+      heightPx: 100,
+    });
+    expect(outside).toMatchObject({ picture: 'incoming', dx: 0, dy: 0 });
+    expect(outside.regions).toHaveLength(4);
+    expect(prior).toMatchObject({ picture: 'outgoing', dx, dy });
+    expect(inside.picture).toBe('incoming');
+    expect(inside.dx).toBeCloseTo(-dx);
+    expect(inside.dy).toBeCloseTo(-dy);
+    for (const layer of [prior, inside]) {
+      const [region] = layer.regions;
+      expect(region.width * region.height).toBe(2500);
+      expect(region.x).toBeGreaterThanOrEqual(50);
+      expect(region.y).toBeGreaterThanOrEqual(25);
+      expect(region.x + region.width).toBeLessThanOrEqual(150);
+      expect(region.y + region.height).toBeLessThanOrEqual(75);
+    }
+    expect(studioPictureTransition(project, opening(8))).toBeUndefined();
+    expect(studioTransitionOpacity([point], opening(15))).toBe(1);
+  },
+);
+
+it('keeps outgoing pictures inert and clips covered keyboard targets without replacing the live controls', () => {
+  const project = stageProject();
+  project.stageFrame = { widthPx: 100, heightPx: 100, background: 'transparent' };
+  project.transitionPoints = [
+    {
+      id: 'wipe',
+      ...opening(2),
+      durationFrames: 4,
+      kind: 'wipe',
+      direction: 'left',
+      from: afterward(0),
+    },
+  ];
+  const props = {
+    graph: blankGraph('Wipe'),
+    project,
+    spriteActivationIndex: { bySprite: new Map(), scheduledSprites: new Set<string>() },
+    onActivate: vi.fn(),
+    enabled: true,
+  };
+  const { container, rerender } = render(<PlayerStage {...props} position={opening(1)} />);
+  const live = screen.getByRole('button', { name: 'Continue' });
+  rerender(<PlayerStage {...props} position={opening(2)} />);
+  expect(container.querySelector('[data-transition-picture="outgoing"]')).toHaveAttribute('inert');
+  expect(container.querySelector('.studio-stage-artwork')).toHaveAttribute('inert');
+  rerender(<PlayerStage {...props} position={opening(4)} />);
+  expect(container.querySelector('.studio-stage-artwork')).not.toHaveAttribute('inert');
+  expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+  rerender(<PlayerStage {...props} position={opening(5)} />);
+  expect(screen.getByRole('button', { name: 'Continue' })).toBe(live);
+  rerender(<PlayerStage {...props} position={opening(6)} />);
+  expect(container.querySelector('[data-transition-picture]')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Continue' })).toBe(live);
+  fireEvent.click(live);
+  expect(props.onActivate).toHaveBeenCalledOnce();
+});
+
+it('replicates current field values for a partial dissolve without mounting a second editor', () => {
+  const project = stageProject();
+  project.stageFrame = { widthPx: 100, heightPx: 100, background: 'transparent' };
+  project.cast[1].content = { kind: 'text', text: 'Original' };
+  project.transitionPoints = [
+    {
+      id: 'mix',
+      ...opening(0),
+      durationFrames: 4,
+      kind: 'dissolve',
+      area: { x: 50, y: 0, width: 50, height: 100 },
+    },
+  ];
+  const fields = {
+    values: new Map([['actor', { spriteId: 'actor', text: 'Live value', start: 0, end: 0 }]]),
+    scrollTops: new Map<string, number>(),
+    editor: undefined,
+    disabled: false,
+    pointOnly: undefined,
+    warning: '',
+  };
+  const { container } = render(
+    <PlayerStage
+      graph={blankGraph('Dissolve')}
+      project={project}
+      spriteActivationIndex={{ bySprite: new Map(), scheduledSprites: new Set<string>() }}
+      onActivate={vi.fn()}
+      enabled
+      position={opening(2)}
+      fields={fields}
+    />,
+  );
+  expect(container.querySelector('[data-transition-picture="outgoing"]')).toBeNull();
+  expect(screen.getAllByText('Live value')).toHaveLength(2);
+  expect(container.querySelectorAll('[data-sprite-id="actor"]')).toHaveLength(1);
+  expect(container.querySelector('[data-transition-picture="incoming"][inert]')).toHaveTextContent(
+    'Live value',
+  );
 });

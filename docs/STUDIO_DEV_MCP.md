@@ -1616,7 +1616,7 @@ Run snapshots include visible `state.behaviors.runtimeSprites` above the authore
 
 When using [backdrop Ink](STUDIO_DEV_CONTRACT.md#backdrop-ink), choose the export background before comparing pixels. A transparent background removes the Stage color from the calculation. Sprites behind the foreground still contribute. SVG embeds affected layers at Stage resolution. See the [rendering limits](STUDIO_DEV_CONTRACT.md#backdrop-ink) if a job reports that the layers exceed the Stage pixel budget.
 
-When `capabilities.stageFrameExportAnimationToggle` is true, use `animationsEnabled: false` alongside `format` to match the editor's **Animate keyframes** checkbox when unchecked. Omit the option or set it to `true` to sample Score keyframes. This applies to PNG and SVG for either source. Both settings use the supplied frame's active spans, media and fade, along with available run effects. The request makes its own choice independently of the editor checkbox. An animation value other than a boolean returns 422.
+When `capabilities.stageFrameExportAnimationToggle` is true, use `animationsEnabled: false` alongside `format` to match the editor's **Animate keyframes** checkbox when unchecked. Omit the option or set it to `true` to sample Score keyframes. This applies to PNG and SVG for either source. Both settings use the supplied frame's active spans, media and [transition](#combine-two-pictures-on-score), along with available run effects. The request makes its own choice independently of the editor checkbox. An animation value other than a boolean returns 422.
 
 The start response is 201 with the job ID, source, format, dimensions, timestamps and status. Poll `GET /studio/frame-exports/{jobId}` until the job succeeds or reports a failure. A failed job's status includes `error.code` and `error.message`. Once the job succeeds, request `GET /studio/frame-exports/{jobId}/result?offset=0&limit=786432`. The offset is measured in raw bytes and defaults to zero. The limit accepts 1 through 786,432 raw bytes and defaults to 786,432. Decode each padded `data` chunk separately, append the decoded bytes, and follow `nextOffset` until `complete` is true. Use the returned `mimeType` for the file. The result is the only route that accepts query parameters.
 
@@ -1676,7 +1676,39 @@ Use `span.reverse {sceneId, spanIds}` to reverse 1–256 distinct spans in one s
 
 Use `tempo.upsert` with a `point` containing a stable `id`, `sceneId`, zero-based `frame` and numeric `rate`. Choose 0.25, 0.5, 1, 1.25, 2 or 4 times normal Score speed. For example, a rate of 2 at frame 10 makes the first interval from frame 10 to 11 take 50 ticks instead of the default 100. It applies until the next point in the same scene. A duplicate scene and frame returns 422 `STUDIO_TEMPO_FRAME_IN_USE`. Remove a point with `tempo.remove` and `pointId`. `GET /studio` returns the points in `project.tempoPoints`, and `capabilities.authoringActions` advertises the two commands. An existing run keeps its captured points. Model and physics clocks keep their own rates.
 
-Use `transition.upsert` with a `point` containing `id`, `sceneId`, zero-based `frame`, positive `durationFrames` and a `kind` of `fadeIn` or `fadeOut`. The point finishes at `frame + durationFrames`, which must be an included frame of the scene. The transparency at the finish holds until the next transition in that scene. Overlap returns 422 `STUDIO_TRANSITION_OVERLAP`. Two transitions can share the finish of one and the start of the next. Use `transition.remove` with `pointId`. Read the track under `project.transitionPoints`. Stage, frame export and Player sample artwork opacity at the displayed Score frame. The runtime clocks continue to use their existing schedule.
+Use `transition.upsert` with a complete `point` containing `id`, `sceneId`, zero-based `frame`, positive integer `durationFrames` and `kind`. A `fadeIn` or `fadeOut` changes the artwork's opacity over the Stage background and keeps the final opacity until another transition or scene. The finish at `frame + durationFrames` must be a frame of the scene. A second transition can start on that finish frame. An overlap returns 422 `STUDIO_TRANSITION_OVERLAP`. Use `transition.remove` with `pointId`. Read the track under `project.transitionPoints`.
+
+### Combine two pictures on Score
+
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioPictureTransitions`. The following action slides a new picture in from the right within the middle half of the Stage. Substitute an existing scene ID and a new transition UUID. Include the action in a batch with the current `baseVersion`.
+
+```json
+{
+  "type": "transition.upsert",
+  "point": {
+    "id": "241baab8-d135-4329-b974-5f29a07a97f1",
+    "sceneId": "142bcdd2-91d2-406a-99db-9862ef4a6cd4",
+    "frame": 10,
+    "durationFrames": 12,
+    "kind": "push",
+    "direction": "left",
+    "area": { "x": 25, "y": 25, "width": 50, "height": 50 }
+  }
+}
+```
+
+Use an artwork change at frame 10 and a scene of at least 23 frames. Validate the batch at `POST /diagrams/{diagramId}/studio/commands/validate` and apply it at `POST /diagrams/{diagramId}/studio/commands`. Export frames 10, 16 and 22. Inside the rectangle expect the saved picture from frame 9, then half of each picture, then the current picture. Outside it the current picture appears immediately. Run the same check in Player. Score timing and physics keep their own clocks.
+
+On a freely fitted Stage, picture transitions use a 1280 × 720 reference frame. Save a Stage frame with `stageFrame.set` before exporting. A reduced motion preference switches the picture on Stage and in Player at the finish. SVG and PNG still render the authored progress at the selected frame.
+
+| Point field | Choices |
+| --- | --- |
+| `kind` | `dissolve` blends both pictures. `wipe` reveals the new picture over a stationary old picture. `push` slides both pictures. |
+| `direction` | Wipe and push only. Travel `left` by default, or specify `right`, `up` or `down`. |
+| `area` | All four numbers are percentages measured from the top left. Use nonnegative offsets, positive dimensions and keep `x + width` and `y + height` at or below 100. Omit for the entire Stage. |
+| `from` | Use a saved position such as `{"sceneId":"d625f5a1-742a-488f-90ef-d0636a853a73","frame":0}`. Omission uses the preceding frame in the same scene, or an empty Stage when starting at frame zero. |
+
+Omit all three optional fields for fades. An invalid source position or rectangle returns 422 `STUDIO_INVALID`. The outgoing picture uses the saved artwork without running its scripts or physics. When transitions are enabled, a source in another scene adds that **whole scene and its dependencies** to Player. Review its scripts and assets before publication. Change or remove the reference before shortening the source scene past that frame (`STUDIO_SCENE_TOO_SHORT`) or removing the scene (`STUDIO_SCENE_IN_USE`).
 
 ### Switch Score effects
 
@@ -1701,6 +1733,8 @@ Read `GET /diagrams/{diagramId}/studio` and check `capabilities.authoringActions
 | `frames.copy` | `firstFrame`, `endFrame`, `targetSceneId`, `targetFrame` | Copy the interval, including portions of spans, and insert it starting **at** the destination frame. Set `targetFrame` to the destination frame count to append. Use `shift: false` to overwrite an interval that fits the current scene or `truncate: true` to fill only the available gap. |
 
 Omit both lane lists to edit **whole frames**, including markers, scripts and sounds. Whole-frame copies start on the first channel and add missing destination channels in source order. Inserting and deleting whole frames changes the scene length. Removing every frame leaves one empty frame.
+
+An explicit transition source follows its frame when a whole-frame insert or delete shifts it. Change the transition before deleting a source frame that it still needs. A whole-frame copy containing both the source frame and the transition links the new transition to the copied source. Copying just the transition lane keeps the original source reference. With no explicit `from`, the transition always samples the preceding frame at its new position, or an empty Stage at frame zero.
 
 To edit only part of the Score, supply either or both lists below. A supplied list must contain at least one entry with no duplicates. Shifting selected lanes keeps the scene length unless the edit needs extra space.
 
@@ -1772,7 +1806,7 @@ With `capabilities.decimalExploreValues`, use a Studio v4 `decimal` parameter fo
 
 Use the existing UUID in `marker.upsert` or `cue.upsert` to edit a saved marker or cue in place. To remove an item, send `{"type":"marker.remove","markerId":"<marker UUID>"}` or `{"type":"cue.remove","cueId":"<cue UUID>"}`. In a single batch, remove or retarget references before removing their marker. `STUDIO_MARKER_IN_USE` identifies any Chart activations, Score cues, Cast buttons or Explain steps that still use it and the whole batch rolls back. A batch that only removes already absent UUIDs leaves the authored revision unchanged.
 
-Use `scene.upsert` with the scene UUID to rename or resize it. Send `{"type":"scene.move","sceneId":"<scene UUID>","index":0}` to move a scene to the first position. Send `{"type":"scene.remove","sceneId":"<scene UUID>"}` to remove its channels, spans, keyframes, markers, cues, span-scoped Behaviors and frame Behaviors. Sprites and Cast members stay in the project. `STUDIO_SCENE_TOO_SHORT` reports the minimum length needed by saved timeline items. `STUDIO_SCENE_IN_USE` identifies references to its markers or surviving Behavior comparisons that use the scene ID or an ID removed with it. Retarget those references before removing the scene.
+Use `scene.upsert` with the scene UUID to rename or resize it. Send `{"type":"scene.move","sceneId":"<scene UUID>","index":0}` to move a scene to the first position. Send `{"type":"scene.remove","sceneId":"<scene UUID>"}` to remove its channels, spans, keyframes, markers, cues, transitions, span-scoped Behaviors and frame Behaviors. Sprites and Cast members stay in the project. `STUDIO_SCENE_TOO_SHORT` reports the minimum length needed by saved timeline items, including transition source frames. `STUDIO_SCENE_IN_USE` identifies references to its markers, transitions in other scenes that use it as their source, or surviving Behavior comparisons that use the scene ID or an ID removed with it. Retarget those references before removing the scene.
 
 For `keyframe.upsert`, `property: "rotation"` accepts a signed numeric value in radians. A keyframe can include `easing` with `linear`, `ease-in`, `ease-out` or `ease-in-out` to select the interpolation from that key to the next. New keys default to linear. An upsert without `easing` keeps the existing key’s curve. Use `"easing":"linear"` to reset it. A body-linked sprite can use color and opacity tracks. The physics body controls its position, scale and rotation.
 

@@ -63,7 +63,11 @@ import type { StudioMarker, StudioScoreCue } from './score-runtime';
 import { studioScoreEffects, type StudioScoreEffect } from './score-effects';
 import { createMediaWaitResolver } from './score-media-waits';
 import { studioTempoRates, type StudioTempoPoint } from './score-tempo';
-import { studioTransitionKinds, type StudioTransitionPoint } from './score-transitions';
+import {
+  studioTransitionDirections,
+  studioTransitionKinds,
+  type StudioTransitionPoint,
+} from './score-transitions';
 import {
   studioBodyBindingMetrics,
   studioWorkBindingMetrics,
@@ -602,6 +606,11 @@ export interface StudioStageFrame {
 }
 
 export const studioStageFrameMaxPixels = 8192;
+export const defaultStudioStageFrame = {
+  widthPx: 1280,
+  heightPx: 720,
+  background: 'transparent',
+} as const satisfies StudioStageFrame;
 export const studioStageFrameFields = ['widthPx', 'heightPx', 'background'] as const;
 
 export type StudioStageLayerOrder = 'sprite' | 'score';
@@ -2838,7 +2847,12 @@ export function validateStudioTransitionPoint(
   path: string,
   fields: FieldCheck,
 ): asserts value is StudioTransitionPoint {
-  const point = fields(value, path, ['id', 'sceneId', 'frame', 'durationFrames', 'kind']);
+  const point = fields(
+    value,
+    path,
+    ['id', 'sceneId', 'frame', 'durationFrames', 'kind'],
+    ['direction', 'area', 'from'],
+  );
   identity(point.id, `${path}.id`);
   identity(point.sceneId, `${path}.sceneId`);
   integer(point.frame, 0, `${path}.frame`);
@@ -2846,8 +2860,47 @@ export function validateStudioTransitionPoint(
   requireValue(
     studioTransitionKinds.some((kind) => kind === point.kind),
     `${path}.kind`,
-    'Choose Fade in or Fade out.',
+    'Choose a supported Score transition.',
   );
+  const picture = point.kind === 'dissolve' || point.kind === 'wipe' || point.kind === 'push';
+  if (Object.hasOwn(point, 'direction'))
+    requireValue(
+      (point.kind === 'wipe' || point.kind === 'push') &&
+        studioTransitionDirections.some((direction) => direction === point.direction),
+      `${path}.direction`,
+      'Choose left, right, up or down for a wipe or push.',
+    );
+  if (Object.hasOwn(point, 'from')) {
+    const sourcePath = `${path}.from`;
+    requireValue(picture, sourcePath, 'A fade does not use a source picture.');
+    const source = fields(point.from, sourcePath, ['sceneId', 'frame']);
+    identity(source.sceneId, `${sourcePath}.sceneId`);
+    integer(source.frame, 0, `${sourcePath}.frame`);
+  }
+  if (Object.hasOwn(point, 'area')) {
+    const areaPath = `${path}.area`;
+    requireValue(picture, areaPath, 'A fade always covers the whole Stage.');
+    const area = fields(point.area, areaPath, ['x', 'y', 'width', 'height']);
+    for (const [origin, size] of [
+      ['x', 'width'],
+      ['y', 'height'],
+    ] as const) {
+      const start = area[origin];
+      const length = area[size];
+      finite(start, `${areaPath}.${origin}`);
+      finite(length, `${areaPath}.${size}`);
+      requireValue(
+        start >= 0 && start < 100,
+        `${areaPath}.${origin}`,
+        'Start the transition area within the Stage, from 0% to below 100%.',
+      );
+      requireValue(
+        length > 0 && start + length <= 100,
+        `${areaPath}.${size}`,
+        'Choose a positive size that fits within the Stage.',
+      );
+    }
+  }
 }
 
 function validateTransitionPoints(
@@ -2866,6 +2919,7 @@ function validateTransitionPoints(
   for (const [index, point] of [...points.values()].entries()) {
     const path = `${projectPath}.transitionPoints.${index}`;
     requireScoreFrame(point, scenes, path);
+    if (point.from) requireScoreFrame(point.from, scenes, `${path}.from`);
     requireValue(
       point.durationFrames < scenes.get(point.sceneId)!.frameCount - point.frame,
       `${path}.durationFrames`,

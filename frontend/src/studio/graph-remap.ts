@@ -220,7 +220,10 @@ export function remapStudioGraph(
   }
   for (const item of studio.markers ?? []) item.sceneId = remap('scenes', item.sceneId);
   for (const point of studio.tempoPoints ?? []) point.sceneId = remap('scenes', point.sceneId);
-  for (const point of studio.transitionPoints ?? []) point.sceneId = remap('scenes', point.sceneId);
+  for (const point of studio.transitionPoints ?? []) {
+    point.sceneId = remap('scenes', point.sceneId);
+    if (point.from) point.from = { ...point.from, sceneId: remap('scenes', point.from.sceneId) };
+  }
   for (const clip of studio.audioClips ?? []) {
     clip.sceneId = remap('scenes', clip.sceneId);
     clip.castId = remap('cast', clip.castId);

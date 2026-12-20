@@ -16,7 +16,7 @@ import type { StudioPhysicsSnapshot } from '../physics-runtime';
 import type { StudioScorePosition } from '../score-runtime';
 import { scoreTransitionOpacity } from '../score-transitions';
 import { withRuntimeSprites } from '../runtime-sprites';
-import { projectStudioStage } from '../stage-projection';
+import { projectStudioPictureTransition, projectStudioStage } from '../stage-projection';
 import type { StagePointerRoute } from '../stage-pointer';
 import type { StageFields } from '../stage-fields';
 import { StudioPhysicsReadouts } from '../StudioPhysicsReadouts';
@@ -66,6 +66,14 @@ export function PlayerStage({
   const sceneId = position?.sceneId;
   const frame = position?.frame;
   const transitionOpacity = scoreTransitionOpacity(project, position);
+  const transition = useMemo(
+    () =>
+      projectStudioPictureTransition(
+        project,
+        sceneId !== undefined && frame !== undefined ? { sceneId, frame } : undefined,
+      ),
+    [project, sceneId, frame],
+  );
   const physics = state?.physics ?? initialPhysics;
   const { sprites: boundProperties } = projectStudioPropertyBindings(
     project.propertyBindings,
@@ -139,6 +147,7 @@ export function PlayerStage({
           drawings={state?.behaviors?.drawings}
           spriteHighlights={state?.behaviors?.spriteHighlights}
           transitionOpacity={transitionOpacity}
+          transition={transition}
           trails={state?.preview ? undefined : state?.trails}
           physics={physics}
           spriteActivationIds={spriteActivationIds}

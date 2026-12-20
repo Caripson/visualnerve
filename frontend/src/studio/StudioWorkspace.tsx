@@ -251,6 +251,7 @@ import {
 import {
   captureStudioStageChart,
   captureStudioStageFrameExport,
+  projectStudioPictureTransition,
   projectStudioStage,
   projectStudioStageCollider,
   projectStudioStageEffects,
@@ -1734,6 +1735,24 @@ function StudioWorkspaceView({
     media,
     transitionOpacity,
   } = stageEffects;
+  const stageTransition = useMemo(
+    () =>
+      stageEffects.transition && stageVisibility
+        ? projectStudioPictureTransition(
+            stageSource,
+            renderedStagePosition,
+            animationsEnabled,
+            stageVisibility,
+          )
+        : stageEffects.transition,
+    [
+      stageEffects.transition,
+      stageVisibility,
+      stageSource,
+      renderedStagePosition,
+      animationsEnabled,
+    ],
+  );
   const livePlacements = stageBehavior?.runtimeSprites;
   const liveBitmaps = stageBehavior?.runtimeBitmaps;
   const liveVectors = stageBehavior?.runtimeVectors;
@@ -4930,6 +4949,7 @@ function StudioWorkspaceView({
                 boundProperties={displayedBindings}
                 media={displayedVideos}
                 transitionOpacity={transitionOpacity}
+                transition={stageTransition}
                 trails={stageTrails}
                 positionOverrides={stageBehavior?.spritePosition}
                 opacityOverrides={stageBehavior?.spriteOpacity}

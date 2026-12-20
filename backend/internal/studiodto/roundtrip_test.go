@@ -1232,6 +1232,26 @@ func TestStudioScoreEffectsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStudioPictureTransitionRoundTrip(t *testing.T) {
+	const scene = `"142bcdd2-91d2-406a-99db-9862ef4a6cd4"`
+	const source = `"d625f5a1-742a-488f-90ef-d0636a853a73"`
+	const start = `{"id":"241baab8-d135-4329-b974-5f29a07a97f1","sceneId":` + scene + `,"frame":0,"durationFrames":12,"kind":`
+	for _, fields := range []string{
+		`"fadeIn"`, `"fadeOut"`, `"dissolve"`, `"wipe","direction":"left"`,
+		`"push","direction":"down","area":{"x":0,"y":12.5,"width":100,"height":87.5},"from":{"sceneId":` + source + `,"frame":0}`,
+	} {
+		point := start + fields + "}"
+		var batch StudioCommandBatch
+		roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"transition.upsert","point":`+point+`}]}`), &batch)
+		var saved StudioTransitionPoint
+		roundTrip(t, []byte(point), &saved)
+		action, ok := batch.Actions[0].Value.(*StudioActionTransitionUpsert)
+		if !ok || !reflect.DeepEqual(action.Point, saved) {
+			t.Fatalf("Command and saved transition differ for %s", point)
+		}
+	}
+}
+
 func TestStageOrderAndScoreChannelMoveRoundTrip(t *testing.T) {
 	const channelID = "145b8bca-65ba-4414-bcc3-6886947d2487"
 	const input = `{"baseVersion":7,"actions":[{"type":"stageLayerOrder.set","order":"score"},{"type":"channel.move","channelId":"` + channelID + `","index":1}]}`

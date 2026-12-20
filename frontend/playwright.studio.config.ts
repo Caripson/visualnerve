@@ -346,6 +346,7 @@ const compiledAlphaCases = new RegExp(
     'Score tempo changes presentation arrivals while REST and MCP preserve the native clock',
     'plays saved Score tempo from an offline Player ZIP without speeding up simulation time',
     'Score transitions fade grouped Stage artwork and exports without altering native execution',
+    'compares two-picture transitions on Stage, in SVG and PNG, and in a detached Player',
     'plays saved transition opacity from an offline Player ZIP over the frame background',
     'discards a draft from a selected cue frame after restoring the same project',
     'authors and moves Score markers and cues in the timeline without changing a paused run',

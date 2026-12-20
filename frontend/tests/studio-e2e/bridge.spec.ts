@@ -14819,17 +14819,26 @@ test('Score transitions fade grouped Stage artwork and exports without altering 
       ({ id }) => id === fadeIn.sceneId,
     )!.frameCount;
     const selectTimelineRange = async (control: Locator, from: number, to = from) => {
-      await control.scrollIntoViewIfNeeded();
+      // Keep the frame clear of the horizontal scrollbar in short Score panels.
+      await control.evaluate((element) =>
+        element.scrollIntoView({ block: 'center', inline: 'start' }),
+      );
       await score.getByRole('region', { name: 'Score channels and frames' }).evaluate((element) => {
         element.scrollLeft = 0;
       });
       const bounds = (await control.boundingBox())!;
+      if (from === to) {
+        await control.click({
+          position: { x: ((from + 0.5) * bounds.width) / sceneFrames, y: bounds.height / 2 },
+        });
+        return;
+      }
       const x = (frame: number) => bounds.x + ((frame + 0.5) * bounds.width) / sceneFrames;
       const y = bounds.y + bounds.height / 2;
       await page.mouse.move(x(from), y);
       await page.mouse.down();
       try {
-        if (to !== from) await page.mouse.move(x(to), y, { steps: 6 });
+        await page.mouse.move(x(to), y, { steps: 6 });
       } finally {
         await page.mouse.up();
       }
@@ -15063,6 +15072,29 @@ test('Score transitions fade grouped Stage artwork and exports without altering 
     await expect(artwork).toHaveCSS('opacity', '0.5');
     await expect(backdrop).toHaveCSS('background-color', 'rgb(32, 48, 64)');
     await withTransitions.stop();
+
+    const active = await readStudio();
+    expect(active.capabilities.studioPictureTransitions).toBe(true);
+    const slide = {
+      ...authoredIn,
+      kind: 'push',
+      from: { sceneId: fadeIn.sceneId, frame: 1 },
+      area: { x: 10, y: 15, width: 80, height: 70 },
+      direction: 'up',
+    };
+    const edits = batch(active.baseVersion, upsert(slide));
+    await mcp(validate, 'POST', edits);
+    await rest(commands, 'POST', edits);
+    const changed = await mcp<StudioDocument>(studio);
+    expect(changed.project?.transitionPoints).toEqual([slide, fadeOut]);
+    const outside = batch(
+      changed.baseVersion,
+      upsert({ ...slide, area: { ...slide.area, width: 95 } }),
+    );
+    expect(await mcp(commands, 'POST', outside, 422)).toEqual(
+      await rest(validate, 'POST', outside, 422),
+    );
+    expect((await readStudio()).baseVersion).toBe(changed.baseVersion);
   } finally {
     await request.dispose();
   }

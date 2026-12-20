@@ -159,12 +159,17 @@ function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
             )}
             {sceneTransitions && (
               <ul aria-label={`${name} transitions`}>
-                {sceneTransitions.map(({ id, frame, kind, durationFrames }) => (
-                  <li key={id}>
-                    Frame {frame} · {studioTransitionLabels[kind]} over {durationFrames}{' '}
-                    {durationFrames === 1 ? 'frame' : 'frames'}
-                  </li>
-                ))}
+                {sceneTransitions.map(
+                  ({ id, frame, kind, durationFrames, direction, from, area }) => (
+                    <li key={id}>
+                      Frame {frame} · {studioTransitionLabels[kind]} over {durationFrames}{' '}
+                      {durationFrames === 1 ? 'frame' : 'frames'}
+                      {(kind === 'wipe' || kind === 'push') && ` · ${direction ?? 'left'}`}
+                      {from && ` · From ${sceneNames.get(from.sceneId)}, frame ${from.frame}`}
+                      {area && ` · ${area.width}% × ${area.height}% at ${area.x}%, ${area.y}%`}
+                    </li>
+                  ),
+                )}
               </ul>
             )}
           </div>

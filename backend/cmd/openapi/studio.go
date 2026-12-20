@@ -37,6 +37,33 @@ func studioScoreChannelNumber() object {
 	return object{"type": "integer", "minimum": 1, "maximum": 1000000, "description": "One-based position among saved Score channels in the current scene. Runtime sprites use a separate channel field numbered from 1 through 128."}
 }
 
+func studioTransitionPoint() object {
+	offset := object{"type": "number", "minimum": 0, "maximum": 100, "exclusiveMaximum": true}
+	size := object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 100}
+	area := strictObject([]string{"x", "y", "width", "height"}, object{
+		"x": offset, "y": offset, "width": size, "height": size,
+	})
+	area["description"] = "Optional rectangle in percentages of the Stage from the upper left. Use the saved dimensions or 1280 by 720 when no frame is saved. Both x + width and y + height must be at most 100. Outside the area the incoming picture appears immediately. Omit for the entire Stage."
+	direction := behaviorChoice("left", "right", "up", "down")
+	direction["description"] = "Direction of travel for wipe or push only. Defaults to left."
+	point := strictObject([]string{"id", "sceneId", "frame", "durationFrames", "kind"}, object{
+		"id": studioUUID(), "sceneId": studioUUID(), "frame": behaviorInteger(0),
+		"durationFrames": object{"type": "integer", "minimum": 1, "maximum": 9007199254740991,
+			"description": "Number of frame intervals from the start to the included finishing frame. The transition must finish within the scene."},
+		"kind":      behaviorChoice("fadeIn", "fadeOut", "dissolve", "wipe", "push"),
+		"direction": direction, "area": area, "from": ref("StudioPosition"),
+	})
+	point["description"] = "Fade in or out over the Stage background. With capabilities.studioPictureTransitions, dissolve, wipe and push can also specify area and from. The outgoing picture is the saved artwork at from.sceneId and from.frame, without running scripts or physics. Omit from for the previous frame of the same scene, or an empty Stage at frame zero. An explicit source in another scene adds that scene and its dependencies to Player when transitions are enabled."
+	point["oneOf"] = []any{
+		object{"properties": object{"kind": behaviorChoice("fadeIn", "fadeOut")}, "not": object{"anyOf": []any{
+			object{"required": []string{"direction"}}, object{"required": []string{"area"}}, object{"required": []string{"from"}},
+		}}},
+		object{"properties": object{"kind": behaviorChoice("dissolve")}, "not": object{"required": []string{"direction"}}},
+		object{"properties": object{"kind": behaviorChoice("wipe", "push")}},
+	}
+	return point
+}
+
 func studioShape(kind string, required []string, fields object) object {
 	fields["kind"] = behaviorChoice(kind)
 	return strictObject(append([]string{"kind"}, required...), fields)
@@ -440,12 +467,7 @@ func addStudioSchemas(schemas object) {
 		"rate": object{"type": "number", "enum": []float64{0.25, 0.5, 1, 1.25, 2, 4},
 			"description": "Score rate relative to 30 frames per second. It applies to the automatic interval after this frame and continues until the next tempo point in the same scene."},
 	})
-	schemas["StudioTransitionPoint"] = strictObject(
-		[]string{"id", "sceneId", "frame", "durationFrames", "kind"}, object{
-			"id": id, "sceneId": id, "frame": frame, "kind": behaviorChoice("fadeIn", "fadeOut"),
-			"durationFrames": object{"type": "integer", "minimum": 1, "maximum": 9007199254740991,
-				"description": "Number of frame intervals from the start to the included finishing frame. The transition must finish within the scene."},
-		})
+	schemas["StudioTransitionPoint"] = studioTransitionPoint()
 	schemas["StudioChartBinding"] = strictObject([]string{"id", "nodeId", "trigger", "action"}, object{
 		"id": id, "nodeId": id, "trigger": behaviorChoice("activate"),
 		"action": studioShape("goto", []string{"markerId"}, object{"markerId": id}),
@@ -730,7 +752,7 @@ func addStudioSchemas(schemas object) {
 	setTempoPoint := behaviorAction("tempo.upsert", []string{"point"}, object{"point": ref("StudioTempoPoint")})
 	setTempoPoint["description"] = "Create or edit a Score tempo point using its saved ID. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals."
 	setTransitionPoint := behaviorAction("transition.upsert", []string{"point"}, object{"point": ref("StudioTransitionPoint")})
-	setTransitionPoint["description"] = "Create or edit a Stage fade on the Score timeline. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fade in or out changes artwork opacity over the saved background and applies the final opacity until another transition or scene. The model and clocks are unchanged. Existing captures retain their transition track."
+	setTransitionPoint["description"] = "Create or replace a complete Stage transition on the Score timeline by ID. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fades keep their final opacity until another transition or scene. Dissolve blends two pictures, wipe reveals the new picture and push slides both pictures. The model and clocks are unchanged. Existing captures retain their transition track."
 	setPropertyBinding := behaviorAction("propertyBinding.upsert", []string{"binding"}, object{"binding": ref("StudioPropertyBinding")})
 	setPropertyBinding["description"] = "Create or edit a read-only sprite property binding by UUID. An unknown Work node or physics body returns 422 STUDIO_INVALID. Duplicate targets and overlap with physics transform ownership or an animation track return 422 STUDIO_PROPERTY_BINDING_CONFLICT. Reusing an ID on a different sprite returns 409 STUDIO_ID_CONFLICT. The result id is the binding UUID. Existing run captures keep their saved bindings."
 	enablePhysics := behaviorAction("physics.enable", []string{"spriteId"}, object{"spriteId": id, "bodyId": id})
@@ -793,7 +815,7 @@ func addStudioSchemas(schemas object) {
 		setTempoPoint,
 		remove("tempo.remove", "pointId", "Remove the saved Score tempo point. The preceding point applies from that frame, or the default rate applies if there is no preceding point."),
 		setTransitionPoint,
-		remove("transition.remove", "pointId", "Remove the saved Stage fade point from Score."),
+		remove("transition.remove", "pointId", "Remove the saved Stage transition from Score."),
 		behaviorAction("cue.remove", []string{"cueId"}, object{"cueId": id}),
 		upsertKey,
 		behaviorAction("keyframe.remove", []string{"trackId", "keyframeId"}, object{"trackId": id, "keyframeId": id}),
@@ -909,6 +931,7 @@ func addStudioSchemas(schemas object) {
 		"studioMediaWaits":          object{"type": "boolean", "description": "A waitMedia Score cue can wait for an active audio clip or video span to reach a Cast cue point or its trimmed end without a script."},
 		"studioSoundMix":            object{"type": "boolean", "description": "VNS 4 supports stereo pan and timed volume fades on each script sound channel. Try studio-night-mix (Night mix) and inspect state.behaviors.media.sounds for the current level, pan, pendingPan and fade."},
 		"studioScoreEffects":        object{"type": "boolean", "description": "Set project-wide playback switches with scoreEffects.set and read project.disabledScoreEffects. Omission enables all five channels."},
+		"studioPictureTransitions":  object{"type": "boolean", "description": "Use dissolve, wipe or push in transition.upsert with an optional source frame and Stage area. Wipe and push also support a direction of travel."},
 		"studioScoreTransport":      object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
 		"studioFrameNavigation":     object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
 		"studioPlayContinuations":   object{"type": "boolean", "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and resume it on return, including inside a repeat."},

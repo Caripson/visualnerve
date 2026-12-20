@@ -17,11 +17,7 @@ import {
   type StudioStageLayerOrder,
 } from './document';
 
-export const defaultStudioStageFrame = {
-  widthPx: 1280,
-  heightPx: 720,
-  background: 'transparent',
-} as const satisfies StudioStageFrame;
+export { defaultStudioStageFrame } from './document';
 
 export type StudioStageLayerChange =
   | { kind: 'mode'; previous: StudioStageLayerOrder; order: StudioStageLayerOrder }

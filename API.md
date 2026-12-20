@@ -486,7 +486,7 @@ When `capabilities.studioScoreEffects` is true, use [`scoreEffects.set`](docs/ST
 
 `tempo.upsert` saves a scene's Score tempo point. `tempo.remove` removes it by ID. The captured rate changes automatic presentation timing and leaves the model clock intact. [Score tempo fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
-`transition.upsert` saves a Stage fade on Score and `transition.remove` removes it by ID. The fade is sampled at the displayed frame in Stage, frame export and Player. An overlap returns 422 `STUDIO_TRANSITION_OVERLAP`. [Stage transition fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+`transition.upsert` saves a complete Stage transition on Score and `transition.remove` removes it by ID. Use `fadeIn` or `fadeOut` for artwork opacity. With `capabilities.studioPictureTransitions`, use `dissolve`, `wipe` or `push` with an optional `from` position and percentage `area`. Wipe and push also accept a travel `direction`. Stage, frame export and Player sample the displayed Score frame. An overlap returns 422 `STUDIO_TRANSITION_OVERLAP`. [Transition fields, source scenes and errors](docs/STUDIO_DEV_MCP.md#combine-two-pictures-on-score)
 
 `cast.media.import` and `cast.media.replace` save the original bytes. Read `capabilities.studioAudioFormats` on the Studio document before choosing an audio MIME type. If the field is absent, use WAV only. The browser checks that the bytes match the declared type and that it can decode the file.
 

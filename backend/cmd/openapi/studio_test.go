@@ -968,11 +968,35 @@ func TestStudioTransitionPointContract(t *testing.T) {
 	points := project["properties"].(map[string]any)["transitionPoints"].(map[string]any)
 	if transition["additionalProperties"] != false ||
 		!reflect.DeepEqual(transition["required"], []any{"id", "sceneId", "frame", "durationFrames", "kind"}) ||
-		!reflect.DeepEqual(fields["kind"].(map[string]any)["enum"], []any{"fadeIn", "fadeOut"}) ||
+		!reflect.DeepEqual(fields["kind"].(map[string]any)["enum"], []any{"fadeIn", "fadeOut", "dissolve", "wipe", "push"}) ||
 		fields["durationFrames"].(map[string]any)["minimum"] != float64(1) ||
 		points["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioTransitionPoint" ||
 		slices.Contains(project["required"].([]any), "transitionPoints") {
 		t.Fatal("Score transition points must be typed and optional in saved projects", transition, points)
+	}
+	capabilities := schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)
+	if capabilities["studioPictureTransitions"].(object)["type"] != "boolean" ||
+		fields["from"].(object)["$ref"] != "#/components/schemas/StudioPosition" ||
+		!reflect.DeepEqual(fields["direction"].(object)["enum"], []any{"left", "right", "up", "down"}) {
+		t.Fatal("Picture transitions must expose a saved source position and travel direction", transition)
+	}
+	variants := transition["oneOf"].([]any)
+	if len(variants) != 3 || len(variants[0].(object)["not"].(object)["anyOf"].([]any)) != 3 ||
+		!reflect.DeepEqual(variants[1].(object)["not"].(object)["required"], []any{"direction"}) ||
+		!reflect.DeepEqual(variants[2].(object)["properties"].(object)["kind"].(object)["enum"], []any{"wipe", "push"}) {
+		t.Fatal("Only wipe and push accept direction. Fades must exclude all picture options.", variants)
+	}
+	area := fields["area"].(object)
+	if area["additionalProperties"] != false || !reflect.DeepEqual(area["required"], []any{"x", "y", "width", "height"}) {
+		t.Fatal("An optional transition area must have four coordinates", area)
+	}
+	for _, field := range []string{"x", "y", "width", "height"} {
+		coord := area["properties"].(object)[field].(object)
+		size := field == "width" || field == "height"
+		if coord["type"] != "number" || coord["minimum"] != float64(0) || coord["maximum"] != float64(100) ||
+			(coord["exclusiveMinimum"] == true) != size || (coord["exclusiveMaximum"] == true) == size {
+			t.Errorf("Invalid transition percentage bounds for %s: %v", field, coord)
+		}
 	}
 }
 

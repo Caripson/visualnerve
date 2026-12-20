@@ -1149,7 +1149,7 @@ it('opens a transition dialog at the bounded playhead and validates the end fram
     within(kind)
       .getAllByRole('option')
       .map((option) => option.textContent),
-  ).toEqual(['Fade in', 'Fade out']);
+  ).toEqual(['Fade in', 'Fade out', 'Dissolve', 'Wipe', 'Push']);
   expect(save).toBeEnabled();
   rerender(<StudioScore {...props} playheadFrame={10} previewFrame={11} />);
   expect(frame).toHaveValue(58);
@@ -1176,6 +1176,109 @@ it('opens a transition dialog at the bounded playhead and validates the end fram
   };
   rerender(<StudioScore {...props} project={project} />);
   expect(add).toBeDisabled();
+});
+
+it('chooses a source scene and a partial wipe directly in the Score dialog', async () => {
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
+  props.project.scenes.push({ id: 'outro', name: 'Outro', frameCount: 12 });
+  render(<StudioScore {...props} previewFrame={0} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add transition on timeline' }));
+  const dialog = screen.getByRole('dialog', { name: 'Add transition' });
+  const form = within(dialog);
+  const change = (name: string, value: string) => {
+    fireEvent.change(form.getByLabelText(name), { target: { value } });
+  };
+  const save = form.getByRole('button', { name: 'Save transition point' });
+  expect(form.queryByLabelText('Source scene')).toBeNull();
+  change('Transition kind', 'wipe');
+  expect(form.getByLabelText('Transition direction')).toHaveValue('left');
+  change('Transition direction', 'down');
+  expect(form.getByLabelText('Source scene')).toHaveDisplayValue('Empty Stage');
+  expect(form.queryByLabelText('Source frame')).toBeNull();
+  change('Transition frame', '9');
+  expect(form.getByLabelText('Source scene')).toHaveDisplayValue('Previous frame');
+  change('Source scene', 'outro');
+  expect(form.getByText(/entire source scene in Player/)).toBeInTheDocument();
+  expect(form.getByLabelText('Source frame')).toHaveValue(11);
+  change('Source frame', '12');
+  expect(save).toBeDisabled();
+  change('Source frame', '6');
+  expect(save).toBeEnabled();
+  change('Transition area', 'custom');
+  change('Top (%)', '50');
+  change('Height (%)', '51');
+  expect(save).toBeDisabled();
+  change('Height (%)', '50');
+  change('Left (%)', '');
+  expect(save).toBeDisabled();
+  change('Left (%)', '1.5');
+  change('Width (%)', '0');
+  expect(save).toBeDisabled();
+  change('Width (%)', '98.5');
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'transition',
+    edit: {
+      point: {
+        id: expect.any(String),
+        sceneId,
+        frame: 9,
+        durationFrames: 1,
+        kind: 'wipe',
+        direction: 'down',
+        from: { sceneId: 'outro', frame: 6 },
+        area: { x: 1.5, y: 50, width: 98.5, height: 50 },
+      },
+    },
+  });
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+});
+
+it('loads a saved push and strips hidden fields when switching to dissolve or fade', async () => {
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
+  const point = {
+    id: 'push',
+    sceneId,
+    frame: 3,
+    durationFrames: 4,
+    kind: 'push',
+    from: { sceneId, frame: 1 },
+    area: { x: 0, y: 0, width: 40, height: 60 },
+  } as const;
+  props.project.transitionPoints = [point];
+  render(<StudioScore {...props} />);
+  const mark = screen.getByRole('button', { name: 'Push at frame 3, 4 frames' });
+  for (const kind of ['dissolve', 'fadeIn']) {
+    fireEvent.click(mark);
+    const dialog = screen.getByRole('dialog', { name: 'Edit transition' });
+    const form = within(dialog);
+    const save = form.getByRole('button', { name: 'Save transition point' });
+    expect(save).toBeDisabled();
+    expect(form.getByLabelText('Transition direction')).toHaveValue('left');
+    expect(form.getByLabelText('Source frame')).toHaveValue(1);
+    expect(form.getByLabelText('Height (%)')).toHaveValue(60);
+    fireEvent.change(form.getByLabelText('Transition direction'), { target: { value: 'right' } });
+    expect(save).toBeEnabled();
+    fireEvent.change(form.getByLabelText('Transition kind'), { target: { value: kind } });
+    expect(form.queryByLabelText('Transition direction')).toBeNull();
+    if (kind === 'fadeIn') {
+      expect(form.queryByLabelText('Transition area')).toBeNull();
+      expect(form.queryByLabelText('Source scene')).toBeNull();
+    }
+    fireEvent.click(save);
+    expect(props.onEditScoreEntry).toHaveBeenLastCalledWith({
+      kind: 'transition',
+      edit: {
+        original: point,
+        point:
+          kind === 'dissolve'
+            ? { ...point, kind }
+            : { id: point.id, sceneId, frame: 3, durationFrames: 4, kind },
+      },
+    });
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  }
 });
 
 it('uses the clicked position to draft a transition in an empty timeline lane', () => {

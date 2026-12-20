@@ -10,6 +10,11 @@ import { studioTextRanges, type StudioTextRun } from '../behaviors/text-runs';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
 import { isStudioDirectToStage } from './direct-to-stage';
 import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
+import {
+  studioTransitionLayers,
+  type StudioTransitionLayer,
+  type StudioTransitionSample,
+} from './score-transitions';
 import { matteClipPath, studioMattePath } from './sprite-matte';
 import { inkTintMatrix, studioInkArtwork } from './sprite-ink-artwork';
 import { isStudioBackdropInk } from './ink-modes';
@@ -87,6 +92,7 @@ export interface StudioStageFrameExportSource {
   colorOverrides?: readonly StudioSpriteColorOverride[];
   spriteHighlights?: readonly StudioSpriteHighlight[];
   transitionOpacity?: number;
+  transition?: { sample: StudioTransitionSample; outgoing?: StudioStageFrameExportSource };
   physics?: StudioPhysicsSnapshot;
 }
 
@@ -296,19 +302,25 @@ function styledLines(
 export function studioStageFrameSVG(
   source: StudioStageFrameExportSource,
   rasterFrames?: ReadonlyMap<string, string>,
+  outgoingRasterFrames?: ReadonlyMap<string, string>,
 ): string {
-  if (needsInk(source))
-    throw new Error('Backdrop Ink and Trails need the asynchronous Stage renderer.');
-  const snapshot = stageFrameLayers('snapshot', source, rasterFrames);
-  let layer = snapshot.next();
-  while (!layer.done) layer = snapshot.next(tiledStageQuad(layer.value));
-  return layer.value;
+  const frame = frameComposition(source);
+  for (const [picture, pose] of frame.pictures) {
+    if (needsInk(pose))
+      throw new Error('Backdrop Ink and Trails need the asynchronous Stage renderer.');
+    const stills = picture === 'outgoing' ? outgoingRasterFrames : rasterFrames;
+    const snapshot = stageFrameLayers('snapshot', pose, frame.resources, stills);
+    let layer = snapshot.next();
+    while (!layer.done) layer = snapshot.next(tiledStageQuad(layer.value));
+    frame.add(picture, layer.value);
+  }
+  return frame.finish();
 }
 
 function frameResources() {
   const embedded = new Map<string, string>();
   const mattes = new Map<string, string>();
-  const vectors = new Map<string, { id: string; viewBox: string }>();
+  const vectors = new Map<StudioVector, { id: string; viewBox: string }>();
   const tints = new Map<string, string>();
   const defs = new SvgWriter();
 
@@ -342,8 +354,8 @@ function frameResources() {
 
   // Reuse the same source geometry at every placement size, including Film
   // Loop layers. IDs are local to this SVG, not authored Cast identifiers.
-  const vectorReference = (castId: string, content: StudioVector) => {
-    const saved = vectors.get(castId);
+  const vectorReference = (content: StudioVector) => {
+    const saved = vectors.get(content);
     if (saved) return saved;
     const id = `vector-${vectors.size}`;
     const { viewBox, gradient, stroke, strokeWidth, paths } = studioVectorDrawing(
@@ -367,11 +379,73 @@ function frameResources() {
       );
     defs.add('</g>');
     const vector = { id, viewBox };
-    vectors.set(castId, vector);
+    vectors.set(content, vector);
     return vector;
   };
 
-  return { defs, mattes, assetReference, vectorReference, tintReference };
+  return { defs, mattes, assetReference, vectorReference, tintReference, quadId: 0 };
+}
+
+// Each pose has its own video times and Ink backdrop. Share just the SVG
+// resources and ID space, and draw the background once behind both pictures.
+function frameComposition(source: StudioStageFrameExportSource) {
+  const { width, height, background } = frameSize(source.frame);
+  const resources = frameResources();
+  const layers =
+    source.transition &&
+    studioTransitionLayers(source.transition.sample, source.frame).filter(
+      (layer) => layer.opacity > 0 && layer.clip,
+    );
+  type Picture = StudioTransitionLayer['picture'];
+  const pictures = new Map<Picture, StudioStageFrameExportSource>();
+  if (!layers || layers.some((layer) => layer.picture === 'incoming'))
+    pictures.set('incoming', source);
+  if (source.transition?.outgoing && layers?.some((layer) => layer.picture === 'outgoing')) {
+    frameSize(source.transition.outgoing.frame);
+    pictures.set('outgoing', source.transition.outgoing);
+  }
+
+  const art = new SvgWriter();
+  function add(picture: Picture, markup: string) {
+    if (!layers) art.add(markup);
+    else resources.defs.add(`<g id="${picture}">${markup}</g>`);
+  }
+  function finish() {
+    if (layers) {
+      // Isolate additive dissolves so only the two weighted foregrounds mix.
+      // A partial transition can use the incoming picture twice, with a
+      // stationary copy outside the region and a translated copy inside.
+      art.add('<g style="isolation:isolate">');
+      for (const [i, layer] of layers.entries()) {
+        const { picture, clip, dx, dy, opacity, additive } = layer;
+        if (!pictures.has(picture)) continue;
+        const id = `transition-${i}`;
+        resources.defs.add(
+          `<clipPath id="${id}"><path ${attrs({ d: clip, 'clip-rule': 'evenodd' })}/></clipPath>`,
+        );
+        art.add(
+          `<g ${attrs({ 'clip-path': `url(#${id})`, opacity, style: additive ? 'mix-blend-mode:plus-lighter' : undefined })}>`,
+        );
+        art.add(
+          `<use ${attrs({ href: `#${picture}`, transform: dx || dy ? `translate(${dx} ${dy})` : undefined })}/></g>`,
+        );
+      }
+      art.add('</g>');
+    }
+    const svg = new SvgWriter();
+    svg.add(
+      `<svg ${attrs({ xmlns: 'http://www.w3.org/2000/svg', width, height, viewBox: `0 0 ${width} ${height}`, overflow: 'hidden' })}>`,
+    );
+    svg.add(`<defs><clipPath id="frame"><rect ${attrs({ width, height })}/></clipPath>`);
+    svg.add(resources.defs.finish());
+    svg.add('</defs><g clip-path="url(#frame)">');
+    if (background !== 'transparent')
+      svg.add(`<rect ${attrs({ width, height, fill: background })}/>`);
+    svg.add(art.finish());
+    svg.add('</g></svg>');
+    return svg.finish();
+  }
+  return { resources, pictures, add, finish };
 }
 
 type Artwork = ReturnType<typeof spriteArtwork>;
@@ -385,17 +459,16 @@ interface InkBatch {
 function* stageFrameLayers(
   mode: 'snapshot' | 'download',
   source: StudioStageFrameExportSource,
+  shared: ReturnType<typeof frameResources>,
   rasterFrames?: ReadonlyMap<string, string>,
   inkLayers?: ReadonlyMap<string, StageInkLayer>,
   batch?: InkBatch,
 ): Generator<StageQuadArtwork, string, string> {
   const { chart, project, theme, transitionOpacity = 1 } = source;
-  const { width, height, background } = frameSize(source.frame);
   const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
   const casts = new Map(project.cast.map((member) => [member.id, member]));
   const mediaAssets = new Map(project.mediaAssets?.map((asset) => [asset.id, asset]));
   const { nodeTitles } = chart;
-  const shared = frameResources();
   const art = new SvgWriter();
   const outlines = new SvgWriter();
   const highlights = new Map(source.spriteHighlights?.map((change) => [change.spriteId, change]));
@@ -489,7 +562,6 @@ function* stageFrameLayers(
     art.add('</text>');
   };
 
-  let quadId = 0;
   function* drawArtwork(
     output: SvgWriter,
     {
@@ -512,7 +584,7 @@ function* stageFrameLayers(
     ) {
       const film = projectStudioFilmLoop(content, filmFrame, w, h, casts);
       const { clip, place } = filmQuadPlacement(corners, w, h, film, content.bounds);
-      const clipId = 'film-clip-' + quadId++;
+      const clipId = 'film-clip-' + shared.quadId++;
       shared.defs.add(
         `<clipPath id="${clipId}"><polygon points="${clip.map((p) => p.x + ',' + p.y).join(' ')}"/></clipPath>`,
       );
@@ -576,7 +648,7 @@ function* stageFrameLayers(
       raster = assetReference(png, () => png);
     }
 
-    const vector = content.kind === 'vector' ? vectorReference(sprite.castId, content) : undefined;
+    const vector = content.kind === 'vector' ? vectorReference(content) : undefined;
     art.add(
       `<g ${attrs({ transform, opacity: perspective ? undefined : opacity, 'clip-path': matte && `url(#${matte})` })}><svg ${attrs({ width: w, height: h, overflow: 'hidden', viewBox: vector?.viewBox, preserveAspectRatio: vector && 'none' })}>`,
     );
@@ -648,7 +720,7 @@ function* stageFrameLayers(
     art.add('</svg></g>');
     if (perspective) {
       const projected = yield {
-        id: 'quad-' + quadId++,
+        id: 'quad-' + shared.quadId++,
         ...perspective,
         w,
         h,
@@ -749,23 +821,10 @@ function* stageFrameLayers(
     yield* drawArtwork(art, artwork);
     highlightSprite(artwork);
   }
-  const svg = new SvgWriter();
-  svg.add(
-    `<svg ${attrs({ xmlns: 'http://www.w3.org/2000/svg', width, height, viewBox: `0 0 ${width} ${height}`, overflow: 'hidden' })}>`,
-  );
-  svg.add(`<defs><clipPath id="frame"><rect ${attrs({ width, height })}/></clipPath>`);
-  svg.add(shared.defs.finish());
-  svg.add('</defs><g clip-path="url(#frame)">');
-  if (background !== 'transparent')
-    svg.add(`<rect ${attrs({ width, height, fill: background })}/>`);
   const artwork = art.finish() + outlines.finish();
-  svg.add(
-    transitionOpacity === 1
-      ? artwork
-      : `<g ${attrs({ opacity: transitionOpacity })}>${artwork}</g>`,
-  );
-  svg.add('</g></svg>');
-  return svg.finish();
+  return transitionOpacity === 1
+    ? artwork
+    : `<g ${attrs({ opacity: transitionOpacity })}>${artwork}</g>`;
 }
 
 type StageVideoAsset = Extract<StudioMediaAssetV1, { kind: 'video' }>;
@@ -859,6 +918,7 @@ async function sampleVisibleFrames(
   source: StudioStageFrameExportSource,
   guard?: ExportGuard,
   layers: Iterable<Artwork> = visibleArtwork(source),
+  samples = new Map<string, string>(),
 ) {
   if (
     (!source.project.mediaAssets?.length &&
@@ -867,7 +927,6 @@ async function sampleVisibleFrames(
   )
     return;
   const assets = new Map(source.project.mediaAssets?.map((asset) => [asset.id, asset]));
-  const samples = new Map<string, string>();
   const frames = new Map<string, string>();
   for (const { sprite, content, w, h } of layers) {
     if (content.kind === 'panorama') {
@@ -1040,7 +1099,10 @@ async function composeInk(
     Array.from(stageArtwork(source, casts), prepareLayer),
     (layers, bounds) =>
       downloadSVG(
-        stageFrameLayers('download', source, rasterFrames, undefined, { layers, bounds }),
+        stageFrameLayers('download', source, frameResources(), rasterFrames, undefined, {
+          layers,
+          bounds,
+        }),
         guard,
       ),
     guard,
@@ -1100,20 +1162,27 @@ export async function renderStudioStageFrame(
   guard?: ExportGuard,
 ): Promise<Blob> {
   assertExportActive(guard);
-  const { width, height } = frameSize(source.frame);
-  const rasterFrames = await sampleVisibleFrames(source, guard);
-  assertExportActive(guard);
-  const inkLayers = needsInk(source) ? await composeInk(source, rasterFrames, guard) : undefined;
-  let markup: string;
-  try {
-    markup = await downloadSVG(
-      stageFrameLayers('download', source, rasterFrames, inkLayers),
-      guard,
-    );
-  } finally {
-    if (inkLayers) for (const { canvas } of inkLayers.values()) canvas.width = canvas.height = 0;
+  const frame = frameComposition(source);
+  const { widthPx: width, heightPx: height } = source.frame;
+  // Two poses may use the same video at the same time. Cache by media and
+  // time, but keep the sprite-to-still lookup separate for each picture.
+  const samples = new Map<string, string>();
+  for (const [picture, pose] of frame.pictures) {
+    assertExportActive(guard);
+    const rasterFrames = await sampleVisibleFrames(pose, guard, visibleArtwork(pose), samples);
+    assertExportActive(guard);
+    const inkLayers = needsInk(pose) ? await composeInk(pose, rasterFrames, guard) : undefined;
+    try {
+      const markup = await downloadSVG(
+        stageFrameLayers('download', pose, frame.resources, rasterFrames, inkLayers),
+        guard,
+      );
+      frame.add(picture, markup);
+    } finally {
+      if (inkLayers) for (const { canvas } of inkLayers.values()) canvas.width = canvas.height = 0;
+    }
   }
-  const svg = new Blob([markup], {
+  const svg = new Blob([frame.finish()], {
     type: 'image/svg+xml;charset=utf-8',
   });
   if (format === 'svg') {

@@ -40123,7 +40123,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Create or edit a Stage fade on the Score timeline. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fade in or out changes artwork opacity over the saved background and applies the final opacity until another transition or scene. The model and clocks are unchanged. Existing captures retain their transition track.",
+            "description": "Create or replace a complete Stage transition on the Score timeline by ID. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fades keep their final opacity until another transition or scene. Dissolve blends two pictures, wipe reveals the new picture and push slides both pictures. The model and clocks are unchanged. Existing captures retain their transition track.",
             "properties": {
               "point": {
                 "$ref": "#/components/schemas/StudioTransitionPoint"
@@ -40143,7 +40143,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Remove the saved Stage fade point from Score. Returns the requested UUID as id, including when the target is already absent.",
+            "description": "Remove the saved Stage transition from Score. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "pointId": {
                 "format": "uuid",
@@ -41849,6 +41849,10 @@
           },
           "studioPanoramas": {
             "description": "Use cast.panorama.import for a supported QuickTime VR movie or cast.upsert for a panorama referencing saved 2:1 images. Each sprite navigates independently.",
+            "type": "boolean"
+          },
+          "studioPictureTransitions": {
+            "description": "Use dissolve, wipe or push in transition.upsert with an optional source frame and Stage area. Wipe and push also support a direction of travel.",
             "type": "boolean"
           },
           "studioPlayContinuations": {
@@ -60503,7 +60507,113 @@
       },
       "StudioTransitionPoint": {
         "additionalProperties": false,
+        "description": "Fade in or out over the Stage background. With capabilities.studioPictureTransitions, dissolve, wipe and push can also specify area and from. The outgoing picture is the saved artwork at from.sceneId and from.frame, without running scripts or physics. Omit from for the previous frame of the same scene, or an empty Stage at frame zero. An explicit source in another scene adds that scene and its dependencies to Player when transitions are enabled.",
+        "oneOf": [
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "direction"
+                  ]
+                },
+                {
+                  "required": [
+                    "area"
+                  ]
+                },
+                {
+                  "required": [
+                    "from"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "kind": {
+                "enum": [
+                  "fadeIn",
+                  "fadeOut"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "direction"
+              ]
+            },
+            "properties": {
+              "kind": {
+                "enum": [
+                  "dissolve"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "wipe",
+                  "push"
+                ],
+                "type": "string"
+              }
+            }
+          }
+        ],
         "properties": {
+          "area": {
+            "additionalProperties": false,
+            "description": "Optional rectangle in percentages of the Stage from the upper left. Use the saved dimensions or 1280 by 720 when no frame is saved. Both x + width and y + height must be at most 100. Outside the area the incoming picture appears immediately. Omit for the entire Stage.",
+            "properties": {
+              "height": {
+                "exclusiveMinimum": true,
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              "width": {
+                "exclusiveMinimum": true,
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              "x": {
+                "exclusiveMaximum": true,
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              "y": {
+                "exclusiveMaximum": true,
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
+          "direction": {
+            "description": "Direction of travel for wipe or push only. Defaults to left.",
+            "enum": [
+              "left",
+              "right",
+              "up",
+              "down"
+            ],
+            "type": "string"
+          },
           "durationFrames": {
             "description": "Number of frame intervals from the start to the included finishing frame. The transition must finish within the scene.",
             "maximum": 9007199254740991,
@@ -60515,6 +60625,9 @@
             "minimum": 0,
             "type": "integer"
           },
+          "from": {
+            "$ref": "#/components/schemas/StudioPosition"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -60522,7 +60635,10 @@
           "kind": {
             "enum": [
               "fadeIn",
-              "fadeOut"
+              "fadeOut",
+              "dissolve",
+              "wipe",
+              "push"
             ],
             "type": "string"
           },

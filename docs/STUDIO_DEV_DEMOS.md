@@ -123,6 +123,8 @@ Flytta Score-spelhuvudet till bildruta 10, välj **Add tempo point** och spara *
 
 På spåret **Transitions** i Score kan du klicka på en tom bildruta eller dra mellan två bildrutor för att välja start och längd. Dra från bildruta 4 till 8, välj **Fade in** i dialogen **Add transition** och spara. Med tangentbordet fokuserar du tidslinjen på spåret och trycker Enter för att lägga en övergång vid spelhuvudet. Välj en befintlig punkt för att redigera den. Dra spelhuvudet till 4, 6 och 8 för att se innehållet dolt, halvtonat och fullt synligt över den sparade Stage-bakgrunden. Välj **Fade out** för att tona bort innehållet. Slutläget gäller fram till nästa övergång eller scen. **Undo** återställer ändringen, och Stage-export och Player använder samma toning.
 
+Prova sedan [en övergång mellan två bilder](../hugo/content/help/studio-templates.md#combine-two-pictures). Låt en ny bild börja på bildruta 10 och ligga kvar till och med 22. Dra från 10 till 22 på **Transitions**. Välj **Wipe**, **Left** och **Previous frame**. Under **Transition area** väljer du **Custom**. Sätt **Left** och **Top** till 25 procent samt **Width** och **Height** till 50 procent. Spara och gå till bildruta 16. Inuti rutan ska den nya bilden synas i högra halvan. Utanför rutan syns den nya bilden direkt. Byt till **Push** för att förskjuta båda bilderna eller **Dissolve** för att blanda dem. Med **Source scene** och **Source frame** kan du även välja en annan sparad bild. Om den ligger i en annan scen följer hela den scenen och dess beroenden med till Player när övergångarna är påslagna.
+
 Klicka på en bildruta på spåret **Frame code** i Score för att öppna **Code** där. Välj **New Behavior**, skriv skriptet och välj **Save and attach**. Källan blir återanvändbar i Cast och kopplingen gäller den valda bildrutan. Granska den sparade källan innan du aktiverar kopplingen. Med tangentbordet fokuserar du tidslinjen på spåret och trycker Enter för att öppna den markerade bildrutan.
 
 Välj **Add media** i Cast och importera ett ljud i WAV, MP3, Ogg Vorbis, Ogg Opus eller FLAC och en MP4- eller WebM-video som webbläsaren kan spela upp. Öppna **Preview media** för att granska originalet. Placera videon på **Stage** eller välj **Place at Score frame** för att lägga en instans på en vald kanal vid spelhuvudet. Välj **Place audio at Score frame** för att lägga ljudet på ett eget namngivet spår. Välj ljudspåret eller videospannet i Score för att ändra start, slut och volym. **Play** och **Pause** styr båda klippen. **Hold** stannar presentationen och klippen som följer Score. Med [ett filmskript](../hugo/content/help/visual-nerve-script.md#play-a-video-and-queue-a-soundtrack) kan video och ljud fortsätta medan Score står stilla. Dra spelhuvudet och kontrollera att videon visar den sökta bildrutan medan ljudet är tyst. Exportera scenen som Player-paket och öppna det utan Studio för att prova samma klipp.
@@ -199,6 +201,15 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 2. Välj **Test links**. Dra för att se dig omkring, skrolla för att zooma och tryck Home för att återställa kameran. Klicka på fyren och använd Tab och Enter för att återvända till hamnen.
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
+
+## Fjälljus
+
+[Fjälljus](../frontend/tests/studio-e2e/picture-transition-movie.ts) visar samma dal vid fyra tider på dygnet. Välj **Play**. Knapparna under landskapet går till markörer i Score. **Gryning** startar om förloppet. Filmen använder vektororiginal i Cast och behöver inga skript.
+
+1. Öppna **Window → Close Charts** i Studio för att ge Stage hela bredden. Dra upp kanten på **Score** tills spåret **Transitions** syns. Välj **Preview Stage**.
+2. Granska bildruta 45, 105 och 165 med **Preview frame**. Gryning och dag blandas mitt i **Dissolve**. **Wipe** visar dag till vänster och kväll till höger. **Push** flyttar kvällsbilden åt vänster medan natten kommer in från höger.
+3. Klicka på övergången vid bildruta 150. Byt **Direction** till **Right** och **Source frame** från 125 till 10 i scenen **Dygnet**. Spara och gå tillbaka till ruta 165. Nu kommer natten från vänster och gryningen försvinner åt höger. Den nedre fjärdedelen ligger stilla eftersom övergångens höjd är 75 procent.
+4. Prova **Undo**. Jämför samma bildruta i SVG och PNG. Stäng av **Transitions** och kontrollera att kvällsbilden vid ruta 105 täcker hela landskapet. Slå på spåret igen för att återställa övergångarna.
 
 ## Mot fyren
 

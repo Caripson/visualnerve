@@ -66,7 +66,8 @@ import { orderStageFields, StageFieldPreview, StudioStageField } from './StudioS
 import { StudioStyledText } from './StudioStyledText';
 import { StudioVectorArtwork } from './StudioVectorArtwork';
 import type { StageFields } from './stage-fields';
-import type { StudioStageCollider } from './stage-projection';
+import type { StudioPictureTransition, StudioStageCollider } from './stage-projection';
+import { StudioTransitionStack, usePictureLayers } from './StudioTransitionStack';
 import {
   isSpriteEdgeOn,
   registeredTransform,
@@ -568,6 +569,8 @@ export function StudioStageSprites({
   spriteHighlights,
   drawings,
   transitionOpacity = 1,
+  transition,
+  replica = false,
   trails,
   physics,
   colliderOutline,
@@ -620,6 +623,8 @@ export function StudioStageSprites({
   spriteHighlights?: readonly StudioSpriteHighlight[];
   drawings?: readonly StudioDrawing[];
   transitionOpacity?: number;
+  transition?: StudioPictureTransition;
+  replica?: boolean;
   trails?: readonly StudioTrailLayer[];
   physics?: StudioPhysicsSnapshot;
   colliderOutline?: StudioStageCollider;
@@ -654,7 +659,9 @@ export function StudioStageSprites({
   const [scriptAnchor, setScriptAnchor] = useState<SpriteScriptAnchor>();
   const [focusedActionId, setFocusedActionId] = useState<string>();
   const closeScriptMenu = useCallback(() => setScriptAnchor(undefined), []);
-  const hasVisibleArtwork = transitionOpacity > 0;
+  const layers = usePictureLayers(transition, project.stageFrame);
+  const current = layers?.find((l) => l.picture === 'incoming');
+  const hasVisibleArtwork = transitionOpacity > 0 && current?.opacity !== 0;
   const audienceArtwork = onActivateSprite !== undefined || audienceFrame !== undefined;
   const dropBehavior = hasVisibleArtwork ? onDropBehavior : undefined;
   const cast = useMemo(
@@ -1248,10 +1255,10 @@ export function StudioStageSprites({
   const highlightedNames: string[] = [];
   const actionFocus: { label?: string; outline?: ReactNode } = {};
   let readout: ReactNode;
-  const artwork = (
-    <ViewportPortal>
+  const picture = (
+    <>
       <div
-        className="studio-stage-layer studio-stage-artwork"
+        className={replica ? 'studio-stage-layer' : 'studio-stage-layer studio-stage-artwork'}
         role={onActivateSprite ? 'group' : undefined}
         aria-label={onActivateSprite ? 'Stage artwork' : undefined}
         tabIndex={onActivateSprite ? -1 : undefined}
@@ -1278,7 +1285,11 @@ export function StudioStageSprites({
           const pose = animation?.get(sprite.id);
           const content = runtimeSpriteContent(sprite, member.content, pose?.gifFrame);
           const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
-          const video = content.kind === 'media' ? media?.get(sprite.id) : undefined;
+          const clip = content.kind === 'media' ? media?.get(sprite.id) : undefined;
+          const video =
+            replica && clip
+              ? { ...clip, volume: 0, fade: undefined, detachedAudio: undefined }
+              : clip;
           const nodeTitle = sprite.nodeId ? nodeTitles.get(sprite.nodeId) : undefined;
           const dragging = interactive && !sprite.locked && preview?.spriteId === sprite.id;
           const filmFrame =
@@ -1362,10 +1373,21 @@ export function StudioStageSprites({
           const edgeOn = isSpriteEdgeOn(bounds);
           const offFrame =
             audienceFrame && !stageSpriteIntersectsFrame(audienceFrame, bounds, scale);
+          // CSS clipping limits pointer hits but leaves covered buttons in the tab order.
+          const clipped =
+            current &&
+            !current.regions.some(({ x, y, width, height }) =>
+              stageSpriteIntersectsFrame(
+                { widthPx: width, heightPx: height },
+                { ...bounds, xPx: bounds.xPx - x, yPx: bounds.yPx - y },
+                scale,
+              ),
+            );
           const invisible =
             edgeOn ||
             !hasVisibleArtwork ||
             offFrame ||
+            clipped ||
             opacity <= 0 ||
             ink?.outline?.ink.length === 0;
           const available = buttonAvailable?.(sprite.id) !== false;
@@ -1496,7 +1518,7 @@ export function StudioStageSprites({
               data-stage-pointer-skew={
                 pointerTarget && content.kind === 'text' ? bounds.skewDeg : undefined
               }
-              data-sprite-id={sprite.id}
+              data-sprite-id={replica ? undefined : sprite.id}
               data-direct-to-stage={direct || undefined}
               data-runtime-channel={'runtimeChannel' in sprite ? sprite.runtimeChannel : undefined}
               data-span-id={pose?.spanId || undefined}
@@ -1625,6 +1647,7 @@ export function StudioStageSprites({
                 />
               )}
               {hasVisibleArtwork &&
+                !clipped &&
                 interactive &&
                 (!sprite.locked || !!openScript) &&
                 !activate &&
@@ -1791,8 +1814,64 @@ export function StudioStageSprites({
         )}
         {highlights}
       </div>
-      {cornerEditor && <Suspense fallback={null}>{cornerEditor}</Suspense>}
       {actionFocus.outline}
+    </>
+  );
+  if (replica) return picture;
+  const prior = transition?.outgoing;
+  const artwork = (
+    <ViewportPortal>
+      <StudioTransitionStack
+        layers={layers}
+        outgoing={
+          prior && (
+            <StudioStageSprites
+              replica
+              graph={graph}
+              chartTitles={chartTitles}
+              project={prior.project}
+              animation={prior.animation}
+              media={prior.media}
+              audienceFrame={project.stageFrame}
+              selection=""
+              interactive={false}
+              choose={choose}
+            />
+          )
+        }
+        detail={
+          layers &&
+          layers.length > 2 && (
+            <StudioStageSprites
+              replica
+              graph={graph}
+              chartTitles={chartTitles}
+              project={project}
+              fields={
+                fields && { ...fields, editor: undefined, scrollTops: new Map(fields.scrollTops) }
+              }
+              animation={animation}
+              media={media}
+              audienceFrame={project.stageFrame}
+              boundProperties={boundProperties}
+              positionOverrides={positionOverrides}
+              opacityOverrides={opacityOverrides}
+              colorOverrides={colorOverrides}
+              spriteHighlights={spriteHighlights}
+              drawings={drawings}
+              trails={trails}
+              physics={physics}
+              panoramaRoute={panoramaRoute && { states: panoramaRoute.states }}
+              selection=""
+              interactive={false}
+              choose={choose}
+            />
+          )
+        }
+      >
+        {picture}
+      </StudioTransitionStack>
+      {cornerEditor && <Suspense fallback={null}>{cornerEditor}</Suspense>}
       {openScript && activeScriptAnchor && (
         <StudioContextMenu
           anchor={activeScriptAnchor}
