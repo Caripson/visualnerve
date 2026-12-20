@@ -846,6 +846,16 @@ test('collapses Score effects as a workspace view while preserving playback and 
     exact: true,
   });
   for (const lane of [...sideLanes, audio]) await expect(lane).toBeVisible();
+  const toggle = score.getByRole('button', { name: /^Channels · (Hide|Show) Effects Lanes$/ });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  for (const lane of [...sideLanes, audio]) await expect(lane).toHaveCount(0);
+  await expect(sprite).toBeVisible();
+  await expect(markers).toBeVisible();
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  for (const lane of [...sideLanes, audio]) await expect(lane).toBeVisible();
   await sprite.press('Enter');
 
   await edit.press('Enter');
@@ -866,6 +876,7 @@ test('collapses Score effects as a workspace view while preserving playback and 
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(heading).toBeVisible();
   await expect(edit).toBeEnabled();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(audio).toHaveCount(0);
   const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
   await cast.getByRole('button', { name: audioName, exact: true }).click();

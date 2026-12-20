@@ -1218,6 +1218,54 @@ test('extends and trims a Score sprite by its right grip or keyboard while prese
   await expect(score.getByRole('alert')).toHaveCount(0);
 });
 
+test('scales selected animations across Score channels up to the nearest neighbor in one undoable drag', async ({
+  page,
+}) => {
+  const { envelope, newCastId } = scoreFixture();
+  const project = authored(envelope);
+  const [short, next, long] = project.spans;
+  short.castFrames = [{ frame: 3, castId: newCastId }];
+  project.tracks = [short, next, long].map((span) => ({
+    id: randomUUID(),
+    spanId: span.id,
+    property: 'opacity',
+    keyframes: [
+      { id: randomUUID(), frame: 0, value: 0.25, easing: 'ease-out' },
+      { id: randomUUID(), frame: span === long ? 23 : 4, value: 1 },
+    ],
+  }));
+  await openScore(page, envelope);
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const span = (id: string) => score.locator(`[data-span-id="${id}"]`);
+  const shortButton = span(short.id).getByRole('button');
+  const longButton = span(long.id).getByRole('button');
+  await shortButton.press('Enter');
+  await longButton.press('Shift+Enter');
+  await expect(shortButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(longButton).toHaveAttribute('aria-pressed', 'true');
+
+  const grip = span(short.id).locator('.studio-score-grip-end');
+  await grip.hover();
+  const step = (await span(short.id).boundingBox())!.width / (short.endFrame - short.firstFrame);
+  const { x, y, width, height } = (await grip.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 10 * step, y + height / 2, { steps: 4 });
+  await expect(score.locator('.studio-score-end-preview')).toHaveText('End 11 · 12 frames');
+  await page.mouse.up();
+
+  await expect(shortButton).toHaveAccessibleName(/frames 0 through 11$/);
+  await expect(longButton).toHaveAccessibleName(/frames 0 through 29$/);
+  const expected = structuredClone(project);
+  expected.spans[0].endFrame = 12;
+  expected.spans[0].castFrames![0].frame = 6;
+  expected.spans[2].endFrame = 30;
+  expected.tracks![0].keyframes[1].frame = 9;
+  expected.tracks![2].keyframes[1].frame = 29;
+  expect(authored(await exportStudio(page))).toEqual(expected);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(project);
+});
+
 test('ends selected sprite spans on the playhead with one undoable edit', async ({ page }) => {
   const { envelope } = scoreFixture();
   await openScore(page, envelope);

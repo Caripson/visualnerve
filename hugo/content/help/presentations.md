@@ -168,11 +168,11 @@ Moveable starts off for each new placement. Copies keep the setting. You can ena
 
 ## Move and trim spans in Score
 
-Drag a span to move it in time or to another channel. With the span focused, use Left or Right Arrow to move one frame and Up or Down Arrow to move between channels. Drag the left edge to change the first frame. Drag the right edge or press **Shift+Left** or **Shift+Right** to change the last visible frame. The right edge stops before a collision or a lost keyframe.
+Drag a span to move it in time or to another channel. With the span focused, use Left or Right Arrow to move one frame and Up or Down Arrow to move between channels. Drag the left edge to change the first frame. Drag the right edge out to stretch the animation. Score retimes keyframes and Cast changes for each selected span. Hold **Alt/Option** or **Ctrl/Cmd** before you drag to keep them in place. Press **Shift+Left** or **Shift+Right** to adjust the last visible frame without retiming. The right edge stops before a collision or a lost keyframe.
 
 To edit several spans together, turn on **Select multiple spans** and select them. To give them the same last frame, move the playhead there and choose **Edit Score → Extend Sprite** or press **Ctrl+B** (**Cmd+B** on Mac) with focus in Score. Enter exact values under **Selected Score spans**. **Apply trim** keeps keyframe offsets and **Apply scale** fits the animation to the changed duration.
 
-A failed save leaves the saved spans in place. Submit the same form again or use **Retry span move** or **Retry span trim**. The × icon discards a failed draft. If a newer edit changed a selected span or the keys being scaled, discard the draft to edit the saved values.
+A failed save leaves the saved spans in place. Submit the same form again or choose **Retry span move**, **Retry span trim** or **Retry span scale**. The × icon discards a failed draft. If a newer edit changed a selected span or the keys being scaled, discard the draft to edit the saved values.
 
 ## Edit Score markers and cues
 

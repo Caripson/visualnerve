@@ -169,6 +169,21 @@
   color: var(--muted);
 }
 
+.studio-score-effects-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-top: 0;
+  border-left: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.studio-score-ruler .studio-score-effects-toggle:hover {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
 .studio-score-channel-header {
   display: flex;
   align-items: stretch;
@@ -229,6 +244,7 @@ button.studio-score-channel-name[aria-pressed='true'] {
   color: var(--accent);
 }
 
+.studio-score-effects-toggle:focus-visible,
 .studio-score-channel-name:focus-visible,
 .studio-score-channel-toggle:focus-visible {
   outline: 2px solid var(--accent);

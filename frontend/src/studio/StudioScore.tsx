@@ -2,6 +2,8 @@ import {
   ArrowRight,
   ArrowRightLeft,
   Blend,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Eye,
   EyeOff,
@@ -173,6 +175,7 @@ interface SpanDrag {
   spans: ScoreSpan[];
   anchor: ScoreSpan;
   mode: DragMode;
+  scaleOnExtend: boolean;
   pointerId: number;
   control: HTMLElement;
   clientX: number;
@@ -918,9 +921,9 @@ function spanStyle(
 
 type SaveScoreSpans = NonNullable<StudioScoreProps['onEditSpans']>;
 type ScoreSpanMovement = {
-  change: StudioScoreSpanChange & { kind: 'range' };
+  change: StudioScoreSpanChange;
   documentSession: number;
-  action: 'move' | 'trim';
+  action: 'move' | 'trim' | 'scale';
   keyboardSpanId?: string;
   trigger?: HTMLButtonElement;
 };
@@ -933,6 +936,13 @@ type ScoreSpanKeyMove = {
   documentSession: number;
   sceneId: string;
 };
+
+function hasSpanAnimation(spans: readonly ScoreSpan[], tracks: readonly StudioTrack[]) {
+  return (
+    spans.some(({ castFrames }) => castFrames?.length) ||
+    tracks.some(({ keyframes }) => keyframes.length > 0)
+  );
+}
 
 function ScoreSpanDraftError({
   error,
@@ -1013,9 +1023,7 @@ function ScoreRangeEditor({
   const volume = Number(fields.volume) / 100;
   const volumeChanged = video && volume !== (fields.original.mediaVolume ?? 1);
   const changed = !sameRange(fields.original, range) || volumeChanged;
-  const hasAnimation =
-    !!fields.original.castFrames?.length ||
-    fields.tracks.some(({ keyframes }) => keyframes.length > 0);
+  const hasAnimation = hasSpanAnimation([fields.original], fields.tracks);
   const canScale =
     fields.firstFrame !== '' &&
     Number.isSafeInteger(range.firstFrame) &&
@@ -1253,9 +1261,7 @@ function ScoreGroupEditor({
   }>();
   const fields = draft ?? { timeline, spans, tracks };
   const disabled = busy || saving;
-  const canScale =
-    fields.spans.some(({ castFrames }) => castFrames?.length) ||
-    fields.tracks.some(({ keyframes }) => keyframes.length > 0);
+  const canScale = hasSpanAnimation(fields.spans, fields.tracks);
   function commit(kind: 'range' | 'scale', mode: DragMode, frames: number, rows = 0) {
     const edits =
       kind === 'scale'
@@ -2325,15 +2331,23 @@ export function StudioScore({
   const requestSpanMovement = (
     edits: StudioSpanRangeEdit[],
     originals: ScoreSpan[],
-    mode: DragMode,
+    mode: DragMode | 'scale',
     keyboardSpanId?: string,
     trigger?: HTMLButtonElement,
   ) => {
     if (!edits.some((edit, index) => !sameRange(originals[index], edit))) return false;
+    const target = { sceneId, originals, edits };
+    let change: StudioScoreSpanChange = { ...target, kind: 'range' };
+    if (mode === 'scale') {
+      // The grip may belong to a span outside the previous selection.
+      const ids = new Set(originals.map(({ id }) => id));
+      const tracks = projectTracks?.filter(({ spanId }) => ids.has(spanId)) ?? [];
+      if (hasSpanAnimation(originals, tracks)) change = { ...target, kind: 'scale', tracks };
+    }
     saveSpanMovement({
-      change: { kind: 'range', sceneId, originals, edits },
+      change,
       documentSession,
-      action: mode === 'move' ? 'move' : 'trim',
+      action: change.kind === 'scale' ? 'scale' : mode === 'move' ? 'move' : 'trim',
       keyboardSpanId,
       trigger,
     });
@@ -2386,6 +2400,7 @@ export function StudioScore({
       spans: selection,
       anchor: span,
       mode,
+      scaleOnExtend: mode === 'end' && !event.altKey && !event.ctrlKey && !event.metaKey,
       pointerId: event.pointerId,
       control: event.currentTarget,
       clientX: event.clientX,
@@ -2476,7 +2491,10 @@ export function StudioScore({
       return;
     }
     if (drag.pendingTap) selectSpan(drag.anchor, drag.spans);
-    requestSpanMovement(edits, drag.spans, drag.mode);
+    // Right-edge drags share one clamped delta. Shortening still trims up to the last key.
+    const scale =
+      drag.scaleOnExtend && edits.some((edit, index) => edit.endFrame > drag.spans[index].endFrame);
+    requestSpanMovement(edits, drag.spans, scale ? 'scale' : drag.mode);
   };
 
   const moveOnKey = (event: KeyboardEvent<HTMLButtonElement>, span: ScoreSpan) => {
@@ -3063,7 +3081,7 @@ export function StudioScore({
                         <span
                           aria-hidden="true"
                           className="studio-score-grip studio-score-grip-end"
-                          title="Drag to change the last frame · Shift+Left or Right"
+                          title="Drag right to scale animation · Alt/Option or Ctrl/⌘-drag to keep timing · Shift+Left or Right"
                           onPointerDown={(event) => channelEvents.current.begin(event, span, 'end')}
                         />
                       </>
@@ -3271,14 +3289,14 @@ export function StudioScore({
       label: 'Placement Preferences',
       choose: () => setEditingPlacementPreferences(true),
     });
+  const effectsLabel = effectsLanesHidden ? 'Show Effects Lanes' : 'Hide Effects Lanes';
+  const EffectsChevron = effectsLanesHidden ? ChevronRight : ChevronDown;
+  function toggleEffects() {
+    setRevealedCastAudioId(undefined);
+    onSetEffectsLanesHidden?.(!effectsLanesHidden);
+  }
   if (onSetEffectsLanesHidden && activeMenu?.kind === 'edit')
-    menuItems.push({
-      label: effectsLanesHidden ? 'Show Effects Lanes' : 'Hide Effects Lanes',
-      choose: () => {
-        setRevealedCastAudioId(undefined);
-        onSetEffectsLanesHidden(!effectsLanesHidden);
-      },
-    });
+    menuItems.push({ label: effectsLabel, choose: toggleEffects });
 
   return (
     <section
@@ -3552,7 +3570,21 @@ export function StudioScore({
         >
           <div className="studio-score-grid" style={rulerStyle}>
             <div className="studio-score-ruler">
-              <span className="studio-score-track-label">Channels</span>
+              {onSetEffectsLanesHidden ? (
+                <button
+                  type="button"
+                  className="studio-score-track-label studio-score-effects-toggle"
+                  aria-expanded={!effectsLanesHidden}
+                  aria-label={`Channels · ${effectsLabel}`}
+                  title={effectsLabel}
+                  onClick={toggleEffects}
+                >
+                  <EffectsChevron size={15} aria-hidden="true" />
+                  Channels
+                </button>
+              ) : (
+                <span className="studio-score-track-label">Channels</span>
+              )}
               <div
                 className="studio-score-time-labels"
                 aria-hidden={!onPreviewFrame}
@@ -3853,7 +3885,7 @@ export function StudioScore({
         Use the arrow keys to move in time or between channels. Select the span to enter exact
         frames.{' '}
         {onEditSpans &&
-          'Shift+Left or Right adjusts the last frame. Command or Control+B ends the span at the playhead. Turn on Select multiple spans or hold Shift, Control or Command while selecting to edit spans together.'}
+          'Drag the right edge out to scale the animation. Hold Alt, Option, Control or Command while dragging to keep keyframes and Cast changes in place. Shift+Left or Right adjusts the last frame. Command or Control+B ends the span at the playhead. Turn on Select multiple spans or hold Shift, Control or Command while selecting to edit spans together.'}
       </span>
       {!selectedAudio &&
         selectedSpan &&

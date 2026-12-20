@@ -392,7 +392,7 @@ it.each(['ctrlKey', 'metaKey'])(
   },
 );
 
-it('stops a right-edge drag at a later placement of the same sprite on another channel or at the last key', async () => {
+it('scales a right-edge extension up to the next placement and trims only to the last key', async () => {
   const props = scoreProps();
   props.project.spans[1] = {
     ...props.project.spans[1],
@@ -414,8 +414,14 @@ it('stops a right-edge drag at a later placement of the same sprite on another c
   const original = structuredClone(props.project);
   const { container } = render(<StudioScore {...props} selectedSpanId={firstSpan} />);
   const grip = container.querySelector('.studio-score-grip-end')!;
-  const drag = async (delta: number, last: number) => {
-    fireEvent.pointerDown(grip, { pointerId: 7, button: 0, clientX: 310, clientY: 115 });
+  const drag = async (delta: number, last: number, modifier?: 'altKey' | 'ctrlKey' | 'metaKey') => {
+    fireEvent.pointerDown(grip, {
+      pointerId: 7,
+      button: 0,
+      clientX: 310,
+      clientY: 115,
+      ...(modifier && { [modifier]: true }),
+    });
     const pointer = { pointerId: 7, clientX: 310 + delta * 18, clientY: 115 };
     fireEvent.pointerMove(grip, pointer);
     expect(container.querySelector('.studio-score-end-preview')).toHaveTextContent(
@@ -425,15 +431,52 @@ it('stops a right-edge drag at a later placement of the same sprite on another c
       fireEvent.pointerUp(grip, pointer);
     });
     expect(props.onEditSpans).toHaveBeenLastCalledWith({
-      kind: 'range',
+      ...(delta > 0 && !modifier
+        ? { kind: 'scale', tracks: props.project.tracks }
+        : { kind: 'range' }),
       ...expectedEdit(props, [
         { spanId: firstSpan, channelId: firstTrack, firstFrame: 5, endFrame: last + 1 },
       ]),
     });
   };
   await drag(7, 15);
+  await drag(7, 15, 'altKey');
+  await drag(7, 15, 'ctrlKey');
+  await drag(7, 15, 'metaKey');
   await drag(-6, 9);
+  expect(props.onEditSpans).toHaveBeenCalledTimes(5);
   expect(props.project).toEqual(original);
+});
+
+it('extends a one-frame sprite with Alt and keeps unrelated animation out of the edit', async () => {
+  const props = scoreProps();
+  const [first, later] = props.project.spans;
+  later.endFrame = later.firstFrame + 1;
+  props.project.tracks = [
+    {
+      id: 'fade',
+      spanId: first.id,
+      property: 'opacity',
+      keyframes: [{ id: 'first', frame: 2, value: 0.25 }],
+    },
+  ];
+  render(<StudioScore {...props} selectedSpanId={first.id} />);
+  const grip = screen
+    .getByRole('button', { name: /frames 12 through 12/ })
+    .parentElement!.querySelector('.studio-score-grip-end')!;
+  for (const altKey of [true, false]) {
+    fireEvent.pointerDown(grip, { pointerId: 7, button: 0, clientX: 332, altKey });
+    await act(async () => {
+      fireEvent.pointerUp(grip, { pointerId: 7, clientX: 386, altKey });
+    });
+  }
+  const change = {
+    kind: 'range',
+    ...expectedEdit(props, [
+      { spanId: later.id, channelId: firstTrack, firstFrame: 12, endFrame: 16 },
+    ]),
+  };
+  expect(props.onEditSpans.mock.calls).toEqual([[change], [change]]);
 });
 
 it('queues Shift+Arrow trims on the committed range and stops at adjacent artwork', async () => {
