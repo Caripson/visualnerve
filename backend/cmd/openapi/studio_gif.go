@@ -13,8 +13,9 @@ func studioGIFContent(schemas object) object {
 	data["description"] = "Canonical padded standard base64 of one GIF87a or GIF89a file, up to 8,388,608 bytes before encoding. The browser decodes the complete file into composed PNG frames. Each saved PNG must fit 2 MiB, and unique images in the project must fit 8 MiB."
 	schemas["StudioGifData"] = data
 	schemas["StudioGifFrame"] = strictObject([]string{"assetId", "delayMs"}, object{
-		"assetId": studioUUID(),
-		"delayMs": object{"type": "integer", "minimum": 0, "maximum": 655350, "multipleOf": 10, "description": "GIF frame delay converted from hundredths of a second to milliseconds. Zero uses 100 ms in normal mode."},
+		"assetId":        studioUUID(),
+		"delayMs":        object{"type": "integer", "minimum": 0, "maximum": 655350, "multipleOf": 10, "description": "GIF frame delay converted from hundredths of a second to milliseconds. Zero uses 100 ms in normal mode."},
+		"paletteIndices": studioPaletteIndices(),
 	})
 	return studioShape("animatedGif", []string{"frames"}, object{
 		"frames": object{

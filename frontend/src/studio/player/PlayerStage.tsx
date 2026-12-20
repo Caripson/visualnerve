@@ -129,7 +129,7 @@ export function PlayerStage({
       ),
     [project, sceneId, frame, paletteWait, paletteTick],
   );
-  const picture = useMemo(() => paletteProject(visible, palette), [visible, palette]);
+  const picture = useMemo(() => paletteProject(visible, palette, pose), [visible, palette, pose]);
   const spriteActivationIds = useMemo(
     () => studioSpriteActivationIdsAt(spriteActivationIndex, pose),
     [pose, spriteActivationIndex],

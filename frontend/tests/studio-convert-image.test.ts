@@ -105,14 +105,16 @@ it('checks conversion settings and the reviewed movie palette when committing an
       }
     },
   );
-  const { terminate, send } = worker({
-    bytes,
-    width: 2,
-    height: 1,
-    left: 0,
-    top: 0,
-    paletteIndices: [0, 1],
-  });
+  const { terminate, send } = worker([
+    {
+      bytes,
+      width: 2,
+      height: 1,
+      left: 0,
+      top: 0,
+      paletteIndices: [0, 1],
+    },
+  ]);
   const converted = await prepareStudioBridgeConversions(
     graph,
     batch,

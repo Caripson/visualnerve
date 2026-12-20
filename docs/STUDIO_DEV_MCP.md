@@ -2381,6 +2381,32 @@ For scheduled sprites, supply `gif` on `sprite.placeAtPlayhead`. The playback se
 
 **Limits.** Supply bare, padded standard base64 for one GIF87a or GIF89a of at most 8 MiB. The decoder accepts 1–256 frames with up to 4,096 pixels per side and a combined 16 million pixels. Each stored PNG must fit 2 MiB and the project's unique images must fit 8 MiB. With `cast.upsert`, `content.kind: "animatedGif"` accepts existing equal-size PNG references. Each `delayMs` must be a multiple of 10 in the range 0–655,350. Each GIF sprite supports its own pivot, opacity, transform and rectangular image collider. The member has no shared registration point. For Paint, per-image color changes, Matte, Trails or inclusion in a Film Loop, split the GIF into separate PNG members using **Import image sequence**.
 
+### Use GIF palettes
+
+Check `capabilities.studioGifPalettes` before sending `imageOptions` on `cast.gif.import`. In the [two-sprite example](#play-one-gif-on-two-sprites), insert these lines just before `console.log`. Both sprites will use the same new movie palette.
+
+```js
+actions[0].imageOptions = {
+  mode: 'import', paletteId: randomUUID(), name: 'Light colors', useAsMovie: true,
+};
+```
+
+Generate the action once so validation and commit refer to the same IDs. The result `id` identifies the GIF. Read the updated project to find the palette by `paletteId` and inspect the GIF's `content.frames[].paletteIndices`. Each array maps one composed PNG's color entries to zero-based movie slots. Retain the arrays when updating the animation with `cast.upsert`.
+
+| `imageOptions` | What Studio saves |
+| --- | --- |
+| Omitted or `{"mode":"original"}` | Composed PNGs with their original colors. |
+| `{"mode":"import","paletteId":"<new UUID>","name":"Light colors","useAsMovie":false}` | A new Cast palette alongside the original animation. Set `useAsMovie` to `true` to select that palette and map the frames. Use a fresh palette UUID different from `castId`. |
+| `{"mode":"index"}` | Each pixel follows its original GIF table slot in the movie palette. Two equal colors in different slots can change independently. |
+| `{"mode":"nearest"}` | Each source color follows the nearest movie color by squared RGB distance. The first slot wins a tie. |
+| `{"mode":"convert","depth":4,"dither":true,"trimWhite":true}` | New PNGs at one [bitmap depth](#convert-a-bitmap) with a shared crop. Only outer rows and columns that are opaque white in every frame are removed. A fully white animation keeps its size. |
+
+Import reads the global table and then local tables in file order. It retains each RGB value once, including unused colors, and needs 2–256 distinct colors. Index, nearest and indexed conversion need a movie palette. You can set it earlier in the same batch. For full color choose `"depth":"rgba"` and `"dither":false`. All choices preserve delays and repeat settings.
+
+Each exact mapping needs at most 256 combinations of color, opacity and source slot in each composed frame. If they do not fit, use original colors or convert the animation. Switch off **Palette** to see the saved PNGs. For index and nearest this restores the source colors. For converted images it shows the colors saved during conversion.
+
+[Try the same choices in Studio](../hugo/content/help/studio-templates.md#use-gif-palettes)
+
 ## Import and replace Cast images
 
 The **Paint** window uses the same verified image storage. Saving the draft creates or replaces a PNG in a single undoable commit. A selection copied to a new Cast member can carry a translated `content.regPoint`. Read the saved revision for those values. Paint tools, temporary selections and onion skins stay outside the bridge and Player.
@@ -2472,6 +2498,7 @@ The file contains eight gray pixels inside a white border. The first conversion 
 Read the project again. **Gray with border** is 6 × 4 pixels. **Checkerboard** is 4 × 2 pixels with `content.paletteIndices` equal to `[0,1]`. Place the two members side by side to compare them. With a fresh destination ID and `dither` set to `false`, the same gray maps to solid white because RGB 128 is slightly closer to 255 than to 0.
 
 - **Source.** Supply the original PNG, JPEG or WebP as padded base64 `data` or pass a static image `sourceCastId`. The latter reads the saved file before any Cast palette mapping, sprite transform or tint. A direct upload saves only the converted PNG. Each conversion needs its own Cast UUID and name.
+- **Several stills.** Repeat `cast.image.convert` in one batch with the same settings and distinct destination UUIDs. Each action trims its own image independently. For a common crop across a GIF, use [`cast.gif.import` with `imageOptions`](#use-gif-palettes).
 - **Depth.** Integer `1`, `2`, `4` or `8` uses up to the first 2, 4, 16 or 256 colors of the current movie palette. `"rgba"` saves full color without a palette mapping and requires `dither: false`.
 - **Options.** Send both booleans. `dither` distributes color error among nearby pixels. `trimWhite` removes outer rows and columns containing only opaque white before color conversion. An entirely white image retains its dimensions.
 - **Limits.** Transparency is preserved. Different opacities of the same visible color require separate PNG slots. If the slots do not fit, choose a higher depth or full color. Each saved PNG must fit the 2 MiB image limit. The [project image limits](#import-and-replace-cast-images) also apply.

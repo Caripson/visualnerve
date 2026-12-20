@@ -255,7 +255,7 @@ An indexed PNG stores a table of colors. You can use those colors in Cast or let
 4. With a movie palette selected, try **Remap to nearest colors** to find similar colors. Choose **Use same indices** when the two palettes have matching slot order. If a slot is missing, its pixels keep their original color.
 5. Turn off **Palette** in Score to compare the original colors. To remove the mapping from this image, choose **Restore original colors** in **Bitmap palette** and click **Apply**.
 
-The mapping follows this Cast member wherever you place it. Only static indexed PNGs offer these choices. Updating the original in Paint or replacing it with a different image clears the mapping.
+The mapping follows this Cast member wherever you place it. Updating the original in Paint or replacing it with a different image clears the mapping. For an animation or several files, choose [Image options during import](#use-gif-palettes).
 
 ## Paint a shared bitmap
 
@@ -323,6 +323,27 @@ Turn two 360° images into a tour. One Cast member holds all the views. Each spr
 **First GIF frame** counts from 1 in Inspector. **From file** respects the original repeats. **Set play count** specifies the total number of plays. A finite animation holds its last image until the sprite leaves Stage. Choose **Forever** to repeat or **Start paused** to wait on the chosen image. [Use a script to pause, continue, rewind or show a particular image](/help/visual-nerve-script/#control-two-copies-of-an-animated-gif). Script frame numbers start at 0.
 
 Studio saves the composed PNG frames, delays and repeat count. The original GIF file is not retained. The same saved frames travel with every placement in the offline Player package.
+
+### Use GIF palettes
+
+To change the colors of an animation as it plays, import its palette and then add a [palette change on Score](#change-colors-on-score).
+
+1. Choose **Cast → Add image** and open a GIF. Choose **Animated GIF** for one reusable animation or **PNG sequence** to select individual frames.
+2. Under **Image options**, choose **Import embedded palette**. Enter a **Palette name**, check **Use as movie palette** and review the color swatches. Leave the box clear to add a palette without changing the movie colors.
+3. Finish the import. In **Score**, switch **Palette** off and on to compare the saved colors with the current movie colors.
+
+The palette includes each distinct color from the whole GIF, even an unused color or a color from a frame you skipped. Studio reads the global table first and then each frame's local table. A Cast palette needs 2–256 colors.
+
+| If you want to… | Choose in **Image options** |
+| --- | --- |
+| Keep the colors as drawn | **Original colors** |
+| Find similar colors in an existing movie palette | **Remap to nearest colors**. Studio finds the closest RGB color for each source color. |
+| Follow the same slot numbers in an existing movie palette | **Use same indices**. Two equal colors in different slots can now change independently. A missing slot keeps its original color. |
+| Save new pixels at a chosen depth | **Convert selected images**. Choose **Color depth** and optionally **Dither** for indexed colors. **RGBA** keeps full color. |
+
+**Trim white space** in conversion removes only opaque white borders. Equal-sized frames share one crop so moving objects stay aligned. If an object moves from left to right, the crop leaves room for both positions. Different-sized images trim separately. Switching off **Palette** after conversion shows the colors saved at conversion time.
+
+You can apply one choice to several stills. Select them together in **Cast → Add image**, then select the frames you want to keep. Palette import and mapping require indexed PNGs or a GIF. For a selection that includes JPEG, WebP or full-color PNG files, choose **Original colors** or **Convert selected images**. If a GIF frame needs more than 256 slots to keep its original colors, transparency and slot numbers, use one of those two choices as well.
 
 ### Edit a PNG sequence
 

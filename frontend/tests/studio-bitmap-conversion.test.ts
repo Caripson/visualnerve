@@ -8,7 +8,11 @@ import {
   setPixel,
   type StudioBitmap,
 } from '../src/studio/bitmap';
-import { convertBitmap, type BitmapConversion } from '../src/studio/bitmap-conversion';
+import {
+  convertBitmap,
+  convertBitmapSequence,
+  type BitmapConversion,
+} from '../src/studio/bitmap-conversion';
 import { indexedPngColors, projectIndexedPng } from '../src/studio/indexed-png';
 import type { StudioAssetV1 } from '../src/studio/document';
 
@@ -242,4 +246,26 @@ it('enforces the saved image limit for indexed output', () => {
   expect(() =>
     encodeIndexedBitmapPng(2048, 1024, 8, indices, new Uint8Array(768), new Uint8Array(256)),
   ).toThrow(/2 MiB/);
+});
+
+it('crops equal-size animation frames once, preserving motion and blank exposures', () => {
+  const frames = [0, 1, 2].map(() => createBitmap(10, 7, '#ffffff'));
+  setPixel(frames[0], { x: 2, y: 4 }, '#000000');
+  setPixel(frames[2], { x: 7, y: 1 }, '#fffffffe');
+  const results = convertBitmapSequence(frames, rgba);
+  for (const frame of results)
+    expect(frame).toMatchObject({ left: 2, top: 1, width: 6, height: 4 });
+  const [first, blank, last] = results.map((f) => decodeBitmapPng(asset(f)));
+  expect(getPixel(first, { x: 0, y: 3 })).toBe('#000000ff');
+  expect(getPixel(last, { x: 5, y: 0 })).toBe('#fffffffe');
+  expect(blank.data.every((n) => n === 255)).toBe(true);
+  expect(convertBitmapSequence([frames[1], frames[1]], rgba).map((f) => f.width)).toEqual([10, 10]);
+  expect(convertBitmapSequence(frames, { ...oneBit, trimWhite: true }, mono)[1]).toMatchObject({
+    width: 6,
+    height: 4,
+  });
+  expect(convertBitmapSequence([frames[0], blank], rgba).map((f) => [f.width, f.height])).toEqual([
+    [1, 1],
+    [6, 4],
+  ]);
 });

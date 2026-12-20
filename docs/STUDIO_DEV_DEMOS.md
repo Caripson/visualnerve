@@ -202,6 +202,17 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Skymningspost
+
+I [Skymningspost](../frontend/tests/studio-e2e/skymningspost-movie.ts) flyger ett luftskepp över fyren. [GIF-filen](../frontend/tests/studio-e2e/skymningspost.ts) består av 36 bildrutor. En blinkning byter färg på plats 30 i en lokal färgtabell. Grundpaletten **Solnedgång** har därför separata färger för den släckta och den tända lampan. **Månsken** ger dem nya färger under toningen.
+
+1. Öppna provfilmen och välj **Preview Stage → Play**. Klicka på **Kväll**, **Toning** eller **Natt**. Leta efter fyrens blinkning. På ruta 210 väntar Score på ett klick på Stage eller en tangent. Pausa och välj **Verify replay**.
+2. Jämför samma film på ruta 0, 90 och 120 med **Preview**. På ruta 90 är paletten halvvägs till natt. Stäng av palettkanalen för att se GIF-bildrutornas egna färger. Slå på den igen och jämför med en export till PNG eller SVG.
+3. Prova egen import i **Blank Studio → Cast → Add image**. Välj en GIF och sedan **Import as → Animated GIF** och **Image options → Import embedded palette**. Markera **Use as movie palette**. För Skymningspost blir det 32 färger, en enda sprite och 90 rutor i Score. Väljer du **PNG sequence** får varje vald bildruta ett eget original i Cast.
+4. Välj flera PNG-, JPEG- eller WebP-filer i samma filval. Välj **Convert selected images** och prova **Color depth**, **Dither** och **Trim white space**. För lika stora bilder beskärs bara ytterkanter som är helt vita i samtliga valda bilder. Avmarkera en bild i filmremsan för att jämföra. Olika stora bilder beskärs var för sig.
+
+Se [GIF-paletter i Studio](STUDIO_DEV_MCP.md#use-gif-palettes) och [Using Director, s. 45](https://www.easymanua.ls/macromedia/director-mx-2004-using-director/manual?p=45).
+
 ## Färgrymd
 
 I [Färgrymd](../frontend/tests/studio-e2e/bitmap-conversion-movie.ts) används samma Saturnusbild som original och i tre färgdjupsexempel. Välj **Preview Stage → Play**. Jämför **Original** på ruta 0 med **2 färger** på ruta 60, **Dither** på ruta 120 och **16 färger** på ruta 180. De två mittersta bilderna använder samma två färger. Med **Dither** bildar punkterna fler nyanser på planeten. Vid ruta 244 börjar en toning till paletten **Isljus** som avslutas på ruta 292.

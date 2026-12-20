@@ -16,9 +16,7 @@ export type BitmapConversion = {
 type Bounds = { left: number; top: number; width: number; height: number };
 type Color = { index: number; r: number; g: number; b: number };
 
-function bounds({ width, height, data }: StudioBitmap, trim: boolean): Bounds {
-  const full = { left: 0, top: 0, width, height };
-  if (!trim) return full;
+function artwork({ width, height, data }: StudioBitmap): Bounds | undefined {
   // White is unchanged by byte order. Transparent white and off-white are artwork.
   const pixels = new DataView(data.buffer, data.byteOffset, data.byteLength);
   let left = width,
@@ -37,7 +35,7 @@ function bounds({ width, height, data }: StudioBitmap, trim: boolean): Bounds {
     while (x > right && pixels.getUint32(4 * (row + x - 1)) === 0xffffffff) x--;
     right = x;
   }
-  return top === height ? full : { left, top, width: right - left, height: bottom - top };
+  return top === height ? undefined : { left, top, width: right - left, height: bottom - top };
 }
 
 function readPalette(palette: readonly string[] | undefined, limit: number) {
@@ -193,10 +191,47 @@ function quantize(
   };
 }
 
+/** Crop only margins that stay white for the entire animation. Empty frames
+ * must keep their place without pinning the crop to the full canvas. */
+export function convertBitmapSequence(
+  frames: readonly StudioBitmap[],
+  options: BitmapConversion,
+  palette?: readonly string[],
+) {
+  const first = frames[0];
+  let shared: Bounds | undefined;
+  if (
+    options.trimWhite &&
+    first &&
+    frames.every((f) => f.width === first.width && f.height === first.height)
+  ) {
+    let left = first.width,
+      top = first.height,
+      right = 0,
+      bottom = 0;
+    for (const frame of frames) {
+      validateBitmap(frame);
+      const box = artwork(frame);
+      if (!box) continue;
+      left = Math.min(left, box.left);
+      top = Math.min(top, box.top);
+      right = Math.max(right, box.left + box.width);
+      bottom = Math.max(bottom, box.top + box.height);
+    }
+    shared = right ? { left, top, width: right - left, height: bottom - top } : fullFrame(first);
+  }
+  return frames.map((frame) => convertBitmap(frame, options, palette, shared));
+}
+
+function fullFrame({ width, height }: StudioBitmap) {
+  return { left: 0, top: 0, width, height };
+}
+
 export function convertBitmap(
   source: StudioBitmap,
   options: BitmapConversion,
   palette?: readonly string[],
+  crop?: Bounds,
 ): Bounds & { bytes: Uint8Array<ArrayBuffer>; paletteIndices?: number[] } {
   validateBitmap(source);
   const { depth, dither, trimWhite } = options;
@@ -205,7 +240,7 @@ export function convertBitmap(
   if (depth !== 'rgba' && ![1, 2, 4, 8].includes(depth))
     throw new RangeError('Choose a 1, 2, 4 or 8-bit indexed PNG or RGBA.');
   if (depth === 'rgba' && dither) throw new RangeError('Dithering needs an indexed color depth.');
-  const area = bounds(source, trimWhite);
+  const area = crop ?? (trimWhite ? artwork(source) : undefined) ?? fullFrame(source);
   if (depth !== 'rgba') return { ...area, ...quantize(source, area, depth, dither, palette) };
   const { left: x, top: y, width, height } = area;
   const image =

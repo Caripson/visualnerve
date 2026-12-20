@@ -14,9 +14,11 @@ import { Modal } from '../components/Modal';
 import { studioCastFrameLimit as maxSelection, type StudioProjectV1 } from './document';
 import { studioGifFrameCount } from './gif-time';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
+import type { SequenceImage, SequenceAppearance } from './sequence-appearance';
+import { useSequenceAppearance } from './useSequenceAppearance';
 import './image-sequence.css';
 
-export interface SequenceItem {
+export interface SequenceItem extends Partial<SequenceImage> {
   name: string;
   src: string;
   width: number;
@@ -28,6 +30,7 @@ export interface SequenceItem {
 
 export interface SequenceSelection {
   indices: number[];
+  appearance?: SequenceAppearance;
   /** Name of a single animated member, even if no Score placement was requested. */
   animatedGif?: string;
   placement?: { sceneId?: string; firstFrame: number; durations: number[]; name: string };
@@ -121,8 +124,9 @@ function SequenceDialog({
   const [error, setError] = useState('');
   const pending = useRef(false);
   const strip = useRef<HTMLDivElement>(null);
-  const current = images[cursor];
   const indices = useMemo(() => order.filter((i) => included.has(i)), [included, order]);
+  const colors = useSequenceAppearance(images, indices, project);
+  const current = colors.preview[cursor];
   const position = indices.indexOf(cursor);
   const gif = useMemo(() => {
     if (!asGif || !sourceGif || !indices.length) return;
@@ -221,6 +225,7 @@ function SequenceDialog({
   function validation() {
     if (stale) return 'The source images changed. Close this dialog and select the images again.';
     if (!indices.length || indices.length > maxSelection) return `Select 1–${maxSelection} frames.`;
+    if (colors.error) return colors.error;
     if ((place || asGif) && !name.trim()) return 'Enter a sequence name.';
     if (!place) return;
     if (asGif && !whole(span, 1)) return 'Enter a positive whole number of Score frames.';
@@ -250,7 +255,7 @@ function SequenceDialog({
           event.stopPropagation();
           if (pending.current) return;
           if (range) return applyRange();
-          if (warning || (place && !timing)) return;
+          if (warning || colors.pending || (place && !timing)) return;
           setPlaying(false);
           pending.current = true;
           setSaving(true);
@@ -258,6 +263,7 @@ function SequenceDialog({
           try {
             await onSave({
               indices: [...indices],
+              ...(colors.appearance && { appearance: colors.appearance }),
               ...(asGif && { animatedGif: name.trim() }),
               ...(place &&
                 timing && {
@@ -359,7 +365,7 @@ function SequenceDialog({
                     tabIndex={cursor === i ? 0 : -1}
                     onClick={() => select(i)}
                   >
-                    <img alt="" loading="lazy" src={images[i].src} />
+                    <img alt="" loading="lazy" src={colors.preview[i].src} />
                   </button>
                   <label>
                     <input
@@ -507,6 +513,7 @@ function SequenceDialog({
                 </select>
               </Field>
             )}
+            {!fromCast && colors.controls}
             {asGif ? (
               <p>
                 One Cast member keeps the selected images, delays and play count. Change timing for
@@ -630,7 +637,7 @@ function SequenceDialog({
               <p>Place this member from Cast whenever you need a sprite.</p>
             ) : (
               <p>
-                Import the selected originals in this order. Timing is for preview only. Score stays
+                Import the selected images in this order. Timing is for preview only. Score stays
                 unchanged.
               </p>
             )}
@@ -641,7 +648,11 @@ function SequenceDialog({
           <button type="button" onClick={onCancel} disabled={saving}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={saving || !!warning || !!range}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={saving || colors.pending || !!warning || !!range}
+          >
             {saving
               ? 'Saving…'
               : asGif

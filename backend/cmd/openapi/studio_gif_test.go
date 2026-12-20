@@ -6,6 +6,44 @@ import (
 	"testing"
 )
 
+func TestStudioGIFPaletteContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(schema any) object { return schema.(object)["properties"].(object) }
+	if properties(schemas["StudioAuthoringCapabilities"])["studioGifPalettes"].(object)["type"] != "boolean" {
+		t.Fatal("Missing GIF palette capability")
+	}
+	frame := schemas["StudioGifFrame"].(object)
+	if !reflect.DeepEqual(frame["required"], []any{"assetId", "delayMs"}) || frame["additionalProperties"] != false {
+		t.Fatal("Existing GIF frames must work without palette indices", frame)
+	}
+	for _, variant := range properties(schemas["StudioCastMember"])["content"].(object)["oneOf"].([]any) {
+		if properties(variant)["kind"].(object)["enum"].([]any)[0] == "asset" &&
+			!reflect.DeepEqual(properties(frame)["paletteIndices"], properties(variant)["paletteIndices"]) {
+			t.Fatal("GIF frames must accept the same mappings as static indexed PNGs")
+		}
+	}
+	choices := schemas["StudioGifImageOptions"].(object)["oneOf"].([]any)
+	palette := schemas["StudioImagePaletteChoice"].(object)["oneOf"].([]any)
+	if len(choices) != len(palette)+1 || !reflect.DeepEqual(choices[:len(palette)], palette) {
+		t.Fatal("GIF import needs each strict palette choice and one conversion choice", choices)
+	}
+	convert := choices[len(palette)].(object)
+	fields := properties(convert)
+	if convert["additionalProperties"] != false || len(fields) != 4 ||
+		!reflect.DeepEqual(convert["required"], []any{"mode", "depth", "dither", "trimWhite"}) ||
+		!reflect.DeepEqual(fields["mode"].(object)["enum"], []any{"convert"}) || fields["trimWhite"].(object)["type"] != "boolean" {
+		t.Fatal("GIF conversion requires exactly the conversion controls", convert)
+	}
+	for _, action := range schemas["StudioAction"].(object)["oneOf"].([]any) {
+		source := properties(action)
+		if source["type"].(object)["enum"].([]any)[0] == "cast.image.convert" &&
+			(!reflect.DeepEqual(fields["depth"], source["depth"]) || !reflect.DeepEqual(fields["dither"], source["dither"]) ||
+				!reflect.DeepEqual(convert["not"], action.(object)["not"])) {
+			t.Error("Bitmap and GIF conversion must agree on depths and dithering")
+		}
+	}
+}
+
 func TestStudioAnimatedGIFContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }

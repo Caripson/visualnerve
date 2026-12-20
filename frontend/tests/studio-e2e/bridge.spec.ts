@@ -23104,6 +23104,125 @@ end`,
   }
 });
 
+test('REST and MCP apply GIF palette choices per frame and roll back failed imports', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { sceneId } = fixture;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${fixture.envelope.graph.diagram.id}/studio`;
+    const commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioGifPalettes).toBe(true);
+
+    // Two 10×6 frames. A red block on the left becomes green on the right.
+    // White margins shared by both frames leave an 8×4 crop. Blue is unused.
+    const data =
+      'R0lGODlhCgAGAIEAAP///wAA/wD/AP8AACH/C05FVFNDQVBFMi4wAwEBAAAh+QQADAAAACwAAAAACgAGAAACDISPMMvIfd5yMllTAAAh+QQAFwAAACwAAAAACgAGAAACCoSPKLvJrZ6TKRUAOw==';
+    const type = 'cast.gif.import';
+    const add = (name: string, imageOptions: object) => ({
+      type,
+      castId: randomUUID(),
+      name,
+      data,
+      imageOptions,
+    });
+    const paletteId = randomUUID();
+    const palette = (useAsMovie: boolean) =>
+      add('Source', { mode: 'import', paletteId, name: 'Lights', useAsMovie });
+    const index = add('Source slots', { mode: 'index' });
+    const nearest = add('Nearest colors', { mode: 'nearest' });
+    const convert = add('Cropped', { mode: 'convert', depth: 2, trimWhite: true, dither: true });
+
+    // Creating a Cast palette alone cannot satisfy a later movie palette lookup.
+    const invalid = { baseVersion: initial.baseVersion, actions: [palette(false), index] };
+    const failure = await rest(commands + '/validate', 'POST', invalid, 422);
+    expect(failure).toMatchObject({ issues: [{ path: 'actions.1.imageOptions' }] });
+    expect(await mcp(commands, 'POST', invalid, 422)).toEqual(failure);
+    expect(await rest(path)).toEqual(initial);
+
+    const imported = palette(true);
+    const result = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [imported],
+    });
+    expect(result.results).toEqual([{ type, id: imported.castId }]);
+    const source = await rest<StudioDocument>(path);
+    expect(source.project!.paletteCastId).toBe(paletteId);
+    expect(source.project!.cast.find(({ id }) => id === paletteId)?.content).toEqual({
+      kind: 'palette',
+      colors: ['#ffffff', '#0000ff', '#00ff00', '#ff0000'],
+    });
+
+    // Switch slots 1 and 3, then use a darker red to distinguish conversion from mapping.
+    const colors = ['#ffffff', '#e20000', '#00ff00', '#0000ff'];
+    const images = [index, nearest, convert];
+    const actions = [
+      {
+        type: 'cast.upsert',
+        member: { id: paletteId, name: 'Lights', content: { kind: 'palette', colors } },
+      },
+      ...images,
+      ...images.map(({ castId }, i) => ({
+        type: 'sprite.placeAtPlayhead',
+        spriteId: randomUUID(),
+        castId,
+        position: { xPx: 120 + 60 * i, yPx: 100, widthPx: 50, heightPx: 30 },
+        sceneId,
+        frame: 0,
+        spanId: randomUUID(),
+      })),
+    ];
+    const batch = { baseVersion: source.baseVersion, actions };
+    await mcp(commands + '/validate', 'POST', batch);
+    expect(await rest(path)).toEqual(source);
+    await rest(commands, 'POST', batch);
+    const saved = await mcp<StudioDocument>(path);
+    const { cast, assets } = saved.project!;
+    for (const { castId } of [imported, ...images]) {
+      const content = cast.find(({ id }) => id === castId)!.content;
+      if (content.kind !== 'animatedGif') throw new Error('Expected GIF member');
+      const redSlot = castId === index.castId || castId === imported.castId ? 3 : 1;
+      expect(content.loopCount).toBe(1);
+      expect(content.frames).toMatchObject([
+        { delayMs: 120, paletteIndices: [0, redSlot] },
+        { delayMs: 230, paletteIndices: [0, 2] },
+      ]);
+      for (const frame of content.frames)
+        expect(assets.find(({ id }) => id === frame.assetId)).toMatchObject(
+          castId === convert.castId ? { widthPx: 8, heightPx: 4 } : { widthPx: 10, heightPx: 6 },
+        );
+    }
+    const pixels = (version: number) =>
+      sampleSavedFrame(page, request, path, sceneId, version, [
+        [145, 115],
+        [205, 115],
+        [265, 115],
+      ]);
+    const dark = [226, 0, 0, 255];
+    const red = [255, 0, 0, 255];
+    expect(await pixels(saved.baseVersion)).toEqual([[0, 0, 255, 255], dark, dark]);
+    const muted = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: saved.baseVersion,
+      actions: [{ type: 'scoreEffects.set', disabled: ['palette'] }],
+    });
+    expect(await pixels(muted.baseVersion)).toEqual([red, red, dark]);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP share one animated GIF between timed and untimed sprites', async ({
   page,
   playwright,

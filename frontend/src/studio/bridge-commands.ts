@@ -1,3 +1,6 @@
+import type { SequenceAppearance, SequenceImageOptions } from './sequence-appearance';
+import type { PreparedStudioAnimatedGif } from './image-sequence';
+import type { StudioImagePaletteChoice } from './images';
 import type { BitmapConversion } from './bitmap-conversion';
 import {
   getBehaviorLibrary,
@@ -290,6 +293,7 @@ const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly s
   'filmLoop.capture': ['audioClipIds', 'loop', 'audio', 'framing'],
   'palette.set': ['castId'],
   'cast.image.convert': ['sourceCastId', 'data'],
+  'cast.gif.import': ['imageOptions'],
   'sprite.place': spritePlacementFields,
   'sprite.placeAtPlayhead': [...spritePlacementFields, ...timedPlacementFields],
   'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
@@ -361,6 +365,7 @@ export interface StudioBridgeProjection {
     studioPanoramas?: boolean;
     studioPanoramaScripts?: boolean;
     studioAnimatedGifs?: boolean;
+    studioGifPalettes?: boolean;
     studioAudioFormats?: StudioAudioMime[];
     studioScoreEffects?: boolean;
     studioPictureTransitions?: boolean;
@@ -697,6 +702,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioPanoramas: true,
       studioPanoramaScripts: true,
       studioAnimatedGifs: true,
+      studioGifPalettes: true,
       studioAudioFormats: [...studioAudioMimes],
       studioScoreEffects: true,
       studioPictureTransitions: true,
@@ -773,12 +779,70 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
 type OriginalMime = StudioMediaMime | 'image/gif' | 'video/quicktime';
 type PreparedStudioOriginal =
   | {
-      kind: 'panorama' | 'gif';
+      kind: 'gif';
+      animation: PreparedStudioAnimatedGif;
+      data: string;
+      apply: (graph: Graph, name: string, castId: string, appearance?: SequenceAppearance) => Graph;
+    }
+  | {
+      kind: 'panorama';
       data: string;
       apply: (graph: Graph, name: string, castId: string) => Graph;
     }
   | { kind: 'image'; asset: PreparedStudioImage }
   | { kind: 'media'; asset: PreparedStudioMedia };
+
+function bitmapOptions(input: Record<string, unknown>, path: string): BitmapConversion {
+  const { depth, dither, trimWhite } = input;
+  if (depth !== 1 && depth !== 2 && depth !== 4 && depth !== 8 && depth !== 'rgba')
+    invalid(path + '.depth', 'Choose 1, 2, 4, 8 or rgba.');
+  if (typeof dither !== 'boolean' || (depth === 'rgba' && dither))
+    invalid(path + '.dither', 'Enable dithering only for indexed color.');
+  if (typeof trimWhite !== 'boolean')
+    invalid(path + '.trimWhite', 'Choose whether to trim white margins.');
+  return { depth, dither, trimWhite };
+}
+function paletteChoice(
+  project: StudioProjectV1,
+  value: unknown,
+  scope: string,
+  newId?: string,
+): StudioImagePaletteChoice {
+  const choice = object(value, scope);
+  const mode = choice.mode;
+  if (mode === 'import') {
+    fields(choice, scope, ['mode', 'paletteId', 'name', 'useAsMovie']);
+    const paletteId = stableId(choice.paletteId, scope + '.paletteId');
+    const name = text(choice.name, scope + '.name');
+    const { useAsMovie } = choice;
+    if (typeof useAsMovie !== 'boolean')
+      invalid(scope + '.useAsMovie', 'Choose whether to use the imported palette for this movie.');
+    if (paletteId === newId || project.cast.some((item) => item.id === paletteId))
+      throw new StudioBridgeCommandError(
+        409,
+        'STUDIO_ID_CONFLICT',
+        scope + '.paletteId',
+        'This Cast palette ID is already in use.',
+      );
+    return { mode, paletteId, name, useAsMovie };
+  }
+  fields(choice, scope, ['mode']);
+  if (mode !== 'index' && mode !== 'nearest' && mode !== 'original')
+    invalid(
+      scope + '.mode',
+      newId
+        ? 'Choose original, import, index, nearest or convert.'
+        : 'Choose original, import, index or nearest.',
+    );
+  return { mode };
+}
+
+interface GifConversionRequest {
+  animation: PreparedStudioAnimatedGif;
+  data: string;
+  options: SequenceImageOptions;
+  colors?: readonly string[];
+}
 
 interface ConversionRequest {
   source: StudioAssetV1;
@@ -792,13 +856,8 @@ function conversionRequest(
   path: string,
   original?: PreparedStudioOriginal,
 ): ConversionRequest {
-  const { depth, dither, trimWhite } = input;
-  if (depth !== 1 && depth !== 2 && depth !== 4 && depth !== 8 && depth !== 'rgba')
-    invalid(path + '.depth', 'Choose 1, 2, 4, 8 or rgba.');
-  if (typeof dither !== 'boolean' || (depth === 'rgba' && dither))
-    invalid(path + '.dither', 'Enable dithering only for indexed color.');
-  if (typeof trimWhite !== 'boolean')
-    invalid(path + '.trimWhite', 'Choose whether to trim white margins.');
+  const options = bitmapOptions(input, path);
+  const { depth } = options;
   if (Object.hasOwn(input, 'data') === Object.hasOwn(input, 'sourceCastId'))
     invalid(path, 'Supply exactly one of data or sourceCastId.');
   let source: StudioAssetV1;
@@ -818,13 +877,13 @@ function conversionRequest(
   const colors = depth !== 'rgba' && movie?.kind === 'palette' ? movie.colors : undefined;
   if (depth !== 'rgba' && !colors)
     invalid(path + '.depth', 'Choose a movie palette before converting to indexed color.');
-  return { source, options: { depth, dither, trimWhite }, colors };
+  return { source, options, colors };
 }
 
 type AppliedAction = { graph: Graph; result: StudioBridgeActionResult };
 type PendingConversion = {
-  conversion: ConversionRequest;
-  finish: (image: PreparedStudioImage) => AppliedAction;
+  conversion: ConversionRequest | GifConversionRequest;
+  finish: (appearance: SequenceAppearance) => AppliedAction;
 };
 
 function applyAction(
@@ -982,7 +1041,35 @@ function applyAction(
           path + '.castId',
           'This Cast member ID already exists.',
         );
-      return done(original.apply(graph, text(input.name, path + '.name'), id), id);
+      const name = text(input.name, path + '.name');
+      if (original.kind === 'gif' && Object.hasOwn(input, 'imageOptions')) {
+        const scope = path + '.imageOptions';
+        const raw = object(input.imageOptions, scope);
+        const options: SequenceImageOptions =
+          raw.mode === 'convert'
+            ? {
+                mode: 'convert',
+                ...bitmapOptions(
+                  fields(raw, scope, ['mode', 'depth', 'dither', 'trimWhite']),
+                  scope,
+                ),
+              }
+            : paletteChoice(project, raw, scope, id);
+        if (options.mode !== 'original') {
+          const needsMovie =
+            options.mode === 'index' ||
+            options.mode === 'nearest' ||
+            (options.mode === 'convert' && options.depth !== 'rgba');
+          const movie = project.cast.find((member) => member.id === project.paletteCastId)?.content;
+          const colors = needsMovie && movie?.kind === 'palette' ? movie.colors : undefined;
+          if (needsMovie && !colors) invalid(scope, 'Choose a movie palette first.');
+          return {
+            conversion: { animation: original.animation, data: original.data, options, colors },
+            finish: (appearance) => done(original.apply(graph, name, id, appearance), id),
+          };
+        }
+      }
+      return done(original.apply(graph, name, id), id);
     }
     case 'cast.image.convert': {
       const id = stableId(input.castId, path + '.castId');
@@ -997,7 +1084,7 @@ function applyAction(
       const conversion = conversionRequest(project, input, path, original);
       return {
         conversion,
-        finish: (image: PreparedStudioImage) => {
+        finish: ({ images: [image] }) => {
           const imported = importStudioImage(graph, image, { castId: id, name });
           return {
             graph: imported.graph,
@@ -1009,31 +1096,8 @@ function applyAction(
     case 'cast.image.palette': {
       const id = stableId(input.castId, path + '.castId');
       const scope = path + '.choice';
-      const choice = object(input.choice, scope);
-      const mode = choice.mode;
-      if (mode === 'import') {
-        fields(choice, scope, ['mode', 'paletteId', 'name', 'useAsMovie']);
-        const paletteId = stableId(choice.paletteId, scope + '.paletteId');
-        const name = text(choice.name, scope + '.name');
-        const { useAsMovie } = choice;
-        if (typeof useAsMovie !== 'boolean')
-          invalid(
-            scope + '.useAsMovie',
-            'Choose whether to use the imported palette for this movie.',
-          );
-        if (project.cast.some((item) => item.id === paletteId))
-          throw new StudioBridgeCommandError(
-            409,
-            'STUDIO_ID_CONFLICT',
-            scope + '.paletteId',
-            'This Cast palette ID is already in use.',
-          );
-        return done(setStudioImagePalette(graph, id, { mode, paletteId, name, useAsMovie }), id);
-      }
-      fields(choice, scope, ['mode']);
-      if (mode !== 'index' && mode !== 'nearest' && mode !== 'original')
-        invalid(scope + '.mode', 'Choose original, import, index or nearest.');
-      return done(setStudioImagePalette(graph, id, { mode }), id);
+      const choice = paletteChoice(project, input.choice, scope);
+      return done(setStudioImagePalette(graph, id, choice), id);
     }
     case 'cast.image.import':
     case 'cast.image.replace':
@@ -2155,8 +2219,9 @@ export async function prepareStudioBridgeOriginals(
           original = {
             kind: 'gif',
             data,
-            apply: (graph, name, castId) =>
-              applyStudioAnimatedGif(graph, animation, name, castId).graph,
+            animation,
+            apply: (graph, name, castId, appearance) =>
+              applyStudioAnimatedGif(graph, animation, name, castId, appearance).graph,
           };
         } else
           original = mime
@@ -2195,8 +2260,8 @@ export async function prepareStudioBridgeOriginals(
 }
 
 type BatchResult = { graph: Graph; results: StudioBridgeActionResult[] };
-type ConversionStep = ConversionRequest & { index: number };
-type Converted = ConversionStep & { image: PreparedStudioImage };
+type ConversionStep = (ConversionRequest | GifConversionRequest) & { index: number };
+type Converted = ConversionStep & { appearance: SequenceAppearance };
 
 /** Walk the ordered edits identically before and inside the write transaction.
  * Only conversion pauses this walk. Its source may come from an earlier edit. */
@@ -2204,7 +2269,7 @@ function* evaluateStudioCommands(
   graph: Graph,
   input: unknown,
   preparedOriginals?: ReadonlyMap<number, PreparedStudioOriginal>,
-): Generator<ConversionStep, BatchResult, PreparedStudioImage> {
+): Generator<ConversionStep, BatchResult, SequenceAppearance> {
   const { baseVersion, actions } = readStudioBridgeBatch(input);
   assertStudioBridgeVersion(graph, baseVersion);
 
@@ -2241,12 +2306,14 @@ function* evaluateStudioCommands(
 }
 
 export function hasBitmapConversions(actions: readonly unknown[]) {
-  return actions.some(
-    (raw) =>
-      raw &&
-      typeof raw === 'object' &&
-      Object.getOwnPropertyDescriptor(raw, 'type')?.value === 'cast.image.convert',
-  );
+  return actions.some((raw) => {
+    if (!raw || typeof raw !== 'object') return false;
+    const type = Object.getOwnPropertyDescriptor(raw, 'type')?.value;
+    return (
+      type === 'cast.image.convert' ||
+      (type === 'cast.gif.import' && Object.hasOwn(raw, 'imageOptions'))
+    );
+  });
 }
 
 export async function prepareStudioBridgeConversions(
@@ -2257,14 +2324,28 @@ export async function prepareStudioBridgeConversions(
 ) {
   const converted = new Map<number, Converted>();
   const steps = evaluateStudioCommands(graph, input, originals);
-  const { prepareConvertedImage } = await import('./convert-image');
   let step = steps.next();
   while (!step.done) {
     signal.throwIfAborted();
     const request = step.value;
-    let image: PreparedStudioImage;
+    let appearance: SequenceAppearance;
     try {
-      image = await prepareConvertedImage(request.source, request.options, request.colors, signal);
+      if ('animation' in request) {
+        const { prepareSequenceAppearance } = await import('./sequence-appearance');
+        appearance = await prepareSequenceAppearance(
+          request.animation.frames,
+          request.options,
+          request.colors,
+          signal,
+        );
+      } else {
+        const { prepareConvertedImage } = await import('./convert-image');
+        appearance = {
+          images: [
+            await prepareConvertedImage(request.source, request.options, request.colors, signal),
+          ],
+        };
+      }
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof StorageError)
@@ -2276,8 +2357,8 @@ export async function prepareStudioBridgeConversions(
         );
       throw error;
     }
-    converted.set(request.index, { ...request, image });
-    step = steps.next(image);
+    converted.set(request.index, { ...request, appearance });
+    step = steps.next(appearance);
   }
   return converted;
 }
@@ -2292,19 +2373,21 @@ export function applyStudioBridgeCommands(
   const steps = evaluateStudioCommands(graph, input, originals);
   let step = steps.next();
   while (!step.done) {
-    const { index, source, options, colors } = step.value;
+    const request = step.value;
+    const { index, options, colors } = request;
     const prepared = converted?.get(index);
     if (
       !prepared ||
-      prepared.source.data !== source.data ||
-      prepared.source.mime !== source.mime ||
-      prepared.options.depth !== options.depth ||
-      prepared.options.dither !== options.dither ||
-      prepared.options.trimWhite !== options.trimWhite ||
+      ('source' in request
+        ? !('source' in prepared) ||
+          prepared.source.data !== request.source.data ||
+          prepared.source.mime !== request.source.mime
+        : !('animation' in prepared) || prepared.data !== request.data) ||
+      JSON.stringify(prepared.options) !== JSON.stringify(options) ||
       prepared.colors?.join() !== colors?.join()
     )
       invalid('actions.' + index, 'Prepare this conversion with the current original and palette.');
-    step = steps.next(prepared.image);
+    step = steps.next(prepared.appearance);
   }
   return step.value;
 }

@@ -39176,6 +39176,9 @@
               "data": {
                 "$ref": "#/components/schemas/StudioGifData"
               },
+              "imageOptions": {
+                "$ref": "#/components/schemas/StudioGifImageOptions"
+              },
               "name": {
                 "minLength": 1,
                 "type": "string"
@@ -41968,6 +41971,10 @@
           },
           "studioGeometryValues": {
             "description": "Studio v4 supports point and rect values, spriteLoc and spriteRect reads from spriteGeometry, and setting the event sprite's loc or rect.",
+            "type": "boolean"
+          },
+          "studioGifPalettes": {
+            "description": "Use optional imageOptions on cast.gif.import to import a palette, map GIF colors or convert every frame. Read optional paletteIndices on each animatedGif content.frames entry.",
             "type": "boolean"
           },
           "studioGlobals": {
@@ -52200,6 +52207,17 @@
             "minimum": 0,
             "multipleOf": 10,
             "type": "integer"
+          },
+          "paletteIndices": {
+            "description": "Indexed PNG only. Supply one zero-based movie palette index per source PLTE entry, in file order. Repeated indices are allowed. Keep the original alpha and bytes. Use original colors for omitted mappings, missing movie slots or an absent or disabled movie palette.",
+            "items": {
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "type": "array"
           }
         },
         "required": [
@@ -52207,6 +52225,147 @@
           "delayMs"
         ],
         "type": "object"
+      },
+      "StudioGifImageOptions": {
+        "description": "With capabilities.studioGifPalettes, choose original (default) to retain composed colors. Import creates a Cast palette at a fresh paletteId from 2–256 distinct RGB entries in first occurrence order, global table then local tables, including unused entries. Set useAsMovie true to select it and map the frames. With an existing movie palette, index follows each pixel's source slot and nearest takes the lowest slot at minimum squared RGB distance. Exact mappings require at most 256 PNG entries per composed frame. Use convert to save new pixels at one depth across the animation. All modes preserve frame delays and loops.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "enum": [
+                  "original"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "enum": [
+                  "index"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "enum": [
+                  "nearest"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "enum": [
+                  "import"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "paletteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "useAsMovie": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "paletteId",
+              "name",
+              "useAsMovie"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "not": {
+              "properties": {
+                "depth": {
+                  "enum": [
+                    "rgba"
+                  ],
+                  "type": "string"
+                },
+                "dither": {
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                }
+              }
+            },
+            "properties": {
+              "depth": {
+                "description": "Indexed PNG bit depth or rgba for full color. An indexed depth uses the first 2, 4, 16 or 256 available movie palette slots, respectively. Nearest RGB uses squared distance with the lowest index winning ties.",
+                "oneOf": [
+                  {
+                    "enum": [
+                      1,
+                      2,
+                      4,
+                      8
+                    ],
+                    "type": "integer"
+                  },
+                  {
+                    "enum": [
+                      "rgba"
+                    ],
+                    "type": "string"
+                  }
+                ]
+              },
+              "dither": {
+                "description": "Use Floyd–Steinberg error diffusion for indexed colors. Set false for rgba.",
+                "type": "boolean"
+              },
+              "mode": {
+                "enum": [
+                  "convert"
+                ],
+                "type": "string"
+              },
+              "trimWhite": {
+                "description": "Remove only outer rows and columns that are opaque white in every composed frame. All frames share one crop. A completely white animation keeps its dimensions.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "depth",
+              "dither",
+              "trimWhite"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "StudioGifPlayback": {
         "additionalProperties": false,

@@ -147,6 +147,8 @@ const compiledAlphaCases = new RegExp(
     'imports two linked QuickTime VR views and navigates them in Studio and the offline Player',
     'REST and MCP convert a local panorama and validate editable linked nodes',
     'REST and MCP share one animated GIF between timed and untimed sprites',
+    'sequence colors use GIF tables and one common crop for selected images',
+    'REST and MCP apply GIF palette choices per frame and roll back failed imports',
     'animates three placements of one GIF with independent VNS and Score controls offline',
     'plays one animated GIF member through Inspector, scrub, frame export, reload and offline Player',
     'plays and draws Color keys from Cast in Studio and the offline Player',

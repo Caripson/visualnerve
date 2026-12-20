@@ -192,3 +192,26 @@
     flex-grow: 1;
   }
 }
+
+.sequence-appearance {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.sequence-appearance .studio-bitmap-swatches {
+  max-height: 72px;
+}
+.sequence-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+@media (min-width: 731px) {
+  .image-sequence-dialog .sequence-options {
+    max-height: max(360px, calc(100dvh - 230px));
+    overflow: auto;
+    padding-right: 6px;
+  }
+}

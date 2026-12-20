@@ -1287,6 +1287,7 @@ type StudioAuthoringCapabilities struct {
 	StudioFrameNavigation           *bool     `json:"studioFrameNavigation,omitempty"`
 	StudioFunctions                 *bool     `json:"studioFunctions,omitempty"`
 	StudioGeometryValues            *bool     `json:"studioGeometryValues,omitempty"`
+	StudioGifPalettes               *bool     `json:"studioGifPalettes,omitempty"`
 	StudioGlobals                   *bool     `json:"studioGlobals,omitempty"`
 	StudioIndexedPng                *bool     `json:"studioIndexedPng,omitempty"`
 	StudioInputState                *bool     `json:"studioInputState,omitempty"`
@@ -3215,8 +3216,83 @@ type StudioFrameBinding struct {
 type StudioGifData string
 
 type StudioGifFrame struct {
-	AssetID string `json:"assetId"`
-	DelayMs int64  `json:"delayMs"`
+	AssetID        string   `json:"assetId"`
+	DelayMs        int64    `json:"delayMs"`
+	PaletteIndices *[]int64 `json:"paletteIndices,omitempty"`
+}
+
+// StudioGifImageOptions. With capabilities.studioGifPalettes, choose original (default) to retain composed colors. Import creates a Cast palette at a fresh paletteId from 2–256 distinct RGB entries in first occurrence order, global table then local tables, including unused entries. Set useAsMovie true to select it and map the frames. With an existing movie palette, index follows each pixel's source slot and nearest takes the lowest slot at minimum squared RGB distance. Exact mappings require at most 256 PNG entries per composed frame. Use convert to save new pixels at one depth across the animation. All modes preserve frame delays and loops.
+type StudioGifImageOptions struct{ Value StudioGifImageOptionsVariant }
+
+type StudioGifImageOptionsVariant interface{ isStudioGifImageOptionsVariant() }
+
+func (*StudioGifImageOptionsOriginal) isStudioGifImageOptionsVariant() {}
+func (*StudioGifImageOptionsIndex) isStudioGifImageOptionsVariant()    {}
+func (*StudioGifImageOptionsNearest) isStudioGifImageOptionsVariant()  {}
+func (*StudioGifImageOptionsImport) isStudioGifImageOptionsVariant()   {}
+func (*StudioGifImageOptionsConvert) isStudioGifImageOptionsVariant()  {}
+
+var rulesForStudioGifImageOptions = []variantRule{
+	{token: objectToken, required: []string{"mode"}, exactFields: true, path: []string{"mode"}, values: []string{"original"}},
+	{token: objectToken, required: []string{"mode"}, exactFields: true, path: []string{"mode"}, values: []string{"index"}},
+	{token: objectToken, required: []string{"mode"}, exactFields: true, path: []string{"mode"}, values: []string{"nearest"}},
+	{token: objectToken, required: []string{"mode", "paletteId", "name", "useAsMovie"}, path: []string{"mode"}, values: []string{"import"}},
+	{token: objectToken, required: []string{"mode", "depth", "dither", "trimWhite"}, path: []string{"mode"}, values: []string{"convert"}},
+}
+
+func (value *StudioGifImageOptions) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioGifImageOptions)
+	if err != nil {
+		return fmt.Errorf("StudioGifImageOptions: %w", err)
+	}
+	var decoded StudioGifImageOptionsVariant
+	switch index {
+	case 0:
+		decoded = new(StudioGifImageOptionsOriginal)
+	case 1:
+		decoded = new(StudioGifImageOptionsIndex)
+	case 2:
+		decoded = new(StudioGifImageOptionsNearest)
+	case 3:
+		decoded = new(StudioGifImageOptionsImport)
+	case 4:
+		decoded = new(StudioGifImageOptionsConvert)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioGifImageOptions: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioGifImageOptions) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioGifImageOptionsOriginal:
+		expected = 0
+	case *StudioGifImageOptionsIndex:
+		expected = 1
+	case *StudioGifImageOptionsNearest:
+		expected = 2
+	case *StudioGifImageOptionsImport:
+		expected = 3
+	case *StudioGifImageOptionsConvert:
+		expected = 4
+	default:
+		return nil, fmt.Errorf("StudioGifImageOptions needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioGifImageOptions)
+	if err != nil {
+		return nil, fmt.Errorf("StudioGifImageOptions: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioGifImageOptions variant does not match its JSON discriminator")
+	}
+	return data, nil
 }
 
 // StudioGifPlayback. Optional per-sprite settings for animatedGif Cast members. Playback starts at frame zero unless startFrame selects another frame in the member.
@@ -5346,10 +5422,11 @@ type StudioActionCastPanoramaImport struct {
 }
 
 type StudioActionCastGifImport struct {
-	CastID string        `json:"castId"`
-	Data   StudioGifData `json:"data"`
-	Name   string        `json:"name"`
-	Type   string        `json:"type"`
+	CastID       string                 `json:"castId"`
+	Data         StudioGifData          `json:"data"`
+	ImageOptions *StudioGifImageOptions `json:"imageOptions,omitempty"`
+	Name         string                 `json:"name"`
+	Type         string                 `json:"type"`
 }
 
 type StudioActionCastMediaImport struct {
@@ -7533,6 +7610,32 @@ func (value StudioFrameBindingParametersValue) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
+type StudioGifImageOptionsOriginal struct {
+	Mode string `json:"mode"`
+}
+
+type StudioGifImageOptionsIndex struct {
+	Mode string `json:"mode"`
+}
+
+type StudioGifImageOptionsNearest struct {
+	Mode string `json:"mode"`
+}
+
+type StudioGifImageOptionsImport struct {
+	Mode       string `json:"mode"`
+	Name       string `json:"name"`
+	PaletteID  string `json:"paletteId"`
+	UseAsMovie bool   `json:"useAsMovie"`
+}
+
+type StudioGifImageOptionsConvert struct {
+	Depth     StudioGifImageOptionsConvertDepth `json:"depth"`
+	Dither    bool                              `json:"dither"`
+	Mode      string                            `json:"mode"`
+	TrimWhite bool                              `json:"trimWhite"`
+}
+
 type StudioImagePaletteChoiceOriginal struct {
 	Mode string `json:"mode"`
 }
@@ -9235,6 +9338,64 @@ type StudioFrameBindingParametersValueNumber float64
 
 type StudioFrameBindingParametersValueBoolean bool
 
+// StudioGifImageOptionsConvertDepth. Indexed PNG bit depth or rgba for full color. An indexed depth uses the first 2, 4, 16 or 256 available movie palette slots, respectively. Nearest RGB uses squared distance with the lowest index winning ties.
+type StudioGifImageOptionsConvertDepth struct {
+	Value StudioGifImageOptionsConvertDepthVariant
+}
+
+type StudioGifImageOptionsConvertDepthVariant interface{ isStudioGifImageOptionsConvertDepthVariant() }
+
+func (*StudioGifImageOptionsConvertDepthInteger) isStudioGifImageOptionsConvertDepthVariant() {}
+func (*StudioGifImageOptionsConvertDepthString) isStudioGifImageOptionsConvertDepthVariant()  {}
+
+var rulesForStudioGifImageOptionsConvertDepth = []variantRule{
+	{token: numberToken},
+	{token: stringToken},
+}
+
+func (value *StudioGifImageOptionsConvertDepth) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioGifImageOptionsConvertDepth)
+	if err != nil {
+		return fmt.Errorf("StudioGifImageOptionsConvertDepth: %w", err)
+	}
+	var decoded StudioGifImageOptionsConvertDepthVariant
+	switch index {
+	case 0:
+		decoded = new(StudioGifImageOptionsConvertDepthInteger)
+	case 1:
+		decoded = new(StudioGifImageOptionsConvertDepthString)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioGifImageOptionsConvertDepth: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioGifImageOptionsConvertDepth) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioGifImageOptionsConvertDepthInteger:
+		expected = 0
+	case *StudioGifImageOptionsConvertDepthString:
+		expected = 1
+	default:
+		return nil, fmt.Errorf("StudioGifImageOptionsConvertDepth needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioGifImageOptionsConvertDepth)
+	if err != nil {
+		return nil, fmt.Errorf("StudioGifImageOptionsConvertDepth: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioGifImageOptionsConvertDepth variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
 type StudioKeyframeValueNumber float64
 
 type StudioKeyframeValueString string
@@ -9781,6 +9942,10 @@ type StudioExploreControlWorkCapacityInputChoice struct {
 	Kind    string                                                   `json:"kind"`
 	Options []StudioExploreControlWorkCapacityInputChoiceOptionsItem `json:"options"`
 }
+
+type StudioGifImageOptionsConvertDepthInteger int64
+
+type StudioGifImageOptionsConvertDepthString string
 
 type StudioPhysicsBodyDynamicColliderCircle struct {
 	ID      string  `json:"id"`

@@ -239,7 +239,8 @@ export interface StudioAnimatedGif {
   kind: 'animatedGif';
   /** Show every placement of this member in the foreground. Defaults to false. */
   directToStage?: boolean;
-  frames: { assetId: UUID; delayMs: number }[];
+  /** Each composited PNG can have its own embedded color table and movie slot mapping. */
+  frames: { assetId: UUID; delayMs: number; paletteIndices?: number[] }[];
   /** GIF repeat extension. Omitted plays once, zero forever, positive values repeat after the first play. */
   loopCount?: number;
 }
@@ -1555,6 +1556,18 @@ function panoramaContent(content: Record<string, unknown>, path: string, fields:
   }
 }
 
+function validatePaletteIndices(slots: unknown, key: string) {
+  requireValue(
+    Array.isArray(slots) && slots.length >= 1 && slots.length <= studioPaletteLimit,
+    key,
+    'Choose one movie slot per indexed PNG color.',
+  );
+  for (const [index, slot] of slots.entries()) {
+    integer(slot, 0, key + '.' + index);
+    requireValue(slot < studioPaletteLimit, key + '.' + index, 'Choose an index below 256.');
+  }
+}
+
 export function validateStudioCastContent(
   content: unknown,
   path: string,
@@ -1621,7 +1634,9 @@ export function validateStudioCastContent(
         limit(path + '.frames', 'A GIF supports up to ' + studioCastFrameLimit + ' frames.');
       for (const [index, frame] of frames.entries()) {
         const at = path + '.frames.' + index;
-        const item = fields(frame, at, ['assetId', 'delayMs']);
+        const item = fields(frame, at, ['assetId', 'delayMs'], ['paletteIndices']);
+        if (Object.hasOwn(item, 'paletteIndices'))
+          validatePaletteIndices(item.paletteIndices, at + '.paletteIndices');
         identity(item.assetId, at + '.assetId');
         integer(item.delayMs, 0, at + '.delayMs');
         requireValue(
@@ -1649,19 +1664,8 @@ export function validateStudioCastContent(
       return;
     case 'asset':
       fields(content, path, ['kind', 'assetId'], ['regPoint', 'paletteIndices']);
-      if (Object.hasOwn(content, 'paletteIndices')) {
-        const slots = content.paletteIndices;
-        const key = path + '.paletteIndices';
-        requireValue(
-          Array.isArray(slots) && slots.length >= 1 && slots.length <= studioPaletteLimit,
-          key,
-          'Choose one movie slot per indexed PNG color.',
-        );
-        for (const [index, slot] of slots.entries()) {
-          integer(slot, 0, key + '.' + index);
-          requireValue(slot < studioPaletteLimit, key + '.' + index, 'Choose an index below 256.');
-        }
-      }
+      if (Object.hasOwn(content, 'paletteIndices'))
+        validatePaletteIndices(content.paletteIndices, path + '.paletteIndices');
       identity(content.assetId, `${path}.assetId`);
       if (Object.hasOwn(content, 'regPoint'))
         validateStudioRegistrationPoint(content.regPoint, `${path}.regPoint`, fields);
@@ -3576,6 +3580,21 @@ export function validateStudioProject(
   return readStudioProject(value, graph, verifyChartNodes);
 }
 
+function validatePaletteImage(image: StudioAssetV1, slots: number[] | undefined, path: string) {
+  if (!slots) return;
+  let count: number | undefined;
+  try {
+    if (image.mime === 'image/png') count = indexedPngColors(image)?.length;
+  } catch {
+    /* Report a malformed indexed PNG at the member, alongside other validation errors. */
+  }
+  requireValue(
+    count === slots.length,
+    path + '.paletteIndices',
+    'Use a valid indexed PNG and map each embedded color once.',
+  );
+}
+
 function readStudioProject(
   value: unknown,
   graph: Graph,
@@ -3738,19 +3757,7 @@ function readStudioProject(
       const image = assets.get(member.content.assetId);
       const path = `${projectPath}.cast.${index}.content`;
       requireValue(image, path + '.assetId', 'Choose an asset in this project.');
-      if (member.content.paletteIndices) {
-        let count: number | undefined;
-        try {
-          if (image.mime === 'image/png') count = indexedPngColors(image)?.length;
-        } catch {
-          /* Report a malformed indexed PNG at the member, alongside other validation errors. */
-        }
-        requireValue(
-          count === member.content.paletteIndices.length,
-          path + '.paletteIndices',
-          'Use a valid indexed PNG and map each embedded color once.',
-        );
-      }
+      validatePaletteImage(image, member.content.paletteIndices, path);
     }
     if (member.content.kind === 'panorama') {
       for (const [i, node] of member.content.nodes.entries()) {
@@ -3778,6 +3785,7 @@ function readStudioProject(
         );
         if (image.widthPx * image.heightPx * frames.length > studioAssetLimits.decodedPixels)
           limit(path, 'Choose a GIF with at most 16 million pixels across all frames.');
+        validatePaletteImage(image, frame.paletteIndices, path + '.' + i);
       }
     }
     if (member.content.kind === 'media') {

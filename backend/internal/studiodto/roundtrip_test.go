@@ -135,6 +135,35 @@ func TestStudioAnimatedGIFRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStudioGIFPaletteRoundTrip(t *testing.T) {
+	const member = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	const palette = `"d625f5a1-742a-488f-90ef-d0636a853a73"`
+	const asset = `"650e5864-9da2-4027-a8c0-22d178813fd8"`
+	const command = `{"type":"cast.gif.import","castId":` + member + `,"name":"Lights","data":"R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAkQBADs=","imageOptions":`
+	for _, options := range []string{
+		`{"mode":"original"}`, `{"mode":"index"}`, `{"mode":"nearest"}`,
+		`{"mode":"import","paletteId":` + palette + `,"name":"Lights","useAsMovie":true}`,
+		`{"mode":"import","paletteId":` + palette + `,"name":"Lights","useAsMovie":false}`,
+		`{"mode":"convert","depth":2,"dither":true,"trimWhite":false}`,
+		`{"mode":"convert","depth":"rgba","dither":false,"trimWhite":true}`,
+	} {
+		roundTrip(t, []byte(command+options+`}`), &StudioAction{})
+	}
+	for _, bad := range []string{
+		`{"mode":"original","depth":1}`, `{"mode":"other"}`,
+		`{"mode":"import","name":"Lights","useAsMovie":true}`,
+		`{"mode":"convert","depth":4,"dither":true}`,
+		`{"mode":"convert","depth":true,"dither":false,"trimWhite":true}`,
+	} {
+		if err := json.Unmarshal([]byte(command+bad+`}`), &StudioAction{}); err == nil {
+			t.Error("Accepted malformed GIF image options", bad)
+		}
+	}
+	const content = `{"kind":"animatedGif","frames":[{"assetId":` + asset + `,"delayMs":0,"paletteIndices":[0,255,0]},{"assetId":` + asset + `,"delayMs":120,"paletteIndices":[1,1,1]}],"loopCount":0}`
+	roundTrip(t, []byte(content), &StudioCastMemberContent{})
+	roundTrip(t, []byte(`{"type":"cast.upsert","member":{"id":`+member+`,"name":"Lights","content":`+content+`}}`), &StudioAction{})
+}
+
 func TestStudioAudioFormatsRoundTrip(t *testing.T) {
 	const capabilities = `{"authoringActions":["cast.media.import","cast.media.replace"],"maxBatchActions":32,"validateBatch":true,"preparePlayerPackage":true,"spriteActivation":true,"spanBehaviorBindings":true,"studioAudioFormats":["audio/wav","audio/mpeg","audio/ogg","audio/flac"]}`
 	roundTrip(t, []byte(capabilities), &StudioAuthoringCapabilities{})

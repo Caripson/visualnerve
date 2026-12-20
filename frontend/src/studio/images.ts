@@ -301,7 +301,7 @@ export type StudioImagePaletteChoice =
   | { mode: 'index' | 'nearest' }
   | { mode: 'import'; paletteId: string; name: string; useAsMovie: boolean };
 
-function nearestMovieSlots(colors: readonly string[], base: readonly string[]) {
+export function nearestMovieSlots(colors: readonly string[], base: readonly string[]) {
   const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   const candidates = base.map(rgb);
   return colors.map((color) => {

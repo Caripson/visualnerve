@@ -754,6 +754,8 @@ With `capabilities.studioPanoramaScripts`, [control a live panorama](STUDIO_DEV_
 
 For [two independent sprites from one animated GIF](STUDIO_DEV_MCP.md#play-one-gif-on-two-sprites), check `capabilities.studioAnimatedGifs`. Send `cast.gif.import` with a fresh `castId`, `name` and `data` containing the GIF as padded standard base64. Place the same member twice. Set each sprite's `gif.mode` to `normal`, `fixed` or `lockStep`. Read the current index and status by `spriteId` in `state.score.gifFrames`. A VNS 4 handler can pause, resume, rewind or seek just one sprite. For individual frames you can edit in **Paint**, use **Import image sequence** and **Cast to Time** in Studio.
 
+With `capabilities.studioGifPalettes`, set [`imageOptions` on `cast.gif.import`](STUDIO_DEV_MCP.md#use-gif-palettes) to import the GIF's color tables, follow the movie palette by slot or nearest RGB, or convert all frames at a common depth. For example, `{"mode":"convert","depth":2,"dither":true,"trimWhite":true}` uses up to four movie colors and removes margins that stay white for the entire animation. Inspect `content.frames[].paletteIndices` for the saved mappings. Omit `imageOptions` for original colors.
+
 When the author saves in **Paint**, refresh the project and resolve the Cast image’s current `assetId` before editing. A selection copied to Cast has its own member ID. The editor keeps in-progress strokes private to the draft.
 
 Use `cast.upsert` later in the same batch to retain an earlier image, audio or video original in another member. Supply its `assetId` from the saved `baseVersion`, even if an earlier action replaced the original or removed its last Cast member. [Saved Cast actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)

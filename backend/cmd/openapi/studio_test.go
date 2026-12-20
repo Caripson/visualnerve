@@ -228,7 +228,11 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			t.Fatal("Set the base palette using a Cast UUID or omit it to clear", action)
 		}
 		if required, ok := addedActions[name]; ok {
-			if !reflect.DeepEqual(action["required"], required) || len(props) != len(required) {
+			fieldCount := len(required)
+			if name == "cast.gif.import" {
+				fieldCount++ // Optional imageOptions.
+			}
+			if !reflect.DeepEqual(action["required"], required) || len(props) != fieldCount {
 				t.Fatal("Studio authoring action has unexpected fields", action)
 			}
 			if name == "chartNode.create" {
@@ -315,8 +319,9 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			if name == "cast.panorama.import" && props["data"].(object)["$ref"] != "#/components/schemas/StudioPanoramaData" {
 				t.Fatal("Panorama import must reference a local QTVR upload", action)
 			}
-			if name == "cast.gif.import" && props["data"].(object)["$ref"] != "#/components/schemas/StudioGifData" {
-				t.Error("GIF import must use the dedicated original byte limit")
+			if name == "cast.gif.import" && (props["data"].(object)["$ref"] != "#/components/schemas/StudioGifData" ||
+				props["imageOptions"].(object)["$ref"] != "#/components/schemas/StudioGifImageOptions") {
+				t.Error("GIF import must use the dedicated original byte limit and optional GIF image settings")
 			}
 			if (name == "cast.media.import" || name == "cast.media.replace") &&
 				(props["data"].(map[string]any)["$ref"] != "#/components/schemas/StudioMediaData" ||

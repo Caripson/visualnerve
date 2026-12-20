@@ -52,6 +52,7 @@ import { getStudioExploreTargetIssue, selectStudioExploreControls } from '../exp
 import { resolveStudioPhysicsScenario } from '../physics-definition';
 import { hasStudioPropertyBindingSource } from '../property-binding-definition';
 import { resolveRuntimeMember } from '../runtime-sprites';
+import { usesMoviePalette } from '../score-palettes';
 import type { StudioMarker, StudioScorePosition } from '../score-runtime';
 
 export interface StudioPlayerSelection {
@@ -413,9 +414,7 @@ function playerFieldValidator(
 }
 
 function needsMoviePalette(cast: StudioProjectV1['cast'], included: (id: string) => boolean) {
-  return cast.some(
-    ({ id, content }) => content.kind === 'asset' && content.paletteIndices && included(id),
-  );
+  return cast.some(({ id, content }) => included(id) && usesMoviePalette(content));
 }
 
 function paletteOriginals(
@@ -906,7 +905,7 @@ export function projectStudioPlayer(
       for (const dependency of studioFilmLoopCastIds(content.source))
         passiveOriginals.add(dependency);
   }
-  // An indexed bitmap can use the base palette even with no Palette points.
+  // Indexed bitmaps and GIF frames can use the base palette even with no Palette points.
   const mapped = needsMoviePalette(
     original.cast,
     (id) => includedCast.has(id) || passiveOriginals.has(id),
@@ -931,9 +930,15 @@ export function projectStudioPlayer(
     .filter(({ id }) => includedCast.has(id) || passiveOriginals.has(id))
     .map((member) => {
       const { id, content } = member;
-      if (content.kind === 'asset' && content.paletteIndices && !palettes.paletteCastId) {
-        const { paletteIndices: _mapping, ...originalImage } = content;
-        return { ...member, content: originalImage };
+      if (!palettes.paletteCastId && usesMoviePalette(content)) {
+        if (content.kind === 'asset') {
+          const { paletteIndices: _mapping, ...originalImage } = content;
+          return { ...member, content: originalImage };
+        }
+        if (content.kind === 'animatedGif') {
+          const frames = content.frames.map(({ paletteIndices: _mapping, ...frame }) => frame);
+          return { ...member, content: { ...content, frames } };
+        }
       }
       if (
         content.kind === 'text' &&

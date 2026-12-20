@@ -1,4 +1,4 @@
-import type { StudioProjectV1 } from './document';
+import type { CastContent, StudioProjectV1 } from './document';
 import { isStudioScoreEffectEnabled } from './score-effects';
 
 export interface StudioPalette {
@@ -19,6 +19,13 @@ export interface StudioPalettePoint {
 
 export const studioPaletteLimit = 256;
 export type StudioPaletteMap = ReadonlyMap<string, string>;
+
+export function usesMoviePalette(content: CastContent) {
+  return (
+    (content.kind === 'asset' && !!content.paletteIndices) ||
+    (content.kind === 'animatedGif' && content.frames.some((frame) => !!frame.paletteIndices))
+  );
+}
 
 function mix(a: string, b: string, fraction: number) {
   let color = '#';
@@ -70,7 +77,7 @@ export function studioPaletteAt(
   // A mapped PNG can use the movie slots even without a Score point or
   // when the current palette maps every base RGB value to itself.
   const baseOnly = () =>
-    project.cast.some(({ content }) => content.kind === 'asset' && content.paletteIndices)
+    project.cast.some(({ content }) => usesMoviePalette(content))
       ? new Map<string, string>()
       : undefined;
   if (!position) return baseOnly();

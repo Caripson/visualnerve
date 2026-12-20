@@ -1,3 +1,4 @@
+import { skymningspostGif } from './skymningspost';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page, type Locator } from '@playwright/test';
 import {
@@ -347,4 +348,94 @@ test('plays one animated GIF member through Inspector, scrub, frame export, relo
     for (const color of [green, blue, red, green, blue])
       await expect.poll(() => sample(image(view)), { intervals: [40] }).toEqual([color, 0]);
   });
+});
+
+test('sequence colors use GIF tables and one common crop for selected images', async ({ page }) => {
+  test.setTimeout(110000);
+  const { password, title, input, sequence } = await open(page);
+  await input.setInputFiles({
+    name: 'Skymningspost.gif',
+    mimeType: 'image/gif',
+    buffer: Buffer.from(skymningspostGif()),
+  });
+  await sequence.getByLabel('Import as').selectOption('animatedGif');
+  const options = sequence.getByRole('combobox', { name: 'Image options', exact: true });
+  await options.selectOption('import');
+  await expect(sequence.getByLabel('Use as movie palette')).toBeChecked();
+  await sequence.getByLabel('Palette name').fill('Solnedgång');
+  await expect(sequence.getByRole('img', { name: 'Sequence palette' }).locator('span')).toHaveCount(
+    32,
+  );
+  await expect(sequence.getByLabel('GIF span (frames)')).toHaveValue('90');
+  await button(sequence, 'Import animated GIF').click();
+  await expect(sequence).toBeHidden();
+  const saved = authored(await exportStudio(page));
+  expect(saved.cast).toHaveLength(2);
+  const [animation, palette] = saved.cast;
+  expect(palette.name).toBe('Solnedgång');
+  expect(saved.paletteCastId).toBe(palette.id);
+  if (animation.content.kind !== 'animatedGif') throw new Error('Expected GIF member');
+  expect(animation.content.frames.map((f) => f.delayMs)).toEqual(
+    Array(12).fill([80, 80, 90]).flat(),
+  );
+  expect(animation.content.frames[0].paletteIndices).toContain(30);
+  expect(animation.content.frames[2].paletteIndices).toContain(31);
+  expect(saved.spans[0].endFrame).toBe(90);
+  await button(page, 'Undo').click();
+  const undone = authored(await exportStudio(page));
+  expect(undone.cast).toHaveLength(0);
+  expect(undone.assets).toHaveLength(0);
+  await button(page, 'Redo').click();
+  await expect(
+    button(page.getByRole('region', { name: 'Cast panel', exact: true }), 'Skymningspost'),
+  ).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(title).toBeVisible();
+  expect(authored(await exportStudio(page)).cast).toEqual(saved.cast);
+
+  const stills = await page.evaluate(() =>
+    [1, 8, 14].map((x) => {
+      const c = document.createElement('canvas');
+      c.width = 16;
+      c.height = 8;
+      const g = c.getContext('2d')!;
+      g.fillStyle = 'white';
+      g.fillRect(0, 0, 16, 8);
+      g.fillStyle = '#423164';
+      g.fillRect(x, 2, 1, 3);
+      return c.toDataURL().split(',')[1];
+    }),
+  );
+  await input.setInputFiles(
+    stills.map((data, i) => ({
+      name: 'Moving ' + i + '.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(data, 'base64'),
+    })),
+  );
+  await options.selectOption('nearest');
+  await expect(sequence.getByRole('alert')).toContainText('no indexed palette');
+  await expect(button(sequence, 'Cast to Time')).toBeDisabled();
+  await options.selectOption('convert');
+  await sequence.getByLabel('Color depth').selectOption('4');
+  await sequence.getByLabel('Dither', { exact: true }).check();
+  await sequence.getByLabel('Trim white space').check();
+  await expect(sequence.getByText('14 × 3 px')).toBeVisible();
+  await sequence.getByLabel('Include frame 3').uncheck();
+  await button(sequence, 'Reverse order').click();
+  await button(sequence, 'Preview frame 2').click();
+  await expect(sequence.getByText('8 × 3 px')).toBeVisible();
+  await button(sequence, 'Cast to Time').click();
+  await expect(sequence).toBeHidden();
+  const final = authored(await exportStudio(page));
+  expect(final.cast.slice(2).map((m) => m.name)).toEqual(['Moving 1.png', 'Moving 0.png']);
+  for (const member of final.cast.slice(2)) {
+    const c = member.content;
+    if (c.kind !== 'asset') throw new Error('Expected bitmap');
+    expect(c.paletteIndices).toContain(0);
+    expect(final.assets.find((a) => a.id === c.assetId)).toMatchObject({ widthPx: 8, heightPx: 3 });
+  }
+  expect(final.sprites.at(-1)?.transform).toMatchObject({ widthPx: 8, heightPx: 3 });
 });

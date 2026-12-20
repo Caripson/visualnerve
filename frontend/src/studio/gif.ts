@@ -1,11 +1,13 @@
 import type { StudioBitmap } from './bitmap';
+import { GifPalette, type IndexedGifFrame } from './gif-palette';
 
 export interface StudioGif {
   width: number;
   height: number;
   /** Additional plays, with zero meaning forever. Absent for a single play. */
   loopCount?: number;
-  frames: { image: StudioBitmap; delayMs: number }[];
+  frames: { image: StudioBitmap; delayMs: number; indexed?: IndexedGifFrame }[];
+  colors?: string[];
 }
 
 interface Region {
@@ -24,6 +26,7 @@ interface Control {
 // Bound work between opportunities to cancel, including long chains of empty
 // extensions, repeated LZW clears, and very high compression ratios.
 const sliceSize = 262_144;
+const maxBytes = 8 * 1024 * 1024;
 class GifReader {
   at = 0;
   remaining = sliceSize;
@@ -124,6 +127,7 @@ async function drawImage(
   palette: Uint32Array,
   interlaced: boolean,
   transparent?: number,
+  slots?: Uint8Array,
 ) {
   const minimum = reader.byte();
   if (minimum < 2 || minimum > 8) throw new Error('Invalid GIF LZW code size.');
@@ -189,8 +193,11 @@ async function drawImage(
     while (count) {
       const index = stack[--count];
       if (index >= palette.length) throw new Error('Invalid GIF palette index.');
-      if (index !== transparent)
-        pixels[(region.top + row) * stride + region.left + column] = palette[index];
+      const at = (region.top + row) * stride + region.left + column;
+      if (index !== transparent) {
+        pixels[at] = palette[index];
+        if (slots) slots[at] = index;
+      } else if (slots && !pixels[at]) slots[at] = index;
       if (++column === region.width) {
         column = 0;
         row += interlaced ? rowStep[pass] : 1;
@@ -209,9 +216,23 @@ async function drawImage(
 
 /** Fully composite each image, retaining raw delays in milliseconds. No clock,
  * input waits, or loop expansion. https://www.w3.org/Graphics/GIF/spec-gif89a.txt */
-export async function decodeStudioGif(bytes: Uint8Array, signal?: AbortSignal): Promise<StudioGif> {
+export function decodeStudioGif(
+  bytes: Uint8Array,
+  signal: AbortSignal | undefined,
+  includePalette: true,
+): Promise<StudioGif & { colors: string[] }>;
+export function decodeStudioGif(
+  bytes: Uint8Array,
+  signal?: AbortSignal,
+  includePalette?: boolean,
+): Promise<StudioGif>;
+export async function decodeStudioGif(
+  bytes: Uint8Array,
+  signal?: AbortSignal,
+  includePalette = false,
+): Promise<StudioGif> {
   signal?.throwIfAborted();
-  if (bytes.length > 8 * 1024 * 1024) throw new Error('Choose a GIF of at most 8 MiB.');
+  if (bytes.length > maxBytes) throw new Error('Choose a GIF of at most 8 MiB.');
   const reader = new GifReader(new Uint8Array(bytes), signal);
   const version = reader.label(6);
   if (version !== 'GIF87a' && version !== 'GIF89a')
@@ -225,11 +246,15 @@ export async function decodeStudioGif(bytes: Uint8Array, signal?: AbortSignal): 
   reader.skip(1); // Pixel aspect ratio does not change pixel dimensions.
   const global = reader.palette(flags);
   if (global && background >= global.length) throw new Error('Invalid GIF background color.');
+  const palettes = includePalette ? new GifPalette() : undefined;
+  if (global) palettes?.add(global);
   const gif: StudioGif = { width, height, frames: [] };
   let control: Control | undefined;
   let base: Uint32Array | undefined;
-  let clear: (Region & { color: number }) | undefined;
-  let initial = 0;
+  let baseSlots: Uint8Array | undefined;
+  let clear: (Region & { color: number; slot: number }) | undefined;
+  let initial = 0,
+    initialSlot = 0;
   for (;;) {
     if ((reader.remaining -= 16) <= 0) await reader.pause();
     const kind = reader.byte();
@@ -237,6 +262,7 @@ export async function decodeStudioGif(bytes: Uint8Array, signal?: AbortSignal): 
       if (reader.at !== reader.bytes.length || control || !gif.frames.length)
         throw new Error('Invalid GIF trailer or missing image.');
       signal?.throwIfAborted();
+      if (palettes) gif.colors = [...palettes.colors];
       return gif;
     }
     if (kind === 0x21) {
@@ -264,19 +290,27 @@ export async function decodeStudioGif(bytes: Uint8Array, signal?: AbortSignal): 
       throw new Error('Invalid GIF frame bounds or image descriptor.');
     const palette = reader.palette(descriptor) ?? global;
     if (!palette) throw new Error('Missing GIF color table.');
+    if (palette !== global) palettes?.add(palette);
     const { delayMs = 0, disposal = 0, transparent } = control ?? {};
     if (transparent !== undefined && transparent >= palette.length)
       throw new Error('Invalid GIF transparent color.');
     // Transparent graphics clear to transparent. Opaque ones use the logical
     // background when supplied, even when drawn with their own local palette.
     const color = transparent === undefined && global ? global[background] : 0;
-    if (!gif.frames.length) initial = color;
+    const slot = transparent ?? (global ? background : 0);
+    if (!gif.frames.length) {
+      initial = color;
+      initialSlot = slot;
+    }
     const pixels = new Uint32Array(width * height);
-    if (base || initial) {
+    const slots = palettes ? new Uint8Array(pixels.length) : undefined;
+    if (base || initial || (slots && initialSlot)) {
       for (let start = 0; start < pixels.length; start += sliceSize) {
         const end = Math.min(start + sliceSize, pixels.length);
         if (base) pixels.set(base.subarray(start, end), start);
         else pixels.fill(initial, start, end);
+        if (baseSlots) slots?.set(baseSlots.subarray(start, end), start);
+        else slots?.fill(initialSlot, start, end);
         if ((reader.remaining -= end - start) <= 0) await reader.pause();
       }
     }
@@ -284,17 +318,29 @@ export async function decodeStudioGif(bytes: Uint8Array, signal?: AbortSignal): 
       for (let y = clear.top; y < clear.top + clear.height; y++) {
         const start = y * width + clear.left;
         pixels.fill(clear.color, start, start + clear.width);
+        slots?.fill(clear.slot, start, start + clear.width);
         if ((reader.remaining -= clear.width) <= 0) await reader.pause();
       }
     }
-    await drawImage(reader, pixels, width, region, palette, !!(descriptor & 0x40), transparent);
+    await drawImage(
+      reader,
+      pixels,
+      width,
+      region,
+      palette,
+      !!(descriptor & 0x40),
+      transparent,
+      slots,
+    );
     const image = { width, height, data: new Uint8ClampedArray(pixels.buffer) };
-    gif.frames.push({ image, delayMs });
+    const indexed = slots && (await palettes?.indexFrame(reader, width, height, pixels, slots));
+    gif.frames.push({ image, delayMs, ...(indexed && { indexed }) });
     // Keep the previous base and pending clear untouched for restore-previous.
     // This also handles consecutive restores without storing extra screenshots.
     if (disposal !== 3) {
       base = pixels;
-      clear = disposal === 2 ? { ...region, color } : undefined;
+      baseSlots = slots;
+      clear = disposal === 2 ? { ...region, color, slot } : undefined;
     }
     control = undefined;
   }

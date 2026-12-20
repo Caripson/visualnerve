@@ -1,3 +1,4 @@
+import { prepareSequenceAppearance } from '../src/studio/sequence-appearance';
 import { File as NodeFile } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -226,4 +227,47 @@ it('protects another edit while a lock-step change is pending, then restores GIF
   fireEvent.click(button('Use GIF defaults'));
   fireEvent.click(button('Apply GIF playback'));
   await waitFor(() => expect(onUpdate).toHaveBeenCalledWith('gif', null, changed));
+});
+
+it('keeps file slots on reordered PNG sequences and rejects unrepresentable GIFs atomically', async () => {
+  const { frames } = await prepareStudioAnimatedGif(file());
+  const signal = new AbortController().signal;
+  const selected = [frames[2], frames[0]];
+  const appearance = await prepareSequenceAppearance(
+    selected,
+    { mode: 'index' },
+    ['#ef1200', '#fefefe'],
+    signal,
+  );
+  const items = await readStudioSequence([file()]);
+  const graph = blankGraph('Sequence');
+  const next = applyStudioSequence(graph, items, { indices: [2, 0], appearance }).graph;
+  expect(getStudioProject(next)!.cast.map((m) => m.content)).toMatchObject(
+    selected.map((f) => ({ kind: 'asset', paletteIndices: f.gifPalette!.indexed!.indices })),
+  );
+  expect(getStudioProject(next)!.assets.every((a) => !('paletteIndices' in a))).toBe(true);
+  const choice = {
+    mode: 'import',
+    name: 'Imported',
+    paletteId: crypto.randomUUID(),
+    useAsMovie: true,
+  } as const;
+  const colors = Array.from({ length: 257 }, (_, i) => '#' + i.toString(16).padStart(6, '0'));
+  const full = { ...frames[0], gifPalette: { colors } };
+  await expect(prepareSequenceAppearance([full], choice, undefined, signal)).rejects.toThrow(
+    'more than 256',
+  );
+  const complex = { ...frames[0], gifPalette: { colors: colors.slice(0, 256) } };
+  await expect(prepareSequenceAppearance([complex], choice, undefined, signal)).rejects.toThrow(
+    'losslessly',
+  );
+  const saved = await prepareSequenceAppearance(
+    [complex],
+    { ...choice, useAsMovie: false },
+    undefined,
+    signal,
+  );
+  expect(saved.images[0]).toBe(complex.original);
+  expect(saved.palette?.colors).toHaveLength(256);
+  expect(graph.diagram.settings.studio).toBeUndefined();
 });

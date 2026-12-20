@@ -1810,8 +1810,8 @@ function StudioWorkspaceView({
     [authoredStage, livePlacements, liveBitmaps, liveVectors, liveLayers, liveSpriteLayers],
   );
   const visibleStage = useMemo(
-    () => stageProject && paletteProject(stageProject, stageEffects.palette),
-    [stageProject, stageEffects.palette],
+    () => stageProject && paletteProject(stageProject, stageEffects.palette, stagePose),
+    [stageProject, stageEffects.palette, stagePose],
   );
   const arrangementSceneId = stageEditPosition?.sceneId ?? scene?.id;
   const arrangementFrame = stageEditPosition?.frame ?? 0;

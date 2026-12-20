@@ -18,6 +18,14 @@ const studioDevPolicy = studioWorkspacePolicy + " The connected private Studio w
 
 func studioUUID() object { return object{"type": "string", "format": "uuid"} }
 
+func studioPaletteIndices() object {
+	return object{
+		"type": "array", "minItems": 1, "maxItems": 256,
+		"items":       object{"type": "integer", "minimum": 0, "maximum": 255},
+		"description": "Indexed PNG only. Supply one zero-based movie palette index per source PLTE entry, in file order. Repeated indices are allowed. Keep the original alpha and bytes. Use original colors for omitted mappings, missing movie slots or an absent or disabled movie palette.",
+	}
+}
+
 func studioScenarioID() object {
 	return object{"type": "string", "minLength": 1, "maxLength": 300, "description": "Stable saved simulation scenario ID. Omit for the default model."}
 }
@@ -313,11 +321,7 @@ func addStudioSchemas(schemas object) {
 		"id": id, "name": name, "content": object{"oneOf": []any{
 			studioShape("asset", []string{"assetId"}, object{
 				"assetId": id, "regPoint": ref("StudioRegistrationPoint"),
-				"paletteIndices": object{
-					"type": "array", "minItems": 1, "maxItems": 256,
-					"items":       object{"type": "integer", "minimum": 0, "maximum": 255},
-					"description": "Indexed PNG only. Supply one zero-based movie palette index per source PLTE entry, in file order. Repeated indices are allowed. Keep the original alpha and bytes. Use original colors for omitted mappings, missing movie slots or an absent or disabled movie palette.",
-				},
+				"paletteIndices": studioPaletteIndices(),
 			}),
 			studioMediaContent(schemas, mediaCuePoints),
 			studioShape("shape", []string{"shape"}, object{
@@ -823,25 +827,27 @@ func addStudioSchemas(schemas object) {
 		"x":     studioNumber(-1e8, 1e8), "y": studioNumber(-1e8, 1e8),
 	})
 	createChartNode["description"] = "Create a Chart node with editor defaults at chart coordinates x and y. The title is trimmed. An existing nodeId returns 409 STUDIO_ID_CONFLICT. Reuse this UUID as nodeId in a later sprite.placeAtPlayhead action with a chartNode Cast member and separate Stage coordinates."
-	schemas["StudioImagePaletteChoice"] = object{"oneOf": []any{
+	paletteChoices := []any{
 		strictObject([]string{"mode"}, object{"mode": behaviorChoice("original")}),
 		strictObject([]string{"mode"}, object{"mode": behaviorChoice("index")}),
 		strictObject([]string{"mode"}, object{"mode": behaviorChoice("nearest")}),
 		strictObject([]string{"mode", "paletteId", "name", "useAsMovie"}, object{
 			"mode": behaviorChoice("import"), "paletteId": id, "name": name, "useAsMovie": object{"type": "boolean"},
 		}),
-	}, "description": "Use original to clear the mapping. With a movie palette, index keeps source slot numbers and nearest chooses the lowest movie index at minimum squared RGB distance for each source color. Import creates a new Cast palette at paletteId with at least two distinct RGB entries in first-occurrence order. With useAsMovie true, select it as the movie palette and map this member to its slots. False preserves both the movie palette and the image mapping."}
+	}
+	schemas["StudioImagePaletteChoice"] = object{"oneOf": paletteChoices, "description": "Use original to clear the mapping. With a movie palette, index keeps source slot numbers and nearest chooses the lowest movie index at minimum squared RGB distance for each source color. Import creates a new Cast palette at paletteId with at least two distinct RGB entries in first-occurrence order. With useAsMovie true, select it as the movie palette and map this member to its slots. False preserves both the movie palette and the image mapping."}
 	setImagePalette := behaviorAction("cast.image.palette", []string{"castId", "choice"}, object{
 		"castId": id, "choice": ref("StudioImagePaletteChoice"),
 	})
 	setImagePalette["description"] = "With capabilities.studioIndexedPng, choose how a static indexed PNG in Cast uses the movie palette. This can follow cast.image.import in the same batch. Read content.paletteIndices on the image member. Updating the original in Paint or replacing it with different bytes clears the mapping. Returns the image Cast member UUID."
+	depth := object{
+		"oneOf":       []any{object{"type": "integer", "enum": []int{1, 2, 4, 8}}, behaviorChoice("rgba")},
+		"description": "Indexed PNG bit depth or rgba for full color. An indexed depth uses the first 2, 4, 16 or 256 available movie palette slots, respectively. Nearest RGB uses squared distance with the lowest index winning ties.",
+	}
+	dither := object{"type": "boolean", "description": "Use Floyd–Steinberg error diffusion for indexed colors. Set false for rgba."}
 	convertImage := behaviorAction("cast.image.convert", []string{"castId", "name", "depth", "dither", "trimWhite"}, object{
 		"castId": id, "name": name, "sourceCastId": id, "data": ref("StudioImageData"),
-		"depth": object{
-			"oneOf":       []any{object{"type": "integer", "enum": []int{1, 2, 4, 8}}, behaviorChoice("rgba")},
-			"description": "Indexed PNG bit depth or rgba for full color. An indexed depth uses the first 2, 4, 16 or 256 available movie palette slots, respectively. Nearest RGB uses squared distance with the lowest index winning ties.",
-		},
-		"dither":    object{"type": "boolean", "description": "Use Floyd–Steinberg error diffusion for indexed colors. Set false for rgba."},
+		"depth": depth, "dither": dither,
 		"trimWhite": object{"type": "boolean", "description": "Remove fully opaque white outer rows and columns. A completely white image keeps its dimensions."},
 	})
 	convertImage["oneOf"] = []any{
@@ -852,6 +858,15 @@ func addStudioSchemas(schemas object) {
 		"depth": behaviorChoice("rgba"), "dither": object{"type": "boolean", "enum": []bool{true}},
 	}}
 	convertImage["description"] = "With capabilities.studioBitmapConversion, create a new PNG Cast member at a fresh castId. Supply either original data or a static image sourceCastId. The command reads the source before palette mapping and leaves it and its sprites unchanged. Indexed output follows the selected movie palette via content.paletteIndices. Each distinct color and alpha pair needs its own PNG slot. If they do not fit, increase the depth or choose rgba. Returns the new Cast UUID and stored PNG assetId."
+	convertGIF := strictObject([]string{"mode", "depth", "dither", "trimWhite"}, object{
+		"mode": behaviorChoice("convert"), "depth": depth, "dither": dither,
+		"trimWhite": object{"type": "boolean", "description": "Remove only outer rows and columns that are opaque white in every composed frame. All frames share one crop. A completely white animation keeps its dimensions."},
+	})
+	convertGIF["not"] = convertImage["not"]
+	schemas["StudioGifImageOptions"] = object{
+		"oneOf":       append(paletteChoices, convertGIF),
+		"description": "With capabilities.studioGifPalettes, choose original (default) to retain composed colors. Import creates a Cast palette at a fresh paletteId from 2–256 distinct RGB entries in first occurrence order, global table then local tables, including unused entries. Set useAsMovie true to select it and map the frames. With an existing movie palette, index follows each pixel's source slot and nearest takes the lowest slot at minimum squared RGB distance. Exact mappings require at most 256 PNG entries per composed frame. Use convert to save new pixels at one depth across the animation. All modes preserve frame delays and loops.",
+	}
 	upsertCast := behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")})
 	upsertCast["description"] = "Create or replace shared Cast content by member UUID. With capabilities.studioPalettes, use kind palette and an ordered colors array to create a palette for Score. Palettes cannot be placed as sprites. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. For videos and animated GIFs with capabilities.studioDirectToStage, set content.directToStage to choose the foreground. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
 	updateSprite := behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")})
@@ -863,7 +878,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cast.image.replace", []string{"castId", "data"}, object{"castId": id, "data": ref("StudioImageData")}),
 		setImagePalette, convertImage,
 		behaviorAction("cast.panorama.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioPanoramaData")}),
-		behaviorAction("cast.gif.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioGifData")}),
+		behaviorAction("cast.gif.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioGifData"), "imageOptions": ref("StudioGifImageOptions")}),
 		behaviorAction("cast.media.import", []string{"castId", "name", "mime", "data"}, object{"castId": id, "name": name, "mime": mediaMime, "data": ref("StudioMediaData")}),
 		behaviorAction("cast.media.replace", []string{"castId", "mime", "data"}, object{"castId": id, "mime": mediaMime, "data": ref("StudioMediaData")}),
 		place,
@@ -1004,6 +1019,7 @@ func addStudioSchemas(schemas object) {
 		"studioPanoramaScripts":    object{"type": "boolean", "description": "VNS 4 controls individual live panorama cameras and links. Read state.behaviors.panoramas and use stage-panorama controls for view, hover and click input."},
 		"studioPanoramas":          object{"type": "boolean", "description": "Use cast.panorama.import for a supported QuickTime VR movie or cast.upsert for a panorama referencing saved 2:1 images. Each sprite navigates independently."},
 		"studioAnimatedGifs":       object{"type": "boolean", "description": "Use cast.gif.import to save an animatedGif Cast member and reuse it across sprites. Set gif on sprite.place or sprite.placeAtPlayhead, or replace changes.gif on sprite.update. Live state.score.gifFrames lists active sprite IDs, zero-based image indices and playback status. VNS 4 supports pause gif sprite, resume gif sprite, rewind gif sprite and set gifFrame of sprite."},
+		"studioGifPalettes":        object{"type": "boolean", "description": "Use optional imageOptions on cast.gif.import to import a palette, map GIF colors or convert every frame. Read optional paletteIndices on each animatedGif content.frames entry."},
 		"studioAudioFormats": object{
 			"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": len(audioFormats), "items": behaviorChoice(audioFormats...),
 			"description": "Canonical audio MIME types recognized for Cast import and replacement. If absent, use audio/wav only. Use audio/mpeg for MP3, audio/ogg for one Vorbis or Opus stream and audio/flac for native FLAC. Playback also depends on the local browser decoder. Try studio-keyboard (Color keys) to hear MP3, Ogg Vorbis, Ogg Opus and FLAC on Stage.",

@@ -110,6 +110,14 @@ func TestStudioImageBatchesForwardBytesAndBrowserLimits(t *testing.T) {
 	})
 }
 
+func TestStudioGIFOptionsForwardUnchanged(t *testing.T) {
+	const batch = `{"baseVersion":3,"actions":[{"type":"cast.gif.import","castId":"00000000-0000-4000-8000-000000000033","name":"Lights","data":"R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAkQBADs=","imageOptions":{"mode":"import","paletteId":"00000000-0000-4000-8000-000000000044","name":"Lights palette","useAsMovie":false}}]}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands/validate", "POST", batch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
+		{studioFixturePath + "/commands", "POST", batch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"cast.gif.import","id":"00000000-0000-4000-8000-000000000033"}]}`, 200},
+	})
+}
+
 func TestStudioPhysicsBodyBatchesForwardSavedEdits(t *testing.T) {
 	const bodyID = "00000000-0000-4000-8000-000000000033"
 	const update = `{"baseVersion":3,"actions":[{"type":"physics.body.update","bodyId":"` + bodyID + `","changes":{"pose":{"yM":-1.25,"rotationRad":0.5}}}]}`
@@ -369,6 +377,7 @@ func TestStudioCastFramesMCPGuide(t *testing.T) {
 		"capabilities.studioCastFrames", "span.upsert with span.castFrames", "256 entries",
 		"relative to firstFrame", "strictly increasing", "castFrames: []", "Matte requires PNG",
 		"capabilities.studioPanoramas", "cast.panorama.import", "capabilities.studioPanoramaScripts", "stage-panorama", "ptToHotSpotID", "cancelNavigation", "sprite.pivot", "Cast to Time", "capabilities.studioAnimatedGifs", "cast.gif.import", "lockStep", "changes.gif", "state.score.gifFrames",
+		"capabilities.studioGifPalettes", "imageOptions", "content.frames[].paletteIndices", `"mode":"convert"`,
 		"pause gif sprite light", "resume gif sprite light", "rewind gif sprite light", "set gifFrame of sprite light to 1", "widthScale", "heightScale", "mix shapes and images",
 	} {
 		if !strings.Contains(mcpAPIGuide, phrase) {

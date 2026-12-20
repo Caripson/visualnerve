@@ -21,7 +21,10 @@ function runConversion(job: ConversionJob, signal: AbortSignal) {
     };
     worker.onerror = worker.onmessageerror = () =>
       reject(new StorageError(422, 'The image could not be converted.'));
-    worker.postMessage(job, 'mime' in job.source ? [] : [job.source.data.buffer]);
+    worker.postMessage(
+      job,
+      job.sources.flatMap((source) => ('mime' in source ? [] : [source.data.buffer])),
+    );
   }).finally(() => {
     signal.removeEventListener('abort', cancel);
     worker.terminate();
@@ -35,16 +38,34 @@ export async function prepareConvertedImage(
   palette: readonly string[] | undefined,
   signal: AbortSignal,
 ): Promise<PreparedStudioImage> {
+  return (await prepareConvertedImages([asset], options, palette, signal))[0];
+}
+
+export async function prepareConvertedImages(
+  assets: readonly StudioAssetV1[],
+  options: BitmapConversion,
+  palette: readonly string[] | undefined,
+  signal: AbortSignal,
+): Promise<PreparedStudioImage[]> {
   signal.throwIfAborted();
   try {
     // PNG decode keeps straight alpha. JPEG/WebP need the browser's oriented image decoder.
-    const source = asset.mime === 'image/png' ? asset : await readPaintBitmap(asset, signal);
-    const { bytes, paletteIndices } = await runConversion({ source, options, palette }, signal);
-    const original = await prepareStudioImage(
-      new File([bytes], 'Converted.png', { type: 'image/png' }),
-      signal,
-    );
-    return paletteIndices ? Object.freeze({ ...original, paletteIndices }) : original;
+    const sources: ConversionJob['sources'] = [];
+    for (const asset of assets) {
+      signal.throwIfAborted();
+      sources.push(asset.mime === 'image/png' ? asset : await readPaintBitmap(asset, signal));
+    }
+    const results = await runConversion({ sources, options, palette }, signal);
+    const images: PreparedStudioImage[] = [];
+    for (const { bytes, paletteIndices } of results) {
+      signal.throwIfAborted();
+      const original = await prepareStudioImage(
+        new File([bytes], 'Converted.png', { type: 'image/png' }),
+        signal,
+      );
+      images.push(paletteIndices ? Object.freeze({ ...original, paletteIndices }) : original);
+    }
+    return images;
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof StorageError) throw error;
