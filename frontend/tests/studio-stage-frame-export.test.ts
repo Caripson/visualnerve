@@ -197,7 +197,7 @@ it('embeds saved text runs as escaped, inert SVG text, including the editable or
         style: { color: '#bb2200', fontSizePx: 12, textAlign: 'left' },
         runs: [
           { start: 2, end: 7, fontWeight: 'bold', fontSizePx: 20, color: '#007552' },
-          { start: 7, end: text.length, fontStyle: 'italic' },
+          { start: 7, end: text.length, fontStyle: 'italic', link: 'Internal name' },
         ],
       },
     },
@@ -213,6 +213,9 @@ it('embeds saved text runs as escaped, inert SVG text, including the editable or
   expect(parent.getAttribute('text-anchor')).toBe('start');
   expect([...parent.children].map((element) => element.textContent)).toEqual(text.split('\n'));
   expect(parent.querySelector('hi')).toBeNull();
+  expect(parent.querySelectorAll('tspan[text-decoration="underline"]')).toHaveLength(2);
+  expect(parent.outerHTML).not.toContain('Internal name');
+  expect(parent.querySelector('a, [href]')).toBeNull();
   expect(
     parent.querySelector('tspan[font-size="20"][font-weight="bold"][fill="#007552"]')?.textContent,
   ).toBe('<hi>&');

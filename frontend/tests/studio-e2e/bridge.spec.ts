@@ -2400,6 +2400,9 @@ property firstHeight as number = 0
 property finalHeight as number = 0
 property secondTop as number = 0
 property rowAtTop as number = 0
+property nearest as number = 0
+property stageChar as number = 0
+property link as text = ""
 on spritePointer
   if event.phase == "up" then
     set rowsSeen to lineCount(event.spriteId)
@@ -2408,6 +2411,9 @@ on spritePointer
     set finalHeight to lineHeight(event.spriteId, rowsSeen)
     set secondTop to linePosToLocV(event.spriteId, 2)
     set rowAtTop to locVToLinePos(event.spriteId, secondTop)
+    set nearest to locToCharPos(event.spriteId,point(1,1))
+    set stageChar to pointToChar(event.spriteId,point(25,34))
+    set link to pointToLink(event.spriteId,point(25,34))
   end if
 end`;
   await openScriptedStage(page, fixture);
@@ -2423,6 +2429,7 @@ end`;
     await approveScriptedStageSource(page, fixture);
     const original = await mcp<StudioDocument>(path);
     expect(original.capabilities.studioFieldMetrics).toBe(true);
+    expect(original.capabilities.studioTextPoints).toBe(true);
     const started = await rest<Run>(
       path + '/runs',
       'POST',
@@ -2448,6 +2455,9 @@ end`;
       finalHeight: layout.lastLineHeight,
       secondTop: layout.lineTops[1],
       rowAtTop: 2,
+      nearest: 1,
+      stageChar: 1,
+      link: '',
     };
     await rest(controls, 'POST', {
       kind: 'stage-pointer',
@@ -2489,6 +2499,21 @@ end`;
       fields: { focus: 'score', values: [{ spriteId, text, start: 0, end: 0, ...override }] },
     });
     const legacy = { lineTops: [0, 12, 24], height: 20, maxTop: 22 };
+    expect(before.behaviors?.fields?.observeTextPoints).toBe(true);
+    expect(layout.glyphs?.length).toBeGreaterThan(0);
+    expect(sample.stageQuad).toEqual([15, 20, 107, 20, 107, 88, 15, 88]);
+    const measured = { ...legacy, box: [92, 68, 1, 1, 90, 66], glyphs: [3, 7, 8, 15, 20] };
+    const oneLink = {
+      layout: measured,
+      stageQuad: sample.stageQuad,
+      runs: [{ start: 3, end: 4, link: 'Contents' }],
+    };
+    expect(await mcp(trials, 'POST', trial(oneLink))).toMatchObject({
+      result: { ok: true, properties: { stageChar: 4, nearest: 4, link: 'Contents' } },
+    });
+    expect(await rest(trials, 'POST', trial({ ...oneLink, scrollTop: 16 }))).toMatchObject({
+      result: { ok: true, properties: { stageChar: -1, nearest: 4, link: '' } },
+    });
     expect(await rest(trials, 'POST', trial({ layout: legacy, scrollTop: 17 }))).toMatchObject({
       result: {
         ok: true,
@@ -2521,6 +2546,10 @@ end`;
       },
     });
     for (const invalid of [
+      { ...oneLink, stageQuad: [0, 0, 1, 1, 1, 0, 0, 1] },
+      { ...oneLink, layout: { ...measured, glyphs: [text.length, 1, 1, 2, 2] } },
+      { ...oneLink, layout: { ...measured, glyphs: [0, 2, 1, 2, 2] } },
+      { ...oneLink, runs: [{ start: 3, end: 4, link: ' bad ' }] },
       { layout: legacy, scrollMeasured: false },
       { layout: legacy, scrollTop: 23 },
       { layout: legacy, text: 'a' },

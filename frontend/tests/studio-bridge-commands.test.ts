@@ -2059,6 +2059,7 @@ describe('Studio bridge edits', () => {
       studioTextHits: true,
       studioFieldScroll: true,
       studioFieldMetrics: true,
+      studioTextPoints: true,
       studioBooleanExpressions: true,
       studioSpriteEditability: true,
       studioTextRuns: true,
@@ -2080,6 +2081,41 @@ describe('Studio bridge edits', () => {
       scheduleAdditionalSpan: true,
       authoringActions: expect.arrayContaining(['sprite.update', ...edits.map(({ type }) => type)]),
     });
+  });
+
+  it('preserves inert link names only on bounded Cast text runs', () => {
+    const { graph } = fixture();
+    const member = { id: id(), name: 'Glossary' };
+    const write = (link: string, style?: object) =>
+      applyStudioBridgeCommands(graph, {
+        baseVersion: 9,
+        actions: [
+          {
+            type: 'cast.upsert',
+            member: {
+              ...member,
+              content: {
+                kind: 'text',
+                text: 'Hi 🪐',
+                runs: [{ start: 3, end: 5, link }],
+                ...(style && { style }),
+              },
+            },
+          },
+        ],
+      });
+    const link = '🪐'.repeat(64);
+    const saved = readStudioBridgeProjection(write(link).graph);
+    expect(saved.project?.cast.find((item) => item.id === member.id)?.content).toEqual({
+      kind: 'text',
+      text: 'Hi 🪐',
+      runs: [{ start: 3, end: 5, link }],
+    });
+    for (const invalid of ['', ' Paris', 'Paris ', 'a\tb', 'a\u007fb', link + '!'])
+      expect(() => write(invalid)).toThrow(expect.objectContaining({ status: 422 }));
+    expect(() => write('Paris', { link: 'Paris' })).toThrow(
+      expect.objectContaining({ status: 422 }),
+    );
   });
 
   it('updates typed Cast styles and button references through the same authoring batch', () => {
@@ -2369,6 +2405,7 @@ describe('Studio bridge edits', () => {
         studioTextHits: true,
         studioFieldScroll: true,
         studioFieldMetrics: true,
+        studioTextPoints: true,
         studioBooleanExpressions: true,
         studioSpriteEditability: true,
         studioTextRuns: true,

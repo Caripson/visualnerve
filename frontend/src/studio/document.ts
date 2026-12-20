@@ -1273,7 +1273,7 @@ export function validateStudioCastContent(
         requireValue(
           isStudioTextRuns(content.text, content.runs),
           `${path}.runs`,
-          `Use 1–${studioTextRunLimit} ordered, non-overlapping text styles with valid character boundaries and LF line breaks.`,
+          `Use 1–${studioTextRunLimit} ordered, non-overlapping text ranges with a style or internal link, valid character boundaries and LF line breaks.`,
         );
       castIntrinsicSize(content, path, fields);
       if (Object.hasOwn(content, 'style')) textStyle(content.style, `${path}.style`, fields);

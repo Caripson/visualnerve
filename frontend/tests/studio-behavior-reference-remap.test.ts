@@ -10,6 +10,7 @@ import {
   StudioBehaviorReferenceRemapError,
   studioBehaviorParameterUses,
   studioFieldDependencies,
+  studioFieldParameterRoles,
   studioPhysicsIdentityFilter,
 } from '../src/studio/behavior-reference-remap';
 import {
@@ -275,6 +276,82 @@ end`;
       ids: new Set([sprite, originalAlternate]),
       computed: false,
     });
+  });
+
+  it('remaps point targets through aliases and keeps ordinary field IDs distinct', () => {
+    const source = `parameter caption as text
+parameter field as text
+on frameEntered
+  local target as text = "${original}"
+  local n as number = pointToWord(target,point(1,2))
+  local name as text = pointToLink(caption,point(1,2))
+  local label as text = fieldText(field)
+  signal score "${original}"
+end`;
+    const copy = remapStudioBehaviorDefinitionReferences(definition(source), {
+      sprites: maps.sprites,
+    });
+    expect(copy.source).toContain(`pointToWord("${sprite}",point(1,2))`);
+    expect(copy.source).toContain(`signal score "${original}"`);
+    const compiled = compileStudioBehavior(copy.source);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    expect(studioFieldParameterRoles(compiled.program)).toEqual(
+      new Map([
+        ['field', 'read'],
+        ['caption', 'point'],
+      ]),
+    );
+    expect(
+      studioFieldDependencies(compiled.program)({ caption: originalAlternate, field: body }),
+    ).toEqual({
+      ids: new Set([sprite, originalAlternate, body]),
+      pointIds: new Set([sprite, originalAlternate]),
+      computed: false,
+    });
+  });
+
+  it.each(['event.spriteId', 'fieldFocus()', 'concat("abc","def")'])(
+    'observes dynamic point targets for %s',
+    (target) => {
+      const compiled = compileStudioBehavior(`on spriteEntered
+  local n as number = locToCharPos(${target},point(1,2))
+end`);
+      if (!compiled.ok) throw new Error(compiled.error.message);
+      expect(studioFieldDependencies(compiled.program)({})).toEqual({
+        ids: new Set(),
+        computed: target.startsWith('concat'),
+        allTextPoints: true,
+      });
+    },
+  );
+
+  it('observes point targets through shared readers and inherited timer handlers', () => {
+    const source = `parent
+function tick() as number
+  return pointToChar("${original}",point(1,2))
+end function`;
+    for (const action of [
+      'call "tick", box',
+      'start timer "step" after 1 ms to instance box handler "tick"',
+    ]) {
+      const compiled = compileStudioBehavior(
+        `instance box = new "child"
+on startMovie
+  ${action}
+end`,
+        4,
+        'movie',
+        [
+          { id: 'base', source, version: 4 },
+          { id: 'child', source: 'parent extends "base"', version: 4 },
+        ],
+      );
+      if (!compiled.ok) throw new Error(compiled.error.message);
+      expect(studioFieldDependencies(compiled.program)({})).toMatchObject({
+        allTextPoints: true,
+        computed: true,
+      });
+    }
   });
 
   it('updates all scroll targets, including aliased and saved references, without replacing ordinary text', () => {

@@ -36,7 +36,7 @@ import type {
 } from './behavior-authoring';
 import { studioScriptLabels } from './cast-behaviors';
 import { StudioScriptImports } from './StudioScriptImports';
-import { studioFieldParameterRoles } from './behavior-reference-remap';
+import { studioFieldParameterRoles, studioPointTextIds } from './behavior-reference-remap';
 import {
   studioEditableFieldIds,
   studioExploreParameters,
@@ -160,14 +160,14 @@ function ExploreControlPicker({
 
 function FieldTargetPicker({
   name,
-  focus,
+  role,
   options,
   value,
   defaultValue,
   onChange,
 }: {
   name: string;
-  focus: boolean;
+  role: 'focus' | 'read' | 'point';
   options: ReadonlyMap<string, string>;
   value: BehaviorParameters[string] | undefined;
   defaultValue: BehaviorParameters[string] | undefined;
@@ -176,9 +176,11 @@ function FieldTargetPicker({
   const saved = value ?? defaultValue;
   const selected = typeof saved === 'string' && options.has(saved) ? saved : '';
   const fallback = typeof defaultValue === 'string' && options.get(defaultValue);
+  const subject = role === 'point' ? 'text sprite' : 'editable field';
   return (
     <label>
-      {focus ? 'Field focus' : 'Editable field'} · {name}
+      {role === 'point' ? 'Text sprite' : role === 'focus' ? 'Field focus' : 'Editable field'} ·{' '}
+      {name}
       <select
         value={selected}
         disabled={!options.size}
@@ -190,12 +192,14 @@ function FieldTargetPicker({
       >
         <option value="" disabled>
           {saved !== undefined && !selected
-            ? 'Unavailable editable field'
+            ? `Unavailable ${subject}`
             : !options.size
-              ? 'No editable fields'
-              : focus
+              ? `No ${subject}s`
+              : role === 'focus'
                 ? 'Choose field focus'
-                : 'Choose an editable field'}
+                : role === 'point'
+                  ? 'Choose a text sprite'
+                  : 'Choose an editable field'}
         </option>
         {value !== undefined && fallback && (
           <option value="default">Use default · {fallback}</option>
@@ -399,7 +403,8 @@ export function StudioBehaviorEditor({
   const sprites = project?.sprites ?? [];
   const fieldOptions = useMemo(() => {
     const ids = project && studioEditableFieldIds(project);
-    const fields = project?.sprites.filter(({ id }) => ids?.has(id)) ?? [];
+    const textIds = project && studioPointTextIds(project);
+    const fields = project?.sprites.filter(({ id }) => textIds?.has(id)) ?? [];
     const names = new Set(['Score', 'Disabled']);
     const repeated = new Set<string>();
     for (const { name } of fields) {
@@ -409,14 +414,16 @@ export function StudioBehaviorEditor({
     const defaults = new Map(
       project?.cast.map(({ id, content }) => [id, content.kind === 'text' && content.editable]),
     );
-    const read = new Map(
-      fields.map(({ name, id, castId, editable }) => {
-        const label = repeated.has(name) ? `${name} · ${id}` : name;
-        return [id, (editable ?? defaults.get(castId)) ? label : `${label} · starts read-only`];
-      }),
-    );
+    const point = new Map<string, string>();
+    const read = new Map<string, string>();
+    for (const { name, id, castId, editable } of fields) {
+      const label = repeated.has(name) ? `${name} · ${id}` : name;
+      point.set(id, label);
+      if (ids?.has(id))
+        read.set(id, (editable ?? defaults.get(castId)) ? label : `${label} · starts read-only`);
+    }
     const focus = new Map([['score', 'Score'], ['disabled', 'Disabled'], ...read]);
-    return { read, focus };
+    return { read, focus, point };
   }, [project]);
   const exploreOptions = useMemo(() => {
     const controls = project?.exploreControls ?? [];
@@ -1145,16 +1152,16 @@ export function StudioBehaviorEditor({
         const spriteTargets = definition?.compiled.ok
           ? studioSpriteTargetRoles(definition.compiled.program)
           : undefined;
-        const fieldChoices = (name: string) =>
-          definition?.fieldTargets?.get(name) === 'focus' && !spriteTargets?.has(name)
-            ? fieldOptions.focus
-            : fieldOptions.read;
+        const fieldChoiceRole = (name: string) => {
+          const role = definition?.fieldTargets?.get(name) ?? 'read';
+          return role === 'focus' && spriteTargets?.has(name) ? 'read' : role;
+        };
         const missingField =
           configured &&
           configured.ok &&
           [...(definition?.fieldTargets?.keys() ?? [])].some((name) => {
             const value = configured.bindings[name];
-            return typeof value !== 'string' || !fieldChoices(name).has(value);
+            return typeof value !== 'string' || !fieldOptions[fieldChoiceRole(name)].has(value);
           });
         const reviewed = !!definition && scriptApproved(definition.definition);
         const changeParameter = (name: string, value: BehaviorParameters[string] | undefined) =>
@@ -1203,13 +1210,13 @@ export function StudioBehaviorEditor({
                 const fieldRole = definition.fieldTargets?.get(parameter.name);
                 const hasValue = Object.hasOwn(binding.parameters, parameter.name);
                 if (fieldRole) {
-                  const options = fieldChoices(parameter.name);
+                  const role = fieldChoiceRole(parameter.name);
                   return (
                     <FieldTargetPicker
                       key={parameter.name}
                       name={parameter.name}
-                      options={options}
-                      focus={options === fieldOptions.focus}
+                      options={fieldOptions[role]}
+                      role={role}
                       value={hasValue ? binding.parameters[parameter.name] : undefined}
                       defaultValue={parameter.defaultValue}
                       onChange={(id) => changeParameter(parameter.name, id)}

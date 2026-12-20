@@ -243,6 +243,49 @@ it('formats a selected word with shortcuts and icon buttons, previews it and kee
   );
 });
 
+it('names an internal link, clears its styling independently and unlinks only the selected text', async () => {
+  const onSave = vi.fn();
+  render(<StudioCastContentEditor member={text} onSave={onSave} />);
+  const field = screen.getByLabelText<HTMLTextAreaElement>('Text', { exact: true });
+  const select = (start: number, end: number) => {
+    field.focus();
+    field.setSelectionRange(start, end);
+    fireEvent.select(field);
+  };
+  select(0, 9);
+  const name = screen.getByRole('textbox', { name: 'Link name' });
+  name.focus();
+  fireEvent.change(name, { target: { value: 'Read ' } });
+  expect(name).toHaveValue('Read ');
+  fireEvent.change(name, { target: { value: 'Read more ' } });
+  fireEvent.blur(name);
+  expect(name).toHaveValue('Read more');
+  const preview = screen.getByRole('group', { name: 'Formatted text preview' });
+  expect(preview.querySelector('span')).toHaveStyle({ textDecoration: 'underline' });
+  expect(preview.querySelector('a, [href]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Bold selection' }));
+  const clear = screen.getByRole('button', { name: 'Clear selection formatting' });
+  fireEvent.click(clear);
+  expect(clear).toBeDisabled();
+  expect(name).toHaveValue('Read more');
+  select(0, 4);
+  fireEvent.click(screen.getByRole('button', { name: 'Italic selection' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove link' }));
+  expect(name).toHaveValue('');
+  select(0, 9);
+  expect(name).toHaveAttribute('placeholder', 'Mixed links');
+  fireEvent.click(screen.getByRole('button', { name: 'Save content' }));
+  await waitFor(() =>
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      ...text.content,
+      runs: [
+        { start: 0, end: 4, fontStyle: 'italic' },
+        { start: 4, end: 9, link: 'Read more' },
+      ],
+    }),
+  );
+});
+
 it('edits inherited and mixed attributes, clears them over a subrange and preserves marks on replacement', async () => {
   const onSave = vi.fn();
   const content = {

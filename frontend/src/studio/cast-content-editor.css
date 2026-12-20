@@ -115,6 +115,16 @@
   max-width: 5rem;
 }
 
+.studio-cast-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.375rem;
+}
+
+.studio-cast-link > svg {
+  color: var(--muted);
+}
+
 .studio-cast-format-target {
   overflow: hidden;
   text-overflow: ellipsis;

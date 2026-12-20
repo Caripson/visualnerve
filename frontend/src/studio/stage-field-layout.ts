@@ -44,10 +44,116 @@ export function createFieldMirror(field: HTMLElement, style = getComputedStyle(f
   return mirror;
 }
 
+function pixel(value: number) {
+  return Math.round(value * 64) / 64;
+}
+
+/** Browsers may scan every wrapped fragment of a node for each range. Prefer
+ * visual line breaks when splitting long nodes to preserve kerning and ligatures. */
+function splitRows(node: Text, range: Range) {
+  const { data } = node;
+  const rect = (i: number) => {
+    if (i && data.codePointAt(i - 1)! > 0xffff) i--;
+    range.setStart(node, i);
+    range.setEnd(node, i + (data.codePointAt(i)! > 0xffff ? 2 : 1));
+    return range.getBoundingClientRect();
+  };
+  const rows: Text[] = [];
+  let start = 0;
+  let graphemes: Intl.Segments | undefined;
+  while (start + 512 < data.length) {
+    const probe = start + 256;
+    const bottom = rect(probe).bottom;
+    const nextRow = (i: number) => {
+      const { top, height } = rect(i);
+      return top + height / 2 >= bottom;
+    };
+    let lo = probe,
+      hi = probe + 1;
+    while (hi < start + 512 && !nextRow(hi)) {
+      lo = hi;
+      hi += hi - probe;
+    }
+    if (nextRow(hi)) {
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >>> 1;
+        if (nextRow(mid)) hi = mid;
+        else lo = mid;
+      }
+    } else {
+      // One very wide unwrapped row also makes repeated range reads costly.
+      const gap = data.slice(probe, hi).search(/\s/u);
+      if (gap >= 0) hi = probe + gap + 1;
+      else if (typeof Intl.Segmenter !== 'undefined') {
+        graphemes ??= new Intl.Segmenter().segment(data);
+        const cluster = graphemes.containing(hi);
+        if (cluster) hi = cluster.index + cluster.segment.length;
+      }
+    }
+    if (data.codePointAt(hi - 1)! > 0xffff) hi++;
+    if (hi === data.length) break;
+    rows.push(node.ownerDocument.createTextNode(data.slice(start, hi)));
+    start = hi;
+  }
+  if (!start) return [node];
+  rows.push(node.ownerDocument.createTextNode(data.slice(start)));
+  node.replaceWith(...rows);
+  return rows;
+}
+
+function glyphBoxes(probe: HTMLElement, x: number, y: number) {
+  const doc = probe.ownerDocument;
+  const walker = doc.createTreeWalker(probe, NodeFilter.SHOW_TEXT);
+  const range = doc.createRange();
+  const nodes: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node as Text;
+    if (text.length <= 1024) nodes.push(text);
+    else {
+      const chunks = splitRows(text, range);
+      nodes.push(...chunks);
+      walker.currentNode = chunks[chunks.length - 1];
+    }
+  }
+  const glyphs: number[] = [];
+  let base = 0;
+  for (const node of nodes) {
+    let start = 0;
+    for (const char of node.data) {
+      const end = start + char.length;
+      if (char !== '\n' && char !== '\r') {
+        range.setStart(node, start);
+        range.setEnd(node, end);
+        const rect = range.getBoundingClientRect();
+        const left = pixel(rect.left + x);
+        const top = pixel(rect.top + y);
+        const right = pixel(rect.right + x);
+        const bottom = pixel(rect.bottom + y);
+        if (right > left && bottom > top) {
+          if (
+            left < -STUDIO_FIELD_SCROLL_LIMIT ||
+            top < -STUDIO_FIELD_SCROLL_LIMIT ||
+            right > STUDIO_FIELD_SCROLL_LIMIT ||
+            bottom > STUDIO_FIELD_SCROLL_LIMIT
+          )
+            return;
+          glyphs.push(base + start, left, top, right, bottom);
+        }
+      }
+      start = end;
+    }
+    base += node.length;
+  }
+  return glyphs;
+}
+
 /** Measure in untransformed Stage pixels. A single inline box fragments at every
  * visual line, including soft wraps. Top-align its styled runs in the mirror so
  * a larger font increases the line height without shifting the probe's baseline. */
-export function measureFieldLayout(field: HTMLElement): StudioFieldLayout | undefined {
+export function measureFieldLayout(
+  field: HTMLElement,
+  measureGlyphs = false,
+): StudioFieldLayout | undefined {
   if (!field.clientWidth || !field.clientHeight || field.hasAttribute('data-stage-composing'))
     return;
   const doc = field.ownerDocument;
@@ -68,12 +174,24 @@ export function measureFieldLayout(field: HTMLElement): StudioFieldLayout | unde
   const mirror = createFieldMirror(field, style);
   Object.assign(mirror.style, { position: 'fixed', left: '0', top: '0' });
   const probe = doc.createElement('span');
+  // Ordinary Cast text is centered in a grid. Styled Cast text wraps inside
+  // a full-width grid item with its own leading and whitespace rules.
+  const grid = style.display === 'grid';
+  const item = grid && field.querySelector<HTMLElement>(':scope > .studio-stage-text-content');
+  if (item) {
+    const inner = getComputedStyle(item);
+    copyFont(mirror, inner);
+    mirror.style.whiteSpace = inner.whiteSpace;
+    mirror.style.overflowWrap = inner.overflowWrap;
+    probe.style.width = '100%';
+    probe.style.minWidth = '0';
+  }
   if (field instanceof HTMLTextAreaElement) {
     probe.textContent = text;
   } else {
     // The rich host and its paused preview use text nodes and inline runs.
     // Only copy text and typography, leaving selection and scroll untouched.
-    for (const node of field.childNodes) {
+    for (const node of (item || field).childNodes) {
       if (node.nodeType === Node.TEXT_NODE) probe.append(node.textContent ?? '');
       else if (node instanceof HTMLSpanElement) {
         const run = doc.createElement('span');
@@ -84,7 +202,7 @@ export function measureFieldLayout(field: HTMLElement): StudioFieldLayout | unde
       }
     }
   }
-  if (!text || text.endsWith('\n')) probe.append(doc.createElement('br'));
+  if (!text || text.endsWith('\n') || (grid && !text.trim())) probe.append(doc.createElement('br'));
   mirror.append(probe);
   doc.body.append(mirror);
   try {
@@ -106,9 +224,35 @@ export function measureFieldLayout(field: HTMLElement): StudioFieldLayout | unde
     // The inline fragment only measures the base font. The auto-height block
     // includes the tallest inline run, without any unused viewport space.
     // Subtract before rounding so fractional leading does not accumulate.
-    const lastLineHeight = Math.round(mirror.getBoundingClientRect().height - padding - lastOffset);
+    const bounds = mirror.getBoundingClientRect();
+    const lastLineHeight = Math.round(bounds.height - padding - lastOffset);
     if (!(lastLineHeight > 0) || lastLineHeight > STUDIO_FIELD_SCROLL_LIMIT) return;
-    return { lineTops, maxTop, height, lastLineHeight };
+    const layout = { lineTops, maxTop, height, lastLineHeight };
+    if (!measureGlyphs) return layout;
+    // Measure real glyph baselines only after the independent line probe.
+    for (const run of probe.querySelectorAll('span')) run.style.verticalAlign = '';
+    const widthPx = parseFloat(style.width) || field.offsetWidth;
+    const heightPx = parseFloat(style.height) || field.offsetHeight;
+    if (widthPx > STUDIO_FIELD_SCROLL_LIMIT || heightPx > STUDIO_FIELD_SCROLL_LIMIT) return;
+    if (grid) {
+      probe.querySelector('br')?.remove();
+      Object.assign(mirror.style, {
+        display: 'grid',
+        justifyItems: style.justifyItems,
+        alignItems: style.alignItems,
+        height: heightPx - (field.offsetHeight - field.clientHeight) + 'px',
+      });
+    }
+    const box = [
+      pixel(widthPx),
+      pixel(heightPx),
+      field.clientLeft,
+      field.clientTop,
+      field.clientWidth,
+      field.clientHeight,
+    ];
+    const glyphs = glyphBoxes(probe, field.clientLeft - bounds.left, field.clientTop - bounds.top);
+    if (glyphs) return { ...layout, box, glyphs };
   } finally {
     mirror.remove();
   }

@@ -2477,9 +2477,9 @@ func TestStudioSpriteEditabilityContract(t *testing.T) {
 		slices.Contains(schemas["StudioFieldValue"].(object)["required"].([]any), any("editable")) {
 		t.Fatal("Legacy field snapshots and trials must remain editable by default", value)
 	}
-	for _, name := range []string{"StudioFieldState", "StudioFieldSnapshot"} {
-		if properties(name)["values"].(object)["maxItems"] != float64(64) {
-			t.Errorf("%s must limit all declared fields to 64", name)
+	for name, limit := range map[string]int{"StudioFieldState": 64, "StudioFieldSnapshot": 128} {
+		if properties(name)["values"].(object)["maxItems"] != float64(limit) {
+			t.Errorf("%s must limit field samples to %d", name, limit)
 		}
 	}
 	effects := studioTrialEffectsByKind(schemas)
@@ -2493,6 +2493,58 @@ func TestStudioSpriteEditabilityContract(t *testing.T) {
 			!reflect.DeepEqual(effect["required"], []any{"kind", "line", "column", "spriteId", "editable"}) {
 			t.Errorf("Expected %s with sprite ID, boolean and source location", kind)
 		}
+	}
+}
+
+func TestStudioTextPointsContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if props("StudioAuthoringCapabilities")["studioTextPoints"].(object)["type"] != "boolean" ||
+		props("StudioFieldSnapshot")["observeTextPoints"].(object)["type"] != "boolean" ||
+		props("StudioFieldState")["observeTextPoints"] != nil {
+		t.Fatal("Only the live snapshot should request text point measurements")
+	}
+	ids := props("StudioFieldSnapshot")["pointOnlyIds"].(object)
+	if ids["type"] != "array" || ids["items"].(object)["format"] != "uuid" || ids["uniqueItems"] != true || ids["maxItems"] != float64(64) || props("StudioFieldState")["pointOnlyIds"] != nil {
+		t.Fatal("Only a live snapshot may identify up to 64 additional text placements", ids)
+	}
+	layout := schemas["StudioFieldLayout"].(object)
+	if !reflect.DeepEqual(layout["anyOf"], []any{
+		object{"not": object{"anyOf": []any{object{"required": []any{"glyphs"}}, object{"required": []any{"box"}}}}},
+		object{"required": []any{"glyphs", "box"}},
+	}) {
+		t.Fatal("A layout must supply both glyphs and box or omit both")
+	}
+	for _, spec := range []struct {
+		schema, key   string
+		min, max, low float64
+	}{
+		{"StudioFieldLayout", "glyphs", 0, 5 * 16384, -8000000},
+		{"StudioFieldLayout", "box", 6, 6, 0},
+		{"StudioFieldValue", "stageQuad", 8, 8, -8000000},
+	} {
+		array := props(spec.schema)[spec.key].(object)
+		items := array["items"].(object)
+		if array["type"] != "array" || array["minItems"] != spec.min || array["maxItems"] != spec.max || items["type"] != "number" || items["minimum"] != spec.low || items["maximum"] != float64(8000000) {
+			t.Errorf("Unexpected %s geometry or limits: %v", spec.key, array)
+		}
+	}
+	if props("StudioFieldLayout")["glyphs"].(object)["items"].(object)["multipleOf"] != 1.0/64 {
+		t.Fatal("Character rectangles must use 1/64 CSS pixel precision")
+	}
+	link := props("StudioTextRun")["link"].(object)
+	if props("StudioTextStyle")["link"] != nil || props("StudioFieldStyle")["link"] != nil ||
+		link["type"] != "string" || link["minLength"] != float64(1) || link["maxLength"] != float64(128) {
+		t.Fatal("Only an inline text run should carry an optional bounded link name")
+	}
+	invalid := regexp.MustCompile(link["not"].(object)["pattern"].(string))
+	for _, name := range []string{" Paris", "Paris ", "a\x00b", "a\tb", "a\x7fb"} {
+		if !invalid.MatchString(name) {
+			t.Errorf("Accepted invalid link %q", name)
+		}
+	}
+	if invalid.MatchString("Paris 🪐") {
+		t.Fatal("A link name can contain internal spaces and Unicode")
 	}
 }
 
@@ -2510,8 +2562,12 @@ func TestStudioTextRunsAndSelectionContract(t *testing.T) {
 	for name, min := range map[string]int{"StudioFieldStyle": 1, "StudioTextRun": 3} {
 		schema := schemas[name].(object)
 		props := properties(name)
-		if schema["additionalProperties"] != false || schema["minProperties"] != float64(min) || len(props) != min+3 {
-			t.Fatalf("%s must include at least one of the four text attributes", name)
+		count := min + 3
+		if name == "StudioTextRun" {
+			count++
+		} // A link may accompany or replace the four style attributes.
+		if schema["additionalProperties"] != false || schema["minProperties"] != float64(min) || len(props) != count {
+			t.Fatalf("%s must include at least one style attribute or an inline link", name)
 		}
 		for _, attribute := range []string{"fontWeight", "fontStyle", "color"} {
 			if !reflect.DeepEqual(props[attribute], properties("StudioTextStyle")[attribute]) {

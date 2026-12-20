@@ -7,14 +7,20 @@ import type {
 import { measureFieldLayout } from './stage-field-layout';
 import type { StudioFieldSnapshot } from './field-runtime';
 
+function sameNumbers(a?: number[], b?: number[]) {
+  if (!a || !b || a === b) return a === b;
+  return a.length === b.length && a.every((value, i) => value === b[i]);
+}
+
 function sameLayout(a: StudioFieldLayout | undefined, b: StudioFieldLayout) {
   return (
     a &&
     a.height === b.height &&
     a.lastLineHeight === b.lastLineHeight &&
     a.maxTop === b.maxTop &&
-    a.lineTops.length === b.lineTops.length &&
-    a.lineTops.every((top, i) => top === b.lineTops[i])
+    sameNumbers(a.lineTops, b.lineTops) &&
+    sameNumbers(a.box, b.box) &&
+    sameNumbers(a.glyphs, b.glyphs)
   );
 }
 
@@ -29,9 +35,9 @@ type View = {
   scheduled?: number;
 };
 
-/** A script that needs field scrolling opts the run into measuring its fields.
- * Only a change of layout needs the row offsets. Wheel/keyboard scrolling sends
- * the top alone. Programmatic updates must not feed back as more observations. */
+/** Send row offsets and optional glyph boxes only on a layout change.
+ * Wheel and keyboard scrolling send the top alone. Programmatic updates
+ * must not feed back as more observations. */
 export class StageFieldScroll {
   private views = new Map<string, View>();
   private snapshot?: StudioFieldSnapshot;
@@ -65,7 +71,8 @@ export class StageFieldScroll {
 
   update(snapshot: StudioFieldSnapshot, inputs: StudioRunState['inputs'], send: Send) {
     this.send = send;
-    if (this.snapshot?.revision === snapshot.revision) return;
+    const pointsChanged = this.snapshot?.observeTextPoints !== snapshot.observeTextPoints;
+    if (this.snapshot?.revision === snapshot.revision && !pointsChanged) return;
     this.snapshot = snapshot;
     for (const [index, value] of snapshot.values.entries()) {
       // Only a delivered measurement is authoritative. An input may still be
@@ -76,7 +83,10 @@ export class StageFieldScroll {
         this.layouts.set(value.spriteId, input.layout);
       else this.layouts.delete(value.spriteId);
       const view = this.views.get(value.spriteId);
-      if (view) this.project(view, value);
+      if (view) {
+        this.project(view, value);
+        if (pointsChanged) this.measure(view);
+      }
     }
   }
 
@@ -114,7 +124,7 @@ export class StageFieldScroll {
         view.remeasure = true;
         return;
       }
-      const layout = measureFieldLayout(element);
+      const layout = measureFieldLayout(element, !!this.snapshot?.observeTextPoints);
       if (!layout || (value.scrollMeasured && sameLayout(view.layout, layout))) return;
       this.report(view, layout);
     });

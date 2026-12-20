@@ -62,6 +62,7 @@ import {
   type StudioCastBehaviorTarget,
 } from './cast-behaviors';
 import { studioFieldCastIds, type StudioProjectV1 } from './document';
+import { StudioTextPointProbe } from './StudioTextPointProbe';
 import { StudioFieldLayoutTrial } from './StudioFieldLayoutTrial';
 import { StudioHitTrial } from './StudioHitTrial';
 import { StudioTimerTrial } from './StudioTimerTrial';
@@ -1288,6 +1289,9 @@ function HandlerTrial({
                     }}
                   />
                 </label>
+                {field.layout?.glyphs && (
+                  <StudioTextPointProbe field={field} delimiter={itemDelimiter} />
+                )}
                 {(program?.usesFieldScroll || field.layout) && (
                   <StudioFieldLayoutTrial
                     key={JSON.stringify([sourceId, scope, kind, field.text])}

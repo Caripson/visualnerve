@@ -23,7 +23,7 @@ import type { StudioQueueSignals, StudioRunCapture } from '../../simulation/prot
 import { resolveScenario } from '../../simulation/schema';
 import { createEmptySimulationModel } from '../../simulation/starter';
 import type { SimulationModel } from '../../simulation/types';
-import { studioFieldDependencies } from '../behavior-reference-remap';
+import { studioFieldDependencies, studioPointTextIds } from '../behavior-reference-remap';
 import {
   studioBehaviorStatements,
   studioEditableFieldIds,
@@ -370,12 +370,27 @@ function collectPlacedMembers(project: StudioProjectV1, add: (id: string) => voi
   };
 }
 
+function playerFieldValidator(
+  fields: ReadonlySet<string>,
+  text: ReadonlySet<string>,
+  name: string,
+) {
+  return (id: string, point: boolean) =>
+    requireValue(
+      (point ? text : fields).has(id),
+      point
+        ? `${name} references a missing text sprite “${id}”.`
+        : `${name} references a missing editable text field “${id}”.`,
+    );
+}
+
 function checkStudioSources(
   project: StudioProjectV1,
   definitions: ReadonlyMap<string, BehaviorDefinition>,
 ) {
   const markers = index(project.markers);
   const fieldIds = studioEditableFieldIds(project);
+  const textIds = studioPointTextIds(project);
   const fieldDependencies = new Map<string, ReturnType<typeof studioFieldDependencies>>();
   const declaredParameters = new Map<string, ReadonlySet<string>>();
   let needsPhysics = false;
@@ -405,11 +420,7 @@ function checkStudioSources(
     declaredParameters.set(source.id, new Set(program.parameters.map(({ name }) => name)));
     const resolveFields = fieldDependencies.get(source.id) ?? studioFieldDependencies(program);
     fieldDependencies.set(source.id, resolveFields);
-    for (const id of resolveFields(parameters).ids)
-      requireValue(
-        fieldIds.has(id),
-        `${source.name} references a missing editable text field “${id}”.`,
-      );
+    resolveFields(parameters, playerFieldValidator(fieldIds, textIds, source.name));
     for (const name of studioMarkerParameters(program)) {
       const markerId = parameters[name];
       requireValue(
@@ -692,7 +703,10 @@ export function projectStudioPlayer(
   const includedSprites = new Set<string>();
   const includedCast = new Set<string>();
   const fieldIds = studioEditableFieldIds(original);
+  const textIds = studioPointTextIds(original);
+  const validateField = playerFieldValidator(fieldIds, textIds, 'Player');
   let computedFieldTarget = false;
+  let computedPointTarget = false;
   const pending: { kind: 'scene' | 'node' | 'cast'; id: string }[] = [];
   const addMember = (id: string) => {
     if (includedCast.has(id)) return;
@@ -732,11 +746,10 @@ export function projectStudioPlayer(
       const targets = spriteTargets.get(definitionId);
       if (!targets) continue;
       addPlacements(targets.program);
-      const fields = targets.fields(parameters);
+      const fields = targets.fields(parameters, validateField);
       computedFieldTarget ||= fields.computed;
+      computedPointTarget ||= fields.computed && !!fields.allTextPoints;
       const targetIds = fields.ids;
-      for (const id of targetIds)
-        requireValue(fieldIds.has(id), `Player references a missing editable text field “${id}”.`);
       for (const [name, role] of targets.roles) {
         const spriteId = parameters[name];
         requireValue(
@@ -799,11 +812,13 @@ export function projectStudioPlayer(
   }
   // Never publish private scenes merely because a computed ID might select their fields.
   if (computedFieldTarget)
-    for (const id of fieldIds)
+    for (const id of computedPointTarget ? textIds : fieldIds)
       for (const { channelId } of spansBySprite.get(id) ?? [])
         requireValue(
           includedScenes.has(channelScene.get(channelId)!),
-          'A Behavior computes an editable field target. Select every scene containing editable fields or use a direct field ID or text parameter.',
+          computedPointTarget
+            ? 'A Behavior computes a text sprite target. Select every scene containing text sprites or use a direct sprite ID or text parameter.'
+            : 'A Behavior computes an editable field target. Select every scene containing editable fields or use a direct field ID or text parameter.',
         );
   if (nodes.size && !includedNodes.size) {
     const cameraStep = explainSteps.find(({ view }) => view !== undefined);

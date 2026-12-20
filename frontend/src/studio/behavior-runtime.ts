@@ -88,6 +88,9 @@ import {
   studioFieldCutKeys,
   studioFieldInsertKeys,
 } from './field-input';
+import { studioFieldDependencies } from './behavior-reference-remap';
+import { spriteCorners } from './sprite-quad';
+import { validTextQuad } from '../behaviors/text-points';
 import { StudioFields, type StudioFieldSnapshot } from './field-runtime';
 import { studioSpanCastFrameAt } from './keyframes';
 import type { StudioPhysicsCommand } from './physics-definition';
@@ -551,6 +554,21 @@ interface ActiveBinding extends Omit<CompiledStudioBehavior, 'needsPhysics'> {
   spriteId?: string;
 }
 
+function textPointTargets(bindings: CompiledStudioBehaviorBinding[]) {
+  let ids: Set<string> | undefined;
+  const resolve = new Map<BehaviorProgram, ReturnType<typeof studioFieldDependencies>>();
+  for (const { program, parameters } of bindings) {
+    if (!program.usesTextPoints) continue;
+    const read = resolve.get(program) ?? studioFieldDependencies(program);
+    resolve.set(program, read);
+    const refs = read(parameters);
+    if (refs.allTextPoints) return 'all' as const;
+    ids ??= new Set();
+    for (const id of refs.pointIds ?? []) ids.add(id);
+  }
+  return ids;
+}
+
 function matchesSpan({ binding }: ActiveBinding, spanId: string | undefined) {
   return binding.spanId === undefined || binding.spanId === spanId;
 }
@@ -695,6 +713,7 @@ export class StudioBehaviorRuntime {
     this.fields = new StudioFields(
       project,
       plan.bindings.some(({ program }) => program.usesFieldScroll),
+      textPointTargets(plan.bindings),
     );
     this.spriteHit = createSpriteHitTest(project, (id) => this.activeCast(id));
     this.runtimeVectors = new RuntimeVectors(project);
@@ -1854,6 +1873,18 @@ export class StudioBehaviorRuntime {
       : ids;
   }
 
+  textPlacementActive(id: string, opening?: StudioScoreSnapshot) {
+    if (this.fields.has(id)) return this.fieldActive(id, opening);
+    if (!this.fields.measuresText(id) || this.spriteBodyAbsent(id)) return false;
+    const spanId = opening
+      ? opening.activeSpanIds.find((span) => this.spans.get(span)?.spriteId === id)
+      : this.activeSpans.get(id);
+    return (
+      (spanId !== undefined || !this.scheduledSprites.has(id)) &&
+      this.activeCast(id, spanId, opening?.position.frame) === this.castBySprite.get(id)
+    );
+  }
+
   fieldActive(spriteId: string, opening?: StudioScoreSnapshot) {
     return this.fields.has(spriteId) && this.keyFocus(opening).targets.has(spriteId);
   }
@@ -2365,10 +2396,16 @@ export class StudioBehaviorRuntime {
       const fieldState = (
         child ? child.usesFields : entry.program.fieldReaderEvents?.includes(event.kind)
       )
-        ? { focus: this.fields.focus, values: this.fields.state.values }
+        ? { focus: this.fields.focus, values: this.fields.fieldValues }
         : undefined;
       let fields: { focus: string; values: StudioFieldValue[] } | undefined;
       const captureFields = () => (fields ??= { focus: this.fields.focus, values: [] });
+      function captureField(value: StudioFieldValue) {
+        const { values } = captureFields();
+        const index = values.findIndex((v) => v.spriteId === value.spriteId);
+        if (index < 0) values.push(value);
+        else values[index] = { ...values[index], ...value };
+      }
       const record = (
         outcome: StudioBehaviorTrace['outcome'],
         { line, column }: BehaviorLocation,
@@ -2443,7 +2480,22 @@ export class StudioBehaviorRuntime {
           editShortCutsEnabled = this.editShortCutsEnabled;
         },
         onReadFieldFocus: captureFields,
-        onReadField: (id) => captureFields().values.push(this.fields.get(id)!),
+        onReadField: (id) => captureField(this.fields.get(id)!),
+        textPointSample: (id) => {
+          const value = this.fields.get(id);
+          if (!value) return;
+          const source = this.hitLayout(id);
+          const layout = this.fields.layout(id);
+          const quad =
+            source && spriteCorners(source.transform, source.scale).flatMap(({ x, y }) => [x, y]);
+          const sample = {
+            ...value,
+            ...(layout && { layout }),
+            ...(validTextQuad(quad) && { stageQuad: quad }),
+          };
+          captureField(sample);
+          return sample;
+        },
         fieldLayout: (id) => {
           // The trace owns an entry sample only for a script that read row
           // metrics. The live snapshot already links to the journal by sequence.

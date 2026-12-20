@@ -414,13 +414,13 @@ it.each([
   }
 });
 
-function fieldFixture() {
+function fieldFixture(staticLabel = false) {
   const { graph, studio, opening, global, hidden, omitted } = projectedFixture();
   for (const { id, castId } of studio.sprites) {
     if (id !== global && id !== hidden) continue;
     studio.cast.find((member) => member.id === castId)!.content = {
       kind: 'text',
-      editable: true,
+      ...(!staticLabel || id !== hidden ? { editable: true } : {}),
       text: id === hidden ? 'Other field value' : '',
     };
   }
@@ -435,6 +435,80 @@ function fieldFixture() {
   const selection = { sceneIds: [opening.id], explainStepIds: [], controlIds: [] };
   return { attach, selection, omitted, global, hidden };
 }
+
+it('preserves inert field link names in the serialized Player and rejects malformed targets', () => {
+  const { graph, studio, opening, global } = projectedFixture();
+  const castId = studio.sprites.find(({ id }) => id === global)!.castId;
+  const runs = [{ start: 0, end: 4, link: 'Read more' }];
+  const field = { kind: 'text' as const, text: 'Info', editable: true, runs };
+  studio.cast.find(({ id }) => id === castId)!.content = field;
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [opening.id], explainStepIds: [], controlIds: [] },
+    defaultRun,
+  );
+  const opened = validateStudioPlayerContent(JSON.parse(JSON.stringify(content)));
+  const published = getStudioProject(opened.graph)!.cast.find(({ id }) => id === castId)!;
+  expect(published.content).toEqual(field);
+  published.content = { ...field, runs: [{ ...runs[0], link: 'bad\nname' }] };
+  expect(() => validateStudioPlayerContent(opened)).toThrow();
+});
+
+it('publishes an explicitly addressed static text sprite without enabling editing', () => {
+  const { attach, selection, hidden, omitted } = fieldFixture(true);
+  const graph = attach(
+    `parameter caption as text
+on spriteEntered
+  local n as number = pointToChar(caption, point(1,2))
+end`,
+    { caption: hidden },
+  );
+  expect(() => removeStudioSprite(graph, hidden)).toThrow('text sprite reference');
+  const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);
+  expect(dependencies.addedSceneIds).toContain(omitted.id);
+  const studio = getStudioProject(validateStudioPlayerContent(content).graph)!;
+  const member = studio.cast.find(
+    ({ id }) => id === studio.sprites.find(({ id }) => id === hidden)!.castId,
+  )!;
+  expect(member.content).toEqual({ kind: 'text', text: 'Other field value' });
+  member.content = { kind: 'shape', shape: 'rectangle' };
+  expect(() => validateStudioPlayerContent(content)).toThrow('missing text sprite');
+});
+
+it('keeps ordinary reads strict when IDs are also used as point targets', () => {
+  const { attach, selection, hidden } = fieldFixture(true);
+  const graph = attach(`on spriteEntered
+  local n as number = pointToChar("${hidden}", point(1,2))
+  local label as text = fieldText("${hidden}")
+end`);
+  expect(() => projectStudioPlayer(graph, selection, defaultRun)).toThrow(
+    'missing editable text field',
+  );
+});
+
+it('keeps event point targets local and requires explicit scenes for computed text IDs', () => {
+  const { attach, selection, hidden, omitted } = fieldFixture(true);
+  const from = (target: string) =>
+    attach(`on spriteEntered
+  local n as number = pointToChar(${target},point(1,2))
+end`);
+  const published = projectStudioPlayer(from('event.spriteId'), selection, defaultRun);
+  expect(published.dependencies.sceneIds).not.toContain(omitted.id);
+  expect(JSON.stringify(validateStudioPlayerContent(published.content))).not.toContain(
+    'Other field value',
+  );
+  const computed = from(`concat("${hidden}","")`);
+  expect(() => projectStudioPlayer(computed, selection, defaultRun)).toThrow(
+    'Select every scene containing text sprites',
+  );
+  expect(() =>
+    projectStudioPlayer(
+      computed,
+      { ...selection, sceneIds: [...selection.sceneIds, omitted.id] },
+      defaultRun,
+    ),
+  ).not.toThrow();
+});
 
 it('retains the next editable field from the digits-only example when publishing and cloning', () => {
   const { attach, selection, omitted, global, hidden } = fieldFixture();

@@ -158,6 +158,53 @@ it('selects editable placements by name and focus modes in the postal code examp
   );
 });
 
+it('offers ordinary text only for point-only parameters and keeps focus and read targets strict', async () => {
+  const example = createStudioFieldExample('Postal');
+  const project = getStudioProject(example)!;
+  const [saved] = project.behaviorInstances!;
+  const label = project.sprites.find(({ name }) => name === 'Heading')!;
+  const definition = {
+    ...getBehaviorLibrary(example).definitions[0],
+    source: `parameter caption as text
+parameter mixed as text
+on spriteEntered
+  local n as number = pointToChar(caption, point(1,2))
+  local m as number = pointToLine(mixed, point(1,2))
+  set fieldFocus to mixed
+end`,
+  };
+  const graph = setBehaviorLibrary(example, { definitions: [definition], bindings: [] });
+  const binding = {
+    ...saved,
+    enabled: false,
+    parameters: { caption: label.id, mixed: saved.spriteId },
+  };
+  const onEditBinding = vi.fn();
+  render(
+    <StudioBehaviorEditor
+      graph={graph}
+      scope="sprite"
+      targetLabel="Field"
+      bindings={[binding]}
+      onSaveDefinition={vi.fn()}
+      onEditBinding={onEditBinding}
+    />,
+  );
+  const point = screen.getByRole('combobox', { name: 'Text sprite · caption' });
+  expect(point).toHaveValue(label.id);
+  expect(within(point).queryByRole('option', { name: 'Top rule' })).not.toBeInTheDocument();
+  expect(within(point).queryByRole('option', { name: 'Score' })).not.toBeInTheDocument();
+  const mixed = screen.getByRole('combobox', { name: 'Editable field · mixed' });
+  expect(within(mixed).queryByRole('option', { name: 'Heading' })).not.toBeInTheDocument();
+  expect(within(mixed).queryByRole('option', { name: 'Score' })).not.toBeInTheDocument();
+  fireEvent.change(point, { target: { value: saved.spriteId } });
+  await waitFor(() =>
+    expect(onEditBinding).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'caption', value: saved.spriteId }),
+    ),
+  );
+});
+
 it('uses a field default, restores it after an override and rejects stale or non-field choices', async () => {
   const example = createStudioFieldExample('Postal');
   const project = getStudioProject(example)!;

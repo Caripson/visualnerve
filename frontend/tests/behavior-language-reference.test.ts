@@ -72,6 +72,7 @@ const exampleVersions = {
   'primary-stamp': 4,
   'pointer-monitor': 4,
   'select-item': 4,
+  'point-link': 4,
   'held-keys': 4,
   'digits-only': 4,
   'scroll-field': 4,
@@ -712,6 +713,44 @@ describe('published Visual Nerve Script reference', () => {
     expect(execute('field-clipboard', {}, { ...toggle, phase: 'up' })).toMatchObject({
       actions: [],
       propagation: 'pass',
+    });
+  });
+
+  it('probes linked text on keyboard activation with the MCP guide measurements', () => {
+    const guide = readFileSync(resolve('../docs/STUDIO_DEV_MCP.md'), 'utf8');
+    const sample = guide.split('### Probe a text link')[1].split('```json')[1].split('```')[0];
+    const fields = JSON.parse(sample) as NonNullable<BehaviorRunOptions['fields']>;
+    const [field] = fields.values;
+    const event = defaultStudioBehaviorTrialEvent('spriteActivated');
+    if (event.kind !== 'spriteActivated') throw Error('Expected activation');
+    const probe = (sample: typeof field) =>
+      execute(
+        'point-link',
+        {},
+        { ...event, spriteId: field.spriteId, input: 'keyboard' },
+        {
+          fields: { ...fields, values: [sample] },
+        },
+      );
+    const actions = [
+      { kind: 'highlightSprite', spriteId: field.spriteId, color: '#e59a28', durationTicks: 1500 },
+    ];
+    expect(probe(field)).toMatchObject({
+      state: { nearest: 4, hit: 4, target: 'Details' },
+      actions,
+    });
+    expect(probe({ ...field, stageQuad: [46, 40, 206, 40, 206, 80, 46, 80] })).toMatchObject({
+      state: { nearest: 4, hit: -1, target: 'Details' },
+      actions,
+    });
+    const { runs, layout, ...unmeasured } = field;
+    expect(probe({ ...unmeasured, layout })).toMatchObject({
+      state: { nearest: 4, hit: 4, target: '' },
+      actions: [],
+    });
+    expect(probe({ ...unmeasured, runs })).toMatchObject({
+      state: { nearest: -1, hit: -1, target: '' },
+      actions: [],
     });
   });
 

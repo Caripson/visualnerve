@@ -115,7 +115,7 @@ func studioFieldScrollControl() object {
 		"observedRevision": behaviorInteger(0), "scrollRevision": behaviorInteger(0),
 		"layout": ref("StudioFieldLayout"),
 	})
-	control["description"] = "Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422."
+	control["description"] = "Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. If state.behaviors.fields.observeTextPoints is true, include both glyphs and box in each layout. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422."
 	return control
 }
 
@@ -297,15 +297,27 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	}
 	schemas["StudioTimeoutActivity"] = behaviorChoice("both", "keyboard", "pointer")
 	fieldText := object{"type": "string", "maxLength": 16384, "description": "Valid Unicode with LF line breaks, at most 16,384 UTF-16 units."}
-	schemas["StudioFieldLayout"] = strictObject([]string{"lineTops", "height", "maxTop"}, object{
+	layout := strictObject([]string{"lineTops", "height", "maxTop"}, object{
+		"glyphs": object{"type": "array", "minItems": 0, "maxItems": 5 * 16384,
+			"items":       object{"type": "number", "minimum": -8000000, "maximum": 8000000, "multipleOf": 1.0 / 64},
+			"description": "Flat groups of five numbers in increasing character order. Each group gives the zero-based UTF-16 offset, left, top, right and bottom. Skip CR and LF. Use character boundaries and positive-area rectangles in unscrolled field-local CSS pixels including padding, rounded to 1/64 pixel. Supply box with glyphs."},
+		"box": object{"type": "array", "minItems": 6, "maxItems": 6, "items": studioNumber(0, 8000000),
+			"description": "Field width, height, clientLeft, clientTop, clientWidth and clientHeight in untransformed CSS pixels. Use positive sizes. The client area must fit the field within one pixel of rounding. Supply glyphs with box."},
 		"lineTops": object{"type": "array", "minItems": 1, "maxItems": 16385, "uniqueItems": true,
 			"items":       fieldScrollPixels(0, "Top of a rendered line in local CSS pixels."),
-			"description": "Start with zero and strictly increase at each soft wrap or hard break, including blank lines. Allow at most one more entry than UTF-16 units of field text. The final offset must be less than maxTop plus height. The run can log 2,097,152 total visual line offsets."},
+			"description": "Start with zero and strictly increase at each soft wrap or hard break, including blank lines. Allow at most one more entry than UTF-16 units of field text. The final offset must be less than maxTop plus height. Each run can log up to 2,097,152 numbers across lineTops and glyphs combined."},
 		"height":         fieldScrollPixels(1, "Visible text height in local CSS pixels, excluding padding."),
 		"maxTop":         fieldScrollPixels(0, "Maximum vertical offset in local CSS pixels, from scrollHeight minus clientHeight."),
 		"lastLineHeight": fieldScrollPixels(1, "Rendered height of the last visual line in local CSS pixels. If omitted, lineHeight uses height plus maxTop minus the final line top when maxTop is positive, otherwise zero."),
 	})
+	layout["anyOf"] = []any{
+		object{"not": object{"anyOf": []any{object{"required": []string{"glyphs"}}, object{"required": []string{"box"}}}}},
+		object{"required": []string{"glyphs", "box"}},
+	}
+	schemas["StudioFieldLayout"] = layout
 	schemas["StudioFieldValue"] = strictObject([]string{"spriteId", "text", "start", "end"}, object{
+		"stageQuad": object{"type": "array", "minItems": 8, "maxItems": 8, "items": studioNumber(-8000000, 8000000),
+			"description": "Four Stage corners at handler entry in the order of the field’s local top-left, top-right, bottom-right and bottom-left. Each pair is x then y. The corners must form a strictly convex quadrilateral. Reflections are allowed. Stage point readers need this placement. locToCharPos uses field-local coordinates."},
 		"spriteId": explicitID, "text": fieldText, "start": studioFieldOffset(), "end": studioFieldOffset(),
 		"scrollTop":      fieldScrollPixels(0, "Current vertical offset of this placement. The VNS 4 scrollTop(target) reader uses its value at handler entry, defaulting to zero."),
 		"scrollRevision": behaviorInteger(0),
@@ -320,9 +332,12 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	}
 	schemas["StudioFieldState"] = strictObject([]string{"focus", "values"}, fieldState)
 	runtimeFields := clone(fieldState)
+	runtimeFields["values"] = object{"type": "array", "maxItems": 128, "items": ref("StudioFieldValue"), "description": "One value per sprite, with at most 64 declared fields plus 64 ordinary text placements measured for point readers."}
+	runtimeFields["pointOnlyIds"] = object{"type": "array", "maxItems": 64, "uniqueItems": true, "items": studioUUID(), "description": "Sprite IDs of ordinary Cast text placements in values that are measured for point queries only. They are read-only and cannot receive editing focus."}
 	runtimeFields["revision"] = count
+	runtimeFields["observeTextPoints"] = object{"type": "boolean", "description": "When true, report glyphs and box on measured stage-field-scroll layouts. Text point readers use these bounds and the current scroll offset."}
 	runtimeFields["scrollLayouts"] = object{
-		"type": "array", "minItems": 1, "maxItems": 64,
+		"type": "array", "minItems": 1, "maxItems": 128,
 		"items":       object{"type": "integer", "minimum": 0, "maximum": 4096},
 		"description": "Present after the first accepted layout. One entry per field in the same order as values. Zero means unmeasured. A positive entry is the one-based sequence in state.inputs of the accepted stage-field-scroll layout for that field.",
 	}

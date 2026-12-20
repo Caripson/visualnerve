@@ -862,6 +862,39 @@ When `capabilities.studioTextRuns` is true, create a `studio-headline` copy, rev
 
 Send two `stage-key` observations to the run controls for that sprite. Use `key` and `code` both set to `Enter`, with `repeat`, `shift`, `ctrl`, `alt` and `meta` false. Send phase `down` then `up`. Read the run after delivery. Expect `A bright morning` with offsets 2–8. The final word's run now starts at 9. Pause and submit a captured trial of the `spriteKey` down handler. It proposes `setSelectedText` and `setFieldSelection`. The trial's sample still contains `quiet`. Override its start to zero and keep the original style and runs to check the mixed weight. The running film remains unchanged. Verify replay and reset.
 
+### Probe a text link
+
+In a trial, `charPosToLoc(id, n)` returns the rounded lower left corner of character `n` before scrolling. Compare it with the corresponding entry in `layout.glyphs`. For the opposite direction, `locToCharPos` looks for the nearest visible character inside the field.
+
+Check `capabilities.studioTextPoints`. Attach the [fixed-point script](../hugo/content/help/visual-nerve-script.md#find-a-link-at-a-fixed-point) to a 160 × 40 text sprite at (40, 40) with the centered 20 px label **Go now**. Select the full label in Cast, enter `Details` in **Link name** and save. Ordinary text and editable fields both work. Review the script, allow it and choose **Play**.
+
+1. Wait for `state.behaviors.fields.observeTextPoints` and `scrollMeasured: true` for this sprite. Read its [accepted layout](#scroll-a-stage-field). Ordinary text sprites measured for these queries appear in `fields.pointOnlyIds`. Each `layout.glyphs` group contains a zero-based UTF-16 offset and a rectangle in unscrolled local pixels. The edge order is left, top, right, bottom. Measure to 1/64 pixel, including padding. Supply `layout.box` with the border-box width and height followed by client left, top, width and height.
+2. Send `{"kind":"sprite-activate","spriteId":"<sprite ID>"}` to the run controls. Pause and [try the captured handler](#try-a-studio-behavior-handler) on the handled `spriteActivated` row. Inspect the entry layout and `stageQuad` in `fields.values`. No pointer event is needed.
+3. For a reproducible trial, pass the following `fields` object beside `source`, replacing the sprite ID. Here the local point (80, 20) and Stage point (120, 60) both hit **n**.
+
+```json
+{
+  "focus": "score",
+  "values": [{
+    "spriteId": "00000000-0000-4000-8000-000000000033",
+    "text": "Go now", "start": 0, "end": 0, "editable": false,
+    "runs": [{"start": 0, "end": 6, "link": "Details"}],
+    "scrollTop": 0,
+    "layout": {
+      "lineTops": [0], "height": 24, "maxTop": 0, "lastLineHeight": 24,
+      "box": [160, 40, 0, 0, 160, 40],
+      "glyphs": [
+        0,50,8,60,32, 1,60,8,70,32, 2,70,8,78,32,
+        3,78,8,88,32, 4,88,8,98,32, 5,98,8,110,32
+      ]
+    },
+    "stageQuad": [40,40,200,40,200,80,40,80]
+  }]
+}
+```
+
+Expect `nearest: 4`, `hit: 4` and `target: "Details"` with a `highlightSprite` effect. Move the four Stage corners six pixels right by changing `stageQuad` to `[46,40,206,40,206,80,46,80]`. The Stage point now hits the linked space, so `hit` becomes −1 while `target` and `nearest` stay the same. Remove `runs` and the highlight disappears. The name has no automatic action.
+
 ### Try the Proof sheet
 
 Create a freeform copy with `POST /diagrams` and `{"name":"Copy desk","template":"studio-proof"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioSpriteEditability`. Find **Draft** and **Proof** in `project.sprites`. They share the **Title** Cast member. Draft inherits `editable: true`, while Proof has a saved `editable: false` override. Review **Proof controls** in Studio, allow execution and start playback.
@@ -966,7 +999,7 @@ end
 
 For a controlled test, include `"layout":{"lineTops":[0,20,40,60,80,100,120],"height":60,"maxTop":80}` with `top: 0` for a seven-line field. One line then one page moves to 20 then 80. The browser normally supplies measurements on first display and after reflow. Commands issued before the first measurement wait for it. A new layout, invalidation or applied script command advances `scrollRevision`. A manual scroll keeps this revision and omits the line array.
 
-Use integers from 0 through 8,000,000 for measurements, with a positive visible height. The line offsets start at zero, increase strictly and end below `maxTop + height`. Include at most the field's UTF-16 length plus one entry, up to 16,385. Invalid measurements return 422. If the field changed or the initial layout is missing, a 409 means you should reread the state and measure again. A run can record up to 2,097,152 total line offsets. Reset to record more layouts after reaching this limit.
+Use integers from 0 through 8,000,000 for scroll offsets, line tops and heights, with a positive visible height. The line offsets start at zero, increase strictly and end below `maxTop + height`. Include at most the field's UTF-16 length plus one entry, up to 16,385. Invalid measurements return 422. If the field changed or the initial layout is missing, a 409 means you should reread the state and measure again. A run can record 2,097,152 numbers across `lineTops` and [`glyphs`](#probe-a-text-link) combined. Each glyph uses five slots. Reset to record more layouts after reaching this limit.
 
 ### Measure visual lines
 

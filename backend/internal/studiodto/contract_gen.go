@@ -1257,6 +1257,7 @@ type StudioAuthoringCapabilities struct {
 	StudioSpriteTrails              *bool    `json:"studioSpriteTrails,omitempty"`
 	StudioSpriteTransforms          *bool    `json:"studioSpriteTransforms,omitempty"`
 	StudioTextHits                  *bool    `json:"studioTextHits,omitempty"`
+	StudioTextPoints                *bool    `json:"studioTextPoints,omitempty"`
 	StudioTextRuns                  *bool    `json:"studioTextRuns,omitempty"`
 	StudioTimerObjects              *bool    `json:"studioTimerObjects,omitempty"`
 	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
@@ -2757,17 +2758,21 @@ func (value StudioExploreValue) MarshalJSON() ([]byte, error) {
 }
 
 type StudioFieldLayout struct {
-	Height         int64   `json:"height"`
-	LastLineHeight *int64  `json:"lastLineHeight,omitempty"`
-	LineTops       []int64 `json:"lineTops"`
-	MaxTop         int64   `json:"maxTop"`
+	Box            *[]float64 `json:"box,omitempty"`
+	Glyphs         *[]float64 `json:"glyphs,omitempty"`
+	Height         int64      `json:"height"`
+	LastLineHeight *int64     `json:"lastLineHeight,omitempty"`
+	LineTops       []int64    `json:"lineTops"`
+	MaxTop         int64      `json:"maxTop"`
 }
 
 type StudioFieldSnapshot struct {
-	Focus         string             `json:"focus"`
-	Revision      int64              `json:"revision"`
-	ScrollLayouts *[]int64           `json:"scrollLayouts,omitempty"`
-	Values        []StudioFieldValue `json:"values"`
+	Focus             string             `json:"focus"`
+	ObserveTextPoints *bool              `json:"observeTextPoints,omitempty"`
+	PointOnlyIDs      *[]string          `json:"pointOnlyIds,omitempty"`
+	Revision          int64              `json:"revision"`
+	ScrollLayouts     *[]int64           `json:"scrollLayouts,omitempty"`
+	Values            []StudioFieldValue `json:"values"`
 }
 
 type StudioFieldState struct {
@@ -2793,6 +2798,7 @@ type StudioFieldValue struct {
 	ScrollRevision *int64             `json:"scrollRevision,omitempty"`
 	ScrollTop      *int64             `json:"scrollTop,omitempty"`
 	SpriteID       string             `json:"spriteId"`
+	StageQuad      *[]float64         `json:"stageQuad,omitempty"`
 	Start          int64              `json:"start"`
 	Style          *StudioFieldStyle  `json:"style,omitempty"`
 	Text           string             `json:"text"`
@@ -4231,13 +4237,14 @@ type StudioTempoPoint struct {
 	SceneID string  `json:"sceneId"`
 }
 
-// StudioTextRun. Override one or more base attributes on a nonempty range of the text. Use zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair.
+// StudioTextRun. Override at least one base attribute or supply a link on a nonempty range of text. Use zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair.
 type StudioTextRun struct {
 	Color      *string `json:"color,omitempty"`
 	End        int64   `json:"end"`
 	FontSizePx *int64  `json:"fontSizePx,omitempty"`
 	FontStyle  *string `json:"fontStyle,omitempty"`
 	FontWeight *string `json:"fontWeight,omitempty"`
+	Link       *string `json:"link,omitempty"`
 	Start      int64   `json:"start"`
 }
 
@@ -6916,7 +6923,7 @@ type StudioRunControlStageField struct {
 	Text             *string `json:"text,omitempty"`
 }
 
-// StudioRunControlStageFieldScroll. Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.
+// StudioRunControlStageFieldScroll. Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. If state.behaviors.fields.observeTextPoints is true, include both glyphs and box in each layout. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.
 type StudioRunControlStageFieldScroll struct {
 	Kind             string             `json:"kind"`
 	Layout           *StudioFieldLayout `json:"layout,omitempty"`
@@ -8509,7 +8516,7 @@ type StudioRunStateInputsItemIntentStageField struct {
 	Text             *string `json:"text,omitempty"`
 }
 
-// StudioRunStateInputsItemIntentStageFieldScroll. Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.
+// StudioRunStateInputsItemIntentStageFieldScroll. Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. If state.behaviors.fields.observeTextPoints is true, include both glyphs and box in each layout. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.
 type StudioRunStateInputsItemIntentStageFieldScroll struct {
 	Kind             string             `json:"kind"`
 	Layout           *StudioFieldLayout `json:"layout,omitempty"`

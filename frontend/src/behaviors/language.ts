@@ -20,6 +20,7 @@ import {
   studioTimerReaders,
   studioFieldReaders,
   studioFieldLayoutReaders,
+  studioTextPointReaders,
   studioMouseSelections,
   type StudioMouseChunk,
   isStudioItemDelimiter,
@@ -69,10 +70,17 @@ export {
 } from './input-state';
 import {
   fieldLayoutMetric,
+  layoutMatchesField,
   isFieldPixelOffset,
   isStudioFieldLayout,
   type StudioFieldLayout,
 } from './field-layout';
+import {
+  type TextPointReader,
+  characterLocation,
+  textPointValue,
+  validTextQuad,
+} from './text-points';
 import { mouseFieldRange, readSelectionStyle, selectionAttributes } from './field-text';
 import {
   isStudioTextOffset as isStudioFieldOffset,
@@ -357,6 +365,8 @@ export interface StudioFieldValue {
   scrollMeasured?: boolean;
   /** Measured visual lines for an explicit or captured trial. */
   layout?: StudioFieldLayout;
+  /** Four projected Stage corners for captured or explicit point trials. */
+  stageQuad?: number[];
   spriteId: string;
   editable?: boolean;
   style?: StudioRunStyle;
@@ -406,6 +416,7 @@ export function isStudioFieldValue(value: unknown): value is StudioFieldValue {
         'scrollRevision',
         'scrollMeasured',
         'layout',
+        'stageQuad',
       ].includes(key),
     ) &&
     ['spriteId', 'text', 'start', 'end'].every((key) => Object.hasOwn(field, key)) &&
@@ -419,9 +430,10 @@ export function isStudioFieldValue(value: unknown): value is StudioFieldValue {
     (!Object.hasOwn(field, 'scrollMeasured') || typeof field.scrollMeasured === 'boolean') &&
     (!Object.hasOwn(field, 'layout') ||
       (isStudioFieldLayout(field.layout) &&
-        field.layout.lineTops.length <= field.text.length + 1 &&
+        layoutMatchesField(field.layout, field.text) &&
         field.scrollMeasured !== false &&
         (field.scrollTop ?? 0) <= field.layout.maxTop)) &&
+    (!Object.hasOwn(field, 'stageQuad') || validTextQuad(field.stageQuad)) &&
     (!Object.hasOwn(field, 'editable') || typeof field.editable === 'boolean') &&
     (!Object.hasOwn(field, 'style') || isStudioRunStyle(field.style)) &&
     (!Object.hasOwn(field, 'runs') || isStudioTextRuns(field.text, field.runs)) &&
@@ -792,6 +804,8 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   fields?: StudioFieldState;
   /** Trusted Stage measurements are resolved only for placements queried by the script. */
   fieldLayout?: (spriteId: string) => StudioFieldLayout | undefined;
+  /** Captures the active transform and the matching text at handler entry. */
+  textPointSample?: (spriteId: string) => StudioFieldValue | undefined;
   editShortCutsEnabled?: boolean;
   onReadEditShortCutsEnabled?: () => void;
   itemDelimiter?: string;
@@ -861,6 +875,7 @@ interface StudioFunction {
   usesKeyboard?: true;
   usesFields?: true;
   usesFieldScroll?: true;
+  usesTextPoints?: true;
   usesEditShortCuts?: true;
   usesItemDelimiter?: true;
   usesPointer?: true;
@@ -871,6 +886,7 @@ type ReaderFlag =
   | 'usesKeyboard'
   | 'usesFields'
   | 'usesFieldScroll'
+  | 'usesTextPoints'
   | 'usesEditShortCuts'
   | 'usesItemDelimiter'
   | 'usesPointer'
@@ -1106,6 +1122,7 @@ export interface BehaviorProgram {
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesFields?: true;
   readonly usesFieldScroll?: true;
+  readonly usesTextPoints?: true;
   readonly fieldReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesEditShortCuts?: true;
   readonly editShortCutsReaderEvents?: readonly BehaviorStudioEvent['kind'][];
@@ -1578,6 +1595,7 @@ class Parser {
   private usesTimers = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
+  private readonly textPointReaders = new Set<StateReader>();
   private readonly fieldScrollReaders = new Set<StateReader>();
   private readonly editShortCutsReaders = new Set<StateReader>();
   private readonly itemDelimiterReaders = new Set<StateReader>();
@@ -1706,6 +1724,7 @@ class Parser {
       this.handlers.some((handler) => this.contract.events[handler.kind]?.context === context),
     );
     const keyboardReaderEvents = this.readerEvents(this.keyboardReaders, 'usesKeyboard');
+    const usesTextPoints = this.readerEvents(this.textPointReaders, 'usesTextPoints').length > 0;
     const usesFieldScroll =
       this.readerEvents(this.fieldScrollReaders, 'usesFieldScroll').length > 0;
     const fieldReaderEvents = this.readerEvents(this.fieldReaders, 'usesFields');
@@ -1727,6 +1746,7 @@ class Parser {
         usesKeyboard: true as const,
         keyboardReaderEvents,
       }),
+      ...(usesTextPoints && { usesTextPoints: true as const }),
       ...(usesFieldScroll && { usesFieldScroll: true as const }),
       ...(fieldReaderEvents.length && { usesFields: true as const, fieldReaderEvents }),
       ...(editShortCutsReaderEvents.length && {
@@ -2151,6 +2171,8 @@ class Parser {
         invokesReader(owner, method, args, 'usesFieldScroll')
       )
         this.fieldScrollReaders.add(event);
+      if (!this.textPointReaders.has(event) && invokesReader(owner, method, args, 'usesTextPoints'))
+        this.textPointReaders.add(event);
       if (!this.fieldReaders.has(event) && invokesReader(owner, method, args, 'usesFields'))
         this.fieldReaders.add(event);
       if (
@@ -2416,6 +2438,7 @@ class Parser {
               fail('binding', alias, 'Expected a declared parent instance.');
             // Observe only the input categories reachable by a child callback.
             for (const fn of studioTimerInstanceMethods(receiver.program)) {
+              if (fn.usesTextPoints) this.textPointReaders.add(event);
               if (fn.usesFieldScroll) this.fieldScrollReaders.add(event);
               if (fn.usesPointer) this.pointerReaders.add(event);
               if (fn.usesKeyActivity) this.keyActivityReaders.add(event);
@@ -3726,6 +3749,7 @@ class Parser {
     if (definition) {
       if (imported) {
         if (definition.usesKeyboard) this.keyboardReaders.add(caller);
+        if (definition.usesTextPoints) this.textPointReaders.add(caller);
         if (definition.usesFieldScroll) this.fieldScrollReaders.add(caller);
         if (definition.usesFields) this.fieldReaders.add(caller);
         if (definition.usesEditShortCuts) this.editShortCutsReaders.add(caller);
@@ -3786,6 +3810,11 @@ class Parser {
         return { ...location(token), kind: 'call', timer, type: signature.result, name, args };
       }
       const metric = Object.hasOwn(studioFieldLayoutReaders, name);
+      if (Object.hasOwn(studioTextPointReaders, name)) {
+        this.textPointReaders.add(caller);
+        this.fieldScrollReaders.add(caller);
+        if (name === 'pointToItem') this.itemDelimiterReaders.add(caller);
+      }
       if (name === 'scrollTop' || metric) this.fieldScrollReaders.add(caller);
       if (metric && args[1]?.kind === 'literal') linePosition(args[1].value, args[1]);
       const field = Object.hasOwn(studioFieldReaders, name);
@@ -4814,7 +4843,8 @@ export function runBehavior(
   // Validate text and selection writes in order so an invalid later selection
   // cannot leave earlier changes on Stage. Reads stay at entry.
   let proposedField: Pick<StudioFieldValue, 'text' | 'start' | 'end'> | undefined;
-  function fieldCall(expression: Extract<Expression, { kind: 'call' }>): BehaviorValue {
+  let pointSamples: Map<string, StudioFieldValue | undefined> | undefined;
+  function fieldCall(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     if (expression.name === 'fieldFocus') {
       const snapshot = getFields(expression);
       if (!snapshot.readFocus) {
@@ -4824,6 +4854,34 @@ export function runBehavior(
       return snapshot.focus;
     }
     const [target, attribute] = expression.args;
+    if (Object.hasOwn(studioTextPointReaders, expression.name)) {
+      const id = read(target);
+      if (typeof id !== 'string') fail('type', target, 'Expected a text sprite ID.');
+      const argument = evaluate(attribute);
+      pointSamples ??= new Map();
+      if (!pointSamples.has(id))
+        pointSamples.set(
+          id,
+          options.textPointSample ? options.textPointSample(id) : findFieldAtEntry(id, target),
+        );
+      const sample = pointSamples.get(id);
+      if (!sample) fail('binding', target, 'Choose a text sprite for the point query.');
+      const layout = sample.layout ?? options.fieldLayout?.(id);
+      if (expression.name === 'charPosToLoc') {
+        if (typeof argument !== 'number' || !Number.isSafeInteger(argument))
+          fail('type', attribute, 'Expected a character index.');
+        return characterLocation(sample.text, layout, argument);
+      }
+      if (!validGeometry('point', argument)) fail('type', attribute, 'Expected a point.');
+      return textPointValue(
+        expression.name as TextPointReader,
+        argument,
+        sample,
+        layout,
+        sample.stageQuad,
+        currentDelimiter,
+      );
+    }
     const value = fieldAtEntry(read(target), target);
     if (expression.name === 'scrollTop') return value.scrollTop ?? 0;
     if (Object.hasOwn(studioFieldLayoutReaders, expression.name)) {

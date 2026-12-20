@@ -1534,3 +1534,81 @@ end`,
   expect(globals()).toMatchObject({ narrow: 3, wide: 2, visibleRow: 2 });
   verify();
 });
+
+it('measures a requested static label without admitting editing or recording unrelated text', () => {
+  const capture = fixture('ABC', {
+    movie: `global index as number = 0
+on moviePointer
+  set index to pointToChar("${first}",point(5,5))
+end`,
+  });
+  capture.project.cast[0].content = { kind: 'text', text: 'ABC' };
+  const { run, send, fields, verify } = start(capture);
+  run.advance(0);
+  expect(fields()).toMatchObject({
+    observeTextPoints: true,
+    pointOnlyIds: [first],
+    values: [{ spriteId: first, editable: false }],
+  });
+  expect(() => send(selection())).toThrow(expect.objectContaining({ status: 422 }));
+  const layout = {
+    lineTops: [0],
+    height: 10,
+    maxTop: 0,
+    box: [40, 10, 0, 0, 40, 10],
+    glyphs: [0, 1, 1, 10, 9],
+  };
+  expect(() => send({ ...observation(0, 0, 0, second), layout })).toThrow(
+    expect.objectContaining({ status: 422 }),
+  );
+  expect(() =>
+    send({ ...observation(0, 0), layout: { ...layout, glyphs: [3, 1, 1, 10, 9] } }),
+  ).toThrow(expect.objectContaining({ status: 422 }));
+  send({ ...observation(0, 0), layout });
+  send(pointer());
+  run.advance(1);
+  expect(fields().focus).toBe('score');
+  expect(run.state().behaviors?.globals).toMatchObject({ index: 1 });
+  verify();
+});
+
+it('captures only one field with its entry geometry when both spatial and text reads run', () => {
+  const capture = fixture('ABC', {
+    movie: `global label as text = ""
+global index as number = 0
+on moviePointer
+  set index to pointToChar("${first}",point(5,5))
+  set label to fieldText("${first}")
+  local line as number = lineCount("${first}")
+end`,
+  });
+  const { run, send, verify } = start(capture);
+  run.advance(0);
+  const layout = {
+    lineTops: [0],
+    height: 10,
+    maxTop: 0,
+    box: [40, 10, 0, 0, 40, 10],
+    glyphs: [0, 1, 1, 10, 9],
+  };
+  send({ ...observation(0, 0), layout });
+  send(pointer());
+  run.advance(1);
+  const traced = run
+    .state()
+    .behaviors!.trace.find((t) => t.outcome === 'handled' && t.event.kind === 'moviePointer')!;
+  expect(traced.fields?.values).toMatchObject([
+    { spriteId: first, layout, stageQuad: [0, 0, 40, 0, 40, 10, 0, 10] },
+  ]);
+  send(selection(0, 3));
+  send(insert('New'));
+  send(pointer());
+  run.advance(2);
+  expect(run.state().behaviors?.globals).toMatchObject({ label: 'New', index: -1 });
+  const seed = studioBehaviorTraceTrialSeed(traced, capture.behaviorSources![0], 1, {});
+  expect(evaluateStudioBehaviorTrial(seed)).toMatchObject({
+    ok: true,
+    globals: { label: 'ABC', index: 1 },
+  });
+  verify();
+});

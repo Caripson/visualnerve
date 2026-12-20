@@ -7,6 +7,7 @@ import {
   studioTextRanges,
   studioTextSegments,
   styleTextRuns,
+  textRunAt,
   type StudioTextRun,
 } from '../src/behaviors/text-runs';
 import { validateStudioCastContent } from '../src/studio/document';
@@ -79,6 +80,58 @@ it('validates marks and ordered ranges against their Cast value, even in a stati
   const many = Array.from({ length: 129 }, (_, i) => ({ start: i, end: i + 1, ...bold }));
   expect(isStudioTextRuns('a'.repeat(129), many)).toBe(false);
   expect(isStudioTextRuns('a'.repeat(129), many.slice(0, 128))).toBe(true);
+});
+
+it('allows inert link names on runs only and validates their UTF-16 boundaries and length', () => {
+  const text = 'Go 🪐';
+  const run = { start: 3, end: 5, link: '🪐'.repeat(64) };
+  expect(isStudioTextRuns(text, [run])).toBe(true);
+  expect(isStudioTextRuns(text, [{ ...run, ...bold, link: 'Read more' }])).toBe(true);
+  expect(isStudioTextRuns(text, [{ ...run, end: 4 }])).toBe(false);
+  expect(isStudioRunStyle({ ...bold, link: 'More' })).toBe(false);
+  expect(() =>
+    validateStudioCastContent({ kind: 'text', text, style: { link: 'More' } }, 'label'),
+  ).toThrow();
+  for (const link of [
+    undefined,
+    null,
+    3,
+    '',
+    '  ',
+    ' next',
+    'next ',
+    'a\0b',
+    'a\tb',
+    'a\x7fb',
+    '\ud800',
+    run.link + 'x',
+  ])
+    expect(isStudioTextRuns(text, [{ ...run, ...bold, link }])).toBe(false);
+});
+
+it('preserves links independently of formatting through replacement, merging and partial unlinking', () => {
+  const link = 'Details';
+  const first = styleTextRuns(undefined, 1, 4, { link });
+  const both = styleTextRuns(first, 4, 6, { link: 'details' });
+  const styled = styleTextRuns(both, 2, 5, bold);
+  expect(textRunAt(styled, 0)).toBeUndefined();
+  expect(textRunAt(styled, 3)?.link).toBe(link);
+  expect(textRunAt(styled, 4)?.link).toBe('details');
+  expect(textRunAt(styled, 6)).toBeUndefined();
+  expect(styleTextRuns(styled, 0, 7)).toEqual(both);
+  expect(studioTextSegments(title, styleTextRuns(styled, 2, 5, { link: undefined }))).toEqual([
+    { text: 'a' },
+    { text: 'b', link },
+    { text: 'cde', style: bold },
+    { text: 'f', link: 'details' },
+    { text: 'g' },
+  ]);
+  expect(editTextRunsForChange(title, 'ab🪐defg', both, 4, { start: 2, end: 3 })).toEqual([
+    { start: 1, end: 5, link },
+    { start: 5, end: 7, link: 'details' },
+  ]);
+  expect(editTextRuns(first, 4, 4, 1)).toEqual([{ start: 1, end: 5, link }]);
+  expect(editTextRuns(first, 1, 4, 0)).toBeUndefined();
 });
 
 it('applies a partial style across gaps, preserves sibling marks and clears only the selection', () => {

@@ -485,6 +485,18 @@ func TestStudioFieldScrollMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioTextPointsMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioTextPoints", "state.behaviors.fields.observeTextPoints", "locToCharPos(id, point)",
+		"charPosToLoc(id, n)", "pointToChar(id, point)", "pointToWord(id, point)", "pointToLine(id, point)", "pointToParagraph(id, point)",
+		"pointToItem(id, point)", "pointInHyperlink(id, point)", "pointToLink(id, point)", "glyphs", "box", "stageQuad", "link name", "pointOnlyIds",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing text point guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioTextHitMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioTextHits", "observedRevision", "state.behaviors.itemDelimiter",

@@ -60,7 +60,9 @@ export function StudioFieldLayoutTrial({
       <summary>Visual lines{layout && ' · ' + layout.lineTops.length}</summary>
       <small>
         Enter whole pixels from the first line to the last. Changing the text clears these
-        measurements.
+        measurements.{' '}
+        {layout?.glyphs &&
+          'Changing line heights or page size clears the recorded character positions.'}
       </small>
       <div className="studio-diagnostics-fields">
         <label>

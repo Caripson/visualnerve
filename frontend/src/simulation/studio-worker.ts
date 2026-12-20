@@ -406,14 +406,17 @@ export class StudioWorkerRun {
         this.pauseAfterExplore !== undefined
       )
         throw new StorageError(409, 'Play the live Stage before measuring a text field.');
-      if (!isStudioFieldScrollIntent(intent) || !this.behaviors?.fields.has(intent.spriteId))
+      if (
+        !isStudioFieldScrollIntent(intent) ||
+        !this.behaviors?.fields.measuresText(intent.spriteId)
+      )
         throw new StorageError(
           422,
           'Choose a Stage field with valid scroll coordinates and line measurements.',
         );
       if (
         !this.behaviors.fields.observeScroll ||
-        !this.behaviors.fieldActive(
+        !this.behaviors.textPlacementActive(
           intent.spriteId,
           this.score.started ? undefined : this.score.snapshot(),
         )
@@ -796,10 +799,12 @@ export class StudioWorkerRun {
       // Bound the size of the replay journal even when every observation
       // submits a fresh layout. Ordinary scroll events carry no line array.
       if (intent.layout) {
-        let lines = intent.layout.lineTops.length;
+        let lines = intent.layout.lineTops.length + (intent.layout.glyphs?.length ?? 0);
         for (const entry of [...this.inputs, ...pending])
           if (entry.intent.kind === 'stage-field-scroll')
-            lines += entry.intent.layout?.lineTops.length ?? 0;
+            lines +=
+              (entry.intent.layout?.lineTops.length ?? 0) +
+              (entry.intent.layout?.glyphs?.length ?? 0);
         if (lines > 2_097_152)
           throw new StorageError(409, 'Reset to record more visual lines in this run.');
       }
@@ -1702,7 +1707,7 @@ export class StudioWorkerRun {
       }
       if (intent.kind === 'stage-field-scroll') {
         processedStageInputs++;
-        if (behaviors?.fieldActive(intent.spriteId))
+        if (behaviors?.textPlacementActive(intent.spriteId))
           behaviors.fields.observe(intent, entry.sequence);
         continue;
       }

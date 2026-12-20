@@ -2,6 +2,7 @@ import { getBehaviorLibrary } from '../behaviors/document';
 import type { Graph } from '../model/types';
 import {
   studioBehaviorEventReferences,
+  studioPointTextIds,
   type StudioBehaviorEventTarget,
 } from './behavior-reference-remap';
 import {
@@ -34,10 +35,17 @@ export function studioEventComparisonRemovalMessage(
   // The last override can be on a different placement than the field a script reads.
   const removedFields = studioEditableFieldIds(before);
   for (const id of studioEditableFieldIds(after)) removedFields.delete(id);
-  if (!removedFields.size && !Object.values(removed).some(({ size }) => size)) return;
+  const removedText = studioPointTextIds(before);
+  for (const id of studioPointTextIds(after)) removedText.delete(id);
+  if (!removedFields.size && !removedText.size && !Object.values(removed).some(({ size }) => size))
+    return;
   const affectedCast = new Set(
     after.sprites.filter(({ id }) => removedFields.has(id)).map(({ castId }) => castId),
   );
+  const affectedTextCast = new Set(
+    after.sprites.filter(({ id }) => removedText.has(id)).map(({ castId }) => castId),
+  );
+  let usesPoint = false;
   let usesField = false;
 
   const definitions = getBehaviorLibrary(graph).definitions;
@@ -56,8 +64,11 @@ export function studioEventComparisonRemovalMessage(
           defaults: new Map(
             program.parameters.map(({ name, defaultValue }) => [name, defaultValue]),
           ),
-          comparisons: [...studioBehaviorEventReferences(program)].filter(({ target, field }) =>
-            field ? removedFields.size : removed[target]?.size,
+          comparisons: [...studioBehaviorEventReferences(program)].filter(
+            ({ target, field, point }) =>
+              (point && removedText.size) ||
+              (field && removedFields.size) ||
+              (!point && !field && removed[target]?.size),
           ),
         },
       ]),
@@ -68,16 +79,21 @@ export function studioEventComparisonRemovalMessage(
       if (!program) continue;
       const hasReference = program.comparisons.some((reference) => {
         if (reference.computed) {
-          if (!reference.field) return true;
-          usesField = true;
+          if (reference.point && removedText.size) usesPoint = true;
+          else if (reference.field) usesField = true;
           return true;
         }
         const { target, literals, parameters: used } = reference;
-        const ids = reference.field ? removedFields : removed[target]!;
+        const ids = reference.point
+          ? removedText
+          : reference.field
+            ? removedFields
+            : removed[target]!;
+        const affected = reference.point ? affectedTextCast : affectedCast;
         const found =
           (reference.self &&
             (('spriteId' in attachment && ids.has(attachment.spriteId)) ||
-              ('castId' in attachment && affectedCast.has(attachment.castId)))) ||
+              ('castId' in attachment && affected.has(attachment.castId)))) ||
           [...literals].some(({ value }) => ids.has(value)) ||
           [...used].some((name) => {
             const value = Object.hasOwn(parameters, name)
@@ -85,7 +101,8 @@ export function studioEventComparisonRemovalMessage(
               : program.defaults.get(name);
             return typeof value === 'string' && ids.has(value);
           });
-        if (found && reference.field) usesField = true;
+        if (found && reference.point) usesPoint = true;
+        else if (found && reference.field) usesField = true;
         return found;
       });
       if (!hasReference) continue;
@@ -101,5 +118,5 @@ export function studioEventComparisonRemovalMessage(
     }
   }
   if (references.size)
-    return `This removal could break ${usesField ? 'an editable field reference' : 'an event comparison or a shared event ID'} in ${[...references].join(', ')}. Update those references or detach the Behaviors first.`;
+    return `This removal could break ${usesPoint ? 'a text sprite reference' : usesField ? 'an editable field reference' : 'an event comparison or a shared event ID'} in ${[...references].join(', ')}. Update those references or detach the Behaviors first.`;
 }

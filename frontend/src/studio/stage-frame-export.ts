@@ -441,6 +441,7 @@ function* stageFrameLayers(
             'font-size': run.fontSizePx,
             'font-weight': run.fontWeight,
             'font-style': run.fontStyle,
+            'text-decoration': run.link ? 'underline' : undefined,
             fill: run.color && svgPaint(run.color, fill),
           });
           art.add(marks ? `<tspan ${marks}>${xml(label)}</tspan>` : xml(label));

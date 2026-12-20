@@ -1048,6 +1048,39 @@ Each run starts with a comma separator. `itemDelimiter()` returns the current se
 
 Any Studio handler can use the latest pointer hit. A frame or timer can read `mouseChar()` even when the sprite has no pointer handler. The index counts UTF-16 units from 1. A selection keeps both halves of an emoji together. `mouseWord()` counts groups of non-whitespace characters, and `mouseLine()` counts explicit lines. These three calls also work on static Cast text. Item numbers and selection require a live field. Editing the field's text or dragging over another sprite clears the text hit until the next sample.
 
+### Find a link at a fixed point
+
+In Cast, create an ordinary text member with the label **Go now**. Select all six characters in the text editor, enter `Details` in **Link name** and save the content. Use centered text at 20 px. Place the sprite at (40, 40) with a size of 160 × 40 pixels and no rotation. Attach this VNS 4 script to the sprite.
+
+<!-- vn-script: point-link v4 -->
+```text
+property nearest as number = 0
+property hit as number = 0
+property target as text = ""
+
+on spriteActivated
+  local probe as point = point(120, 60)
+  set nearest to locToCharPos(event.spriteId, point(80, 20))
+  set hit to pointToChar(event.spriteId, probe)
+  set target to pointToLink(event.spriteId, probe)
+  if pointInHyperlink(event.spriteId, probe) and target == "Details" then
+    highlight sprite with "#e59a28" for 1500 ticks
+  end if
+end
+```
+
+Review and allow the script. Choose **Preview Stage → Play**. Once the label appears, use **Tab** to focus it and press **Enter**. An orange outline lasts half a second. The script tests the center of the sprite even when the pointer is elsewhere. Studio measures characters after painting the text, so a query at movie start can miss.
+
+**Choose coordinates.** `locToCharPos(id, point(80, 20))` measures from the top left of the untransformed text box, including its padding. It finds the nearest visible character inside the box, including spaces. The other readers use Stage coordinates. They account for scrolling and the sprite's placement when the handler starts. Use a saved text sprite ID or a field sprite ID.
+
+**Find a character.** `charPosToLoc(id, 1)` returns the lower left corner of the first character in whole local pixels before scrolling. Subtract `scrollTop(id)` from its vertical coordinate to track it on screen. Without a measured character you get `point(-1, -1)`. A position past the end returns the lower right corner of the final measured character.
+
+**Inspect a recording.** In **Behavior diagnostics → Trace**, choose **Use event in trial**, expand the text field under **Text fields at handler entry** and open **Probe text**. Enter X and Y in **Stage** coordinates to check a hit or choose **Local** to look for the nearest character. A recorded layout lets you try different points without changing the movie.
+
+**Read a position.** `pointToChar(id, probe)` counts UTF-16 units from 1. `pointToWord` counts whitespace-separated words. `pointToLine` and `pointToParagraph` both count explicit line breaks, ignoring soft wraps. `pointToItem` uses the current `itemDelimiter()` and misses on the delimiter itself. All five take the same arguments and require a non-space character under the point. Numeric readers return −1 on a miss.
+
+**Read a link.** Spaces inside the underlined range also count for `pointInHyperlink` and `pointToLink`. Outside a link they return `false` and `""`. A link name is an internal label for scripts. It never opens a web page. Use up to 128 UTF-16 units. **Clear selection formatting** keeps the link. **Remove link** keeps the formatting. As you edit, links follow the same [inheritance rules as formatting](#select-and-replace-a-word).
+
 ### Use the keyboard on Stage
 
 Draw a rectangle and attach this script to its sprite. Review and allow the saved source. Choose **Preview Stage** and **Play**. Click the rectangle or use **Tab** to focus it. Hold **A** and **B**, then release **A**. The rectangle stays at 80% opacity until you release **B**.
@@ -1319,7 +1352,7 @@ end
 
 **Read the selection.** `selectedText(id)` returns the selected string, or `""` at a caret. `selectionStyle(id, attribute)` reads `"fontWeight"`, `"fontStyle"`, `"fontSizePx"` or `"color"`. It returns text, including a number written as text for size and a lowercase hex color. A shared explicit value wins. Different values give `"mixed"` and an unspecified value gives `""`. This reads the saved character attributes and inline overrides. A theme can supply additional defaults on screen.
 
-**Preserve formatting.** A replacement inherits the first selected character's styling. At a caret, typing inherits the character on the left, or the first character at the start. Replacing the whole value with `set fieldText` clears inline overrides and keeps the base style. All reads see the field as it was when the handler started. Changes run in order, so a replacement can use the selection set by the preceding command. To inspect the updated selection, read it in a later event.
+**Preserve formatting.** A replacement inherits the first selected character's styling and link name. At a caret, typing inherits the character on the left, or the first character at the start. Replacing the whole value with `set fieldText` clears inline styles and links and keeps the base style. All reads see the field as it was when the handler started. Changes run in order, so a replacement can use the selection set by the preceding command. To inspect the updated selection, read it in a later event.
 
 **Choose the target.** The two write commands apply to the field that received the event. Setting a selection does not move keyboard focus. Use `set fieldFocus to event.spriteId` to give an editable field focus. Attach the example to a timed sprite so its `spriteEntered` handler runs when the Score span starts.
 

@@ -15,6 +15,73 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+it('measures a late grid registration and reports only changed glyphs or field bounds', () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => frames.push(fn));
+  const paint = () => frames.splice(0).forEach((fn) => fn(0));
+  const field = document.createElement('span');
+  field.textContent = 'A';
+  document.body.append(field);
+  const resize = () => {
+    field.dispatchEvent(new Event('compositionend'));
+    paint();
+  };
+  const rows = { lineTops: [0], height: 20, lastLineHeight: 20, maxTop: 0 };
+  let box = [100, 22, 1, 1, 98, 20],
+    glyphs = [0, 20, 1, 30, 19];
+  vi.mocked(measureFieldLayout).mockImplementation((_, points) =>
+    points ? { ...rows, box: [...box], glyphs: [...glyphs] } : rows,
+  );
+  const views = new StageFieldScroll();
+  const inputs: StudioRunState['inputs'] = [];
+  const send = (intent: StudioFieldScrollIntent) =>
+    inputs.push({ tick: 1, sequence: inputs.length + 1, intent });
+  const update = (observeTextPoints?: true) =>
+    views.update(
+      {
+        revision: inputs.length,
+        focus: 'score',
+        observeTextPoints,
+        scrollLayouts: [inputs.length],
+        values: [
+          {
+            spriteId: 'title',
+            text: 'A',
+            start: 0,
+            end: 0,
+            scrollRevision: inputs.length,
+            scrollTop: 0,
+            scrollMeasured: !!inputs.length,
+            editable: false,
+          },
+        ],
+      },
+      inputs,
+      send,
+    );
+  update();
+  const stop = views.register('title', field);
+  paint();
+  expect(inputs[0].intent).toMatchObject({ layout: rows });
+  expect(measureFieldLayout).toHaveBeenLastCalledWith(field, false);
+  update();
+  update(true);
+  paint();
+  expect(measureFieldLayout).toHaveBeenLastCalledWith(field, true);
+  expect(inputs[1].intent).toMatchObject({ layout: { box, glyphs } });
+  update(true);
+  resize();
+  expect(inputs).toHaveLength(2);
+  glyphs = [0, 21, 1, 31, 19];
+  resize();
+  expect(inputs[2].intent).toMatchObject({ layout: { box, glyphs } });
+  update(true);
+  box = [101, 22, 1, 1, 99, 20];
+  resize();
+  expect(inputs[3].intent).toMatchObject({ layout: { box, glyphs } });
+  stop();
+});
+
 it('coalesces resize samples and retries the current layout when a script superseded the previous measurement', () => {
   let frame: (() => void) | undefined;
   vi.stubGlobal('requestAnimationFrame', (fn: () => void) => {

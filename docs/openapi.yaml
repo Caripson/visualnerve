@@ -41674,6 +41674,10 @@
             "description": "VNS 4 reads the observed Stage text hit with mouseChar(), mouseWord(), mouseLine() and mouseItem(). Use select mouseWord or another text unit on a field. Inspect state.behaviors.itemDelimiter and inputState.",
             "type": "boolean"
           },
+          "studioTextPoints": {
+            "description": "VNS 4 locToCharPos(id, point) finds the nearest character inside the field in local pixels. charPosToLoc(id, n) returns the unscrolled bottom left corner of the character in whole local pixels. For Stage points use pointToChar, pointToWord, pointToLine, pointToParagraph, pointToItem, pointInHyperlink or pointToLink with the same arguments. Indices start at one. Both line and paragraph count hard breaks. A miss returns -1, false or empty text. Links are inert text run names.",
+            "type": "boolean"
+          },
           "studioTextRuns": {
             "description": "Cast text and editable fields support inline character styles. Studio v4 scripts can read, select and replace the selected text.",
             "type": "boolean"
@@ -42331,7 +42335,7 @@
             "uniqueItems": true
           },
           "observeFieldScroll": {
-            "description": "True when the movie uses field scrolling or reads rendered line metrics. Hosts report each visible field's line positions and manual scroll offset for deterministic replay.",
+            "description": "True when the movie uses field scrolling, rendered line metrics or text point queries. Hosts report each visible field's line positions and manual scroll offset for deterministic replay.",
             "type": "boolean"
           },
           "observeKeyActivity": {
@@ -48380,7 +48384,54 @@
       },
       "StudioFieldLayout": {
         "additionalProperties": false,
+        "anyOf": [
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "glyphs"
+                  ]
+                },
+                {
+                  "required": [
+                    "box"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "glyphs",
+              "box"
+            ]
+          }
+        ],
         "properties": {
+          "box": {
+            "description": "Field width, height, clientLeft, clientTop, clientWidth and clientHeight in untransformed CSS pixels. Use positive sizes. The client area must fit the field within one pixel of rounding. Supply glyphs with box.",
+            "items": {
+              "maximum": 8000000,
+              "minimum": 0,
+              "type": "number"
+            },
+            "maxItems": 6,
+            "minItems": 6,
+            "type": "array"
+          },
+          "glyphs": {
+            "description": "Flat groups of five numbers in increasing character order. Each group gives the zero-based UTF-16 offset, left, top, right and bottom. Skip CR and LF. Use character boundaries and positive-area rectangles in unscrolled field-local CSS pixels including padding, rounded to 1/64 pixel. Supply box with glyphs.",
+            "items": {
+              "maximum": 8000000,
+              "minimum": -8000000,
+              "multipleOf": 0.015625,
+              "type": "number"
+            },
+            "maxItems": 81920,
+            "minItems": 0,
+            "type": "array"
+          },
           "height": {
             "description": "Visible text height in local CSS pixels, excluding padding.",
             "maximum": 8000000,
@@ -48394,7 +48445,7 @@
             "type": "integer"
           },
           "lineTops": {
-            "description": "Start with zero and strictly increase at each soft wrap or hard break, including blank lines. Allow at most one more entry than UTF-16 units of field text. The final offset must be less than maxTop plus height. The run can log 2,097,152 total visual line offsets.",
+            "description": "Start with zero and strictly increase at each soft wrap or hard break, including blank lines. Allow at most one more entry than UTF-16 units of field text. The final offset must be less than maxTop plus height. Each run can log up to 2,097,152 numbers across lineTops and glyphs combined.",
             "items": {
               "description": "Top of a rendered line in local CSS pixels.",
               "maximum": 8000000,
@@ -48429,6 +48480,20 @@
             "minLength": 1,
             "type": "string"
           },
+          "observeTextPoints": {
+            "description": "When true, report glyphs and box on measured stage-field-scroll layouts. Text point readers use these bounds and the current scroll offset.",
+            "type": "boolean"
+          },
+          "pointOnlyIds": {
+            "description": "Sprite IDs of ordinary Cast text placements in values that are measured for point queries only. They are read-only and cannot receive editing focus.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array",
+            "uniqueItems": true
+          },
           "revision": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -48441,16 +48506,16 @@
               "minimum": 0,
               "type": "integer"
             },
-            "maxItems": 64,
+            "maxItems": 128,
             "minItems": 1,
             "type": "array"
           },
           "values": {
-            "description": "One value per sprite, with ordered selection offsets and exclusive end. In trace rows only fields read by the handler are retained.",
+            "description": "One value per sprite, with at most 64 declared fields plus 64 ordinary text placements measured for point readers.",
             "items": {
               "$ref": "#/components/schemas/StudioFieldValue"
             },
-            "maxItems": 64,
+            "maxItems": 128,
             "type": "array"
           }
         },
@@ -48557,6 +48622,17 @@
             "maxLength": 16384,
             "minLength": 1,
             "type": "string"
+          },
+          "stageQuad": {
+            "description": "Four Stage corners at handler entry in the order of the field’s local top-left, top-right, bottom-right and bottom-left. Each pair is x then y. The corners must form a strictly convex quadrilateral. Reflections are allowed. Stage point readers need this placement. locToCharPos uses field-local coordinates.",
+            "items": {
+              "maximum": 8000000,
+              "minimum": -8000000,
+              "type": "number"
+            },
+            "maxItems": 8,
+            "minItems": 8,
+            "type": "array"
           },
           "start": {
             "description": "Zero-based UTF-16 offset. Must not divide a surrogate pair.",
@@ -52361,7 +52437,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.",
+            "description": "Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. If state.behaviors.fields.observeTextPoints is true, include both glyphs and box in each layout. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.",
             "properties": {
               "kind": {
                 "enum": [
@@ -53342,7 +53418,7 @@
                     },
                     {
                       "additionalProperties": false,
-                      "description": "Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.",
+                      "description": "Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. If state.behaviors.fields.observeTextPoints is true, include both glyphs and box in each layout. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.",
                       "properties": {
                         "kind": {
                           "enum": [
@@ -55779,7 +55855,7 @@
       },
       "StudioTextRun": {
         "additionalProperties": false,
-        "description": "Override one or more base attributes on a nonempty range of the text. Use zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair.",
+        "description": "Override at least one base attribute or supply a link on a nonempty range of text. Use zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair.",
         "minProperties": 3,
         "properties": {
           "color": {
@@ -55808,6 +55884,15 @@
               "normal",
               "bold"
             ],
+            "type": "string"
+          },
+          "link": {
+            "description": "Internal name for pointInHyperlink and pointToLink. Use 1 to 128 UTF-16 units with no surrounding whitespace, C0 controls or DEL. Only text runs carry a link. Reading it never opens a URL or triggers an external action.",
+            "maxLength": 128,
+            "minLength": 1,
+            "not": {
+              "pattern": "^\\s|\\s$|[\\x00-\\x1f\\x7f]"
+            },
             "type": "string"
           },
           "start": {
@@ -87763,7 +87848,7 @@
     },
     "/diagrams/{diagramId}/studio/runs/{runId}/controls": {
       "post": {
-        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. When capabilities.scoreTransport is true, step-forward and step-backward move a started, paused Score at the next legal tick. Both wrap inside an active loop. Send loop-range with sceneId, firstFrame and exclusive endFrame to enter and repeat captured frames, including from Ready. Send clear-loop to release an active loop. Loop changes leave paused runs paused and apply on the next eligible boundary during playback. Reset and jumps outside the range clear state.score.loopRange. Invalid ranges return 422. Preview, queued user input while paused, stepping beyond a scene or clearing an inactive loop return 409. With capabilities.studioEditableFields send stage-field focus, select, blur or cut with a sprite ID and ordered start and end offsets. Use stage-key for typing or stage-field insert with text and input paste or composition. With capabilities.studioEditShortCuts, check state.behaviors.editShortCutsEnabled. While false, cut and paste return 409 and composition still works. Field values and input history are visible to permitted run readers. With capabilities.studioKeyboardEvents send stage-key during Play to an exact keyTargets entry. Keep the physical code stable from down through repeat and up. Use cancel with empty spriteId, key and code and false flags to release all held keys. Read acceptedActivationTick and state.behaviors.keyboard. When capabilities.studioPointerEvents is true, use stage-pointer during live playback for captured sprite or background observations. Read state.behaviors.pointerTargets and pointerPhases. With capabilities.studioInputState, send hitSpriteId and inside together for a separate pointer hit. Use stage-activity with input keyboard for observeKeyActivity without the key or code. With capabilities.studioTextHits, include charIndex, wordIndex and lineIndex together for a field glyph. Pass observedRevision from fields.revision to reject stale hits with 409. With capabilities.studioFieldScroll and state.behaviors.observeFieldScroll, stage-field-scroll records rendered line positions and manual scroll offsets during Play. Send observedRevision from fields.revision and scrollRevision from the field. With capabilities.studioMoveableSprites, send primary down, drag and up or upOutside to the same entry in state.behaviors.moveableSprites. A cancel restores the starting position. This returns acceptedActivationTick. When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. When capabilities.scoreTransport is true, step-forward and step-backward move a started, paused Score at the next legal tick. Both wrap inside an active loop. Send loop-range with sceneId, firstFrame and exclusive endFrame to enter and repeat captured frames, including from Ready. Send clear-loop to release an active loop. Loop changes leave paused runs paused and apply on the next eligible boundary during playback. Reset and jumps outside the range clear state.score.loopRange. Invalid ranges return 422. Preview, queued user input while paused, stepping beyond a scene or clearing an inactive loop return 409. With capabilities.studioEditableFields send stage-field focus, select, blur or cut with a sprite ID and ordered start and end offsets. Use stage-key for typing or stage-field insert with text and input paste or composition. With capabilities.studioEditShortCuts, check state.behaviors.editShortCutsEnabled. While false, cut and paste return 409 and composition still works. Field values and input history are visible to permitted run readers. With capabilities.studioKeyboardEvents send stage-key during Play to an exact keyTargets entry. Keep the physical code stable from down through repeat and up. Use cancel with empty spriteId, key and code and false flags to release all held keys. Read acceptedActivationTick and state.behaviors.keyboard. When capabilities.studioPointerEvents is true, use stage-pointer during live playback for captured sprite or background observations. Read state.behaviors.pointerTargets and pointerPhases. With capabilities.studioInputState, send hitSpriteId and inside together for a separate pointer hit. Use stage-activity with input keyboard for observeKeyActivity without the key or code. With capabilities.studioTextHits, include charIndex, wordIndex and lineIndex together for a field glyph. Pass observedRevision from fields.revision to reject stale hits with 409. With capabilities.studioFieldScroll and state.behaviors.observeFieldScroll, stage-field-scroll records rendered line positions and manual scroll offsets during Play. Send observedRevision from fields.revision and scrollRevision from the field. When capabilities.studioTextPoints and state.behaviors.fields.observeTextPoints are true, include glyphs and box on each new layout. With capabilities.studioMoveableSprites, send primary down, drag and up or upOutside to the same entry in state.behaviors.moveableSprites. A cancel restores the starting position. This returns acceptedActivationTick. When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
         "operationId": "post_diagrams_diagramId_studio_runs_runId_controls",
         "parameters": [
           {

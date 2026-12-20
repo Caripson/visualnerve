@@ -34,7 +34,20 @@ export const studioFieldLayoutReaders = {
   linePosToLocV: { args: ['text', 'number'], result: 'number' },
   locVToLinePos: { args: ['text', 'number'], result: 'number' },
 } as const;
+const textPointIndex = { args: ['text', 'point'], result: 'number' } as const;
+export const studioTextPointReaders = {
+  charPosToLoc: { args: ['text', 'number'], result: 'point' },
+  locToCharPos: textPointIndex,
+  pointToChar: textPointIndex,
+  pointToWord: textPointIndex,
+  pointToLine: textPointIndex,
+  pointToParagraph: textPointIndex,
+  pointToItem: textPointIndex,
+  pointInHyperlink: { args: ['text', 'point'], result: 'boolean' },
+  pointToLink: { args: ['text', 'point'], result: 'text' },
+} as const;
 export const studioFieldReaders = {
+  ...studioTextPointReaders,
   ...studioFieldLayoutReaders,
   fieldText: { args: ['text'], result: 'text' },
   scrollTop: { args: ['text'], result: 'number' },

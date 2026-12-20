@@ -169,6 +169,7 @@ const compiledAlphaCases = new RegExp(
     'REST and MCP enforce movie clipboard settings across editable fields and replay',
     'REST and MCP select field text at pointer hits, reject stale samples and replay delimiter changes',
     'REST and MCP scroll fields by visual lines, pages and pixels and replay the recorded layout',
+    'queries Cast links and letters at fixed points on a rotated scrolling field in Studio and Player',
     'turns the outer tiles with grouped movie conditions in Studio and the offline Player',
     'REST and MCP read visual field metrics from Stage and captured trials',
     'scrolls soft lines, visible pages and pixels without moving the selected word in Studio and the offline Player',

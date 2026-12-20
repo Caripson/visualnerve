@@ -200,6 +200,21 @@ it('keeps separate viewport offsets for two placements of the same text through 
   expect(sent).toEqual([]);
 });
 
+it('marks a static text link without creating a navigation target or adding the name to the DOM', () => {
+  const model = structuredClone(project);
+  const link = 'https://example.invalid/internal';
+  model.cast[2].content = {
+    kind: 'text',
+    text: 'Go now',
+    runs: [{ start: 0, end: 6, link }],
+  };
+  const { container } = render(<Stage model={model} />);
+  const title = screen.getByText('Go now');
+  expect(title).toHaveStyle({ textDecoration: 'underline' });
+  expect(title.closest('a, [href]')).toBeNull();
+  expect(container.innerHTML).not.toContain(link);
+});
+
 it('projects script selection across formatted nodes, only moves the focused caret, and restores after IME', () => {
   const model = structuredClone(project);
   model.cast[0].content = {
@@ -207,7 +222,7 @@ it('projects script selection across formatted nodes, only moves the focused car
     text: 'ab😀de\nfg',
     editable: true,
     runs: [
-      { start: 2, end: 6, fontWeight: 'bold' },
+      { start: 2, end: 6, fontWeight: 'bold', link: 'Open details' },
       { start: 7, end: 9, color: '#006633' },
     ],
   };
@@ -219,7 +234,11 @@ it('projects script selection across formatted nodes, only moves the focused car
   const postal = screen.getByRole('textbox', { name: 'postal' });
   const city = screen.getByRole('textbox', { name: 'city' });
   expect(postal).toHaveFocus();
-  expect(postal.querySelector('span')).toHaveStyle({ fontWeight: 'bold' });
+  expect(postal.querySelector('span')).toHaveStyle({
+    fontWeight: 'bold',
+    textDecoration: 'underline',
+  });
+  expect(postal.querySelector('a, [href]')).toBeNull();
   expect(stagePointerHit(postal.querySelector('span'))).toBe(postal.closest('[data-sprite-id]'));
   expect(document.getSelection()?.toString()).toBe('b😀de\nf');
   worker.setSelection('city', 0, 2);
@@ -246,6 +265,8 @@ it('projects script selection across formatted nodes, only moves the focused car
   rerender(view());
   expect(city.textContent).toBe('ab愛\nfg');
   expect(city.querySelector('span')).toHaveTextContent('愛');
+  expect(city.querySelector('span')).toHaveStyle({ textDecoration: 'underline' });
+  expect(worker.get('city')?.runs?.[0]).toMatchObject({ start: 2, end: 3, link: 'Open details' });
   expect(postal.textContent).toBe('ab😀de\nfg');
   worker.setText('city', '<img src=x>');
   rerender(view());

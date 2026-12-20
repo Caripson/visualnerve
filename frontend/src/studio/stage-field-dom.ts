@@ -70,6 +70,7 @@ export function sameTextAppearance(a: StudioFieldValue, b: StudioFieldValue) {
           run.start === other.start &&
           run.end === other.end &&
           run.color === other.color &&
+          run.link === other.link &&
           run.fontSizePx === other.fontSizePx &&
           run.fontStyle === other.fontStyle &&
           run.fontWeight === other.fontWeight
@@ -89,15 +90,16 @@ export function syncStageField(field: StageFieldElement, value: StudioFieldValue
   }
   if (render || field.textContent !== value.text) {
     const fragment = field.ownerDocument.createDocumentFragment();
-    for (const { text, style } of studioTextSegments(value.text, value.runs)) {
-      if (!style) fragment.append(text);
+    for (const { text, style, link } of studioTextSegments(value.text, value.runs)) {
+      if (!style && !link) fragment.append(text);
       else {
         const span = field.ownerDocument.createElement('span');
         span.textContent = text;
-        if (style.fontSizePx) span.style.fontSize = style.fontSizePx + 'px';
-        if (style.color) span.style.color = style.color;
-        if (style.fontStyle) span.style.fontStyle = style.fontStyle;
-        if (style.fontWeight) span.style.fontWeight = style.fontWeight;
+        if (link) span.style.textDecoration = 'underline';
+        if (style?.fontSizePx) span.style.fontSize = style.fontSizePx + 'px';
+        if (style?.color) span.style.color = style.color;
+        if (style?.fontStyle) span.style.fontStyle = style.fontStyle;
+        if (style?.fontWeight) span.style.fontWeight = style.fontWeight;
         fragment.append(span);
       }
     }

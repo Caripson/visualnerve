@@ -5,6 +5,9 @@ import {
   type StudioFieldState,
   type StudioFieldValue,
 } from '../behaviors/language';
+import { isStudioFieldText, STUDIO_FIELD_LIMIT } from '../behaviors/language-contract';
+import { layoutMatchesField } from '../behaviors/field-layout';
+import { StorageError } from '../model/errors';
 import { initialFieldValue, replaceFieldRange } from '../behaviors/field-text';
 import { FieldViewport, type FieldScrollAction } from './field-scroll';
 import type {
@@ -16,6 +19,9 @@ import { studioFieldCastIds, type StudioProjectV1 } from './document';
 
 export interface StudioFieldSnapshot extends StudioFieldState {
   revision: number;
+  observeTextPoints?: boolean;
+  /** Display text is measurable, but must never become a focus or edit target. */
+  pointOnlyIds?: readonly string[];
   /** Accepted layout input sequence for each entry of values, or zero while unmeasured. */
   scrollLayouts?: readonly number[];
 }
@@ -77,17 +83,29 @@ export class StudioFields {
     }
   >();
   private snapshot: StudioFieldSnapshot;
+  private readonly pointOnly = new Set<string>();
 
   constructor(
     project: StudioProjectV1,
     readonly observeScroll = false,
+    readonly pointTargets?: 'all' | ReadonlySet<string>,
   ) {
     const members = new Map(project.cast.map((member) => [member.id, member.content]));
     const fieldIds = studioFieldCastIds(project);
     const values: StudioFieldValue[] = [];
     for (const { id, castId, editable } of project.sprites) {
       const content = members.get(castId);
-      if (content?.kind !== 'text' || !fieldIds.has(castId)) continue;
+      if (content?.kind !== 'text') continue;
+      if (!fieldIds.has(castId)) {
+        if (!(pointTargets === 'all' || pointTargets?.has(id)) || !isStudioFieldText(content.text))
+          continue;
+        if (this.pointOnly.size >= STUDIO_FIELD_LIMIT)
+          throw new StorageError(
+            422,
+            'Point queries can observe up to 64 additional text sprites. Choose explicit text sprite IDs.',
+          );
+        this.pointOnly.add(id);
+      }
       const defaultEditable = editable ?? content.editable ?? false;
       this.placements.set(id, {
         index: values.length,
@@ -106,7 +124,13 @@ export class StudioFields {
         }),
       );
     }
-    this.snapshot = Object.freeze({ focus: 'score', revision: 0, values: Object.freeze(values) });
+    this.snapshot = Object.freeze({
+      focus: 'score',
+      revision: 0,
+      values: Object.freeze(values),
+      ...(pointTargets && { observeTextPoints: true }),
+      ...(this.pointOnly.size && { pointOnlyIds: Object.freeze([...this.pointOnly]) }),
+    });
   }
 
   get size() {
@@ -119,6 +143,14 @@ export class StudioFields {
     return this.snapshot;
   }
   has(id: string) {
+    return this.placements.has(id) && !this.pointOnly.has(id);
+  }
+  get fieldValues() {
+    return this.pointOnly.size
+      ? this.snapshot.values.filter((value) => !this.pointOnly.has(value.spriteId))
+      : this.snapshot.values;
+  }
+  measuresText(id: string) {
     return this.placements.has(id);
   }
   autoTab(id: string) {
@@ -201,6 +233,8 @@ export class StudioFields {
       focus,
       values,
       revision: this.snapshot.revision + 1,
+      ...(this.pointTargets && { observeTextPoints: true }),
+      ...(this.pointOnly.size && { pointOnlyIds: this.snapshot.pointOnlyIds }),
       ...(scrollLayouts && { scrollLayouts }),
     });
   }
@@ -221,7 +255,9 @@ export class StudioFields {
     if (!layout && !view.layout) return 409;
     if (
       top > (layout ?? view.layout!).maxTop ||
-      (layout && layout.lineTops.length > this.get(spriteId)!.text.length + 1)
+      (layout &&
+        ((!this.pointTargets && layout.glyphs !== undefined) ||
+          !layoutMatchesField(layout, this.get(spriteId)!.text)))
     )
       return 422;
     return 200;

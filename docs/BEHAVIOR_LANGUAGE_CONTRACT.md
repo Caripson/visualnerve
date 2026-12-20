@@ -255,7 +255,7 @@ The worker starts each field with the authored text and a collapsed caret at off
 | `set editable of member to enabled` | Change the default for all placements of the event sprite's Cast member for this run. |
 | `set fieldSelection of sprite to start, end` | Select a valid half-open range on the event sprite. Equal offsets place the caret. Focus stays unchanged. |
 | `set selectedText of sprite to text` | Replace just the current range and collapse the selection after the insertion. An empty string deletes the selected text. |
-| `set fieldText of sprite to text` | Replace the event sprite's field, reset inline styles and collapse the selection at the end of the new text. |
+| `set fieldText of sprite to text` | Replace the event sprite's field, reset inline styles and links and collapse the selection at the end of the new text. |
 | `contains(text, part)` | Case-sensitive substring test. A saved helper with the same name takes precedence. |
 
 The scroll commands follow Director MX’s *Lingo Dictionary* (pp. 577–578) with per-placement targets. The target is a field sprite ID supplied as a text expression. In handlers with `event.spriteId`, the unbound name `sprite` is shorthand for that field. The reader always takes an ID expression. A field can scroll without taking focus or changing its selection. The number of visual lines depends on the field width, text and styles. `mouseLine()` still counts only explicit line breaks. [Try line, page and pixel keys](../hugo/content/help/visual-nerve-script.md#scroll-a-text-field)
@@ -276,7 +276,7 @@ When disabled, Stage fields ignore cut, copy and paste commands from keyboard sh
 
 For example, offsets 2 and 5 in `abcdefg` select `cde`. A replacement inherits the overrides on `c` and moves the following styles by the change in length. Inserting at a caret inherits the character on its left or the first character at offset zero. The same rule applies to `selectionStyle` on an empty range. [Working script](../hugo/content/help/visual-nerve-script.md#select-and-replace-a-word)
 
-A trial supplies `fields` with `focus` and an array of `values`. Each sample contains a unique `spriteId`, `text`, `start` and `end`. The optional boolean `editable` gives the effective value for this sprite. For compatibility with older trials, an omitted trial value means `true`. Optional `style` and `runs` carry the explicit base character attributes and inline styles. The trial rejects invalid selection offsets and reports a missing sample if the handler reads an unknown field. A captured trace stores the values actually read. [Digits-only filter](../hugo/content/help/visual-nerve-script.md#validate-an-editable-field) · [Control timing](STUDIO_DEV_CONTRACT.md#editable-stage-fields)
+A trial supplies `fields` with `focus` and an array of `values`. Each sample contains a unique `spriteId`, `text`, `start` and `end`. The optional boolean `editable` gives the effective value for this sprite. For compatibility with older trials, an omitted trial value means `true`. Optional `style` and `runs` carry the explicit base character attributes, inline styles and [run links](#text-at-an-explicit-point). The trial rejects invalid selection offsets and reports a missing sample if the handler reads an unknown field. A captured trace stores the values actually read. [Digits-only filter](../hugo/content/help/visual-nerve-script.md#validate-an-editable-field) · [Control timing](STUDIO_DEV_CONTRACT.md#editable-stage-fields)
 
 ### Switch primary Stage handlers at runtime
 
@@ -313,6 +313,26 @@ Studio v4 follows the mouse chunk and item delimiter commands in the Director MX
 The six selection commands resolve the sampled character on the hit field even in movie or frame handlers. They emit the existing `setFieldSelection` effect with that `spriteId`, zero-based half-open UTF-16 offsets `start` and `end`, and the source `line` and `column`. A missing field, a whitespace hit or an invalid character boundary leaves the previous selection intact. A character spans one Unicode scalar. A word extends to whitespace. A field uses LF, so a line ends before LF and a paragraph joins consecutive nonblank lines including the intervening LFs. A whole-field selection includes all text. Selection respects earlier writes to the same field.
 
 Items span the entire field. Each occurrence of the delimiter advances the item number, including consecutive separators. The delimiter belongs to no item. The delimiter must be one Unicode scalar. Tab is the only allowed control character. An assignment emits `setItemDelimiter` with `delimiter`, `line` and `column`. A trial can supply `itemDelimiter`. A trace records the entry value on first use, including a read reached through a helper or child method. Invalid assignments discard the handler's pending changes. [Try the selection example](../hugo/content/help/visual-nerve-script.md#select-text-under-the-pointer).
+
+### Text at an explicit point
+
+With `capabilities.studioTextPoints`, VNS 4 reads the layout of a saved text sprite or field without requiring a pointer event. Use its sprite ID and a point or character number. Point queries can observe up to 64 additional read-only Cast text placements alongside the 64 fields. Use explicit IDs in a large movie. Text must have valid Unicode, LF line breaks and at most 16,384 UTF-16 units. Measurements arrive after paint. A query can miss before the first measurement or while text reflows. Reads use the accepted character rectangles, scroll offset and placement at handler entry. An invalid target is a binding error.
+
+| Reader | Coordinates and result |
+| --- | --- |
+| `charPosToLoc(id, n)` | Return the lower left corner of the character, rounded to whole pixels before scrolling. The end of a nonempty line and positions past the text use the preceding character’s lower right corner. With no measurement, an empty line break, a surrogate tail or a nonpositive index, return `point(-1, -1)`. |
+| `locToCharPos(id, p)` | Inside the untransformed local border box including padding, find the nearest visible character after scrolling. Spaces count. |
+| `pointToChar(id, p)` | At a Stage point, return the first UTF-16 unit of the character. |
+| `pointToWord(id, p)` | At a Stage point, count whitespace-separated words from the start. |
+| `pointToLine(id, p)`, `pointToParagraph(id, p)` | Count hard line breaks before the Stage hit. Both ignore wrapping. |
+| `pointToItem(id, p)` | Count items using the current `itemDelimiter()`. The separator itself is a miss. |
+| `pointInHyperlink(id, p)`, `pointToLink(id, p)` | Return a boolean and the internal link name at the Stage point. These also accept a space inside a linked range. |
+
+All numeric results are one-based with −1 on a miss. The five numeric Stage readers require a visible non-whitespace glyph. Both character positions count UTF-16 units. Link misses return `false` and `""`. The [fixed-point example](../hugo/content/help/visual-nerve-script.md#find-a-link-at-a-fixed-point) uses keyboard activation. A [captured trial](STUDIO_DEV_MCP.md#probe-a-text-link) reuses the measured layout and the four Stage corners.
+
+See the *Director MX Lingo Dictionary*, pp. 126–127, 349–350 and 488–491 and the [character position examples](https://director-online.dasdeck.com/dougwiki/index.php/CharPosToLoc.html). Studio measures the nearest visible rectangle by straight-line distance. The nearest character may be on another row, especially to the right of short lines. For extremely wide text the browser measures long lines in segments, which can affect kerning at the joins.
+
+The optional `link` on a text run is a case-sensitive name of 1–128 UTF-16 units without surrounding whitespace, C0 controls or DEL. It can stand alone or accompany inline formatting. The base style has no link. Stage and Player underline the range. Reading it never triggers navigation. Replacements and typing inherit link names like styles. `set fieldText` clears both. Clearing formatting in Cast preserves links, while removing a link preserves formatting.
 
 ### Stage pointer handlers
 

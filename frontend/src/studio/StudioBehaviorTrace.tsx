@@ -68,6 +68,7 @@ export function FieldTraceDetails({ fields }: { fields: NonNullable<TraceRow['fi
                 {' '}
                 · {layout.lineTops.length} visual {layout.lineTops.length === 1 ? 'line' : 'lines'}{' '}
                 · Page height {layout.height} px
+                {layout.glyphs && ' · ' + layout.glyphs.length / 5 + ' measured characters'}
               </>
             )}
             {start !== end && (

@@ -309,6 +309,15 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   available?: boolean;
 }) {
   const tintId = useId();
+  const pointSprite =
+    field && field.route.pointOnly?.has(field.sprite.id) ? field.sprite.id : undefined;
+  const pointScroll = pointSprite && field?.route.editor?.scrolling;
+  const registerPointText = useCallback(
+    (element: HTMLSpanElement | null) => {
+      if (element && pointScroll && pointSprite) return pointScroll.register(pointSprite, element);
+    },
+    [pointSprite, pointScroll],
+  );
   if (asset || runtimePng) {
     const url =
       asset && !runtimePng && !inkPng
@@ -349,7 +358,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   const { content } = member;
   if (content.kind === 'vector') return <StudioVectorArtwork content={content} />;
   const button = content.kind === 'button';
-  const live = field?.route.values.get(field.sprite.id);
+  const live = pointSprite ? undefined : field?.route.values.get(field.sprite.id);
   const label = content.kind === 'text' || button ? (live?.text ?? content.text) : nodeTitle;
   const runs = content.kind === 'text' ? (live ? live.runs : content.runs) : undefined;
   const artwork =
@@ -432,6 +441,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
             : 'studio-stage-shape'
       }
       style={appearance}
+      ref={pointSprite ? registerPointText : undefined}
     >
       {artwork}
     </span>

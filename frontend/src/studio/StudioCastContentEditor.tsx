@@ -1,12 +1,14 @@
-import { Bold, Italic, RemoveFormatting } from 'lucide-react';
+import { Bold, Italic, Link2, RemoveFormatting, Unlink } from 'lucide-react';
 import { useState } from 'react';
 import {
   editTextRunsForChange,
+  isStudioLinkTarget,
   isStudioTextOffset,
+  studioLinkNameLimit,
   studioTextRanges,
   studioTextRunLimit,
   styleTextRuns,
-  type StudioRunStyle,
+  type StudioRunAttributes,
   type StudioTextRun,
 } from '../behaviors/text-runs';
 import { Field } from '../components/Field';
@@ -208,6 +210,7 @@ function CastText({
   const text = draft.text.replace(/\r\n?/g, '\n');
   const [selection, setSelection] = useState<{ start: number; end: number; text: string }>();
   const [partialSize, setPartialSize] = useState<string>();
+  const [partialLink, setPartialLink] = useState<string>();
   const { start, end } = selection?.text === text ? selection : { start: 0, end: 0 };
   const selected = start < end && isStudioTextOffset(text, start) && isStudioTextOffset(text, end);
   const ranges = selected ? studioTextRanges(draft.runs, start, end) : [];
@@ -218,15 +221,19 @@ function CastText({
   const bold = pressed(ranges.map((range) => (range.fontWeight ?? draft.fontWeight) === 'bold'));
   const italic = pressed(ranges.map((range) => (range.fontStyle ?? draft.fontStyle) === 'italic'));
   const mixedSize = ranges.some((range) => range.fontSizePx !== ranges[0]?.fontSizePx);
-  const canClear = selected && draft.runs?.some((run) => run.start < end && run.end > start);
-  const apply = (style?: StudioRunStyle) => {
+  const mixedLink = ranges.some((range) => range.link !== ranges[0]?.link);
+  const canClear = ranges.some(
+    (run) => run.color || run.fontWeight || run.fontStyle || run.fontSizePx,
+  );
+  const apply = (attributes?: StudioRunAttributes) => {
     if (!selected) return;
-    const runs = styleTextRuns(draft.runs, start, end, style);
+    const runs = styleTextRuns(draft.runs, start, end, attributes);
     if (runs && runs.length > studioTextRunLimit)
       return warn(
-        `Use at most ${studioTextRunLimit} text styles. Clear some formatting before applying more.`,
+        `Use at most ${studioTextRunLimit} text ranges. Remove some formatting or links first.`,
       );
     update({ ...draft, text, runs });
+    return true;
   };
   const toggleBold = () => {
     const weight = bold === true ? 'normal' : 'bold';
@@ -245,6 +252,7 @@ function CastText({
           value={text}
           onSelect={({ currentTarget: field }) => {
             setPartialSize(undefined);
+            setPartialLink(undefined);
             setSelection({
               start: field.selectionStart,
               end: field.selectionEnd,
@@ -338,6 +346,42 @@ function CastText({
           <RemoveFormatting size={16} aria-hidden="true" />
         </button>
       </div>
+      {selected && (
+        <div className="studio-cast-format studio-cast-link">
+          <Link2 size={16} aria-hidden="true" />
+          <input
+            type="text"
+            aria-label="Link name"
+            title="Internal link name for scripts"
+            placeholder={mixedLink ? 'Mixed links' : 'Link name'}
+            maxLength={studioLinkNameLimit}
+            autoComplete="off"
+            spellCheck={false}
+            value={partialLink ?? (mixedLink ? '' : (ranges[0]?.link ?? ''))}
+            onBlur={() => setPartialLink(undefined)}
+            onChange={({ currentTarget: input }) => {
+              const link = input.value.trim();
+              if (link && !isStudioLinkTarget(link))
+                return warn(
+                  `Use a link name of up to ${studioLinkNameLimit} characters without control characters.`,
+                );
+              if (apply({ link: link || undefined })) setPartialLink(input.value);
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Remove link"
+            title="Remove link from selection"
+            disabled={!ranges.some((range) => range.link)}
+            onClick={() => {
+              setPartialLink(undefined);
+              apply({ link: undefined });
+            }}
+          >
+            <Unlink size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       <p className="studio-cast-format-target">
         {selected
           ? end - start > 80

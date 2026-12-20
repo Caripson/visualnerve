@@ -1,4 +1,4 @@
-/** Overrides of the Cast text's default appearance, in half-open UTF-16 ranges. */
+/** Appearance and internal link names, in half-open UTF-16 ranges. */
 export interface StudioTextRun {
   start: number;
   end: number;
@@ -6,11 +6,25 @@ export interface StudioTextRun {
   fontWeight?: 'normal' | 'bold';
   fontStyle?: 'normal' | 'italic';
   fontSizePx?: number;
+  /** Opaque name for scripts. Never interpreted as a URL. */
+  link?: string;
 }
-export type StudioRunStyle = Omit<StudioTextRun, 'start' | 'end'>;
+export type StudioRunAttributes = Omit<StudioTextRun, 'start' | 'end'>;
+export type StudioRunStyle = Omit<StudioRunAttributes, 'link'>;
 type Runs = readonly StudioTextRun[] | undefined;
 export const studioTextRunLimit = 128;
+export const studioLinkNameLimit = 128;
 export const studioFontSizeLimits = { minFontSizePx: 6, maxFontSizePx: 192 } as const;
+
+export function isStudioLinkTarget(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= studioLinkNameLimit &&
+    value.trim() === value &&
+    !/[\u0000-\u001f\u007f\uD800-\uDFFF]/u.test(value)
+  );
+}
 
 export function isStudioTextOffset(text: string, index: number) {
   return (
@@ -54,7 +68,7 @@ export function isStudioRunStyle(value: unknown): value is StudioRunStyle {
   );
 }
 
-/** Plain text omits runs entirely. A supplied run must change at least one attribute. */
+/** Plain text omits runs entirely. A supplied run needs a style or a link. */
 export function isStudioTextRuns(text: string, runs: unknown): runs is readonly StudioTextRun[] {
   if (
     !Array.isArray(runs) ||
@@ -73,7 +87,7 @@ export function isStudioTextRuns(text: string, runs: unknown): runs is readonly 
       !Object.hasOwn(run, 'end')
     )
       return false;
-    const { start, end, ...style } = run;
+    const { start, end, link, ...style } = run;
     if (
       !isStudioTextOffset(text, start) ||
       !isStudioTextOffset(text, end) ||
@@ -81,8 +95,10 @@ export function isStudioTextRuns(text: string, runs: unknown): runs is readonly 
       start >= end
     )
       return false;
+    const linked = Object.hasOwn(run, 'link');
     if (
-      !isStudioRunStyle(style) ||
+      (linked && !isStudioLinkTarget(link)) ||
+      ((!linked || Object.keys(style).length > 0) && !isStudioRunStyle(style)) ||
       (style.fontSizePx !== undefined && !Number.isInteger(style.fontSizePx))
     )
       return false;
@@ -114,24 +130,31 @@ export function studioTextRanges(runs: Runs, start: number, end: number): Studio
 export function studioTextSegments(
   text: string,
   runs?: readonly StudioTextRun[],
-): { text: string; style?: StudioRunStyle }[] {
-  return studioTextRanges(runs, 0, text.length).map(({ start, end, ...style }) => ({
+): { text: string; style?: StudioRunStyle; link?: string }[] {
+  return studioTextRanges(runs, 0, text.length).map(({ start, end, link, ...style }) => ({
     text: text.slice(start, end),
+    ...(link && { link }),
     ...(Object.keys(style).length > 0 && { style }),
   }));
 }
 
-function append(result: StudioTextRun[], start: number, end: number, style?: StudioRunStyle) {
-  if (start >= end || !style) return;
-  const { color, fontWeight, fontStyle, fontSizePx } = style;
-  if (!color && !fontWeight && !fontStyle && !fontSizePx) return;
+function append(
+  result: StudioTextRun[],
+  start: number,
+  end: number,
+  attributes?: StudioRunAttributes,
+) {
+  if (start >= end || !attributes) return;
+  const { color, fontWeight, fontStyle, fontSizePx, link } = attributes;
+  if (!color && !fontWeight && !fontStyle && !fontSizePx && !link) return;
   const last = result.at(-1);
   if (
     last?.end === start &&
     last.color?.toLowerCase() === color?.toLowerCase() &&
     last.fontWeight === fontWeight &&
     last.fontStyle === fontStyle &&
-    last.fontSizePx === fontSizePx
+    last.fontSizePx === fontSizePx &&
+    last.link === link
   ) {
     last.end = end;
     return;
@@ -143,6 +166,7 @@ function append(result: StudioTextRun[], start: number, end: number, style?: Stu
     ...(fontWeight && { fontWeight }),
     ...(fontStyle && { fontStyle }),
     ...(fontSizePx !== undefined && { fontSizePx }),
+    ...(link && { link }),
   });
 }
 
@@ -209,22 +233,20 @@ export function editTextRunsForChange(
   return editTextRuns(oldRuns, start, end, end + delta - start);
 }
 
-/** Preserve other attributes. Omit the patch to clear all overrides in the range. */
+/** Omit the patch to clear appearance. Pass {link: undefined} to unlink only. */
 export function styleTextRuns(
   runs: Runs,
   start: number,
   end: number,
-  patch?: StudioRunStyle,
+  patch?: StudioRunAttributes,
 ): StudioTextRun[] | undefined {
   const result: StudioTextRun[] = [];
   for (const run of runs ?? []) {
     if (run.start >= start) break;
     append(result, run.start, Math.min(run.end, start), run);
   }
-  if (patch && start < end) {
-    for (const range of studioTextRanges(runs, start, end)) {
-      append(result, range.start, range.end, { ...range, ...patch });
-    }
+  for (const range of studioTextRanges(runs, start, end)) {
+    append(result, range.start, range.end, patch ? { ...range, ...patch } : { link: range.link });
   }
   for (const run of runs ?? []) {
     if (run.end <= end) continue;

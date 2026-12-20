@@ -368,6 +368,7 @@ export function useStageFields(
         editor,
         scrollTops,
         disabled: snapshot.focus === 'disabled',
+        pointOnly: snapshot.pointOnlyIds && new Set(snapshot.pointOnlyIds),
         values: new Map(snapshot.values.map((value) => [value.spriteId, value])),
         warning,
       }
