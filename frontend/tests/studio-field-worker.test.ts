@@ -1343,3 +1343,137 @@ end`,
     verify();
   },
 );
+
+const fieldLines = { lineTops: [0, 14, 30, 50, 67, 80, 95, 112, 130], height: 36, maxTop: 110 };
+function observation(top: number, scrollRevision: number, observedRevision = 0, spriteId = first) {
+  return { kind: 'stage-field-scroll', spriteId, top, scrollRevision, observedRevision } as const;
+}
+
+it('defers startMovie scrolling until the actual wrapped layout arrives, preserving the field selection and the second placement', () => {
+  const { run, send, fields, verify } = start(
+    fixture('0123456789', {
+      movie: `on startMovie
+    scrollByLine "${first}", 2
+    set scrollTop of "${first}" to 14
+    scrollByPage "${first}", 1
+    scrollByLine "${first}", 1
+ end`,
+    }),
+  );
+  run.advance(0);
+  expect(run.state().behaviors?.observeFieldScroll).toBe(true);
+  expect(fields().values[0]).toMatchObject({
+    scrollTop: 0,
+    scrollRevision: 0,
+    scrollMeasured: false,
+  });
+  expect(() => send(observation(0, 0))).toThrow(expect.objectContaining({ status: 409 }));
+  send(selection(2, 5));
+  send({ ...observation(0, 0), layout: fieldLines });
+  send({ ...observation(21, 0, 0, second), layout: fieldLines });
+  run.advance(1);
+  expect(fields()).toMatchObject({
+    focus: first,
+    values: [
+      { start: 2, end: 5, scrollTop: 67, scrollRevision: 1, scrollMeasured: true },
+      { start: 0, end: 0, scrollTop: 21, scrollRevision: 1, scrollMeasured: true },
+    ],
+  });
+  expect(fields().scrollLayouts).toEqual([2, 3]);
+  expect(() => send(observation(111, 1))).toThrow(expect.objectContaining({ status: 422 }));
+  expect(() => send(observation(2, 0))).toThrow(expect.objectContaining({ status: 409 }));
+  send(observation(20, 1, fields().revision));
+  run.advance(2);
+  expect(fields().values[0]).toMatchObject({ start: 2, end: 5, scrollTop: 20 });
+  verify();
+  run.reset();
+  expect(fields().values[0]).toMatchObject({
+    scrollTop: 0,
+    scrollRevision: 0,
+    scrollMeasured: false,
+  });
+});
+
+it('ignores a queued obsolete viewport after scripted changes, remeasures text and records no contents in scroll input', () => {
+  const { run, send, fields, verify } = start(
+    fixture('0123456789', {
+      sprite: [
+        `on spritePointer
+   scrollByLine sprite, 1
+ end`,
+      ],
+    }),
+  );
+  run.advance(0);
+  send({ ...observation(0, 0), layout: fieldLines });
+  send(selection(0, 2));
+  run.advance(1);
+  const old = observation(30, 1, fields().revision);
+  send(pointer());
+  send(old);
+  run.advance(2);
+  expect(fields().values[0]).toMatchObject({
+    scrollTop: 14,
+    scrollRevision: 2,
+    scrollMeasured: true,
+  });
+  expect(fields().scrollLayouts).toEqual([1, 0]);
+  expect(() => send(old)).toThrow(expect.objectContaining({ status: 409 }));
+  const at = observation(21, 2, fields().revision);
+  // Pasting three characters goes through the field key pipeline three times.
+  send(insert('New'));
+  send(at);
+  run.advance(3);
+  expect(fields().values[0]).toMatchObject({
+    text: 'New23456789',
+    scrollTop: 14,
+    scrollRevision: 5,
+    scrollMeasured: false,
+  });
+  expect(fields().scrollLayouts).toEqual([0, 0]);
+  expect(() => send({ ...at, layout: fieldLines })).toThrow(
+    expect.objectContaining({ status: 409 }),
+  );
+  send({
+    ...observation(5, 5, fields().revision),
+    layout: { lineTops: [0, 20], height: 35, maxTop: 5 },
+  });
+  run.advance(4);
+  expect(fields().values[0]).toMatchObject({ scrollMeasured: true, scrollTop: 5 });
+  const history = run.state().inputs.filter(({ intent }) => intent.kind === 'stage-field-scroll');
+  expect(history).toHaveLength(4);
+  expect(JSON.stringify(history)).not.toContain('0123456789');
+  verify();
+});
+
+it('observes scroll only in opted-in live runs and supports locked fields without changing focus', () => {
+  const plain = start(fixture('abcdef'));
+  const layout = { lineTops: [0, 15, 28], maxTop: 17, height: 24 };
+  const sample = { ...observation(0, 0), layout };
+  expect(() => plain.send(sample)).toThrow(expect.objectContaining({ status: 409 }));
+  expect(plain.run.state().inputs).toEqual([]);
+  const capture = fixture('abcdef', {
+    movie: `on startMovie
+   scrollByLine "${first}", 1
+ end`,
+  });
+  capture.project.sprites[0].editable = false;
+  const { run, send, pause, play, fields, verify } = start(capture);
+  run.advance(0);
+  pause();
+  expect(() => send(sample)).toThrow(expect.objectContaining({ status: 409 }));
+  play();
+  expect(() =>
+    send({ ...sample, layout: { ...layout, lineTops: [0, 1, 2, 3, 4, 5, 6, 7] } }),
+  ).toThrow(expect.objectContaining({ status: 422 }));
+  send(sample);
+  run.advance(1);
+  expect(fields()).toMatchObject({
+    focus: 'score',
+    values: [
+      { spriteId: first, editable: false, scrollTop: 15, scrollMeasured: true },
+      { spriteId: second, scrollTop: 0, scrollMeasured: false },
+    ],
+  });
+  verify();
+});

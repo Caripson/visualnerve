@@ -80,6 +80,7 @@ import {
   type StudioExploreIntent,
   type StudioStageActivityIntent,
   type StudioStageFieldIntent,
+  type StudioFieldScrollIntent,
   type StudioStageKeyIntent,
   type StudioStagePointerIntent,
 } from '../simulation/protocol';
@@ -4724,6 +4725,7 @@ function StudioWorkspaceView({
       | StudioStageActivityIntent
       | StudioStagePointerIntent
       | StudioStageKeyIntent
+      | StudioFieldScrollIntent
       | StudioStageFieldIntent,
   ) {
     if (!run || !isPlaybackDocumentCurrent()) return;

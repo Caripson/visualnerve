@@ -231,6 +231,9 @@ The worker starts each field with the authored text and a collapsed caret at off
 | `fieldStart(id)`, `fieldEnd(id)` | Read zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair. |
 | `selectedText(id)` | Read the selected substring. A collapsed selection returns an empty string. |
 | `selectionStyle(id, attribute)` | Read the selected character attribute as text. Accepted names are `fontWeight`, `fontStyle`, `fontSizePx` and `color`. Resolve per character against the saved base attributes. Return `"mixed"` for varying values and `""` for an unspecified value. Colors are lowercase. |
+| `scrollTop(id)` | Read the vertical offset in Stage pixels at handler entry. A newly opened field starts at zero. |
+| `scrollByLine target, amount`, `scrollByPage target, amount` | Scroll down for a positive amount or up for a negative amount. A line includes soft wrapping. A page advances by the whole lines that fit in the viewport, or by one viewport for an oversized line. |
+| `set scrollTop of target to amount` | Scroll to an absolute pixel offset, clamped to the field’s visible range. |
 | `fieldFocus()` | Read the focused sprite ID, `"score"` or `"disabled"`. |
 | `set fieldFocus to target` | Choose an active editable sprite. `"score"` releases the field and allows future entry. `"disabled"` prevents field entry. |
 | `editShortCutsEnabled()` | Read the movie's clipboard switch. An earlier assignment in this handler is visible immediately. |
@@ -243,6 +246,10 @@ The worker starts each field with the authored text and a collapsed caret at off
 | `set selectedText of sprite to text` | Replace just the current range and collapse the selection after the insertion. An empty string deletes the selected text. |
 | `set fieldText of sprite to text` | Replace the event sprite's field, reset inline styles and collapse the selection at the end of the new text. |
 | `contains(text, part)` | Case-sensitive substring test. A saved helper with the same name takes precedence. |
+
+The scroll commands follow Director MX’s *Lingo Dictionary* (pp. 577–578) with per-placement targets. The target is a field sprite ID supplied as a text expression. In handlers with `event.spriteId`, the unbound name `sprite` is shorthand for that field. The reader always takes an ID expression. A field can scroll without taking focus or changing its selection. The number of visual lines depends on the field width, text and styles. `mouseLine()` still counts only explicit line breaks. [Try line, page and pixel keys](../hugo/content/help/visual-nerve-script.md#scroll-a-text-field)
+
+The proposals `scrollByLine`, `scrollByPage` and `setScrollTop` include `spriteId`, `amount`, `line` and `column`. Amounts are whole numbers from −8,000,000 to 8,000,000. The evaluator validates the field against the entry snapshot before proposing a change. Trials can supply a `scrollTop` from 0 to 8,000,000 on each field. Captured state can include a nonnegative `scrollRevision` and a boolean `scrollMeasured`. A missing offset reads as zero. If `startMovie` runs before Stage has measured a field, its commands wait for that first measurement. An absolute command supersedes any pending scrolls on that placement.
 
 Both editability commands take a boolean expression and use the same event scopes as `set fieldText`. They emit `setSpriteEditable` or `setMemberEditable` with `spriteId`, `editable`, `line` and `column`. The runtime resolves the Cast member from the event sprite. Neither command changes the saved document. [Lock one field or a group](../hugo/content/help/visual-nerve-script.md#lock-one-field-or-a-group)
 

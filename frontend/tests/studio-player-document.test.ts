@@ -489,14 +489,34 @@ end`);
   expect(member.content).toEqual({ kind: 'text', text: 'Hi' });
 });
 
-it.each(['fieldText', 'fieldEditable', 'fieldStart', 'fieldEnd', 'selectedText', 'selectionStyle'])(
-  'resolves %s through aliases and defaults',
-  (reader) => {
-    const { attach, selection, omitted, hidden } = fieldFixture();
-    const graph = attach(`parameter other as text = "${hidden}"
+it.each([
+  'fieldText',
+  'scrollTop',
+  'fieldEditable',
+  'fieldStart',
+  'fieldEnd',
+  'selectedText',
+  'selectionStyle',
+])('resolves %s through aliases and defaults', (reader) => {
+  const { attach, selection, omitted, hidden } = fieldFixture();
+  const graph = attach(`parameter other as text = "${hidden}"
 on spriteEntered
   local target as text = other
-  local result as ${reader === 'fieldEditable' ? 'boolean' : reader === 'fieldStart' || reader === 'fieldEnd' ? 'number' : 'text'} = ${reader}(target${reader === 'selectionStyle' ? ', "color"' : ''})
+  local result as ${reader === 'fieldEditable' ? 'boolean' : ['fieldStart', 'fieldEnd', 'scrollTop'].includes(reader) ? 'number' : 'text'} = ${reader}(target${reader === 'selectionStyle' ? ', "color"' : ''})
+end`);
+  expect(() => removeStudioSprite(graph, hidden)).toThrow('editable field reference');
+  const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);
+  expect(dependencies.addedSceneIds).toContain(omitted.id);
+  expect(validateStudioPlayerContent(content)).toEqual(content);
+});
+
+it.each(['scrollByLine target, 1', 'scrollByPage target, -1', 'set scrollTop of target to 12'])(
+  'publishes a field used only by %s',
+  (command) => {
+    const { attach, selection, omitted, hidden } = fieldFixture();
+    const graph = attach(`on spriteEntered
+  local target as text = "${hidden}"
+  ${command}
 end`);
     expect(() => removeStudioSprite(graph, hidden)).toThrow('editable field reference');
     const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);

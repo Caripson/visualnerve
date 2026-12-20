@@ -1143,10 +1143,13 @@ function candidateList(
   }
   const argumentStart = studio && (last === '(' || last === ',');
   const args = argumentStart ? argumentTypes(tokens, scope, operandType) : undefined;
-  // Gradient stops mix text and numbers. Let the command pattern below
-  // supply the next value after a comma outside any nested call.
-  const gradient = first === 'set' && second === 'fill' && third === 'of';
-  if (argumentStart && (args || !gradient)) {
+  // For commands mixing text and numbers let the command pattern supply
+  // the next value after a comma outside any nested call.
+  const mixedArguments =
+    (first === 'set' && second === 'fill' && third === 'of') ||
+    first === 'scrollByLine' ||
+    first === 'scrollByPage';
+  if (argumentStart && (args || !mixedArguments)) {
     if (!args && first === 'puppetSprite' && last === ',') return operands('boolean');
     if (!args)
       return operands(
@@ -1322,6 +1325,25 @@ function candidateList(
           });
           return { type: 'text', preferred };
         }
+        const scroll =
+          entry === contract.actions.scrollByLine ||
+          entry === contract.actions.scrollByPage ||
+          entry === contract.actions.setScrollTop;
+        if (scroll && part === 'target')
+          return {
+            type: 'text',
+            preferred: [
+              ...(Object.hasOwn(eventFields, 'event.spriteId') && !variables.has('sprite')
+                ? [choice('sprite', 'Current field sprite')]
+                : []),
+              ...scope.bindingTargets.map((name) => choice(name, 'Field sprite ID')),
+            ],
+          };
+        if (scroll && part === 'amount' && entry !== contract.actions.setScrollTop)
+          return {
+            type: 'number',
+            preferred: [choice('1', 'Scroll down'), choice('-1', 'Scroll up')],
+          };
         if (entry === contract.actions.setFieldFocus)
           return { type: 'text', preferred: fieldFocusModes };
         if (entry === contract.actions.setSpriteConstraint)

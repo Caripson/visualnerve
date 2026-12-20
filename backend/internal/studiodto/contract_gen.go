@@ -1222,6 +1222,7 @@ type StudioAuthoringCapabilities struct {
 	StudioDrawings                  *bool    `json:"studioDrawings,omitempty"`
 	StudioEditShortCuts             *bool    `json:"studioEditShortCuts,omitempty"`
 	StudioEditableFields            *bool    `json:"studioEditableFields,omitempty"`
+	StudioFieldScroll               *bool    `json:"studioFieldScroll,omitempty"`
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
 	StudioGeometryValues            *bool    `json:"studioGeometryValues,omitempty"`
 	StudioGlobals                   *bool    `json:"studioGlobals,omitempty"`
@@ -1422,6 +1423,7 @@ type StudioBehaviorRunProjection struct {
 	KeyTargets           *[]string                                           `json:"keyTargets,omitempty"`
 	Keyboard             *StudioKeyboardState                                `json:"keyboard,omitempty"`
 	MoveableSprites      *[]string                                           `json:"moveableSprites,omitempty"`
+	ObserveFieldScroll   *bool                                               `json:"observeFieldScroll,omitempty"`
 	ObserveKeyActivity   *bool                                               `json:"observeKeyActivity,omitempty"`
 	ObservePointer       *bool                                               `json:"observePointer,omitempty"`
 	PointerPhases        *[]StudioPointerPhase                               `json:"pointerPhases,omitempty"`
@@ -1665,6 +1667,9 @@ func (*StudioBehaviorTrialEffectPuppetSprite) isStudioBehaviorTrialEffectVariant
 func (*StudioBehaviorTrialEffectSetSpriteMoveable) isStudioBehaviorTrialEffectVariant()       {}
 func (*StudioBehaviorTrialEffectSetSpriteRect) isStudioBehaviorTrialEffectVariant()           {}
 func (*StudioBehaviorTrialEffectSetEditShortCutsEnabled) isStudioBehaviorTrialEffectVariant() {}
+func (*StudioBehaviorTrialEffectScrollByLine) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectScrollByPage) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectSetScrollTop) isStudioBehaviorTrialEffectVariant()            {}
 func (*StudioBehaviorTrialEffectSetItemDelimiter) isStudioBehaviorTrialEffectVariant()        {}
 func (*StudioBehaviorTrialEffectCreateVector) isStudioBehaviorTrialEffectVariant()            {}
 func (*StudioBehaviorTrialEffectCopyVector) isStudioBehaviorTrialEffectVariant()              {}
@@ -1723,6 +1728,9 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"setSpriteMoveable"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "left", "top", "right", "bottom"}, path: []string{"kind"}, values: []string{"setSpriteRect"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"setEditShortCutsEnabled"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "amount"}, path: []string{"kind"}, values: []string{"scrollByLine"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "amount"}, path: []string{"kind"}, values: []string{"scrollByPage"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "amount"}, path: []string{"kind"}, values: []string{"setScrollTop"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "delimiter"}, path: []string{"kind"}, values: []string{"setItemDelimiter"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "vector", "width", "height"}, path: []string{"kind"}, values: []string{"createVector"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "vector", "source"}, path: []string{"kind"}, values: []string{"copyVector"}},
@@ -1833,28 +1841,34 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	case 43:
 		decoded = new(StudioBehaviorTrialEffectSetEditShortCutsEnabled)
 	case 44:
-		decoded = new(StudioBehaviorTrialEffectSetItemDelimiter)
+		decoded = new(StudioBehaviorTrialEffectScrollByLine)
 	case 45:
-		decoded = new(StudioBehaviorTrialEffectCreateVector)
+		decoded = new(StudioBehaviorTrialEffectScrollByPage)
 	case 46:
-		decoded = new(StudioBehaviorTrialEffectCopyVector)
+		decoded = new(StudioBehaviorTrialEffectSetScrollTop)
 	case 47:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
+		decoded = new(StudioBehaviorTrialEffectSetItemDelimiter)
 	case 48:
-		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectCreateVector)
 	case 49:
-		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectCopyVector)
 	case 50:
-		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
 	case 51:
-		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
+		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
 	case 52:
-		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
+		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
 	case 53:
-		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
+		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
 	case 54:
-		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
+		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
 	case 55:
+		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
+	case 56:
+		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
+	case 57:
+		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
+	case 58:
 		decoded = new(StudioBehaviorTrialEffectPlaceVector)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1955,30 +1969,36 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 42
 	case *StudioBehaviorTrialEffectSetEditShortCutsEnabled:
 		expected = 43
-	case *StudioBehaviorTrialEffectSetItemDelimiter:
+	case *StudioBehaviorTrialEffectScrollByLine:
 		expected = 44
-	case *StudioBehaviorTrialEffectCreateVector:
+	case *StudioBehaviorTrialEffectScrollByPage:
 		expected = 45
-	case *StudioBehaviorTrialEffectCopyVector:
+	case *StudioBehaviorTrialEffectSetScrollTop:
 		expected = 46
-	case *StudioBehaviorTrialEffectAddVectorPath:
+	case *StudioBehaviorTrialEffectSetItemDelimiter:
 		expected = 47
-	case *StudioBehaviorTrialEffectAddVectorPoint:
+	case *StudioBehaviorTrialEffectCreateVector:
 		expected = 48
-	case *StudioBehaviorTrialEffectDeleteVectorPoint:
+	case *StudioBehaviorTrialEffectCopyVector:
 		expected = 49
-	case *StudioBehaviorTrialEffectSetVectorPoint:
+	case *StudioBehaviorTrialEffectAddVectorPath:
 		expected = 50
-	case *StudioBehaviorTrialEffectSetVectorHandle:
+	case *StudioBehaviorTrialEffectAddVectorPoint:
 		expected = 51
-	case *StudioBehaviorTrialEffectSetVectorClosed:
+	case *StudioBehaviorTrialEffectDeleteVectorPoint:
 		expected = 52
-	case *StudioBehaviorTrialEffectSetVectorStroke:
+	case *StudioBehaviorTrialEffectSetVectorPoint:
 		expected = 53
-	case *StudioBehaviorTrialEffectSetVectorFill:
+	case *StudioBehaviorTrialEffectSetVectorHandle:
 		expected = 54
-	case *StudioBehaviorTrialEffectPlaceVector:
+	case *StudioBehaviorTrialEffectSetVectorClosed:
 		expected = 55
+	case *StudioBehaviorTrialEffectSetVectorStroke:
+		expected = 56
+	case *StudioBehaviorTrialEffectSetVectorFill:
+		expected = 57
+	case *StudioBehaviorTrialEffectPlaceVector:
+		expected = 58
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -2734,10 +2754,17 @@ func (value StudioExploreValue) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
+type StudioFieldLayout struct {
+	Height   int64   `json:"height"`
+	LineTops []int64 `json:"lineTops"`
+	MaxTop   int64   `json:"maxTop"`
+}
+
 type StudioFieldSnapshot struct {
-	Focus    string             `json:"focus"`
-	Revision int64              `json:"revision"`
-	Values   []StudioFieldValue `json:"values"`
+	Focus         string             `json:"focus"`
+	Revision      int64              `json:"revision"`
+	ScrollLayouts *[]int64           `json:"scrollLayouts,omitempty"`
+	Values        []StudioFieldValue `json:"values"`
 }
 
 type StudioFieldState struct {
@@ -2754,13 +2781,16 @@ type StudioFieldStyle struct {
 }
 
 type StudioFieldValue struct {
-	Editable *bool             `json:"editable,omitempty"`
-	End      int64             `json:"end"`
-	Runs     *StudioTextRuns   `json:"runs,omitempty"`
-	SpriteID string            `json:"spriteId"`
-	Start    int64             `json:"start"`
-	Style    *StudioFieldStyle `json:"style,omitempty"`
-	Text     string            `json:"text"`
+	Editable       *bool             `json:"editable,omitempty"`
+	End            int64             `json:"end"`
+	Runs           *StudioTextRuns   `json:"runs,omitempty"`
+	ScrollMeasured *bool             `json:"scrollMeasured,omitempty"`
+	ScrollRevision *int64            `json:"scrollRevision,omitempty"`
+	ScrollTop      *int64            `json:"scrollTop,omitempty"`
+	SpriteID       string            `json:"spriteId"`
+	Start          int64             `json:"start"`
+	Style          *StudioFieldStyle `json:"style,omitempty"`
+	Text           string            `json:"text"`
 }
 
 // StudioFilmLoopBounds. Source rectangle in Stage pixels. Both dimensions must be finite and positive.
@@ -3553,6 +3583,7 @@ func (*StudioRunControlSignal) isStudioRunControlVariant()                      
 func (*StudioRunControlStagePointer) isStudioRunControlVariant()                         {}
 func (*StudioRunControlStageKey) isStudioRunControlVariant()                             {}
 func (*StudioRunControlStageField) isStudioRunControlVariant()                           {}
+func (*StudioRunControlStageFieldScroll) isStudioRunControlVariant()                     {}
 func (*StudioRunControlSpriteActivate) isStudioRunControlVariant()                       {}
 func (*StudioRunControlChartActivate) isStudioRunControlVariant()                        {}
 func (*StudioRunControlStageActivity) isStudioRunControlVariant()                        {}
@@ -3570,6 +3601,7 @@ var rulesForStudioRunControl = []variantRule{
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-pointer"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "key", "code", "repeat", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-key"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "action"}, path: []string{"kind"}, values: []string{"stage-field"}},
+	{token: objectToken, required: []string{"kind", "spriteId", "top", "observedRevision", "scrollRevision"}, path: []string{"kind"}, values: []string{"stage-field-scroll"}},
 	{token: objectToken, required: []string{"kind", "spriteId"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "nodeId"}, path: []string{"kind"}, values: []string{"chart-activate"}},
 	{token: objectToken, required: []string{"kind", "input"}, path: []string{"kind"}, values: []string{"stage-activity"}},
@@ -3604,16 +3636,18 @@ func (value *StudioRunControl) UnmarshalJSON(data []byte) error {
 	case 8:
 		decoded = new(StudioRunControlStageField)
 	case 9:
-		decoded = new(StudioRunControlSpriteActivate)
+		decoded = new(StudioRunControlStageFieldScroll)
 	case 10:
-		decoded = new(StudioRunControlChartActivate)
+		decoded = new(StudioRunControlSpriteActivate)
 	case 11:
-		decoded = new(StudioRunControlStageActivity)
+		decoded = new(StudioRunControlChartActivate)
 	case 12:
-		decoded = new(StudioRunControlPreview)
+		decoded = new(StudioRunControlStageActivity)
 	case 13:
-		decoded = new(StudioRunControlExploreSet)
+		decoded = new(StudioRunControlPreview)
 	case 14:
+		decoded = new(StudioRunControlExploreSet)
+	case 15:
 		decoded = new(StudioRunControlPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -3644,18 +3678,20 @@ func (value StudioRunControl) MarshalJSON() ([]byte, error) {
 		expected = 7
 	case *StudioRunControlStageField:
 		expected = 8
-	case *StudioRunControlSpriteActivate:
+	case *StudioRunControlStageFieldScroll:
 		expected = 9
-	case *StudioRunControlChartActivate:
+	case *StudioRunControlSpriteActivate:
 		expected = 10
-	case *StudioRunControlStageActivity:
+	case *StudioRunControlChartActivate:
 		expected = 11
-	case *StudioRunControlPreview:
+	case *StudioRunControlStageActivity:
 		expected = 12
-	case *StudioRunControlExploreSet:
+	case *StudioRunControlPreview:
 		expected = 13
-	case *StudioRunControlPhysicsCommand:
+	case *StudioRunControlExploreSet:
 		expected = 14
+	case *StudioRunControlPhysicsCommand:
+		expected = 15
 	default:
 		return nil, fmt.Errorf("StudioRunControl needs a variant")
 	}
@@ -5610,6 +5646,30 @@ type StudioBehaviorTrialEffectSetEditShortCutsEnabled struct {
 	Line    int64  `json:"line"`
 }
 
+type StudioBehaviorTrialEffectScrollByLine struct {
+	Amount   int64  `json:"amount"`
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+}
+
+type StudioBehaviorTrialEffectScrollByPage struct {
+	Amount   int64  `json:"amount"`
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+}
+
+type StudioBehaviorTrialEffectSetScrollTop struct {
+	Amount   int64  `json:"amount"`
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+}
+
 type StudioBehaviorTrialEffectSetItemDelimiter struct {
 	Column    int64  `json:"column"`
 	Delimiter string `json:"delimiter"`
@@ -6851,6 +6911,16 @@ type StudioRunControlStageField struct {
 	Text             *string `json:"text,omitempty"`
 }
 
+// StudioRunControlStageFieldScroll. Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.
+type StudioRunControlStageFieldScroll struct {
+	Kind             string             `json:"kind"`
+	Layout           *StudioFieldLayout `json:"layout,omitempty"`
+	ObservedRevision int64              `json:"observedRevision"`
+	ScrollRevision   int64              `json:"scrollRevision"`
+	SpriteID         string             `json:"spriteId"`
+	Top              int64              `json:"top"`
+}
+
 type StudioRunControlSpriteActivate struct {
 	Kind     string `json:"kind"`
 	SpriteID string `json:"spriteId"`
@@ -8047,17 +8117,18 @@ type StudioRunStateInputsItemIntentVariant interface{ isStudioRunStateInputsItem
 func (*StudioRunStateInputsItemIntentHoldOrResumeOrNext) isStudioRunStateInputsItemIntentVariant() {}
 func (*StudioRunStateInputsItemIntentStepForwardOrStepBackwardOrClearLoop) isStudioRunStateInputsItemIntentVariant() {
 }
-func (*StudioRunStateInputsItemIntentLoopRange) isStudioRunStateInputsItemIntentVariant()      {}
-func (*StudioRunStateInputsItemIntentGoto) isStudioRunStateInputsItemIntentVariant()           {}
-func (*StudioRunStateInputsItemIntentSignal) isStudioRunStateInputsItemIntentVariant()         {}
-func (*StudioRunStateInputsItemIntentChartActivate) isStudioRunStateInputsItemIntentVariant()  {}
-func (*StudioRunStateInputsItemIntentStageActivity) isStudioRunStateInputsItemIntentVariant()  {}
-func (*StudioRunStateInputsItemIntentStagePointer) isStudioRunStateInputsItemIntentVariant()   {}
-func (*StudioRunStateInputsItemIntentStageKey) isStudioRunStateInputsItemIntentVariant()       {}
-func (*StudioRunStateInputsItemIntentStageField) isStudioRunStateInputsItemIntentVariant()     {}
-func (*StudioRunStateInputsItemIntentSpriteActivate) isStudioRunStateInputsItemIntentVariant() {}
-func (*StudioRunStateInputsItemIntentExploreSet) isStudioRunStateInputsItemIntentVariant()     {}
-func (*StudioRunStateInputsItemIntentPhysicsCommand) isStudioRunStateInputsItemIntentVariant() {}
+func (*StudioRunStateInputsItemIntentLoopRange) isStudioRunStateInputsItemIntentVariant()        {}
+func (*StudioRunStateInputsItemIntentGoto) isStudioRunStateInputsItemIntentVariant()             {}
+func (*StudioRunStateInputsItemIntentSignal) isStudioRunStateInputsItemIntentVariant()           {}
+func (*StudioRunStateInputsItemIntentChartActivate) isStudioRunStateInputsItemIntentVariant()    {}
+func (*StudioRunStateInputsItemIntentStageActivity) isStudioRunStateInputsItemIntentVariant()    {}
+func (*StudioRunStateInputsItemIntentStagePointer) isStudioRunStateInputsItemIntentVariant()     {}
+func (*StudioRunStateInputsItemIntentStageKey) isStudioRunStateInputsItemIntentVariant()         {}
+func (*StudioRunStateInputsItemIntentStageField) isStudioRunStateInputsItemIntentVariant()       {}
+func (*StudioRunStateInputsItemIntentStageFieldScroll) isStudioRunStateInputsItemIntentVariant() {}
+func (*StudioRunStateInputsItemIntentSpriteActivate) isStudioRunStateInputsItemIntentVariant()   {}
+func (*StudioRunStateInputsItemIntentExploreSet) isStudioRunStateInputsItemIntentVariant()       {}
+func (*StudioRunStateInputsItemIntentPhysicsCommand) isStudioRunStateInputsItemIntentVariant()   {}
 
 var rulesForStudioRunStateInputsItemIntent = []variantRule{
 	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"hold", "resume", "next"}},
@@ -8070,6 +8141,7 @@ var rulesForStudioRunStateInputsItemIntent = []variantRule{
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-pointer"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "key", "code", "repeat", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-key"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "action"}, path: []string{"kind"}, values: []string{"stage-field"}},
+	{token: objectToken, required: []string{"kind", "spriteId", "top", "observedRevision", "scrollRevision"}, path: []string{"kind"}, values: []string{"stage-field-scroll"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "input"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "controlId", "value"}, path: []string{"kind"}, values: []string{"explore-set"}},
 	{token: objectToken, required: []string{"kind", "command"}, path: []string{"kind"}, values: []string{"physics-command"}},
@@ -8103,10 +8175,12 @@ func (value *StudioRunStateInputsItemIntent) UnmarshalJSON(data []byte) error {
 	case 9:
 		decoded = new(StudioRunStateInputsItemIntentStageField)
 	case 10:
-		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
+		decoded = new(StudioRunStateInputsItemIntentStageFieldScroll)
 	case 11:
-		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
 	case 12:
+		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+	case 13:
 		decoded = new(StudioRunStateInputsItemIntentPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -8139,12 +8213,14 @@ func (value StudioRunStateInputsItemIntent) MarshalJSON() ([]byte, error) {
 		expected = 8
 	case *StudioRunStateInputsItemIntentStageField:
 		expected = 9
-	case *StudioRunStateInputsItemIntentSpriteActivate:
+	case *StudioRunStateInputsItemIntentStageFieldScroll:
 		expected = 10
-	case *StudioRunStateInputsItemIntentExploreSet:
+	case *StudioRunStateInputsItemIntentSpriteActivate:
 		expected = 11
-	case *StudioRunStateInputsItemIntentPhysicsCommand:
+	case *StudioRunStateInputsItemIntentExploreSet:
 		expected = 12
+	case *StudioRunStateInputsItemIntentPhysicsCommand:
+		expected = 13
 	default:
 		return nil, fmt.Errorf("StudioRunStateInputsItemIntent needs a variant")
 	}
@@ -8426,6 +8502,16 @@ type StudioRunStateInputsItemIntentStageField struct {
 	SpriteID         string  `json:"spriteId"`
 	Start            *int64  `json:"start,omitempty"`
 	Text             *string `json:"text,omitempty"`
+}
+
+// StudioRunStateInputsItemIntentStageFieldScroll. Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.
+type StudioRunStateInputsItemIntentStageFieldScroll struct {
+	Kind             string             `json:"kind"`
+	Layout           *StudioFieldLayout `json:"layout,omitempty"`
+	ObservedRevision int64              `json:"observedRevision"`
+	ScrollRevision   int64              `json:"scrollRevision"`
+	SpriteID         string             `json:"spriteId"`
+	Top              int64              `json:"top"`
 }
 
 type StudioRunStateInputsItemIntentSpriteActivate struct {

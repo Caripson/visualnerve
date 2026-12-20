@@ -471,6 +471,18 @@ func TestStudioRuntimeBitmapsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioFieldScrollMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioFieldScroll", "state.behaviors.observeFieldScroll", "stage-field-scroll",
+		"scrollTop(target)", "scrollByLine target, 1", "scrollByPage target, -1", "set scrollTop of target to 0",
+		"setScrollTop", "lineTops", "maxTop", "scrollMeasured", "scrollRevision", "observedRevision",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing field scroll guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioTextHitMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioTextHits", "observedRevision", "state.behaviors.itemDelimiter",
@@ -581,8 +593,8 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		{"GET", "/studio/project-exports/{transferId}", "", "200", "StudioProjectDownloadChunk", nil},
 		{"POST", studio + "/player-packages/prepare", "StudioPlayerPackageInput", "200", "StudioPreparedPlayerPackage", []string{"StudioPlayerSelection", "StudioPlayerRunOptions"}},
 		{"POST", studio + "/runs", "StudioRunInput", "201", "StudioRun", []string{"StudioPosition", "StudioPreviewReplacement", "StudioReadyReplacement", "StudioRunState"}},
-		{"GET", studio + "/runs/{runId}", "", "200", "StudioRun", []string{"StudioRunState", "StudioScoreTraceRow", "StudioBehaviorEvent", "StudioPuppetChannel", "StudioRuntimeBitmap", "StudioRuntimeVector", "StudioRuntimeSprite", "StudioSpriteGeometry", "StudioDrawing", "StudioDrawRectangle", "StudioDrawEllipse", "StudioDrawLine", "StudioFieldValue", "StudioFieldStyle", "StudioTextRun"}},
-		{"POST", studio + "/runs/{runId}/controls", "StudioRunControl", "200", "StudioRun", []string{"StudioRunState", "StudioPhysicsRunProjection", "SimulationState", "StudioSpriteActivationInput", "StudioScoreTraceRow", "StudioBehaviorEvent"}},
+		{"GET", studio + "/runs/{runId}", "", "200", "StudioRun", []string{"StudioRunState", "StudioScoreTraceRow", "StudioBehaviorEvent", "StudioPuppetChannel", "StudioRuntimeBitmap", "StudioRuntimeVector", "StudioRuntimeSprite", "StudioSpriteGeometry", "StudioDrawing", "StudioDrawRectangle", "StudioDrawEllipse", "StudioDrawLine", "StudioFieldValue", "StudioFieldStyle", "StudioTextRun", "StudioFieldLayout"}},
+		{"POST", studio + "/runs/{runId}/controls", "StudioRunControl", "200", "StudioRun", []string{"StudioRunState", "StudioPhysicsRunProjection", "SimulationState", "StudioSpriteActivationInput", "StudioScoreTraceRow", "StudioBehaviorEvent", "StudioFieldLayout"}},
 		{"POST", studio + "/frame-exports", "StageFrameExportInput", "201", "StageFrameExportJob", []string{"StageFrameExportSource", "StudioPosition"}},
 		{"GET", frameJob, "", "200", "StageFrameExportJob", []string{"StageFrameExportSource"}},
 		{"DELETE", frameJob, "", "200", "StageFrameExportJob", []string{"StageFrameExportSource"}},

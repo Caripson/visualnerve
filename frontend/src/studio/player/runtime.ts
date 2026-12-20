@@ -17,6 +17,7 @@ import {
   type StudioStagePointerIntent,
   type StudioStageKeyIntent,
   type StudioStageFieldIntent,
+  type StudioFieldScrollIntent,
   type StudioWorkerViewUpdate,
 } from '../../simulation/protocol';
 import PlayerWorker from '../../simulation/worker.ts?worker&inline';
@@ -623,6 +624,7 @@ export class StudioPlayerRuntime {
       | StudioStageActivityIntent
       | StudioStagePointerIntent
       | StudioStageKeyIntent
+      | StudioFieldScrollIntent
       | StudioStageFieldIntent,
   ) {
     const run = this.run;
@@ -640,7 +642,7 @@ export class StudioPlayerRuntime {
         : live?.status !== 'running' ||
           live.preview ||
           live.behaviorFault ||
-          (intent.kind === 'stage-field'
+          (intent.kind === 'stage-field' || intent.kind === 'stage-field-scroll'
             ? !live.behaviors?.fields?.values.some((field) => field.spriteId === intent.spriteId)
             : intent.kind === 'stage-key'
               ? // A new frame may hide the target between the press and its release.
@@ -666,6 +668,7 @@ export class StudioPlayerRuntime {
       | StudioStageActivityIntent
       | StudioStagePointerIntent
       | StudioStageKeyIntent
+      | StudioFieldScrollIntent
       | StudioStageFieldIntent
     >,
     selection: PlayerRunSelection | undefined,

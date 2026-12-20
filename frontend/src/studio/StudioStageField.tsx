@@ -1,4 +1,4 @@
-import { useCallback, type CSSProperties, type HTMLAttributes } from 'react';
+import { useCallback, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import type { SpriteInstance, StudioProjectV1 } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import type { StageFieldEditor, StageFields } from './stage-fields';
@@ -26,6 +26,49 @@ export function orderStageFields(
   );
   if (sprites.every((sprite, i) => sprite === project.sprites[i])) return;
   return { sprites, layers: new Map(project.sprites.map(({ id }, i) => [id, i])) };
+}
+
+export function StageFieldPreview({
+  id,
+  fields,
+  styled,
+  style,
+  children,
+}: {
+  id: string;
+  fields: NonNullable<StageFields>;
+  styled: boolean;
+  style: CSSProperties;
+  children: ReactNode;
+}) {
+  const scroll = fields.editor?.scrolling;
+  const { scrollTops } = fields;
+  const paused = fields.editor ? undefined : fields.values.get(id);
+  const pausedTop = paused?.scrollMeasured ? paused.scrollTop : undefined;
+  const register = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element) return;
+      element.scrollTop = pausedTop ?? scrollTops.get(id) ?? 0;
+      const stop = scroll?.register(id, element);
+      return () => {
+        stop?.();
+        if (element.clientHeight) scrollTops.set(id, element.scrollTop);
+      };
+    },
+    [scroll, scrollTops, id, pausedTop],
+  );
+  return (
+    <div
+      className="studio-stage-shape studio-stage-field studio-stage-text-content"
+      data-styled={styled || undefined}
+      data-stage-field-preview={id}
+      tabIndex={-1}
+      style={style}
+      ref={register}
+    >
+      {children}
+    </div>
+  );
 }
 
 export function StudioStageField({

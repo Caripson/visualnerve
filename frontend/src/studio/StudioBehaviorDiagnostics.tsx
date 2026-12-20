@@ -1,4 +1,5 @@
 import { Plus, X } from 'lucide-react';
+import { STUDIO_FIELD_SCROLL_LIMIT } from '../behaviors/language-contract';
 import { initialFieldValue } from '../behaviors/field-text';
 import { editTextRunsForChange } from '../behaviors/text-runs';
 import { timerRemainingMs } from '../behaviors/timer-objects';
@@ -1281,6 +1282,20 @@ function HandlerTrial({
                   />
                 </label>
                 <div className="studio-diagnostics-fields">
+                  {(program?.usesFieldScroll || field.scrollTop !== undefined) && (
+                    <label>
+                      Scroll top in {name} (px)
+                      <input
+                        type="number"
+                        min={0}
+                        max={STUDIO_FIELD_SCROLL_LIMIT}
+                        value={field.scrollTop ?? 0}
+                        onChange={(event) =>
+                          update({ scrollTop: Number(event.currentTarget.value) })
+                        }
+                      />
+                    </label>
+                  )}
                   {(['start', 'end'] as const).map((key) => (
                     <label key={key}>
                       Selection {key} in {name}

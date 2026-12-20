@@ -295,6 +295,9 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set constraint of sprite to track` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Keep the registration point inside another sprite’s bounds on this and subsequent moves. |
 | `clear constraint of sprite` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Remove the limit and keep the current position. |
 | `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite fill or tint with a supported hex color. |
+| `scrollByLine target, amount` | All Studio handlers | Scroll a field by visual lines, including wrapped lines. Positive numbers move down and negative numbers move up. |
+| `scrollByPage target, amount` | All Studio handlers | Scroll a field by the number of lines visible in its box per page. |
+| `set scrollTop of target to amount` | All Studio handlers | Set the vertical offset of a field in pixels. Zero shows the top. |
 | `set fieldFocus to target` | All Studio handlers | Focus an active editable sprite by ID. Use `"score"` to release it or `"disabled"` to suspend field entry. |
 | `set editShortCutsEnabled to enabled` | All Studio handlers | Allow or block cut, copy and paste in all Stage fields during this run. |
 | `set itemDelimiter to delimiter` | All Studio handlers | Choose one character to separate field items for this run. |
@@ -1080,6 +1083,55 @@ Values support up to 16,384 UTF-16 units with LF line breaks. Type, select with 
 **Read and change a field.** `fieldStart(id)` and `fieldEnd(id)` return zero-based UTF-16 offsets. The end is exclusive and matching offsets describe a caret. These differ from one-based character hits on Stage. Reads use the values at handler entry. Use `set fieldText of sprite to ""` to clear the current field. A script can read `fieldFocus()` or choose a field with `set fieldFocus to nextField`. Set focus to `"disabled"` to prevent field typing. Set it to `"score"` to release focus and allow field entry again.
 
 **Navigate.** Tab and Shift+Tab move between active editable fields in Score channel order. Moving a sprite on Stage preserves that order. Turn off **Tab moves to the next field** to insert a tab instead. Escape leaves the field.
+
+### Scroll a text field
+
+Create a text member with enough text to fill several screens. Enable **Editable during playback**, place it on Stage, and make the box short enough to show three or four lines. Attach this script to its **sprite**, review the saved source and allow it. Choose **Preview Stage → Play** and click in the field.
+
+<!-- vn-script: scroll-field v4 -->
+```text
+on spriteKey
+  if event.ctrl then
+    pass
+  end if
+  if event.meta then
+    pass
+  end if
+  if event.phase == "down" then
+    if event.key == "j" then
+      scrollByLine sprite, 1
+      stopEvent
+    end if
+    if event.key == "k" then
+      scrollByLine sprite, -1
+      stopEvent
+    end if
+    if event.key == "f" then
+      scrollByPage sprite, 1
+      stopEvent
+    end if
+    if event.key == "b" then
+      scrollByPage sprite, -1
+      stopEvent
+    end if
+    if event.key == "p" then
+      set scrollTop of sprite to scrollTop(event.spriteId) + 24
+      stopEvent
+    end if
+    if event.key == "0" then
+      set scrollTop of sprite to 0
+      stopEvent
+    end if
+  end if
+  pass
+end
+```
+
+Press **J** or **K** to go down or up one line. Try **F** and **B** for a page, **P** to move down 24 pixels and **0** to return to the start. The script reserves those keys for navigation and passes through Control and Command shortcuts. Other keys still edit the text.
+
+A long sentence may wrap onto three lines. `scrollByLine` steps through all three, while `mouseLine()` reports the same source line until the next hard break. Try different widths and font sizes. Each placement scrolls independently, even if both use the same Cast member.
+
+**Choose the field.** In these commands, `sprite` means the current event sprite. You can also use its ID, a text parameter or an expression such as `fieldFocus()` when a field has focus. In a movie or frame handler without a current sprite, supply the field ID. `scrollTop(id)` reads the vertical distance from the top in Stage pixels at handler entry. To check a change, read it again in a later handler. Scrolling stops at the first and last visible positions and keeps the selected text. A scroll requested in `startMovie` waits until Stage has measured the field.
 
 ### Control cut, copy and paste
 

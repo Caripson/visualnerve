@@ -4,6 +4,7 @@ import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import type {
   StudioRunState,
   StudioStageFieldIntent,
+  StudioFieldScrollIntent,
   StudioStageKeyIntent,
 } from '../simulation/protocol';
 import { isStudioStageFieldIntent } from './field-input';
@@ -13,6 +14,7 @@ import {
   syncStageField,
   type StageFieldElement as Field,
 } from './stage-field-dom';
+import { StageFieldScroll } from './stage-field-scroll';
 import type { StudioFieldSnapshot } from './field-runtime';
 
 type Selection = Exclude<StudioStageFieldIntent, { action: 'insert' | 'cut' }>;
@@ -59,6 +61,7 @@ export class StageFieldEditor {
   constructor(
     private readonly warn: (message: string) => void,
     private readonly scrollTops = new Map<string, number>(),
+    readonly scrolling?: StageFieldScroll,
   ) {}
 
   register(id: string, field: Field) {
@@ -83,7 +86,9 @@ export class StageFieldEditor {
     // A reset can reuse the same native element before values are projected.
     if (!value || this.scrollTops.has(id)) field.scrollTop = this.scrollTops.get(id) ?? 0;
     field.addEventListener('scroll', saveScroll);
+    const stop = this.scrolling?.register(id, field);
     return () => {
+      stop?.();
       field.removeEventListener('scroll', saveScroll);
       if (field.isConnected && field.clientHeight) saveScroll();
       if (this.composing === field) {
@@ -323,7 +328,7 @@ export class StageFieldEditor {
 
 export function useStageFields(
   state: StudioRunState | undefined,
-  send: Send,
+  send: (intent: StudioStageFieldIntent | StudioFieldScrollIntent) => void,
   session?: string | number,
 ) {
   const snapshot = state?.behaviors?.fields;
@@ -336,13 +341,23 @@ export function useStageFields(
   const [warning, setWarning] = useState('');
   // Both hosts advance the session on a new run or a confirmed reset.
   const scrollTops = useMemo(() => new Map<string, number>(), [session]);
+  const observeScroll = state?.behaviors?.observeFieldScroll;
   const editor = useMemo(
-    () => (active ? new StageFieldEditor(setWarning, scrollTops) : undefined),
-    [active, scrollTops],
+    () =>
+      active
+        ? new StageFieldEditor(
+            setWarning,
+            scrollTops,
+            observeScroll ? new StageFieldScroll() : undefined,
+          )
+        : undefined,
+    [active, scrollTops, observeScroll],
   );
   useLayoutEffect(() => {
-    if (snapshot && state)
-      editor?.update(snapshot, state.inputs, send, state.behaviors?.editShortCutsEnabled);
+    if (snapshot && state && editor) {
+      editor.update(snapshot, state.inputs, send, state.behaviors?.editShortCutsEnabled);
+      editor.scrolling?.update(snapshot, state.inputs, send);
+    }
   });
   useLayoutEffect(() => {
     setWarning('');

@@ -1162,6 +1162,7 @@ export class SimulationService {
             command.intent.kind === 'stage-activity' ||
             command.intent.kind === 'stage-pointer' ||
             command.intent.kind === 'stage-key' ||
+            command.intent.kind === 'stage-field-scroll' ||
             command.intent.kind === 'stage-field' ||
             command.intent.kind === 'sprite-activate')))
     )
@@ -1265,6 +1266,7 @@ export class SimulationService {
         case 'chart-activate':
         case 'stage-pointer':
         case 'stage-key':
+        case 'stage-field-scroll':
         case 'stage-field':
         case 'stage-activity':
           return confirmControl(

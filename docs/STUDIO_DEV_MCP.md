@@ -917,6 +917,48 @@ A 409 can also indicate a [journal reservation](STUDIO_DEV_CONTRACT.md#stage-poi
 
 For explicit trials include `sceneId`, `frame`, `arrivalOrdinal`, `tick`, the four IDs (`spriteId`, `castId`, `spanId`, `bodyId`) and all pointer fields. Use empty strings for inapplicable IDs and zeros for all three text indices when the pointer missed text. [Event order, positions and text hits](STUDIO_DEV_CONTRACT.md#stage-pointer-input)
 
+### Scroll a Stage field
+
+Check `capabilities.studioFieldScroll`. Create a text sprite with enough text to overflow and a long line that wraps. Attach this VNS 4 Behavior to the sprite, review it and enable it. Choose **Play**.
+
+```text
+property previous as number = 0
+on spritePointer
+  if event.phase == "up" then
+    set previous to scrollTop(event.spriteId)
+    if event.x == 25 then
+      scrollByLine event.spriteId, 1
+    end if
+    if event.x == 50 then
+      scrollByPage event.spriteId, 1
+    end if
+    if event.x == 75 then
+      set scrollTop of event.spriteId to 7
+    end if
+  end if
+end
+```
+
+1. Check `state.behaviors.observeFieldScroll` and find the sprite at index `i` in `state.behaviors.fields.values`. Wait for `scrollMeasured: true`. Read `state.behaviors.fields.scrollLayouts[i]` and find the `state.inputs` entry whose `sequence` matches that number. Inspect its `intent.layout`. This points to the accepted `stage-field-scroll` measurement even if a newer one is pending. The array appears after the first accepted layout and uses zero for unmeasured fields. The browser reports a position for each visual line, including soft wraps and blank lines. The `mouseLine()` reader counts hard lines.
+2. Send the [Stage pointer control](#inspect-a-stage-pointer-event) with this sprite ID, `phase` set to `up` and `x` set to 25, 50 and 75 in successive operations. Read `scrollTop` after each release. The first moves one rendered line, the next moves a page and the last sets the offset to seven local CSS pixels. Try a negative line or page count to move back. All three commands stop at the field's edges.
+3. To record a manual scroll, POST the following control to `/diagrams/{diagramId}/studio/runs/{runId}/controls` with `visual_nerve_request`. Replace the ID and copy `observedRevision` from `state.behaviors.fields.revision` and `scrollRevision` from the sprite's current field value. Pick a `top` no greater than the measured `maxTop`.
+
+```json
+{
+  "kind": "stage-field-scroll",
+  "spriteId": "00000000-0000-4000-8000-000000000033",
+  "top": 20,
+  "observedRevision": 3,
+  "scrollRevision": 1
+}
+```
+
+4. Pause and run a captured trial on the last handled release. The `previous` property holds the entry offset, and the proposed `setScrollTop` effect has `amount: 7`. To compare a different starting offset, supply a complete `fields` sample with `scrollTop` changed beside `source`. Replay uses the recorded measurements and offsets. Reset starts at zero.
+
+For a controlled test, include `"layout":{"lineTops":[0,20,40,60,80,100,120],"height":60,"maxTop":80}` with `top: 0` for a seven-line field. One line then one page moves to 20 then 80. The browser normally supplies measurements on first display and after reflow. Commands issued before the first measurement wait for it. A new layout, invalidation or applied script command advances `scrollRevision`. A manual scroll keeps this revision and omits the line array.
+
+Use integers from 0 through 8,000,000 for measurements, with a positive visible height. The line offsets start at zero, increase strictly and end below `maxTop + height`. Include at most the field's UTF-16 length plus one entry, up to 16,385. Invalid measurements return 422. If the field changed or the initial layout is missing, a 409 means you should reread the state and measure again. A run can record up to 2,097,152 total line offsets. Reset to record more layouts after reaching this limit.
+
 ### Select field text under the pointer
 
 Check `capabilities.studioTextHits`. Create two editable text sprites containing `A,red pen` and `B|blue ball`. Add this movie script in **Window > Code > Movie**, review it and allow execution. Choose **Play**.

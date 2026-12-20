@@ -104,6 +104,21 @@ func studioItemDelimiterSample() object {
 	return studioItemDelimiter("Movie item delimiter at handler entry, included when the script reads it.")
 }
 
+func fieldScrollPixels(minimum int, description string) object {
+	return object{"type": "integer", "minimum": minimum, "maximum": 8000000, "description": description}
+}
+
+func studioFieldScrollControl() object {
+	control := studioShape("stage-field-scroll", []string{"spriteId", "top", "observedRevision", "scrollRevision"}, object{
+		"spriteId":         studioUUID(),
+		"top":              fieldScrollPixels(0, "Current vertical offset in local CSS pixels, no greater than the layout's maxTop."),
+		"observedRevision": behaviorInteger(0), "scrollRevision": behaviorInteger(0),
+		"layout": ref("StudioFieldLayout"),
+	})
+	control["description"] = "Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422."
+	return control
+}
+
 func studioFieldControl() object {
 	revision := behaviorInteger(0)
 	revision["description"] = "For cut only. Pass state.behaviors.fields.revision from the displayed selection. A future revision or an edit to this field since that revision returns 409. An edit after admission cancels removal."
@@ -282,10 +297,20 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	}
 	schemas["StudioTimeoutActivity"] = behaviorChoice("both", "keyboard", "pointer")
 	fieldText := object{"type": "string", "maxLength": 16384, "description": "Valid Unicode with LF line breaks, at most 16,384 UTF-16 units."}
+	schemas["StudioFieldLayout"] = strictObject([]string{"lineTops", "height", "maxTop"}, object{
+		"lineTops": object{"type": "array", "minItems": 1, "maxItems": 16385, "uniqueItems": true,
+			"items":       fieldScrollPixels(0, "Top of a rendered line in local CSS pixels."),
+			"description": "Start with zero and strictly increase at each soft wrap or hard break, including blank lines. Allow at most one more entry than UTF-16 units of field text. The final offset must be less than maxTop plus height. The run can log 2,097,152 total visual line offsets."},
+		"height": fieldScrollPixels(1, "Visible text height in local CSS pixels, excluding padding."),
+		"maxTop": fieldScrollPixels(0, "Maximum vertical offset in local CSS pixels, from scrollHeight minus clientHeight."),
+	})
 	schemas["StudioFieldValue"] = strictObject([]string{"spriteId", "text", "start", "end"}, object{
 		"spriteId": explicitID, "text": fieldText, "start": studioFieldOffset(), "end": studioFieldOffset(),
-		"editable": object{"type": "boolean", "default": true, "description": "Effective field entry permission. False preserves text and selection while the field is read-only. Studio v4 fieldEditable(id) returns this boolean."},
-		"style":    ref("StudioFieldStyle"), "runs": ref("StudioTextRuns"),
+		"scrollTop":      fieldScrollPixels(0, "Current vertical offset of this placement. The VNS 4 scrollTop(target) reader uses its value at handler entry, defaulting to zero."),
+		"scrollRevision": behaviorInteger(0),
+		"scrollMeasured": object{"type": "boolean", "description": "True once the worker has received a layout for the current text. Refresh after reflow."},
+		"editable":       object{"type": "boolean", "default": true, "description": "Effective field entry permission. False preserves text and selection while the field is read-only. Studio v4 fieldEditable(id) returns this boolean."},
+		"style":          ref("StudioFieldStyle"), "runs": ref("StudioTextRuns"),
 	})
 	fieldState := object{"focus": object{"type": "string", "minLength": 1, "maxLength": 16384, "description": "Sprite ID, score for normal Stage focus, or disabled to suspend field entry."},
 		"values": object{"type": "array", "maxItems": 64, "items": ref("StudioFieldValue"), "description": "One value per sprite, with ordered selection offsets and exclusive end. In trace rows only fields read by the handler are retained."},
@@ -293,6 +318,11 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioFieldState"] = strictObject([]string{"focus", "values"}, fieldState)
 	runtimeFields := clone(fieldState)
 	runtimeFields["revision"] = count
+	runtimeFields["scrollLayouts"] = object{
+		"type": "array", "minItems": 1, "maxItems": 64,
+		"items":       object{"type": "integer", "minimum": 0, "maximum": 4096},
+		"description": "Present after the first accepted layout. One entry per field in the same order as values. Zero means unmeasured. A positive entry is the one-based sequence in state.inputs of the accepted stage-field-scroll layout for that field.",
+	}
 	schemas["StudioFieldSnapshot"] = strictObject([]string{"focus", "values", "revision"}, runtimeFields)
 	schemas["StudioKeyPhase"] = behaviorChoice("down", "up", "cancel")
 	schemas["StudioKeyboardState"] = strictObject([]string{"heldCodes", "lastKey", "lastCode"}, object{
@@ -474,6 +504,9 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("setSpriteText", []string{"channel", "text"}, object{"channel": channel, "text": fieldText}),
 		puppetSprite, setSpriteMoveable, resize,
 		effect("setEditShortCutsEnabled", []string{"enabled"}, object{"enabled": boolean}),
+		effect("scrollByLine", []string{"spriteId", "amount"}, object{"spriteId": explicitID, "amount": fieldScrollPixels(-8000000, "Signed number of visual lines. Positive scrolls down, negative scrolls up.")}),
+		effect("scrollByPage", []string{"spriteId", "amount"}, object{"spriteId": explicitID, "amount": fieldScrollPixels(-8000000, "Signed number of pages of visible lines. Positive scrolls down, negative scrolls up.")}),
+		effect("setScrollTop", []string{"spriteId", "amount"}, object{"spriteId": explicitID, "amount": fieldScrollPixels(-8000000, "Absolute vertical offset in CSS pixels. Playback clamps the offset to the measured range.")}),
 		effect("setItemDelimiter", []string{"delimiter"}, object{"delimiter": studioItemDelimiter("Proposed movie-wide item delimiter.")}),
 	}
 	vectors := studioVectorTrialEffects(schemas, effect, drawingColor, channel, coordinate, dimension)

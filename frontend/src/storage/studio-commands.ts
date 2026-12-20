@@ -19,6 +19,7 @@ import {
   studioBridgeOriginalRequests,
 } from '../studio/bridge-commands';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
+import { isStudioFieldScrollIntent } from '../studio/field-scroll';
 import { isStudioStageFieldIntent } from '../studio/field-input';
 import { prepareStudioDuplicate } from '../studio/duplicate';
 import { validateStudioPhysicsCommand } from '../studio/physics-definition';
@@ -267,6 +268,9 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       'start',
       'end',
       'observedRevision',
+      'scrollRevision',
+      'layout',
+      'top',
       'text',
       'input',
       'signal',
@@ -344,6 +348,17 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       fields(payload, ['kind', 'nodeId'], 'a Chart activation');
       const nodeId = entityId(input.nodeId, 'nodeId');
       return { kind: 'studio-input', intent: { kind: 'chart-activate', nodeId } };
+    }
+    case 'stage-field-scroll': {
+      if (!isStudioFieldScrollIntent(input))
+        throw new StorageError(
+          422,
+          'Choose a Stage field, scroll position, revisions and valid visual line measurements.',
+        );
+      return {
+        kind: 'studio-input',
+        intent: { ...input, spriteId: entityId(input.spriteId, 'spriteId') },
+      };
     }
     case 'stage-field': {
       if (!isStudioStageFieldIntent(input))

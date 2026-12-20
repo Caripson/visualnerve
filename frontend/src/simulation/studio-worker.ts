@@ -19,6 +19,7 @@ import {
   studioFieldInsertKeys,
 } from '../studio/field-input';
 import { editStudioField } from '../studio/field-runtime';
+import { isStudioFieldScrollIntent } from '../studio/field-scroll';
 import { studioStageButtonMarker } from '../studio/behavior-references';
 import {
   validateStudioExploreValue,
@@ -397,6 +398,36 @@ export class StudioWorkerRun {
       )
         throw new StorageError(409, 'Play the live Stage before sending keyboard input.');
     }
+    if (intent.kind === 'stage-field-scroll') {
+      if (
+        !this.running ||
+        this.previewing ||
+        this.pauseRequested ||
+        this.pauseAfterExplore !== undefined
+      )
+        throw new StorageError(409, 'Play the live Stage before measuring a text field.');
+      if (!isStudioFieldScrollIntent(intent) || !this.behaviors?.fields.has(intent.spriteId))
+        throw new StorageError(
+          422,
+          'Choose a Stage field with valid scroll coordinates and line measurements.',
+        );
+      if (
+        !this.behaviors.fields.observeScroll ||
+        !this.behaviors.fieldActive(
+          intent.spriteId,
+          this.score.started ? undefined : this.score.snapshot(),
+        )
+      )
+        throw new StorageError(409, 'This Stage field is not observing scrolling.');
+      const status = this.behaviors.fields.scrollStatus(intent);
+      if (status !== 200)
+        throw new StorageError(
+          status,
+          status === 409
+            ? 'Measure the current field layout before scrolling.'
+            : 'Choose lines and a position within the visible field range.',
+        );
+    }
     if (intent.kind === 'stage-field') {
       if (!isStudioStageFieldIntent(intent) || !this.behaviors?.fields.has(intent.spriteId))
         throw new StorageError(422, 'Choose an editable Stage field and valid field input.');
@@ -630,6 +661,7 @@ export class StudioWorkerRun {
       else if (
         (queued.intent.kind === 'stage-pointer' ||
           queued.intent.kind === 'stage-key' ||
+          queued.intent.kind === 'stage-field-scroll' ||
           queued.intent.kind === 'stage-field') &&
         !this.score.started
       )
@@ -702,6 +734,7 @@ export class StudioWorkerRun {
       if (
         (intent.kind === 'stage-pointer' ||
           intent.kind === 'stage-key' ||
+          intent.kind === 'stage-field-scroll' ||
           intent.kind === 'stage-field') &&
         !this.score.started
       )
@@ -757,6 +790,20 @@ export class StudioWorkerRun {
         409,
         'Studio reserved the remaining input slots for other controls. Reset to resume keyboard input.',
       );
+    if (intent.kind === 'stage-field-scroll') {
+      if (used >= studioPointerLimit('move'))
+        throw new StorageError(409, 'Reset to resume field scroll observations.');
+      // Bound the size of the replay journal even when every observation
+      // submits a fresh layout. Ordinary scroll events carry no line array.
+      if (intent.layout) {
+        let lines = intent.layout.lineTops.length;
+        for (const entry of [...this.inputs, ...pending])
+          if (entry.intent.kind === 'stage-field-scroll')
+            lines += entry.intent.layout?.lineTops.length ?? 0;
+        if (lines > 2_097_152)
+          throw new StorageError(409, 'Reset to record more visual lines in this run.');
+      }
+    }
     if (intent.kind === 'stage-pointer' && used >= studioPointerLimit(intent.phase))
       throw new StorageError(
         409,
@@ -1481,6 +1528,11 @@ export class StudioWorkerRun {
         ...(explainMarkerOrdinal === undefined ? {} : { explainMarkerOrdinal }),
       };
       // Input at the inactivity deadline postpones it before this tick's callbacks.
+      if (intent.kind === 'stage-field-scroll') {
+        this.waitingStage.set(item, entry);
+        this.inputs.push(entry);
+        return [];
+      }
       if (intent.kind === 'stage-field') {
         this.waitingStage.set(item, entry);
         if (intent.action === 'insert' || intent.action === 'cut')
@@ -1648,6 +1700,12 @@ export class StudioWorkerRun {
         this.releaseFlushedInput(item);
         continue;
       }
+      if (intent.kind === 'stage-field-scroll') {
+        processedStageInputs++;
+        if (behaviors?.fieldActive(intent.spriteId))
+          behaviors.fields.observe(intent, entry.sequence);
+        continue;
+      }
       if (intent.kind === 'stage-activity') {
         if (intent.input === 'keyboard') behaviors?.recordKeyActivity(tick);
         continue;
@@ -1731,6 +1789,7 @@ export class StudioWorkerRun {
       .slice(start)
       .filter(({ intent, flushed }) => {
         if (flushed) return true;
+        if (intent.kind === 'stage-field-scroll') return ++stageInputs <= processedStageInputs;
         if (intent.kind === 'stage-pointer')
           return (
             ++stageInputs <= processedStageInputs ||

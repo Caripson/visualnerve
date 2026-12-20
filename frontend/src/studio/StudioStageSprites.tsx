@@ -59,7 +59,7 @@ import {
   type StudioSpritePositionOverride,
 } from './sprite-properties';
 import { StudioStageVideo } from './StudioMediaPlayback';
-import { orderStageFields, StudioStageField } from './StudioStageField';
+import { orderStageFields, StageFieldPreview, StudioStageField } from './StudioStageField';
 import { StudioStyledText } from './StudioStyledText';
 import { StudioVectorArtwork } from './StudioVectorArtwork';
 import type { StageFields } from './stage-fields';
@@ -389,23 +389,24 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
         style={appearance}
       />
     );
-  if (field && live && (live.editable !== false || field.route.scrollTops.has(field.sprite.id))) {
+  if (
+    field &&
+    live &&
+    (live.editable !== false ||
+      live.scrollTop !== undefined ||
+      field.route.scrollTops.has(field.sprite.id))
+  ) {
     // A paused or locked editor keeps its wrapping, formatting and visible lines.
-    const { scrollTops } = field.route;
-    const { id } = field.sprite;
     return (
-      <div
-        className="studio-stage-shape studio-stage-field studio-stage-text-content"
-        data-styled={content.kind === 'text' && content.runs ? true : undefined}
-        data-stage-field-preview={id}
-        tabIndex={-1}
+      <StageFieldPreview
+        id={field.sprite.id}
+        fields={field.route}
+        styled={content.kind === 'text' && !!content.runs}
         style={appearance}
-        ref={(element) => {
-          if (element) element.scrollTop = scrollTops.get(id) ?? 0;
-        }}
       >
         {runs ? <StudioStyledText text={live.text} runs={runs} /> : live.text}
-      </div>
+        {live.text.endsWith('\n') && <br />}
+      </StageFieldPreview>
     );
   }
   if (button && onActivate)

@@ -5,6 +5,7 @@ export const BEHAVIOR_WORKFLOW_VERSION = 3;
 export const BEHAVIOR_STUDIO_VERSION = 4;
 export const STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS = 180_000;
 export const STUDIO_FIELD_LIMIT = 64;
+export const STUDIO_FIELD_SCROLL_LIMIT = 8_000_000;
 export const STUDIO_DRAWING_LIMIT = 256;
 export const STUDIO_PLACEMENT_LIMIT = 128;
 export const STUDIO_BITMAP_SIDE_LIMIT = 256;
@@ -28,6 +29,7 @@ export const studioKeyboardReaders = {
 } as const;
 export const studioFieldReaders = {
   fieldText: { args: ['text'], result: 'text' },
+  scrollTop: { args: ['text'], result: 'number' },
   fieldEditable: { args: ['text'], result: 'boolean' },
   selectedText: { args: ['text'], result: 'text' },
   selectionStyle: { args: ['text', 'text'], result: 'text' },
@@ -327,6 +329,9 @@ export type BehaviorActionKind =
   | 'setSpriteConstraint'
   | 'clearSpriteConstraint'
   | 'setSpriteColor'
+  | 'scrollByLine'
+  | 'scrollByPage'
+  | 'setScrollTop'
   | 'setFieldFocus'
   | 'setEditShortCutsEnabled'
   | 'setItemDelimiter'
@@ -430,6 +435,9 @@ interface ActionArguments {
   setSpriteConstraint: 'track';
   clearSpriteConstraint: never;
   setSpriteColor: 'color';
+  scrollByLine: 'target' | 'amount';
+  scrollByPage: ActionArguments['scrollByLine'];
+  setScrollTop: ActionArguments['scrollByLine'];
   setFieldFocus: 'target';
   setEditShortCutsEnabled: 'enabled';
   setItemDelimiter: 'delimiter';
@@ -1218,6 +1226,24 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioSpriteEvents,
       arguments: { color: 'text' },
       unavailable: 'Sprite color can only be changed during a sprite event.',
+    },
+    scrollByLine: {
+      syntax: 'scrollByLine target, amount',
+      events: studioEvents,
+      arguments: { target: 'text', amount: 'number' },
+      unavailable: 'Field scrolling is only available during a Studio event.',
+    },
+    scrollByPage: {
+      syntax: 'scrollByPage target, amount',
+      events: studioEvents,
+      arguments: { target: 'text', amount: 'number' },
+      unavailable: 'Field scrolling is only available during a Studio event.',
+    },
+    setScrollTop: {
+      syntax: 'set scrollTop of target to amount',
+      events: studioEvents,
+      arguments: { target: 'text', amount: 'number' },
+      unavailable: 'Field scrolling is only available during a Studio event.',
     },
     setFieldFocus: {
       syntax: 'set fieldFocus to target',

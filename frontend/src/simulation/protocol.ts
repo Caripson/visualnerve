@@ -105,7 +105,23 @@ export type StudioStageFieldIntent = {
   | { action: 'cut'; start: number; end: number; observedRevision?: number }
   | { action: 'insert'; text: string; input: 'paste' | 'composition' }
 );
+export interface StudioFieldLayout {
+  /** Visual row offsets in CSS pixels, independent of Stage zoom. */
+  lineTops: number[];
+  height: number;
+  maxTop: number;
+}
+export interface StudioFieldScrollIntent {
+  kind: 'stage-field-scroll';
+  spriteId: string;
+  top: number;
+  observedRevision: number;
+  scrollRevision: number;
+  /** Required on first display and after a change of text or wrapping. */
+  layout?: StudioFieldLayout;
+}
 export type StudioActivationIntent =
+  | StudioFieldScrollIntent
   | StudioStagePointerIntent
   | StudioStageKeyIntent
   | StudioStageFieldIntent

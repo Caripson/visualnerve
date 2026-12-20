@@ -531,6 +531,7 @@ export interface StudioBehaviorSnapshot {
   /** An empty ID admits the Stage background and every known placement. */
   pointerTargets?: string[];
   observePointer?: boolean;
+  observeFieldScroll?: boolean;
   observeKeyActivity?: boolean;
   primaryScripts?: StudioPrimaryScripts;
   inputState?: StudioInputState;
@@ -690,7 +691,11 @@ export class StudioBehaviorRuntime {
     private readonly flushInputEvents?: (tick: number) => number,
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
-    this.fields = new StudioFields(project);
+    const plan = compileStudioBehaviorPlan(project, sources);
+    this.fields = new StudioFields(
+      project,
+      plan.bindings.some(({ program }) => program.usesFieldScroll),
+    );
     this.spriteHit = createSpriteHitTest(project, (id) => this.activeCast(id));
     this.runtimeVectors = new RuntimeVectors(project);
     this.runtimeSprites = new RuntimeSprites(project, this.runtimeVectors.empty);
@@ -722,7 +727,6 @@ export class StudioBehaviorRuntime {
     for (const { id, spriteId, target } of project.propertyBindings ?? []) {
       this.modelBoundProperties.set(`${spriteId}:${target.kind}`, id);
     }
-    const plan = compileStudioBehaviorPlan(project, sources);
     this.globalDeclarations = plan.globals;
     if (plan.globals.length) this.globals = createBehaviorGlobalState(plan.globals);
     for (const entry of plan.bindings) {
@@ -1122,6 +1126,7 @@ export class StudioBehaviorRuntime {
       ...this.pointerSnapshot(opening),
       ...(this.primaryScripts && { primaryScripts: { ...this.primaryScripts } }),
       ...(this.observePointer && { observePointer: true }),
+      ...(this.fields.observeScroll && { observeFieldScroll: true }),
       ...(this.observeKeyActivity && { observeKeyActivity: true }),
       ...(inputState && { inputState: { ...inputState } }),
       ...this.timers.snapshot(),
@@ -1849,8 +1854,8 @@ export class StudioBehaviorRuntime {
       : ids;
   }
 
-  private fieldActive(spriteId: string) {
-    return this.fields.has(spriteId) && this.keyFocus().targets.has(spriteId);
+  fieldActive(spriteId: string, opening?: StudioScoreSnapshot) {
+    return this.fields.has(spriteId) && this.keyFocus(opening).targets.has(spriteId);
   }
 
   private focusField(id: string) {
@@ -2601,6 +2606,30 @@ export class StudioBehaviorRuntime {
         } else if (effect.kind === 'eraseDrawing') {
           this.drawings.delete(effect.name);
           record('applied', effect, `Cleared “${effect.name}” from Stage.`);
+        } else if (
+          effect.kind === 'scrollByLine' ||
+          effect.kind === 'scrollByPage' ||
+          effect.kind === 'setScrollTop'
+        ) {
+          if (!this.fieldActive(effect.spriteId))
+            return fail(effect, 'Choose an active Stage field to scroll.');
+          if (!this.fields.scroll(effect.spriteId, effect))
+            return fail(
+              effect,
+              'Stage is waiting for a field measurement. Limit pending scroll commands to 256.',
+            );
+          const value = this.fields.get(effect.spriteId)!;
+          record(
+            'applied',
+            effect,
+            effect.kind +
+              ' ' +
+              effect.amount +
+              ' · ' +
+              effect.spriteId +
+              ' · ' +
+              (value.scrollMeasured ? value.scrollTop + ' px' : 'Waiting for field layout'),
+          );
         } else if (effect.kind === 'setFieldFocus') {
           const { targetId } = effect;
           if (

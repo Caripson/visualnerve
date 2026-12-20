@@ -277,7 +277,8 @@ it('suggests inherited methods, explicit ancestor calls and only locally declare
     'instance left = new "child"\ninstance right = new "grandchild"\nglobal score as number = 0\non movieStarted\n  ';
   expect(labels(handler + 'set score to right.b')).toEqual(['right.bump()']);
   expect(labels(handler + 'set score to left.ancestor.')).toEqual(['left.ancestor.bump()']);
-  expect(labels(handler + 'set sc')).toEqual(['score']);
+  expect(labels(handler + 'set sc')).toEqual(['scrollTop', 'score']);
+  expect(labels(handler + 'set sco')).toEqual(['score']);
   expect(labels(handler + 'ca')).toEqual([
     'cancel timer',
     'cancel timeout',
@@ -287,7 +288,8 @@ it('suggests inherited methods, explicit ancestor calls and only locally declare
   expect(labels(handler + 'cal')).toEqual(['call', 'callAncestor']);
   expect(labels(handler + 'callAncestor "read", ')).toEqual(['right']);
   expect(labels(handler + 'call "bump", [left, ')).toEqual(['right']);
-  expect(labels(handler + 'call "bump", [left, right], sc')).toEqual(['score']);
+  expect(labels(handler + 'call "bump", [left, right], sc')).toEqual(['score', 'scrollTop()']);
+  expect(labels(handler + 'call "bump", [left, right], sco')).toEqual(['score']);
   expect(
     labels('instance ancestor = new "counter"\non movieStarted\n  local n as number = ancestor.'),
   ).toEqual(['ancestor.bump()']);

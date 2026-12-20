@@ -151,6 +151,31 @@ end`;
     });
   });
 
+  it('updates all scroll targets, including aliased and saved references, without replacing ordinary text', () => {
+    const source = `parameter page as text
+on frameEntered
+  local target as text = "${original}"
+  scrollByLine target, 1
+  scrollByPage page, 2
+  set scrollTop of "${original}" to scrollTop("${original}") + 12
+  signal score "${original}"
+end`;
+    const copy = remapStudioBehaviorDefinitionReferences(definition(source), {
+      sprites: maps.sprites,
+    });
+    expect(copy.source).toContain(`scrollByLine "${sprite}", 1`);
+    expect(copy.source).toContain(`set scrollTop of "${sprite}" to scrollTop("${sprite}") + 12`);
+    expect(copy.source).toContain(`signal score "${original}"`);
+    const compiled = compileStudioBehavior(copy.source);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    const uses = studioBehaviorParameterUses(compiled.program);
+    expect(remapStudioBehaviorParameter(original, uses.get('page'), undefined, maps)).toBe(sprite);
+    expect(studioFieldDependencies(compiled.program)({ page: originalAlternate })).toEqual({
+      ids: new Set([sprite, originalAlternate]),
+      computed: false,
+    });
+  });
+
   it('does not silently rewrite ordinary text when the field ID parameter has two uses', () => {
     const graph = boundFrame(
       `parameter next as text
@@ -161,6 +186,41 @@ end`,
       { next: original },
     );
     expect(() => remapStudioGraph(graph, new Map(), { clone: true })).toThrow(/ordinary text/);
+  });
+
+  it('accounts for scroll reads in inherited timer callbacks without sampling overridden methods', () => {
+    const base = {
+      id: 'base',
+      version: 4,
+      source: `parent
+function tick() as number
+  return scrollTop("${original}")
+end function
+function unrelated(value as number) as number
+  return scrollTop("${original}") + value
+end function`,
+    };
+    for (const overridden of [false, true]) {
+      const child = {
+        id: 'child',
+        version: 4,
+        source:
+          'parent extends "base"\n' +
+          (overridden ? 'function tick() as number\n return 0\nend function' : ''),
+      };
+      const compiled = compileStudioBehavior(
+        `instance box = new "child"
+on startMovie
+  start timer "tick" every 10 ms to instance box handler "tick"
+end`,
+        4,
+        'movie',
+        [base, child],
+      );
+      if (!compiled.ok) throw new Error(compiled.error.message);
+      expect(!!compiled.program.usesFieldScroll).toBe(!overridden);
+      expect(studioFieldDependencies(compiled.program)({}).computed).toBe(!overridden);
+    }
   });
 
   it('tracks field reads in inherited methods without widening the selection for overrides', () => {

@@ -4,6 +4,7 @@ import { isSpriteEdgeOn, spriteMatrix, type SpriteMatrix } from './sprite-regist
 import { inverseQuad } from './sprite-quad';
 import type { SpriteQuad } from './document';
 import type { StudioFieldSnapshot } from './field-runtime';
+import { createFieldMirror } from './stage-field-layout';
 
 /** Use the rendered sprite as the hit area, including Matte, transform, z order
  * and the Stage frame's CSS clip. During pointer capture the dispatched target
@@ -84,38 +85,11 @@ export function stagePointerTextHit(
  * box inside its positioned sprite so Stage zoom, flips and deformations apply
  * to the measured glyphs too. clientWidth excludes any vertical scrollbar. */
 function textareaMirror(field: HTMLTextAreaElement) {
-  const style = getComputedStyle(field);
-  // Stage fields use border-box sizing. Restore the subpixel part rounded off
-  // by clientWidth or one glyph can wrap onto the wrong line after a resize.
-  const width = parseFloat(style.width) || field.offsetWidth;
-  const paddingWidth = width - (field.offsetWidth - field.clientWidth);
-  const mirror = field.ownerDocument.createElement('div');
-  mirror.setAttribute('aria-hidden', 'true');
-  mirror.inert = true;
+  const mirror = createFieldMirror(field);
   Object.assign(mirror.style, {
     position: 'absolute',
-    visibility: 'hidden',
-    pointerEvents: 'none',
-    boxSizing: 'border-box',
     left: field.offsetLeft + field.clientLeft - field.scrollLeft + 'px',
     top: field.offsetTop + field.clientTop - field.scrollTop + 'px',
-    width: paddingWidth + 'px',
-    padding: style.padding,
-    fontFamily: style.fontFamily,
-    fontStyle: style.fontStyle,
-    fontWeight: style.fontWeight,
-    fontSize: style.fontSize,
-    lineHeight: style.lineHeight,
-    letterSpacing: style.letterSpacing,
-    wordSpacing: style.wordSpacing,
-    textAlign: style.textAlign,
-    textIndent: style.textIndent,
-    textTransform: style.textTransform,
-    direction: style.direction,
-    tabSize: style.tabSize,
-    whiteSpace: style.whiteSpace,
-    overflowWrap: style.overflowWrap,
-    wordBreak: style.wordBreak,
   });
   mirror.textContent = field.value;
   field.after(mirror);

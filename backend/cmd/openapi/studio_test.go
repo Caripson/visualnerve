@@ -1692,6 +1692,19 @@ func TestStudioActivationContractSeparatesRequestAndJournal(t *testing.T) {
 	}
 	state := properties(schemas["StudioRunState"].(map[string]any))
 	inputs := state["inputs"].(map[string]any)["items"].(map[string]any)
+	scroll := findActivation(controls, "stage-field-scroll")
+	if !reflect.DeepEqual(scroll, findActivation(properties(inputs)["intent"].(object), "stage-field-scroll")) ||
+		scroll["additionalProperties"] != false ||
+		!reflect.DeepEqual(scroll["required"], []any{"kind", "spriteId", "top", "observedRevision", "scrollRevision"}) ||
+		properties(scroll)["layout"].(object)["$ref"] != "#/components/schemas/StudioFieldLayout" {
+		t.Fatal("Scroll controls and replay must share a guarded offset and optional measured layout", scroll)
+	}
+	for _, name := range []string{"observedRevision", "scrollRevision"} {
+		value := properties(scroll)[name].(object)
+		if value["type"] != "integer" || value["minimum"] != float64(0) || value["maximum"] != float64(9007199254740991) {
+			t.Fatalf("Expected a nonnegative safe %s", name)
+		}
+	}
 	field := findActivation(controls, "stage-field")
 	fieldIntent := findActivation(properties(inputs)["intent"].(map[string]any), "stage-field")
 	if !reflect.DeepEqual(field, fieldIntent) || field["additionalProperties"] != false || field["maxProperties"] != float64(6) || properties(field)["text"].(object)["maxLength"] != float64(64) ||
@@ -2336,6 +2349,57 @@ func TestStudioDrawingContract(t *testing.T) {
 				t.Errorf("Unexpected %s.%s limits", kind, arg)
 			}
 		}
+	}
+}
+
+func TestStudioFieldScrollContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if props("StudioAuthoringCapabilities")["studioFieldScroll"].(object)["type"] != "boolean" ||
+		props("StudioBehaviorRunProjection")["observeFieldScroll"].(object)["type"] != "boolean" {
+		t.Fatal("The bridge and each run must advertise support for scroll observations")
+	}
+	checkRange := func(field object, minimum int) {
+		t.Helper()
+		if field["type"] != "integer" || field["minimum"] != float64(minimum) || field["maximum"] != float64(8000000) {
+			t.Fatal("Unexpected scroll limits", field)
+		}
+	}
+	value := props("StudioFieldValue")
+	checkRange(value["scrollTop"].(object), 0)
+	if value["scrollMeasured"].(object)["type"] != "boolean" ||
+		value["scrollRevision"].(object)["maximum"] != float64(9007199254740991) ||
+		!reflect.DeepEqual(schemas["StudioFieldValue"].(object)["required"], []any{"spriteId", "text", "start", "end"}) {
+		t.Fatal("Field scroll samples must remain optional in trials and run state")
+	}
+	snapshot := props("StudioFieldSnapshot")
+	layouts := snapshot["scrollLayouts"].(object)
+	sequence := layouts["items"].(object)
+	if props("StudioFieldState")["scrollLayouts"] != nil || value["scrollLayouts"] != nil ||
+		!reflect.DeepEqual(schemas["StudioFieldSnapshot"].(object)["required"], []any{"focus", "values", "revision"}) ||
+		layouts["type"] != "array" || layouts["minItems"] != float64(1) ||
+		layouts["maxItems"] != snapshot["values"].(object)["maxItems"] ||
+		sequence["type"] != "integer" || sequence["minimum"] != float64(0) ||
+		sequence["maximum"] != props("StudioRunState")["inputs"].(object)["maxItems"] {
+		t.Fatal("Only run snapshots can optionally link each field to an accepted layout sequence", layouts)
+	}
+	layout := schemas["StudioFieldLayout"].(object)
+	lines := props("StudioFieldLayout")["lineTops"].(object)
+	if layout["additionalProperties"] != false ||
+		!reflect.DeepEqual(layout["required"], []any{"lineTops", "height", "maxTop"}) ||
+		lines["minItems"] != float64(1) || lines["maxItems"] != float64(16385) || lines["uniqueItems"] != true {
+		t.Fatal("Expected bounded visual lines and both viewport measures", layout)
+	}
+	checkRange(lines["items"].(object), 0)
+	checkRange(props("StudioFieldLayout")["height"].(object), 1)
+	checkRange(props("StudioFieldLayout")["maxTop"].(object), 0)
+	effects := studioTrialEffectsByKind(schemas)
+	for _, kind := range []string{"scrollByLine", "scrollByPage", "setScrollTop"} {
+		effect := effects[kind]
+		if effect["additionalProperties"] != false || !reflect.DeepEqual(effect["required"], []any{"kind", "line", "column", "spriteId", "amount"}) {
+			t.Fatalf("Expected a target, amount and source location for %s", kind)
+		}
+		checkRange(effect["properties"].(object)["amount"].(object), -8000000)
 	}
 }
 

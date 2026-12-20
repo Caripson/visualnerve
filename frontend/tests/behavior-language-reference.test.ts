@@ -73,6 +73,7 @@ const exampleVersions = {
   'select-item': 4,
   'held-keys': 4,
   'digits-only': 4,
+  'scroll-field': 4,
   'field-clipboard': 4,
   'lock-fields': 4,
   'proof-sheet': 4,
@@ -555,6 +556,45 @@ describe('published Visual Nerve Script reference', () => {
 
   it('publishes the tested Postal code script', () => {
     expect(examples.find((e) => e.id === 'digits-only')?.source).toBe(digitsOnlySource);
+  });
+
+  it('runs the published line, page and pixel shortcuts while letting other keys edit', () => {
+    const event = defaultStudioBehaviorTrialEvent('spriteKey');
+    if (event.kind !== 'spriteKey') throw Error('Expected spriteKey');
+    const { spriteId } = event;
+    const press = (
+      key: string,
+      phase: 'down' | 'up' = 'down',
+      modifiers: { ctrl?: boolean; meta?: boolean } = {},
+    ) =>
+      execute(
+        'scroll-field',
+        {},
+        { ...event, key, phase, ...modifiers },
+        {
+          fields: {
+            focus: spriteId,
+            values: [{ spriteId, text: 'Notes', start: 1, end: 3, scrollTop: 16 }],
+          },
+        },
+      );
+    for (const [key, kind, amount] of [
+      ['j', 'scrollByLine', 1],
+      ['k', 'scrollByLine', -1],
+      ['f', 'scrollByPage', 1],
+      ['b', 'scrollByPage', -1],
+      ['p', 'setScrollTop', 40],
+      ['0', 'setScrollTop', 0],
+    ] as const) {
+      expect(press(key)).toMatchObject({
+        actions: [{ kind, spriteId, amount }],
+        propagation: 'stopEvent',
+      });
+      expect(press(key, 'up')).toMatchObject({ actions: [], propagation: 'pass' });
+    }
+    expect(press('x')).toMatchObject({ actions: [], propagation: 'pass' });
+    for (const modifiers of [{ ctrl: true }, { meta: true }])
+      expect(press('p', 'down', modifiers)).toMatchObject({ actions: [], propagation: 'pass' });
   });
 
   it('toggles clipboard commands on Shift+Enter once per press and passes other keys', () => {

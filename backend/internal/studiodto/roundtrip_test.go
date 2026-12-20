@@ -517,6 +517,28 @@ func TestStudioPointerRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"pointerTargets":[""],"pointerPhases":["upOutside","drag"]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioFieldScrollRoundTrip(t *testing.T) {
+	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const guard = `"kind":"stage-field-scroll","spriteId":` + id + `,"observedRevision":0,"scrollRevision":0`
+	for _, payload := range []string{
+		`{` + guard + `,"top":0,"layout":{"lineTops":[0,20,45,65],"height":40,"maxTop":45}}`,
+		`{` + guard + `,"top":12}`,
+	} {
+		roundTrip(t, []byte(payload), &StudioRunControl{})
+		roundTrip(t, []byte(payload), &StudioRunStateInputsItemIntent{})
+	}
+	const fields = `"focus":"score","values":[{"spriteId":` + id + `,"text":"News","start":0,"end":0,"scrollTop":0,"scrollRevision":0,"scrollMeasured":false}]`
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"observeFieldScroll":true,"fields":{"revision":0,`+fields+`}}`), &StudioBehaviorRunProjection{})
+	roundTrip(t, []byte(`{"focus":"score","revision":1,"scrollLayouts":[3,0],"values":[
+		{"spriteId":`+id+`,"text":"News","start":0,"end":0,"scrollTop":12,"scrollRevision":1,"scrollMeasured":true},
+		{"spriteId":"254178ca-7c27-4403-a151-3a7be7459b0b","text":"More","start":0,"end":0,"scrollTop":0,"scrollRevision":0,"scrollMeasured":false}
+	]}`), &StudioFieldSnapshot{})
+	roundTrip(t, []byte(`{"source":{"kind":"captured","runId":`+id+`,"snapshotId":1,"traceIndex":0},"fields":{`+fields+`}}`), &StudioBehaviorTrialInput{})
+	for _, kind := range []string{"scrollByLine", "scrollByPage", "setScrollTop"} {
+		roundTrip(t, []byte(`{"kind":"`+kind+`","spriteId":`+id+`,"amount":-1,"line":2,"column":3}`), &StudioBehaviorTrialEffect{})
+	}
+}
+
 func TestStudioTextHitRoundTrip(t *testing.T) {
 	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const hit = `"spriteId":` + id + `,"x":35,"y":50,"button":"primary","charIndex":9,"wordIndex":3,"lineIndex":2`

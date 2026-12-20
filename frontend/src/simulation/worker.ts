@@ -474,8 +474,8 @@ function handleStudioCommand(
   // result, without cloning and posting the full journal twice per sample.
   const sampling =
     command.kind === 'studio-activation-command' &&
-    command.intent.kind === 'stage-pointer' &&
-    isStudioPointerSample(command.intent.phase);
+    (command.intent.kind === 'stage-field-scroll' ||
+      (command.intent.kind === 'stage-pointer' && isStudioPointerSample(command.intent.phase)));
   if (!sampling) publishStudio(studio);
   if (inputResult) post(inputResult);
   if (studio.running && timer === undefined) timer = setTimeout(tick, 0);

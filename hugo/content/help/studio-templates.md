@@ -457,6 +457,8 @@ For labels that sit over the scene without a box, use **Edit content → Text ba
 
 To [select an item with a click](/help/visual-nerve-script/#select-text-under-the-pointer), add the movie script from **Select text under the pointer**. Enter `Red|Blue sky|Green` in **City** and click a letter in **Blue**. The script selects **Blue sky**. Type a replacement and pause to verify replay. Long fields keep their scroll position when you resume.
 
+To [scroll a long text field](/help/visual-nerve-script/#scroll-a-text-field), give **City** several lines of sample text and attach the example to the sprite. Click in the field and press **J** or **K** for a line, **F** or **B** for a page and **0** for the start. These keys come from the example script.
+
 To control both fields together, [add a movie script that switches cut, copy and paste on and off](/help/visual-nerve-script/#control-cut-copy-and-paste). Press **Shift+Enter** in either field and check **Window → Behavior diagnostics → Trace**. Typing and selection stay available.
 
 ### Matte lab

@@ -1,6 +1,7 @@
 import type { BehaviorDefinition } from '../behaviors/document';
 import {
   compileStudioBehavior,
+  studioTimerInstanceMethods,
   type BehaviorBindings,
   type BehaviorLocation,
   type BehaviorParameter,
@@ -307,12 +308,25 @@ function analyzeStudioReferences(program: BehaviorProgram) {
       case 'setSpriteConstraint':
         if (statement.target) targets.set(statement.target, 'sprites');
         break;
+      case 'scrollByLine':
+      case 'scrollByPage':
+      case 'setScrollTop':
+        fieldTarget(statement.target, 'read');
+        activeFieldTargets.add(statement.target);
+        break;
       case 'setFieldFocus':
         fieldTarget(statement.target, 'focus');
         activeFieldTargets.add(statement.target);
         break;
       case 'startTimer':
         if (statement.target) targets.set(statement.target, 'sprites');
+        if (statement.instance && !sharedFields) {
+          const receiver = program.imports?.find(({ alias }) => alias === statement.instance);
+          if (receiver)
+            sharedFields = [...studioTimerInstanceMethods(receiver.program)].some(
+              (fn) => fn.usesFields,
+            );
+        }
         recordSharedValue(statement.name);
         break;
       case 'setTimerPeriod':
@@ -381,7 +395,11 @@ function activeFieldReferences(program: BehaviorProgram) {
   if (
     !program.usesFields &&
     !program.handlers.some(({ body }) =>
-      [...studioBehaviorStatements(body)].some(({ kind }) => kind === 'setFieldFocus'),
+      [...studioBehaviorStatements(body)].some(
+        (statement) =>
+          statement.kind === 'setFieldFocus' ||
+          (statement.kind === 'startTimer' && statement.instance),
+      ),
     )
   )
     return { references: [], computed: false };

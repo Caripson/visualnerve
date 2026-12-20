@@ -4,6 +4,7 @@ import {
   BEHAVIOR_STUDIO_VERSION,
   STUDIO_FUNCTION_LIMITS,
   STUDIO_FIELD_LIMIT,
+  STUDIO_FIELD_SCROLL_LIMIT,
   STUDIO_BITMAP_SIDE_LIMIT,
   STUDIO_PLACEMENT_LIMIT,
   STUDIO_SCORE_CHANNEL_LIMIT,
@@ -343,6 +344,10 @@ export interface StudioKeyboardState {
 }
 
 export interface StudioFieldValue {
+  /** Stage CSS pixels at handler entry, scoped to this placement. */
+  scrollTop?: number;
+  scrollRevision?: number;
+  scrollMeasured?: boolean;
   spriteId: string;
   editable?: boolean;
   style?: StudioRunStyle;
@@ -380,11 +385,32 @@ export function isStudioFieldValue(value: unknown): value is StudioFieldValue {
   const field = value as StudioFieldValue;
   return (
     Object.keys(field).every((key) =>
-      ['spriteId', 'text', 'start', 'end', 'editable', 'style', 'runs'].includes(key),
+      [
+        'spriteId',
+        'text',
+        'start',
+        'end',
+        'editable',
+        'style',
+        'runs',
+        'scrollTop',
+        'scrollRevision',
+        'scrollMeasured',
+      ].includes(key),
     ) &&
     ['spriteId', 'text', 'start', 'end'].every((key) => Object.hasOwn(field, key)) &&
     isFieldId(field.spriteId) &&
     isStudioFieldText(field.text) &&
+    (!Object.hasOwn(field, 'scrollTop') ||
+      (typeof field.scrollTop === 'number' &&
+        Number.isInteger(field.scrollTop) &&
+        field.scrollTop >= 0 &&
+        field.scrollTop <= STUDIO_FIELD_SCROLL_LIMIT)) &&
+    (!Object.hasOwn(field, 'scrollRevision') ||
+      (typeof field.scrollRevision === 'number' &&
+        Number.isSafeInteger(field.scrollRevision) &&
+        field.scrollRevision >= 0)) &&
+    (!Object.hasOwn(field, 'scrollMeasured') || typeof field.scrollMeasured === 'boolean') &&
     (!Object.hasOwn(field, 'editable') || typeof field.editable === 'boolean') &&
     (!Object.hasOwn(field, 'style') || isStudioRunStyle(field.style)) &&
     (!Object.hasOwn(field, 'runs') || isStudioTextRuns(field.text, field.runs)) &&
@@ -693,6 +719,7 @@ export type BehaviorStudioAction = BehaviorLocation &
       }
     | { kind: 'setSpriteConstraint'; spriteId: string; targetId?: string }
     | { kind: 'setSpriteColor'; spriteId: string; color: string }
+    | { kind: 'scrollByLine' | 'scrollByPage' | 'setScrollTop'; spriteId: string; amount: number }
     | { kind: 'setFieldFocus'; targetId: string }
     | { kind: 'setEditShortCutsEnabled'; enabled: boolean }
     | { kind: 'setItemDelimiter'; delimiter: string }
@@ -819,6 +846,7 @@ interface StudioFunction {
   body: readonly Statement[];
   usesKeyboard?: true;
   usesFields?: true;
+  usesFieldScroll?: true;
   usesEditShortCuts?: true;
   usesItemDelimiter?: true;
   usesPointer?: true;
@@ -828,6 +856,7 @@ type StateReader = StudioFunction | BehaviorEvent['kind'];
 type ReaderFlag =
   | 'usesKeyboard'
   | 'usesFields'
+  | 'usesFieldScroll'
   | 'usesEditShortCuts'
   | 'usesItemDelimiter'
   | 'usesPointer'
@@ -923,6 +952,11 @@ type Statement = BehaviorLocation &
     | { kind: 'setSpriteRect'; area: Expression }
     | { kind: 'setSpriteConstraint'; target?: StudioBindingTarget }
     | { kind: 'setSpriteColor'; color: Expression }
+    | {
+        kind: 'scrollByLine' | 'scrollByPage' | 'setScrollTop';
+        target: Expression;
+        amount: Expression;
+      }
     | { kind: 'setFieldFocus'; target: Expression }
     | { kind: 'setEditShortCutsEnabled'; enabled: Expression }
     | { kind: 'setItemDelimiter'; delimiter: Expression }
@@ -999,6 +1033,19 @@ function resolveMethod(target: StudioImport, name: string) {
     : findMethod(target, name);
 }
 
+// A second script can retarget a timer to any compatible method. As with
+// ordinary dispatch, an override hides the method on its ancestor.
+export function* studioTimerInstanceMethods(instance: BehaviorProgram) {
+  const seen = new Set<string>();
+  for (let owner: BehaviorProgram | undefined = instance; owner; owner = baseOf(owner)?.program) {
+    for (const fn of owner.functions ?? []) {
+      if (seen.has(fn.name)) continue;
+      seen.add(fn.name);
+      if (!fn.args.length || (fn.args.length === 1 && fn.args[0].type === 'text')) yield fn;
+    }
+  }
+}
+
 // A computed method name can reach any visible method with a matching signature.
 // As in invoke(), an override hides the inherited method unless using callAncestor.
 function invokesReader(
@@ -1043,6 +1090,7 @@ export interface BehaviorProgram {
   readonly usesKeyboard?: true;
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesFields?: true;
+  readonly usesFieldScroll?: true;
   readonly fieldReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesEditShortCuts?: true;
   readonly editShortCutsReaderEvents?: readonly BehaviorStudioEvent['kind'][];
@@ -1275,6 +1323,16 @@ function selectionAttribute(value: BehaviorValue, where: BehaviorLocation) {
   return attribute;
 }
 
+function scrollAmount(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(
+    value,
+    STUDIO_FIELD_SCROLL_LIMIT,
+    where,
+    'Scroll amount',
+    -STUDIO_FIELD_SCROLL_LIMIT,
+  );
+}
+
 function selectionOffset(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, BEHAVIOR_LIMITS.sourceLength, where, 'Selection offset');
 }
@@ -1481,6 +1539,7 @@ class Parser {
   private usesTimers = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
+  private readonly fieldScrollReaders = new Set<StateReader>();
   private readonly editShortCutsReaders = new Set<StateReader>();
   private readonly itemDelimiterReaders = new Set<StateReader>();
   private readonly pointerReaders = new Set<StateReader>();
@@ -1608,6 +1667,8 @@ class Parser {
       this.handlers.some((handler) => this.contract.events[handler.kind]?.context === context),
     );
     const keyboardReaderEvents = this.readerEvents(this.keyboardReaders, 'usesKeyboard');
+    const usesFieldScroll =
+      this.readerEvents(this.fieldScrollReaders, 'usesFieldScroll').length > 0;
     const fieldReaderEvents = this.readerEvents(this.fieldReaders, 'usesFields');
     const editShortCutsReaderEvents = this.readerEvents(
       this.editShortCutsReaders,
@@ -1627,6 +1688,7 @@ class Parser {
         usesKeyboard: true as const,
         keyboardReaderEvents,
       }),
+      ...(usesFieldScroll && { usesFieldScroll: true as const }),
       ...(fieldReaderEvents.length && { usesFields: true as const, fieldReaderEvents }),
       ...(editShortCutsReaderEvents.length && {
         usesEditShortCuts: true as const,
@@ -2045,6 +2107,11 @@ class Parser {
       const owner = ancestor ? baseOf(receiver.program) : receiver;
       if (!this.keyboardReaders.has(event) && invokesReader(owner, method, args, 'usesKeyboard'))
         this.keyboardReaders.add(event);
+      if (
+        !this.fieldScrollReaders.has(event) &&
+        invokesReader(owner, method, args, 'usesFieldScroll')
+      )
+        this.fieldScrollReaders.add(event);
       if (!this.fieldReaders.has(event) && invokesReader(owner, method, args, 'usesFields'))
         this.fieldReaders.add(event);
       if (
@@ -2309,19 +2376,11 @@ class Parser {
             const receiver = this.imports.get(alias.text);
             if (alias.kind !== 'word' || receiver?.program.scriptKind !== 'parent')
               fail('binding', alias, 'Expected a declared parent instance.');
-            // A second script can switch this timer to any compatible method.
             // Observe only the input categories reachable by a child callback.
-            for (
-              let owner: MethodOwner | undefined = receiver;
-              owner;
-              owner = baseOf(owner.program)
-            ) {
-              for (const fn of owner.program.functions ?? []) {
-                if (fn.args.length && (fn.args.length !== 1 || fn.args[0].type !== 'text'))
-                  continue;
-                if (fn.usesPointer) this.pointerReaders.add(event);
-                if (fn.usesKeyActivity) this.keyActivityReaders.add(event);
-              }
+            for (const fn of studioTimerInstanceMethods(receiver.program)) {
+              if (fn.usesFieldScroll) this.fieldScrollReaders.add(event);
+              if (fn.usesPointer) this.pointerReaders.add(event);
+              if (fn.usesKeyActivity) this.keyActivityReaders.add(event);
             }
             instance = alias.text;
           } else {
@@ -2346,6 +2405,9 @@ class Parser {
           ...(handler && { handler }),
         };
       }
+      case 'scrollByLine':
+      case 'scrollByPage':
+        return this.parseFieldScroll(line, event, start, start.text);
       case 'select': {
         if (!this.studio) break;
         const token = line.take();
@@ -2498,6 +2560,43 @@ class Parser {
     const expression = this.parseExpression(line, event, type);
     if (expression.kind === 'literal') validate(expression.value, expression);
     return expression;
+  }
+
+  private parseFieldScroll(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    start: Token,
+    kind: 'scrollByLine' | 'scrollByPage' | 'setScrollTop',
+  ): Statement {
+    const args = this.actionArguments(kind, event, start);
+    this.fieldReaders.add(event);
+    this.fieldScrollReaders.add(event);
+    let target: Expression;
+    const token = line.peek();
+    // Accept the same current-sprite spelling as other field writes, without
+    // shadowing an existing field ID variable or a function named sprite.
+    if (
+      token.kind === 'word' &&
+      token.text === 'sprite' &&
+      line.peek(1).text !== '(' &&
+      !this.parameters.has('sprite') &&
+      !this.properties.has('sprite') &&
+      !this.globals.has('sprite') &&
+      !this.locals.has('sprite')
+    ) {
+      if (!Object.hasOwn(this.contract.events[event]?.fields ?? {}, 'event.spriteId'))
+        fail('context', token, 'This handler has no current sprite. Supply a field sprite ID.');
+      line.take();
+      target = { ...location(token), kind: 'field', name: 'event.spriteId', type: 'text' };
+    } else {
+      target = this.parseExpression(line, event, args.target);
+      if (target.kind === 'literal' && !isFieldId(target.value))
+        fail('binding', target, 'Expected a field sprite ID.');
+    }
+    line.expect(kind === 'setScrollTop' ? 'to' : ',');
+    const amount = this.stageArgument(line, event, args.amount, scrollAmount);
+    line.finish();
+    return { ...location(start), kind, target, amount };
   }
 
   private parseStageBox(
@@ -3058,6 +3157,11 @@ class Parser {
             return { ...base, kind, text: value };
         }
       }
+      if (property === 'scrollTop' && line.peek(1).text === 'of') {
+        line.take();
+        line.take();
+        return this.parseFieldScroll(line, event, start, 'setScrollTop');
+      }
       if (property === 'editable' && line.peek(1).text === 'of') {
         line.take();
         line.take();
@@ -3517,6 +3621,7 @@ class Parser {
     if (definition) {
       if (imported) {
         if (definition.usesKeyboard) this.keyboardReaders.add(caller);
+        if (definition.usesFieldScroll) this.fieldScrollReaders.add(caller);
         if (definition.usesFields) this.fieldReaders.add(caller);
         if (definition.usesEditShortCuts) this.editShortCutsReaders.add(caller);
         if (definition.usesItemDelimiter) this.itemDelimiterReaders.add(caller);
@@ -3575,6 +3680,7 @@ class Parser {
         this.usesTimers = true;
         return { ...location(token), kind: 'call', timer, type: signature.result, name, args };
       }
+      if (name === 'scrollTop') this.fieldScrollReaders.add(caller);
       const field = Object.hasOwn(studioFieldReaders, name);
       if (args[0]?.kind === 'literal') {
         if (field && !isFieldId(args[0].value))
@@ -4610,6 +4716,7 @@ export function runBehavior(
     }
     const [target, attribute] = expression.args;
     const value = fieldAtEntry(read(target), target);
+    if (expression.name === 'scrollTop') return value.scrollTop ?? 0;
     if (expression.name === 'fieldEditable') return value.editable !== false;
     if (expression.name === 'selectedText') return value.text.slice(value.start, value.end);
     if (expression.name === 'selectionStyle')
@@ -5406,6 +5513,14 @@ export function runBehavior(
               ),
             }),
           });
+          break;
+        }
+        case 'scrollByLine':
+        case 'scrollByPage':
+        case 'setScrollTop': {
+          const field = fieldAtEntry(read(statement.target), statement.target);
+          const amount = scrollAmount(read(statement.amount), statement.amount);
+          actions.push({ ...where, kind: statement.kind, spriteId: field.spriteId, amount });
           break;
         }
         case 'setFieldFocus':

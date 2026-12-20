@@ -6,11 +6,18 @@ import {
   type StudioFieldValue,
 } from '../behaviors/language';
 import { initialFieldValue, replaceFieldRange } from '../behaviors/field-text';
-import type { StudioStageFieldIntent, StudioStageKeyIntent } from '../simulation/protocol';
+import { FieldViewport, type FieldScrollAction } from './field-scroll';
+import type {
+  StudioFieldScrollIntent,
+  StudioStageFieldIntent,
+  StudioStageKeyIntent,
+} from '../simulation/protocol';
 import { studioFieldCastIds, type StudioProjectV1 } from './document';
 
 export interface StudioFieldSnapshot extends StudioFieldState {
   revision: number;
+  /** Accepted layout input sequence for each entry of values, or zero while unmeasured. */
+  scrollLayouts?: readonly number[];
 }
 
 /** Apply the Stage's default key action after the script chain has passed. */
@@ -66,11 +73,15 @@ export class StudioFields {
       modeRevision: number;
       scriptRevision: number;
       textRevision: number;
+      viewport?: FieldViewport;
     }
   >();
   private snapshot: StudioFieldSnapshot;
 
-  constructor(project: StudioProjectV1) {
+  constructor(
+    project: StudioProjectV1,
+    readonly observeScroll = false,
+  ) {
     const members = new Map(project.cast.map((member) => [member.id, member.content]));
     const fieldIds = studioFieldCastIds(project);
     const values: StudioFieldValue[] = [];
@@ -86,8 +97,14 @@ export class StudioFields {
         autoTab: content.autoTab ?? true,
         scriptRevision: 0,
         textRevision: 0,
+        ...(observeScroll && { viewport: new FieldViewport() }),
       });
-      values.push(Object.freeze(initialFieldValue(id, content, defaultEditable)));
+      values.push(
+        Object.freeze({
+          ...initialFieldValue(id, content, defaultEditable),
+          ...(observeScroll && { scrollTop: 0, scrollRevision: 0, scrollMeasured: false }),
+        }),
+      );
     }
     this.snapshot = Object.freeze({ focus: 'score', revision: 0, values: Object.freeze(values) });
   }
@@ -148,17 +165,71 @@ export class StudioFields {
     if (placement) this.setSpriteEditable(id, placement.defaultEditable);
   }
 
-  private publish(focus: string, value?: StudioFieldValue) {
-    let values = this.snapshot.values;
+  private publish(focus: string, value?: StudioFieldValue, layoutSequence?: number) {
+    let { values, scrollLayouts } = this.snapshot;
     if (value) {
       const next = values.slice();
       const placement = this.placements.get(value.spriteId)!;
-      if (next[placement.index].text !== value.text)
-        placement.textRevision = this.snapshot.revision + 1;
+      const previous = next[placement.index];
+      if (previous.text !== value.text) placement.textRevision = this.snapshot.revision + 1;
+      const view = placement.viewport;
+      if (view) {
+        if (previous.text !== value.text || previous.runs !== value.runs) {
+          view.invalidate();
+          if (scrollLayouts?.[placement.index]) layoutSequence = 0;
+        }
+        if (layoutSequence !== undefined) {
+          const sequences = scrollLayouts?.slice() ?? values.map(() => 0);
+          sequences[placement.index] = layoutSequence;
+          scrollLayouts = Object.freeze(sequences);
+        }
+        value = {
+          ...value,
+          scrollTop: view.top,
+          scrollRevision: view.revision,
+          scrollMeasured: !!view.layout,
+        };
+      }
       next[placement.index] = Object.freeze(value);
       values = Object.freeze(next);
     }
-    this.snapshot = Object.freeze({ focus, values, revision: this.snapshot.revision + 1 });
+    this.snapshot = Object.freeze({
+      focus,
+      values,
+      revision: this.snapshot.revision + 1,
+      ...(scrollLayouts && { scrollLayouts }),
+    });
+  }
+
+  scroll(id: string, action: FieldScrollAction) {
+    const view = this.placements.get(id)?.viewport;
+    if (!view || !view.move(action)) return false;
+    if (view.layout) this.publish(this.focus, this.get(id));
+    return true;
+  }
+
+  scrollStatus(input: StudioFieldScrollIntent) {
+    const { spriteId, scrollRevision, observedRevision, top, layout } = input;
+    const view = this.placements.get(spriteId)?.viewport;
+    if (!view) return 422;
+    if (!this.textUnchanged(spriteId, observedRevision) || view.revision !== scrollRevision)
+      return 409;
+    if (!layout && !view.layout) return 409;
+    if (
+      top > (layout ?? view.layout!).maxTop ||
+      (layout && layout.lineTops.length > this.get(spriteId)!.text.length + 1)
+    )
+      return 422;
+    return 200;
+  }
+
+  observe(input: StudioFieldScrollIntent, sequence: number) {
+    // A script or edit earlier at this boundary can invalidate the display.
+    if (this.scrollStatus(input) !== 200) return;
+    const view = this.placements.get(input.spriteId)!.viewport!;
+    if (!input.layout && input.top === view.top) return;
+    view.observe(input);
+    this.publish(this.focus, this.get(input.spriteId), input.layout ? sequence : undefined);
   }
 
   setFocus(id: string) {
@@ -233,11 +304,12 @@ export class StudioFields {
   replayProjection() {
     return Array.from(
       this.placements.values(),
-      ({ scriptRevision, textRevision, modeRevision, defaultEditable }) => [
+      ({ scriptRevision, textRevision, modeRevision, defaultEditable, viewport }) => [
         scriptRevision,
         textRevision,
         modeRevision,
         defaultEditable,
+        ...(viewport ? [viewport.replayProjection()] : []),
       ],
     );
   }

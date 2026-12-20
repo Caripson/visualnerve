@@ -2202,6 +2202,173 @@ test('Studio, REST and MCP synchronize editable fields, validated paste, trial o
   }
 });
 
+test('REST and MCP scroll fields by visual lines, pages and pixels and replay the recorded layout', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId } = fixture;
+  const project = getStudioProject(graph)!;
+  const sprite = project.sprites.find(({ id }) => id === spriteId)!;
+  sprite.transform.heightPx = 68;
+  const text =
+    'A long opening line that wraps here\n' +
+    Array.from({ length: 12 }, (_, i) => 'Row ' + (i + 2)).join('\n');
+  project.cast.find(({ id }) => id === sprite.castId)!.content = {
+    kind: 'text',
+    text,
+    editable: true,
+    style: { fontSizePx: 12, textAlign: 'left' },
+  };
+  fixture.definition.name = 'Read the news';
+  fixture.definition.source = `property previous as number = 0
+on spritePointer
+  if event.phase == "up" then
+    set previous to scrollTop(event.spriteId)
+    if event.x == 25 then
+      scrollByLine event.spriteId, 1
+    end if
+    if event.x == 50 then
+      scrollByPage event.spriteId, 1
+    end if
+    if event.x == 75 then
+      set scrollTop of event.spriteId to 7
+    end if
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const original = await mcp<StudioDocument>(path);
+    expect(original.capabilities.studioFieldScroll).toBe(true);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: original.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const current = async () => (await rest<Run>(run)).state!;
+    const sample = async () => (await current()).behaviors!.fields!.values[0];
+    const field = page.locator(`[data-stage-text-field="${spriteId}"]`);
+    const offset = () => field.evaluate((el) => Math.round(el.scrollTop));
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect(field).toBeEditable();
+    await expect.poll(sample).toMatchObject({ spriteId, scrollMeasured: true, scrollTop: 0 });
+    const before = await current();
+    expect(before.behaviors?.observeFieldScroll).toBe(true);
+    const snapshot = before.behaviors!.fields!;
+    const [layout] = before.inputs
+      .flatMap(({ intent }) =>
+        intent.kind === 'stage-field-scroll' && intent.spriteId === spriteId && intent.layout
+          ? [intent.layout]
+          : [],
+      )
+      .slice(-1);
+    expect(layout.lineTops[0]).toBe(0);
+    expect(layout.lineTops.length).toBeGreaterThan(text.split('\n').length);
+    expect(layout.maxTop).toBe(await field.evaluate((el) => el.scrollHeight - el.clientHeight));
+    const scroll = {
+      kind: 'stage-field-scroll',
+      spriteId,
+      top: layout.lineTops[1],
+      observedRevision: snapshot.revision,
+      scrollRevision: snapshot.values[0].scrollRevision,
+    };
+    for (const invalid of [
+      { top: -1 },
+      { top: 0.5 },
+      { extra: 1 },
+      { observedRevision: -1 },
+      { layout: { ...layout, lineTops: [1, 20] } },
+      { layout: { ...layout, lineTops: [0, 20, 19] } },
+      { layout: { ...layout, lineTops: [0, 20, 20] } },
+      { layout: { ...layout, height: 0 } },
+    ])
+      await rest(controls, 'POST', { ...scroll, ...invalid }, 422);
+    await mcp(controls, 'POST', scroll);
+    await expect.poll(offset).toBe(scroll.top);
+    const release = (x: number) => ({
+      kind: 'stage-pointer',
+      spriteId,
+      phase: 'up',
+      pointerType: 'mouse',
+      button: 'primary',
+      x,
+      y: 45,
+      ctrl: false,
+      shift: false,
+      alt: false,
+      meta: false,
+    });
+    await rest(controls, 'POST', release(25));
+    await expect.poll(offset).toBe(layout.lineTops[2]);
+    // The old layout and manual offset must not undo the script's scroll.
+    await mcp(controls, 'POST', scroll, 409);
+    await mcp(controls, 'POST', release(50));
+    await expect.poll(offset).toBeGreaterThan(layout.lineTops[3]);
+    const afterPage = await offset();
+    expect(layout.lineTops).toContain(afterPage);
+    await rest(controls, 'POST', release(75));
+    await expect.poll(offset).toBe(7);
+    await expect.poll(sample).toMatchObject({ scrollTop: 7, text, start: 0, end: 0 });
+    const paused = await mcp<Run>(controls, 'POST', { kind: 'pause' });
+    const state = paused.state!;
+    const traceIndex = state.behaviors!.trace.findIndex(
+      ({ event, outcome }) =>
+        event.kind === 'spritePointer' &&
+        event.phase === 'up' &&
+        event.x === 75 &&
+        outcome === 'handled',
+    );
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    expect(await mcp(trials, 'POST', { source })).toMatchObject({
+      result: {
+        ok: true,
+        properties: { previous: afterPage },
+        fields: { values: [{ spriteId, scrollTop: afterPage }] },
+        effects: [{ kind: 'setScrollTop', spriteId, amount: 7 }],
+      },
+    });
+    const override = {
+      focus: 'score',
+      values: [{ spriteId, text, start: 0, end: 0, scrollTop: 11 }],
+    };
+    expect(await rest(trials, 'POST', { source, fields: override })).toMatchObject({
+      result: { ok: true, properties: { previous: 11 } },
+    });
+    const verified = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(verified.lastReplay).toMatchObject({
+      tick: state.tick,
+      inputCount: state.inputs.length,
+    });
+    expect(verified.state!.behaviors).toEqual(state.behaviors);
+    await mcp(controls, 'POST', { kind: 'reset' });
+    expect((await sample()).scrollTop ?? 0).toBe(0);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP select field text at pointer hits, reject stale samples and replay delimiter changes', async ({
   page,
   playwright,
