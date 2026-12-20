@@ -12,8 +12,15 @@ import {
   withStudioProject,
   type StudioSpanRangeEdit,
 } from './authoring';
-import { studioEventComparisonRemovalMessage } from './behavior-event-usage';
-import { studioMarkerParameters, studioSpritePrograms } from './behavior-references';
+import {
+  studioBehaviorReferenceLabel,
+  studioEventComparisonRemovalMessage,
+} from './behavior-event-usage';
+import {
+  studioBehaviorBindingGroups,
+  studioMarkerParameters,
+  studioScopedPrograms,
+} from './behavior-references';
 import {
   getStudioProject,
   StudioDocumentError,
@@ -244,17 +251,27 @@ export function markerReferences(
   markerIds: ReadonlySet<string>,
   removedSceneId?: string,
 ): string[] {
+  if (!markerIds.size) return [];
   const nodes = new Map(graph.nodes.map(({ id, title }) => [id, title]));
   const scenes = new Map(project.scenes.map(({ id, name }) => [id, name]));
   const definitions = getBehaviorLibrary(graph).definitions;
-  const definitionNames = new Map(definitions.map(({ id, name }) => [id, name]));
-  const spriteNames = new Map(project.sprites.map(({ id, name }) => [id, name]));
-  const behaviorTargets = new Map(
-    [...studioSpritePrograms(project, definitions)].map(([id, program]) => [
-      id,
-      studioMarkerParameters(program),
-    ]),
-  );
+  const label = studioBehaviorReferenceLabel(project, definitions);
+  const behaviorReferences = new Set<string>();
+  for (const [scope, key] of studioBehaviorBindingGroups) {
+    const bindings = project[key];
+    if (!bindings?.length) continue;
+    const programs = studioScopedPrograms(bindings, definitions, scope);
+    const targets = new Map(
+      [...programs].map(([id, program]) => [id, studioMarkerParameters(program)]),
+    );
+    for (const binding of bindings) {
+      if ('sceneId' in binding && binding.sceneId === removedSceneId) continue;
+      for (const name of targets.get(binding.definitionId) ?? []) {
+        const id = binding.parameters[name];
+        if (typeof id === 'string' && markerIds.has(id)) behaviorReferences.add(label(binding));
+      }
+    }
+  }
   return [
     ...(project.chartBindings ?? [])
       .filter(({ action }) => markerIds.has(action.markerId))
@@ -267,18 +284,7 @@ export function markerReferences(
     ...(project.explainSteps ?? [])
       .filter(({ score }) => score && markerIds.has(score.markerId))
       .map(({ title }) => `Explain step “${title}”`),
-    ...(project.behaviorInstances ?? []).flatMap(({ definitionId, spriteId, parameters }) => {
-      const targets = behaviorTargets.get(definitionId);
-      return targets &&
-        [...targets].some((name) => {
-          const id = parameters[name];
-          return typeof id === 'string' && markerIds.has(id);
-        })
-        ? [
-            `Behavior “${definitionNames.get(definitionId)}” on sprite “${spriteNames.get(spriteId)}”`,
-          ]
-        : [];
-    }),
+    ...behaviorReferences,
     ...(project.cues ?? [])
       .filter(
         ({ sceneId, action }) =>

@@ -2671,18 +2671,16 @@ function validateBehaviorInstances(
     );
     if (recipient)
       requireValue(false, `${path}.parameters.${recipient.name}`, recipient.diagnostic.message);
-    if (scope === 'sprite') {
-      const references = markerParameters.get(key) ?? studioMarkerParameters(compiled.program);
-      markerParameters.set(key, references);
-      for (const name of references) {
-        const target = instance.parameters[name];
-        requireValue(
-          (target === undefined && !instance.enabled) ||
-            (typeof target === 'string' && markers?.has(target)),
-          `${path}.parameters.${name}`,
-          `Choose a Score marker in this project for “${name}”.`,
-        );
-      }
+    const references = markerParameters.get(key) ?? studioMarkerParameters(compiled.program);
+    markerParameters.set(key, references);
+    for (const name of references) {
+      const target = instance.parameters[name];
+      requireValue(
+        (target === undefined && !instance.enabled) ||
+          (typeof target === 'string' && markers?.has(target)),
+        `${path}.parameters.${name}`,
+        `Choose a Score marker in this project for “${name}”.`,
+      );
     }
     const program = {
       ...compiled.program,

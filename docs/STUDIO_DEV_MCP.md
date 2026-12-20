@@ -77,6 +77,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-quiz` | Review the three saved definitions in Studio. Play, activate **Answer 42** then **Answer 48** and inspect the **Result** attachment in `state.behaviors.instanceProperties[].values` for sorted scores `[0, 10]` and the two answers. |
 | `studio-headline` | Review **Swap word** on **Headline**. [Inspect a styled selection](#try-a-styled-selection) before and after pressing Enter. |
 | `studio-proof` | Review **Proof controls** and [try the Proof sheet](#try-the-proof-sheet). Compare two fields sharing the same Cast member. |
+| `studio-postcards` | [Try Coast postcards](#try-coast-postcards). Follow a Cast pointer release to a different scene and inspect the captured marker. |
 | `studio-print-desk` | [Try Print desk](#try-print-desk). Edit **Draft** and compare independent HTML and RTF copies of the formatted text. |
 | `studio-sunrise` | Review **First light** and [draw on movie start](#draw-on-movie-start). Press on Stage to move the sun. |
 | `studio-pinwheels` | [Try runtime sprite channels](#try-runtime-sprite-channels) and compare the live placements with their shared Cast artwork. |
@@ -882,6 +883,14 @@ Send each control through `visual_nerve_request` to `POST /diagrams/{diagramId}/
 When `capabilities.studioTextRuns` is true, create a `studio-headline` copy, review **Swap word** on **Headline**, allow execution and play it. Read the run through `visual_nerve_request`. In `state.behaviors.fields.values`, find the sprite whose text is `A quiet morning`. Its initial selection is 2–7. Read `style` for the base and `runs` for the selected word's color, weight and slant.
 
 Send two `stage-key` observations to the run controls for that sprite. Use `key` and `code` both set to `Enter`, with `repeat`, `shift`, `ctrl`, `alt` and `meta` false. Send phase `down` then `up`. Read the run after delivery. Expect `A bright morning` with offsets 2–8. The final word's run now starts at 9. Pause and submit a captured trial of the `spriteKey` down handler. It proposes `setSelectedText` and `setFieldSelection`. The trial's sample still contains `quiet`. Override its start to zero and keep the original style and runs to check the mixed weight. The running film remains unchanged. Verify replay and reset.
+
+### Try Coast postcards
+
+Create a project with `POST /diagrams` and `{"name":"Two ports","template":"studio-postcards"}`. In Studio, review and allow **Turn card** under **Window → Code → Cast → Visit headland**. Both Cast attachments share this source. Their required text parameter `target` stores a distinct marker ID.
+
+1. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioPointerEvents`. Match the **Visit headland** sprite's `castId` to its entry in `project.castBehaviors`. Resolve `parameters.target` in `project.markers`.
+2. Start a 60-second run with the saved revision and play it. Send the [pointer observation](#inspect-a-stage-pointer-event) for this sprite at (530, 340). Set `phase` to `upOutside` to stay in **Harbour**. Send a new observation with `phase` set to `up` and `button` set to `primary`. The caller supplies the hit outcome. Only the release input is needed for this script.
+3. Find the `goto` arrival with that marker ID at `acceptedActivationTick` in `state.trace`. Use the **Visit harbour** sprite for the return. After pausing, a [captured trial](#try-a-studio-behavior-handler) of the handled `castPointer` event proposes the same `gotoScoreMarker` effect. The live Score stays put.
 
 ### Try Print desk
 

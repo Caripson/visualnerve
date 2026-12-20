@@ -526,6 +526,17 @@ func TestStudioEditShortCutsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioPointerNavigationMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioPointerEvents", "studio-postcards (Coast postcards)", "Turn card",
+		"on castPointer", "go to marker target", `event.phase == "up"`, "upOutside",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing Stage pointer navigation guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioPrimaryScriptsMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioPrimaryScripts", "state.behaviors.primaryScripts", "state.inputs[].flushed",

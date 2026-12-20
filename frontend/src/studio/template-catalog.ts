@@ -21,6 +21,7 @@ export type StudioTemplateKey =
   | 'studio-headline'
   | 'studio-proof'
   | 'studio-print-desk'
+  | 'studio-postcards'
   | 'studio-sunrise'
   | 'studio-pinwheels'
   | 'studio-launch-clock'
@@ -181,6 +182,21 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     result:
       'The first proof keeps the earlier headline. The second gets the revised text and styles.',
     edit: 'Change the wording or links in Cast. Inspect useRTF on each proof to switch its format.',
+  },
+  {
+    key: 'studio-postcards',
+    name: 'Coast postcards',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Turn a postcard on release with one Cast script shared by two buttons.',
+    assumptions:
+      'Each button supplies a different destination marker. The two still scenes share a 60-second run.',
+    steps: [
+      'Open Window → Code and choose Cast. Select Visit headland, then Turn card under Saved Behavior. Review and allow the script.',
+      'Choose Preview Stage and Play. Release outside Visit headland, then click it. Click Visit harbour to return.',
+    ],
+    result: 'Releasing outside keeps the harbour in view. Releasing inside changes scenes once.',
+    edit: 'Compare the target markers on the two buttons in Code. Edit a sail or the lighthouse in Cast.',
   },
   {
     key: 'studio-sunrise',

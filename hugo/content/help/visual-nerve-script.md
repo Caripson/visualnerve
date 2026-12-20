@@ -330,7 +330,7 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `remove body bodyId` | All Studio handlers | Remove an active body at a solver step. |
 | `set control controlId to value` | All Studio handlers | Change an Explore control at a model boundary. Use its saved UUID and an allowed boolean, integer or decimal. |
 | `signal score name` | All Studio handlers | Send a named signal to Score. A matching wait can continue or go to its chosen marker. |
-| `go to marker target` | `spriteActivated` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
+| `go to marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
 
 Body actions resolve IDs in the captured world. Impulse, force and velocity components accept integers and decimals. For example, `apply impulse 4.25 0 to body event.bodyId` gives the linked dynamic body a horizontal impulse of 4.25 N·s. Use a `decimal` parameter to set a component per attachment. The **Mass and impulse** example under **Window → Physics examples** lets you compare the effect at two masses.
 
@@ -938,7 +938,26 @@ Open **Window → Behavior diagnostics → Trace**. Choose **Use event in trial*
 | `event.shift`, `event.ctrl`, `event.alt`, `event.meta` | Modifier flags at the time of the event |
 | `event.charIndex`, `event.wordIndex`, `event.lineIndex` | One-based positions on a Cast text glyph. Character offsets use UTF-16, whitespace separates words and only explicit line breaks start a new line. Wrapping the text leaves the line number unchanged. All three are zero for a miss. |
 
-To open another scene on release, add a marker called **Animation** at the start of the destination scene. In the first scene, open the Score cue on the frame with the rectangle. Choose **Wait for signal**, enter `open-animation` under **Signal name** and select **Animation** under **Cue destination**. Add `signal score "open-animation"` just after the line that turns the rectangle green. Pressing the rectangle or releasing outside it leaves the playhead waiting. Releasing inside takes you to the marker. For a button that should also support keyboard activation, use `go to marker` in `on spriteActivated` instead.
+#### Jump to a marker on release
+
+Place a marker at the beginning of the destination scene. Open **Window → Code** and choose **Cast** and the button you want to use. Save and attach the following script.
+
+<!-- vn-script: turn-card v4 -->
+```text
+parameter target as text
+
+on castPointer
+  if event.phase == "up" and event.button == "primary" then
+    go to marker target
+  end if
+end
+```
+
+Select the destination under **Score marker · target**. Review and allow the saved source, then enable the attachment. Use the same named script on another Cast member and choose a different marker. To limit it to a single sprite or span, use `on spritePointer` in the corresponding editor. See [Coast postcards](/help/studio-templates/#coast-postcards).
+
+Only a primary release inside the button satisfies this condition. Pressing, releasing outside and canceling leave the scene unchanged. The jump works directly, including during Score Hold. A button can also have its own marker for keyboard activation. A release that already jumped consumes the matching click or tap, so the button will only navigate once.
+
+If other actions should be able to advance the same waiting frame, use **Wait for signal** and a cue destination instead. Send the matching signal from your handler, for example `signal score "open-animation"`.
 
 The movie can intercept input first with `on primaryPointer`. Delivery proceeds to the sprite and its active span, the Cast member, the current frame and finally the movie. A missing handler lets input continue. By default a matching tier consumes it. Use `pass` to exit a handler immediately and forward the event. Peer scripts on the sprite can still respond. Use `stopEvent` to prevent further delivery of that event while finishing the current handler. Background events have empty sprite and Cast IDs. Use `on spriteActivated` for a button that should work with keyboard activation as well.
 

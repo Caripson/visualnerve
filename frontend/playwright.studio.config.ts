@@ -116,6 +116,8 @@ const compiledAlphaCases = new RegExp(
     'preserves Inspector sprite drafts and newer saved properties after encrypted write failures',
     'reports the active rendered property sources across animation, Behaviors, preview and physics',
     'a Stage button jumps to its saved marker by mouse, touch and keyboard in Preview and Player',
+    'a shared Cast script turns Coast postcards on release in Studio and the offline Player',
+    'a Score span and its native button visit the same marker once per release',
     'drags Cast audio to an exact Score frame without creating a Stage sprite',
     'edits an audio clip directly from Score without changing the paused run',
     'mixes Score and video through one master volume without editing the project',

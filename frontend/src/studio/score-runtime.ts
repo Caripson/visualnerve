@@ -86,6 +86,10 @@ export function resolveStudioScoreStartPosition(
 }
 
 type StudioScoreGoto = { kind: 'goto'; markerId: string };
+export type StudioScoreBehaviorEffect =
+  | StudioPhysicsContactSignal
+  | StudioSpriteMessageSignal
+  | StudioScoreGoto;
 
 export type StudioScoreIntent =
   | { kind: 'hold' }
@@ -214,6 +218,7 @@ type CueJump = {
   depth: number;
   behaviorCause?: ScoreBehaviorCause;
 };
+type BehaviorJump = { kind: 'behavior-jump'; markerId: string };
 type BehaviorSignal = {
   kind: 'behavior-signal';
   signal: string;
@@ -223,7 +228,7 @@ type BehaviorSignal = {
 };
 
 interface Boundary {
-  work: (StudioScoreBoundaryIntent | CueJump | BehaviorSignal)[];
+  work: (StudioScoreBoundaryIntent | CueJump | BehaviorSignal | BehaviorJump)[];
   events: StudioScoreTraceRow[];
   cueHops: number;
 }
@@ -401,7 +406,7 @@ export class StudioScoreRuntime {
   step(
     tick: number,
     intents: readonly StudioScoreBoundaryIntent[] = [],
-    behaviorSignals: readonly (StudioPhysicsContactSignal | StudioSpriteMessageSignal)[] = [],
+    behaviorEffects: readonly StudioScoreBehaviorEffect[] = [],
   ): StudioScoreStep {
     if (this.fault) return { snapshot: this.snapshot(), events: [], processedIntents: 0 };
     if (!Number.isSafeInteger(tick) || tick < 0 || (this.arrivalOrdinal > 0 && tick <= this.tick)) {
@@ -416,7 +421,8 @@ export class StudioScoreRuntime {
     const boundary: Boundary = {
       work: [
         ...intents,
-        ...behaviorSignals.map((signal): BehaviorSignal => {
+        ...behaviorEffects.map((signal): BehaviorSignal | BehaviorJump => {
+          if ('markerId' in signal) return { kind: 'behavior-jump', markerId: signal.markerId };
           const fromMessage = 'depth' in signal;
           return {
             kind: 'behavior-signal',
@@ -651,6 +657,19 @@ export class StudioScoreRuntime {
     }
   }
 
+  private scriptJump(boundary: Boundary, markerId: string) {
+    if (boundary.cueHops >= studioScoreLimits.cueHopsPerTick) {
+      this.fail(boundary, {
+        code: 'cue-hop-limit',
+        message: `Score exceeded ${studioScoreLimits.cueHopsPerTick} marker jumps at tick ${this.tick}.`,
+        markerId,
+      });
+      return;
+    }
+    boundary.cueHops++;
+    this.jump(boundary, { via: 'goto', markerId }, 1);
+  }
+
   private jump(
     boundary: Boundary,
     cause: Extract<ArrivalCause, { via: 'goto' | 'loop' | 'signal' }>,
@@ -669,7 +688,10 @@ export class StudioScoreRuntime {
     }
   }
 
-  private apply(boundary: Boundary, intent: StudioScoreBoundaryIntent | CueJump | BehaviorSignal) {
+  private apply(
+    boundary: Boundary,
+    intent: StudioScoreBoundaryIntent | CueJump | BehaviorSignal | BehaviorJump,
+  ) {
     switch (intent.kind) {
       case 'hold':
       case 'resume': {
@@ -727,21 +749,15 @@ export class StudioScoreRuntime {
               arrivalOrdinal: this.arrivalOrdinal,
             });
           } else {
-            if (boundary.cueHops >= studioScoreLimits.cueHopsPerTick) {
-              this.fail(boundary, {
-                code: 'cue-hop-limit',
-                message: `Score exceeded ${studioScoreLimits.cueHopsPerTick} marker jumps at tick ${this.tick}.`,
-                markerId: effect.markerId,
-              });
-              break;
-            }
-            boundary.cueHops++;
-            this.jump(boundary, { via: 'goto', markerId: effect.markerId }, 1);
+            this.scriptJump(boundary, effect.markerId);
           }
           if (this.fault) break;
         }
         break;
       }
+      case 'behavior-jump':
+        this.scriptJump(boundary, intent.markerId);
+        break;
       case 'cue-jump':
         this.jump(
           boundary,

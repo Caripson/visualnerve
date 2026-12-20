@@ -5,9 +5,7 @@ import {
   StudioBehaviorRuntime,
   type PendingStudioSpriteMessage,
   type StudioBehaviorFault,
-  type StudioPhysicsContactSignal,
   type StudioSpriteMessageProposal,
-  type StudioSpriteMessageSignal,
   type StudioSpriteMessageTrace,
 } from '../studio/behavior-runtime';
 import { liveSpriteProjection } from '../studio/live-sprite-projection';
@@ -39,6 +37,7 @@ import {
   studioScoreTicksPerSecond,
   validStudioLoopRange,
   type StudioScoreBoundaryIntent,
+  type StudioScoreBehaviorEffect,
   type StudioScoreIntent,
   type StudioScorePosition,
   type StudioScoreProjection,
@@ -89,7 +88,6 @@ const limits = {
   exploreChanges: 512,
 };
 const exploreScene = { id: '00000000-0000-4000-8000-000000000348', name: 'Explore', frameCount: 1 };
-type BehaviorSignal = StudioPhysicsContactSignal | StudioSpriteMessageSignal;
 type QueuedInput = {
   tick: number;
   intent: StudioRuntimeIntent;
@@ -100,6 +98,7 @@ type QueuedInput = {
   /** Private admission metadata. No clipboard contents enter the journal. */
   cutRevision?: number;
   pointerTextRevision?: number;
+  navigatedOnRelease?: true;
   fieldModeRevision?: number;
   releaseFieldKeys?: true;
 };
@@ -184,6 +183,11 @@ export class StudioWorkerRun {
   // A journal entry and its private delivery metadata share the same lifetime
   // until dispatch. Remove the current event before its first handler runs.
   private readonly waitingStage = new Map<QueuedInput, StudioRunState['inputs'][number]>();
+  // A browser click follows pointerup, sometimes across worker ticks. Pair
+  // inputs by admission order, then inspect the actual release effects at
+  // activation time. No timing heuristic or extra replay input is needed.
+  private pendingRelease?: QueuedInput;
+  private readonly clickReleases = new WeakMap<StudioSpriteActivationIntent, QueuedInput>();
   /** Includes accepted transitions still waiting for a tick. Reserve a release per code. */
   private projectedKeys = new Map<string, string>();
   private spriteMessages: PendingStudioSpriteMessage[] = [];
@@ -1111,6 +1115,7 @@ export class StudioWorkerRun {
     this.completedThrough = -1;
     this.pressureHigh = false;
     this.inputs = [];
+    this.pendingRelease = undefined;
     this.exploreChanges = new BoundedRing(limits.exploreChanges);
     this.exploreSequence = 0;
     this.explainMarkerOrdinal = 0;
@@ -1229,9 +1234,13 @@ export class StudioWorkerRun {
 
   private activateSprite(
     behaviors: StudioBehaviorRuntime | undefined,
-    { spriteId, input }: StudioSpriteActivationIntent,
+    intent: StudioSpriteActivationIntent,
     score: StudioScoreSnapshot,
   ) {
+    const release = this.clickReleases.get(intent);
+    this.clickReleases.delete(intent);
+    if (release?.navigatedOnRelease) return { activated: true, scoreIntents: [] };
+    const { spriteId, input } = intent;
     const project = this.capture.project;
     // Activation is a Score input. A timer or a pointer handler earlier in
     // this tick must not see the key if activation has not run yet.
@@ -1590,6 +1599,14 @@ export class StudioWorkerRun {
       if (intent.kind === 'stage-pointer') {
         this.waitingStage.set(item, entry);
         if (intent.phase === 'down') this.behaviors?.timers.activity('pointer', tick);
+        if (intent.phase === 'up')
+          this.pendingRelease = intent.button === 'primary' ? item : undefined;
+        else if (
+          intent.phase === 'down' ||
+          intent.phase === 'cancel' ||
+          intent.phase === 'upOutside'
+        )
+          this.pendingRelease = undefined;
         this.inputs.push(entry);
         return [];
       }
@@ -1598,6 +1615,21 @@ export class StudioWorkerRun {
         intent.input !== 'api'
       )
         this.behaviors?.timers.activity(intent.input === 'touch' ? 'pointer' : intent.input, tick);
+      if (
+        intent.kind === 'sprite-activate' &&
+        (intent.input === 'pointer' || intent.input === 'touch') &&
+        this.pendingRelease
+      ) {
+        const release = this.pendingRelease;
+        this.pendingRelease = undefined;
+        const up = release.intent;
+        if (
+          up.kind === 'stage-pointer' &&
+          up.spriteId === intent.spriteId &&
+          (up.pointerType === 'touch' ? 'touch' : 'pointer') === intent.input
+        )
+          this.clickReleases.set(intent, release);
+      }
       if (intent.kind === 'stage-activity') this.waitingStage.set(item, entry);
       if (
         intent.kind === 'explore-set' ||
@@ -1637,7 +1669,7 @@ export class StudioWorkerRun {
       keyboard: this.behaviors?.timers.acceptsActivity('keyboard') ?? false,
     };
     const inputs = this.takeScoreInputs(tick);
-    const behaviorSignals: BehaviorSignal[] = [];
+    const behaviorEffects: StudioScoreBehaviorEffect[] = [];
     if (physics && this.physics) {
       const solverTick = tick - this.physicsDelayTicks;
       const stepContacts = this.physics.step(
@@ -1691,7 +1723,7 @@ export class StudioWorkerRun {
         this.halt(effects.fault.message, effects.fault);
         return;
       }
-      if (effects) behaviorSignals.push(...effects.signals);
+      if (effects) behaviorEffects.push(...effects.signals);
     }
 
     const firstMessage = this.spriteMessages[0];
@@ -1711,7 +1743,7 @@ export class StudioWorkerRun {
           this.halt(effects.fault.message, effects.fault);
           return;
         }
-        behaviorSignals.push(...effects.signals);
+        behaviorEffects.push(...effects.signals);
       }
     }
 
@@ -1726,7 +1758,7 @@ export class StudioWorkerRun {
         this.halt(effects.fault.message, effects.fault);
         return;
       }
-      behaviorSignals.push(...effects.signals);
+      behaviorEffects.push(...effects.signals);
     }
 
     // Stage input is resolved after same-tick messages and timers, in admission order.
@@ -1779,7 +1811,13 @@ export class StudioWorkerRun {
         this.halt(effects.fault.message, effects.fault);
         return;
       }
-      behaviorSignals.push(...effects.signals);
+      if (
+        intent.kind === 'stage-pointer' &&
+        intent.phase === 'up' &&
+        effects.signals.some((effect) => 'markerId' in effect)
+      )
+        item.navigatedOnRelease = true;
+      behaviorEffects.push(...effects.signals);
     }
 
     const scoreTick = this.score.nextBoundaryTick();
@@ -1795,11 +1833,11 @@ export class StudioWorkerRun {
       const queueSignals = this.deferredQueueSignals.length
         ? this.deferredQueueSignals.splice(0).concat(signals)
         : signals;
-      if (queueSignals.length || inputs.length || behaviorSignals.length || scoreTick === tick) {
+      if (queueSignals.length || inputs.length || behaviorEffects.length || scoreTick === tick) {
         const { snapshot, processedIntents } = this.score.step(
           tick,
           [...queueSignals, ...inputs],
-          behaviorSignals,
+          behaviorEffects,
         );
         if (snapshot.fault) {
           this.keepAppliedInputs(

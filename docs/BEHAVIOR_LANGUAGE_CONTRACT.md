@@ -340,6 +340,10 @@ The optional `link` on a text run is a case-sensitive name of 1–128 UTF-16 uni
 
 ### Stage pointer handlers
 
+All five pointer handlers accept [`go to marker target`](../hugo/content/help/visual-nerve-script.md#jump-to-a-marker-on-release). Declare a required text parameter without a default and bind the marker on each attachment. The editor displays its name and stores its ID. Renaming a marker preserves the binding. Deletion requires removing or retargeting its references first. Project copies remap the ID. A published attachment brings its destination into the Player package.
+
+A handler can choose the phase. Guard with `event.phase == "up" and event.button == "primary"` to handle a primary release inside the original target. The handler proposes an ordered Score action. A captured or saved trial reports `gotoScoreMarker` and the bound `markerId` without changing the playhead.
+
 When creating a Behavior, choose the **Starter event** below the untouched code template or type the handler directly. In **Inspector**, attach this example to a text sprite. A press on a word sends its one-based word number to Score. Presses outside the text and other phases can continue to a Cast, frame or movie handler.
 
 ```text

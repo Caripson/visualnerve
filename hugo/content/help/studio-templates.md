@@ -620,6 +620,17 @@ end
 
 Choose **Save and attach → Review saved source → Allow saved source**. Select **Enabled**, then **Preview Stage → Play**. To edit the saved script, expand **Behaviors** in Cast. Drawings appear above sprites during playback. **Reset** clears them. To create a sprite with its own Score span, draw with the Stage tools. [Move and erase drawings in a script](/help/visual-nerve-script/#draw-on-stage-when-the-movie-starts)
 
+### Coast postcards
+
+Use a single Cast script to switch between two scenes. Each button carries its own destination.
+
+1. Choose **New diagram → Studio examples → Coast postcards**. In **Window → Code**, select **Cast** and **Visit headland**. Pick **Turn card** under **Saved Behavior**. Review the source and choose **Allow saved source**.
+2. Compare **Score marker · target** for **Visit headland** and **Visit harbour**. They point to **Headland** and **Harbour** respectively. Both markers are at frame 0 in their own scenes.
+3. Choose **Preview Stage → Play**. Press **Visit headland** and release outside the button. The harbour stays in view. Click or tap the button to see the lighthouse at dusk. Use **Visit harbour** to come back. Tab to either button and use Enter or Space to navigate with the keyboard.
+4. Pause and choose **Verify replay**. In **Window → Behavior diagnostics**, look for the handled `castPointer` release and the marker it requested.
+
+[Write your own release handler](/help/visual-nerve-script/#jump-to-a-marker-on-release). To try it on just one placement, open **Script** on its Score span and use `on spritePointer`.
+
 ### Print desk
 
 On first use, freeform Studio examples without diagram nodes give Stage the main canvas. Your saved workspace layout takes priority. Choose **Window → Charts** to bring the diagram back.

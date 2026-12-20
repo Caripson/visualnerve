@@ -27,6 +27,7 @@ import {
   type StudioTextStyle,
 } from './document';
 import { StudioStyledText } from './StudioStyledText';
+import { scoreMarkerOptions } from './score-marker-options';
 import './cast-content-editor.css';
 
 export type StudioEditableCastContent = Extract<CastContent, { kind: 'text' | 'shape' | 'button' }>;
@@ -564,11 +565,9 @@ function CastContentForm({
       setPending(false);
     }
   };
-  const markerChoices = new Map<string, number>();
-  for (const { name } of markers) markerChoices.set(name, (markerChoices.get(name) ?? 0) + 1);
-  const sceneNames = new Map(scenes.map(({ id, name }) => [id, name]));
+  const markerChoices = scoreMarkerOptions(markers, scenes);
   const markerUnavailable =
-    draft.kind === 'button' && !!draft.markerId && !markers.some(({ id }) => id === draft.markerId);
+    draft.kind === 'button' && !!draft.markerId && !markerChoices.has(draft.markerId);
 
   return (
     <form
@@ -747,11 +746,9 @@ function CastContentForm({
                     Marker unavailable
                   </option>
                 )}
-                {markers.map(({ id, name, sceneId, frame }) => (
+                {[...markerChoices].map(([id, label]) => (
                   <option key={id} value={id}>
-                    {(markerChoices.get(name) ?? 0) > 1
-                      ? `${name} · ${sceneNames.get(sceneId) ?? 'Scene'} · Frame ${frame}`
-                      : name}
+                    {label}
                   </option>
                 ))}
               </select>

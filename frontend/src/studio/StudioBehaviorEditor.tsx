@@ -40,9 +40,11 @@ import { studioFieldParameterRoles, studioPointTextIds } from './behavior-refere
 import {
   studioEditableFieldIds,
   studioExploreParameters,
+  studioMarkerParameters,
   studioSpriteTargetRoles,
 } from './behavior-references';
 import { getStudioProject, type StudioMarker } from './document';
+import { scoreMarkerOptions } from './score-marker-options';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import './behavior-editor.css';
 
@@ -81,64 +83,38 @@ const opacityActivation = {
     'parameter amount as number\n\non spriteActivated\n  set opacity of sprite to amount\nend',
 };
 
-function ActivationMarkerPicker({
-  markers,
-  value,
-  onChange,
-  disabled,
-}: {
-  markers: NonNullable<StudioBehaviorEditorProps['activationPreset']>['markers'];
-  value: string;
-  onChange: (id: string) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <label>
-      Activation marker
-      <select
-        value={value}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        disabled={disabled}
-      >
-        <option value="" disabled>
-          Choose a Score marker
-        </option>
-        {markers.map(({ id, name }) => (
-          <option value={id} key={id}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function ExploreControlPicker({
-  name,
+function ReferencePicker({
+  label,
+  subject,
   options,
   value,
   usesDefault,
+  disabled,
   onChange,
 }: {
-  name: string;
+  label: string;
+  subject: 'Explore control' | 'Score marker';
   options: ReadonlyMap<string, string>;
   value: string | number | boolean | undefined;
-  usesDefault: boolean;
+  usesDefault?: boolean;
+  disabled?: boolean;
   onChange: (id: string) => void;
 }) {
   const selected = typeof value === 'string' && options.has(value) ? value : '';
   const prompt =
     value !== undefined && !selected
-      ? 'Unavailable Explore control'
+      ? `Unavailable ${subject}`
       : options.size
-        ? 'Choose an Explore control'
-        : 'No saved Explore controls';
+        ? subject === 'Score marker'
+          ? 'Choose a Score marker'
+          : 'Choose an Explore control'
+        : `No saved ${subject}s`;
   return (
     <label>
-      Explore control · {name}
+      {label}
       <select
         value={selected}
-        disabled={!options.size}
+        disabled={disabled || !options.size}
         onChange={(event) => {
           const id = event.currentTarget.value;
           if (options.has(id)) onChange(id);
@@ -400,6 +376,10 @@ export function StudioBehaviorEditor({
   const diagramId = graph.diagram.id;
   const { definitions } = getBehaviorLibrary(graph);
   const project = useMemo(() => getStudioProject(graph), [graph]);
+  const markerOptions = useMemo(
+    () => scoreMarkerOptions(project?.markers, project?.scenes),
+    [project],
+  );
   const sprites = project?.sprites ?? [];
   const fieldOptions = useMemo(() => {
     const ids = project && studioEditableFieldIds(project);
@@ -466,6 +446,7 @@ export function StudioBehaviorEditor({
               return {
                 definition,
                 compiled,
+                markerTargets: compiled.ok ? studioMarkerParameters(compiled.program) : undefined,
                 fieldTargets: compiled.ok ? studioFieldParameterRoles(compiled.program) : undefined,
                 exploreTargets: compiled.ok
                   ? new Set(studioExploreParameters(compiled.program).map(({ name }) => name))
@@ -1080,9 +1061,11 @@ export function StudioBehaviorEditor({
           <summary>Activation preset</summary>
           {showMarkerPreset && (
             <div className="studio-behavior-source">
-              <ActivationMarkerPicker
-                markers={presets.markers}
-                value={presetMarker?.id ?? ''}
+              <ReferencePicker
+                label="Activation marker"
+                subject="Score marker"
+                options={markerOptions}
+                value={presetMarker?.id}
                 onChange={setActivationMarkerId}
                 disabled={busy}
               />
@@ -1254,27 +1237,28 @@ export function StudioBehaviorEditor({
                   : parameter.defaultValue;
                 if (definition.exploreTargets?.has(parameter.name))
                   return (
-                    <ExploreControlPicker
+                    <ReferencePicker
                       key={parameter.name}
-                      name={parameter.name}
+                      label={`Explore control · ${parameter.name}`}
+                      subject="Explore control"
                       options={exploreOptions}
                       value={value}
                       usesDefault={!hasValue}
                       onChange={(id) => changeParameter(parameter.name, id)}
                     />
                   );
-                if (
-                  presets &&
-                  definition.definition.source === markerActivation.source &&
-                  parameter.name === 'target'
-                )
+                if (definition.markerTargets?.has(parameter.name))
                   return (
-                    <ActivationMarkerPicker
+                    <ReferencePicker
                       key={parameter.name}
-                      markers={presets.markers}
-                      value={
-                        presets.markers.find(({ id }) => id === binding.parameters.target)?.id ?? ''
+                      label={
+                        presets && definition.definition.source === markerActivation.source
+                          ? 'Activation marker'
+                          : `Score marker · ${parameter.name}`
                       }
+                      subject="Score marker"
+                      options={markerOptions}
+                      value={value}
                       onChange={(target) => changeParameter(parameter.name, target)}
                     />
                   );

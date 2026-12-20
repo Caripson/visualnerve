@@ -1,4 +1,4 @@
-import { getBehaviorLibrary } from '../behaviors/document';
+import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/document';
 import type { Graph } from '../model/types';
 import {
   studioBehaviorEventReferences,
@@ -9,12 +9,37 @@ import {
   studioBehaviorBindingGroups,
   studioEditableFieldIds,
   studioScopedPrograms,
+  type StudioBehaviorCollections,
 } from './behavior-references';
 import { studioBehaviorInstances, type StudioProjectV1 } from './document';
 
 function removedIds(before: readonly { id: string }[], after: readonly { id: string }[]) {
   const surviving = new Set(after.map(({ id }) => id));
   return new Set(before.map(({ id }) => id).filter((id) => !surviving.has(id)));
+}
+
+type Attachment = NonNullable<StudioBehaviorCollections[keyof StudioBehaviorCollections]>[number];
+
+export function studioBehaviorReferenceLabel(
+  project: StudioProjectV1,
+  definitions: readonly BehaviorDefinition[],
+) {
+  const names = new Map(definitions.map(({ id, name }) => [id, name]));
+  const cast = new Map(project.cast.map(({ id, name }) => [id, name]));
+  const sprites = new Map(project.sprites.map(({ id, name }) => [id, name]));
+  const scenes = new Map(project.scenes.map(({ id, name }) => [id, name]));
+  return (attachment: Attachment) => {
+    const { definitionId } = attachment;
+    const location =
+      'spriteId' in attachment
+        ? `on sprite “${sprites.get(attachment.spriteId) ?? attachment.spriteId}”`
+        : 'sceneId' in attachment
+          ? `${'frame' in attachment ? `at frame ${attachment.frame} ` : ''}in “${scenes.get(attachment.sceneId) ?? attachment.sceneId}”`
+          : 'castId' in attachment
+            ? `on Cast member “${cast.get(attachment.castId) ?? attachment.castId}”`
+            : 'on the movie';
+    return `Behavior “${names.get(definitionId) ?? definitionId}” ${location}`;
+  };
 }
 
 export function studioEventComparisonRemovalMessage(
@@ -49,10 +74,7 @@ export function studioEventComparisonRemovalMessage(
   let usesField = false;
 
   const definitions = getBehaviorLibrary(graph).definitions;
-  const names = new Map(definitions.map(({ id, name }) => [id, name]));
-  const cast = new Map(after.cast.map(({ id, name }) => [id, name]));
-  const sprites = new Map(after.sprites.map(({ id, name }) => [id, name]));
-  const scenes = new Map(after.scenes.map(({ id, name }) => [id, name]));
+  const label = studioBehaviorReferenceLabel(after, definitions);
   for (const [scope, key] of studioBehaviorBindingGroups) {
     const attachments = after[key];
     if (!attachments?.length) continue;
@@ -105,16 +127,7 @@ export function studioEventComparisonRemovalMessage(
         else if (found && reference.field) usesField = true;
         return found;
       });
-      if (!hasReference) continue;
-      const location =
-        'spriteId' in attachment
-          ? `on sprite “${sprites.get(attachment.spriteId) ?? attachment.spriteId}”`
-          : 'sceneId' in attachment
-            ? `${'frame' in attachment ? `at frame ${attachment.frame} ` : ''}in “${scenes.get(attachment.sceneId) ?? attachment.sceneId}”`
-            : 'castId' in attachment
-              ? `on Cast member “${cast.get(attachment.castId) ?? attachment.castId}”`
-              : 'on the movie';
-      references.add(`Behavior “${names.get(definitionId) ?? definitionId}” ${location}`);
+      if (hasReference) references.add(label(attachment));
     }
   }
   if (references.size)

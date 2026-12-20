@@ -371,6 +371,95 @@ test.describe('Scripted Stage input', () => {
   });
 });
 
+test('REST and MCP navigate from a captured pointer release without a Score wait or native button', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  const sceneId = randomUUID();
+  project.scenes.push({ id: sceneId, name: 'Destination', frameCount: 1 });
+  project.markers = [{ id: fixture.markerId, sceneId, name: 'Renamed destination', frame: 0 }];
+  delete project.cues;
+  project.behaviorInstances = [fixture.binding];
+  fixture.definition.source = `parameter target as text
+on spritePointer
+  if event.phase == "up" and event.button == "primary" then
+    go to marker target
+  end if
+end`;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const { baseVersion } = await rest<StudioDocument>(path);
+    const { id } = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + id;
+    const controls = run + '/controls';
+    await rest(controls, 'POST', { kind: 'play' });
+    const up = {
+      kind: 'stage-pointer',
+      spriteId: fixture.spriteId,
+      phase: 'up',
+      pointerType: 'pen',
+      button: 'primary',
+      x: 60,
+      y: 40,
+      shift: false,
+      ctrl: false,
+      meta: false,
+      alt: false,
+    };
+    await rest(controls, 'POST', { ...up, phase: 'upOutside' });
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const jump = await mcp<Run>(controls, 'POST', up, 200, operationId);
+    expect((await rest<Run>(controls, 'POST', up, 200, operationId)).acceptedActivationTick).toBe(
+      jump.acceptedActivationTick,
+    );
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.score.position)
+      .toEqual({ sceneId, frame: 0 });
+    await mcp(controls, 'POST', { kind: 'pause' });
+    const paused = await rest<Run>(run);
+    const { trace, behaviors } = paused.state!;
+    expect(trace.filter((row) => row.kind === 'arrival' && row.via === 'goto')).toMatchObject([
+      { tick: jump.acceptedActivationTick, markerId: fixture.markerId },
+    ]);
+    const traceIndex = behaviors!.trace.findIndex(
+      (row) =>
+        row.event.kind === 'spritePointer' && row.event.phase === 'up' && row.outcome === 'handled',
+    );
+    const source = { kind: 'captured', runId: id, snapshotId: paused.snapshotId, traceIndex };
+    expect(await mcp(path + '/behavior-trials', 'POST', { source })).toMatchObject({
+      result: { ok: true, effects: [{ kind: 'gotoScoreMarker', markerId: fixture.markerId }] },
+    });
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.state?.trace).toEqual(trace);
+    expect(replay.state?.score.position).toEqual({ sceneId, frame: 0 });
+    await mcp(controls, 'POST', { kind: 'reset' });
+    expect((await rest<Run>(run)).state?.score.position).toEqual({
+      sceneId: fixture.sceneId,
+      frame: 0,
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Studio, REST and MCP reproduce Stage pointer coordinates, releases and trials', async ({
   page,
   playwright,
@@ -19391,6 +19480,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-orbit-lights',
       'studio-pinwheels',
       'studio-pixel-arcade',
+      'studio-postcards',
       'studio-print-desk',
       'studio-proof',
       'studio-queue',
@@ -19480,6 +19570,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-headline', 'freeform'],
       ['studio-proof', 'freeform'],
       ['studio-print-desk', 'freeform'],
+      ['studio-postcards', 'freeform'],
       ['studio-sunrise', 'freeform'],
       ['studio-pinwheels', 'freeform'],
       ['studio-launch-clock', 'freeform'],
@@ -19523,6 +19614,27 @@ test('REST and MCP discover Studio templates and make independent editable copie
             { start: 8, end: 15, color: '#137466' },
           ],
         });
+      }
+      if (templateKey === 'studio-postcards') {
+        expect(document.capabilities.studioPointerEvents).toBe(true);
+        const copy = await rest<Graph>(`/diagrams/${created.id}`);
+        const script = copy.diagram.settings.behaviors!.definitions[0];
+        expect(script).toMatchObject({ name: 'Turn card', version: 4 });
+        expect(script.source).toContain('on castPointer');
+        expect(script.source).toContain('go to marker target');
+        const { cast, markers, castBehaviors } = document.project!;
+        for (const name of ['Headland', 'Harbour']) {
+          const button = cast.find((member) => member.name === `Visit ${name.toLowerCase()}`)!;
+          const marker = markers!.find((item) => item.name === name)!;
+          expect(castBehaviors).toContainEqual(
+            expect.objectContaining({
+              castId: button.id,
+              definitionId: script.id,
+              enabled: true,
+              parameters: { target: marker.id },
+            }),
+          );
+        }
       }
       if (templateKey === 'studio-print-desk') {
         expect(document.capabilities.studioFieldFormats).toBe(true);

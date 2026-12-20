@@ -563,6 +563,162 @@ end if`,
   verify();
 });
 
+const directMarker = 'bcd828e5-5eaa-4025-9d33-4cd7ba7c7fea';
+const nativeMarker = 'bcd828e5-5eaa-4025-9d33-4cd7ba7c7feb';
+
+function navigation(
+  scope: 'sprite' | 'cast' | 'frame' | 'movie' | 'primary',
+  body = 'go to marker destination',
+) {
+  const capture: StudioRunCapture = fixture({
+    [scope]: [
+      `if event.phase == "up" and event.button == "primary" then
+  ${body}
+end if`,
+    ],
+  });
+  const { project } = capture;
+  const source = capture.behaviorSources![0];
+  source.source = 'parameter destination as text\n' + source.source;
+  const binding = [
+    ...project.behaviorInstances!,
+    ...project.castBehaviors!,
+    ...project.frameBehaviors!,
+    ...project.movieBehaviors!,
+  ][0];
+  binding.parameters = { destination: directMarker };
+  project.markers = [
+    { id: directMarker, name: 'Direct', sceneId: 'scene', frame: 4 },
+    { id: nativeMarker, name: 'Default', sceneId: 'scene', frame: 7 },
+  ];
+  project.cast[0].content = {
+    kind: 'button',
+    text: 'Jump',
+    action: { kind: 'goto', markerId: nativeMarker },
+  };
+  return capture;
+}
+
+const release = pointer({ phase: 'up', button: 'primary', pointerType: 'mouse' });
+
+it.each(['sprite', 'cast', 'frame', 'movie', 'primary'] as const)(
+  'lets %sPointer jump from a live placement without a waiting cue, then replays the release',
+  (scope) => {
+    const capture = navigation(scope);
+    const { run, send, verify } = start(capture);
+    run.advance(0);
+    for (const phase of ['down', 'upOutside', 'down', 'cancel', 'down'] as const) {
+      run.advance(send({ ...release, phase }));
+      expect(run.state().score.arrivalOrdinal).toBe(1);
+    }
+    run.advance(send({ ...release, button: 'secondary' }));
+    expect(run.state().score.arrivalOrdinal).toBe(1);
+    run.advance(send(release));
+    const state = run.state();
+    expect(state.score).toMatchObject({
+      arrivalOrdinal: 2,
+      position: { sceneId: 'scene', frame: 4 },
+      waits: [],
+    });
+    expect(state.trace.at(-1)).toMatchObject({
+      kind: 'arrival',
+      via: 'goto',
+      markerId: directMarker,
+    });
+    expect(state.behaviors?.trace.at(-1)).toMatchObject({
+      event: { kind: scope + 'Pointer', phase: 'up' },
+      outcome: 'applied',
+      detail: 'Score marker: ' + directMarker,
+    });
+    verify();
+  },
+);
+
+it.each(['pointer', 'touch'] as const)(
+  'coalesces a %s click with the actual jump across ticks and preserves keyboard, API and fallback',
+  (input) => {
+    const capture = navigation(
+      'cast',
+      'if event.shift then\n    go to marker destination\n  end if',
+    );
+    const { run, send, verify, history } = start(capture);
+    const up = {
+      ...release,
+      pointerType: input === 'touch' ? ('touch' as const) : ('mouse' as const),
+    };
+    const click = (kind: 'pointer' | 'touch' | 'keyboard' | 'api') =>
+      history.apply(run, {
+        kind: 'studio-input',
+        intent: { kind: 'sprite-activate', spriteId: target, input: kind },
+      });
+    run.advance(0);
+    run.advance(send(up));
+    run.advance(click(input));
+    expect(run.state().score).toMatchObject({ arrivalOrdinal: 2, position: { frame: 4 } });
+    // An up-only listener does not necessarily see a down before the next release.
+    send({ ...up, shift: false });
+    run.advance(click(input));
+    expect(run.state().score).toMatchObject({ arrivalOrdinal: 3, position: { frame: 7 } });
+    for (const kind of ['keyboard', 'api'] as const) {
+      run.advance(send(up));
+      run.advance(click(kind));
+      expect(run.state().score.position.frame).toBe(7);
+      // The matching DOM click can arrive after an independent keyboard or API action.
+      run.advance(click(input));
+    }
+    expect(run.state().score.arrivalOrdinal).toBe(7);
+    verify();
+    run.reset();
+    run.play();
+    run.advance(run.input({ kind: 'sprite-activate', spriteId: target, input }));
+    expect(run.state().score).toMatchObject({ arrivalOrdinal: 2, position: { frame: 7 } });
+  },
+);
+
+it('pairs releases in admission order and preserves script order around a jump', () => {
+  const capture = navigation(
+    'sprite',
+    'signal score "before"\n  go to marker destination\n  signal score "after"',
+  );
+  const { run, send, verify, history } = start(capture);
+  run.advance(0);
+  for (let i = 0; i < 2; i++) {
+    send(release);
+    history.apply(run, {
+      kind: 'studio-input',
+      intent: { kind: 'sprite-activate', spriteId: target, input: 'pointer' },
+    });
+  }
+  run.advance(1);
+  const state = run.state();
+  expect(state.score.arrivalOrdinal).toBe(3);
+  expect(
+    state.trace
+      .filter((x) => x.kind !== 'spriteActivation')
+      .map((x) => (x.kind === 'signal' ? x.signal : x.position.frame)),
+  ).toEqual([0, 'before', 4, 'after', 'before', 4, 'after']);
+  verify();
+});
+
+it('enforces the same per-tick jump budget as activation and authored cues', () => {
+  const capture = navigation('sprite');
+  const { run, send } = start(capture);
+  run.advance(0);
+  for (let i = 0; i < 65; i++) send(release);
+  run.advance(1);
+  expect(run.state().score.fault).toMatchObject({ code: 'cue-hop-limit', markerId: directMarker });
+  expect(run.state().score.arrivalOrdinal).toBe(65);
+  expect(run.state().status).toBe('failed');
+  // Failed runs cannot use Verify replay. Feed the accepted releases to
+  // a fresh run and check that it halts at the same boundary.
+  const second = start(capture);
+  second.run.advance(0);
+  for (const entry of run.state().inputs)
+    if (entry.intent.kind === 'stage-pointer') second.send(entry.intent);
+  second.run.advance(1);
+  expect(second.run.state().score).toEqual(run.state().score);
+});
+
 it('reserves releases and Score controls through a long sampled drag and its replay', () => {
   const capture: StudioRunCapture = fixture({ movie: ['stopEvent'] });
   capture.options.durationSeconds = 260;

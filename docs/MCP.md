@@ -602,6 +602,8 @@ Check `capabilities.studioScorePuppets` and [try Score handoff](STUDIO_DEV_MCP.m
 
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
 
+Create `studio-postcards` to [try Coast postcards](STUDIO_DEV_MCP.md#try-coast-postcards). Review and allow **Turn card**. Use `visual_nerve_request` to send a primary `stage-pointer` release to **Visit headland** and inspect the `goto` arrival and its bound marker.
+
 Create `studio-print-desk` to [try Print desk](STUDIO_DEV_MCP.md#try-print-desk). Review and allow **Masthead** and **Print controls**. **Masthead** draws on Stage at movie start. Click **HTML proof** or **RTF proof** to copy the current text and styles from **Draft**. Each proof keeps its last copy until clicked again.
 
 With `capabilities.studioFieldFormats`, [try HTML and RTF in a field](STUDIO_DEV_MCP.md#try-html-and-rtf-in-a-field). Read `fieldHTML(id)` or `fieldRTF(id)` in VNS 4, then use `set fieldHTML of sprite to text` or `set fieldRTF of sprite to text`. A trial returns a proposed `setFieldText` effect with decoded text and optional inline runs. Scripts cannot access the system clipboard.

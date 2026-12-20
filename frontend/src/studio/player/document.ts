@@ -623,17 +623,15 @@ export function projectStudioPlayer(
   const framePrograms = studioScopedPrograms(original.frameBehaviors, library.definitions, 'frame');
   const moviePrograms = studioScopedPrograms(movieBehaviors, library.definitions, 'movie');
   const scenePrograms = studioScopedPrograms(original.sceneBehaviors, library.definitions, 'scene');
-  const markerParameters = new Map(
-    [...spritePrograms].map(([id, program]) => [id, studioMarkerParameters(program)]),
-  );
-  // Explicit messages, timer targets, field references and sprite geometry extend the scene selection. A broadcast discovers
+  // Marker jumps, messages, timer targets, field references and sprite geometry extend the scene selection. A broadcast discovers
   // handlers on active spans and untimed sprites within the published project.
-  const spriteTargets = new Map(
+  const behaviorTargets = new Map(
     [...spritePrograms, ...castPrograms, ...framePrograms, ...moviePrograms, ...scenePrograms].map(
       ([id, program]) => [
         id,
         {
           program,
+          markers: studioMarkerParameters(program),
           roles: studioSpriteTargetRoles(program),
           fields: studioFieldDependencies(program),
         },
@@ -738,13 +736,13 @@ export function projectStudioPlayer(
     bindings: readonly Pick<StudioBehaviorInstance, 'definitionId' | 'parameters'>[] = [],
   ) => {
     for (const { definitionId, parameters } of bindings) {
-      for (const name of markerParameters.get(definitionId) ?? []) {
+      const targets = behaviorTargets.get(definitionId);
+      if (!targets) continue;
+      for (const name of targets.markers) {
         const markerId = parameters[name];
         requireValue(typeof markerId === 'string', `Set the Score marker for “${name}”.`);
         addMarker(markerId);
       }
-      const targets = spriteTargets.get(definitionId);
-      if (!targets) continue;
       addPlacements(targets.program);
       const fields = targets.fields(parameters, validateField);
       computedFieldTarget ||= fields.computed;

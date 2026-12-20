@@ -28,6 +28,7 @@ import { createStudioMinimapExample } from './minimap-example';
 import { createStudioHandoffExample } from './handoff-example';
 import { createStudioSunriseExample } from './sunrise-example';
 import { createStudioPrintDeskExample } from './print-desk-example';
+import { createStudioPostcardsExample } from './postcards-example';
 import { createStudioFieldExample } from './field-example';
 import { createStudioSliderExample } from './slider-example';
 import { createStudioPhysicsExample } from './physics-examples';
@@ -279,6 +280,7 @@ const factories: Record<StudioTemplateKey, (name: string) => Graph> = {
   'studio-headline': createStudioHeadlineExample,
   'studio-proof': createStudioProofExample,
   'studio-print-desk': createStudioPrintDeskExample,
+  'studio-postcards': createStudioPostcardsExample,
   'studio-sunrise': createStudioSunriseExample,
   'studio-pinwheels': createStudioPinwheelsExample,
   'studio-launch-clock': createStudioLaunchClockExample,

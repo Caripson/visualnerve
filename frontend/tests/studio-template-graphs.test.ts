@@ -22,6 +22,7 @@ const keys = [
   'studio-headline',
   'studio-proof',
   'studio-print-desk',
+  'studio-postcards',
   'studio-sunrise',
   'studio-pinwheels',
   'studio-launch-clock',
@@ -59,6 +60,7 @@ function templateIds(graph: Graph) {
     ...(project.exploreControls ?? []),
     ...(project.behaviorInstances ?? []),
     ...(project.movieBehaviors ?? []),
+    ...(project.castBehaviors ?? []),
     ...(project.tracks ?? []),
     ...(project.tracks?.flatMap(({ keyframes }) => keyframes) ?? []),
     ...(project.physics ? [project.physics] : []),
@@ -120,6 +122,63 @@ describe('Studio starter projects', () => {
       channels: [{ name: 'Channel 1', sceneId: project.scenes[0].id }],
       stageFrame: { widthPx: 1280, heightPx: 720, background: 'transparent' },
     });
+  });
+
+  it('turns the two postcards using one Cast script and opposite marker bindings', () => {
+    const graph = createStudioTemplateGraph('studio-postcards', 'A weekend away');
+    const project = getStudioProject(graph)!;
+    const [harbour, headland] = project.scenes;
+    const durationSeconds = suggestedStudioScoreDurationSeconds(project.scenes);
+    expect(durationSeconds).toBe(60);
+    expect(project.cues ?? []).toHaveLength(0);
+    const behaviorSources = getBehaviorLibrary(graph).definitions;
+    expect(behaviorSources).toHaveLength(1);
+    const run = new StudioWorkerRun({
+      project,
+      behaviorSources,
+      model: createEmptySimulationModel(),
+      options: { durationSeconds, seed: 1, runId: 'postcards' },
+    });
+    run.play();
+    expect(advance(run, 3_000).score.position).toEqual({ sceneId: harbour.id, frame: 30 });
+    for (const destination of [headland, harbour]) {
+      const sprite = project.sprites.find(
+        ({ name }) => name === `Visit ${destination.name.toLowerCase()}`,
+      )!;
+      const before = run.state().score;
+      expect(before.activeSpriteIds).toContain(sprite.id);
+      const markerId = project.markers!.find(({ sceneId }) => sceneId === destination.id)!.id;
+      expect(project.cast.find(({ id }) => id === sprite.castId)?.content).toMatchObject({
+        kind: 'button',
+        action: { kind: 'goto', markerId },
+      });
+      const { xPx, yPx, widthPx, heightPx } = sprite.transform;
+      const pointer = {
+        kind: 'stage-pointer',
+        spriteId: sprite.id,
+        pointerType: 'mouse',
+        x: xPx + widthPx / 2,
+        y: yPx + heightPx / 2,
+        shift: false,
+        ctrl: false,
+        meta: false,
+        alt: false,
+      } as const;
+      const secondary = run.input({ ...pointer, phase: 'up', button: 'secondary' });
+      expect(advance(run, secondary).score.position).toEqual(before.position);
+      const primary = run.input({ ...pointer, phase: 'up', button: 'primary' });
+      const state = advance(run, primary);
+      expect(state.behaviorFault).toBeUndefined();
+      expect(state.score.position).toEqual({ sceneId: destination.id, frame: 0 });
+      expect(state.score.arrivalOrdinal).toBe(before.arrivalOrdinal + 1);
+      expect(state.behaviors?.trace).toContainEqual(
+        expect.objectContaining({
+          event: expect.objectContaining({ kind: 'castPointer', spriteId: sprite.id }),
+          outcome: 'applied',
+          detail: `Score marker: ${markerId}`,
+        }),
+      );
+    }
   });
 
   it('starts the whiteboard with an editable two-node flow and the exact sketch original', () => {

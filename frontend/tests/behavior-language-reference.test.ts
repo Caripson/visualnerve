@@ -70,6 +70,7 @@ const exampleVersions = {
   'bell-id': 4,
   'child-clock': 4,
   'pointer-release': 4,
+  'turn-card': 4,
   'primary-stamp': 4,
   'pointer-monitor': 4,
   'select-item': 4,
@@ -111,7 +112,7 @@ function compileExample(id: keyof typeof exampleVersions) {
 
 function compileReferenceSource({ source, version, id }: (typeof examples)[number]) {
   const scope =
-    id === 'member-forward' || id === 'turn-badge'
+    id === 'member-forward' || id === 'turn-badge' || id === 'turn-card'
       ? 'cast'
       : id === 'points-id'
         ? 'module'
@@ -1118,6 +1119,19 @@ describe('published Visual Nerve Script reference', () => {
       { kind: 'setSpriteOpacity', percent: 100 },
     ]);
     expect(on('cancel')).toMatchObject([{ kind: 'setSpriteOpacity', percent: 100 }]);
+  });
+
+  it('opens the bound marker on primary release in the postcard example', () => {
+    const event = defaultStudioBehaviorTrialEvent('castPointer');
+    if (event.kind !== 'castPointer') throw Error('Expected Cast pointer event');
+    const target = '00000000-0000-4000-8000-000000000033';
+    const on = (phase: typeof event.phase, button: typeof event.button = 'primary') =>
+      execute('turn-card', { target }, { ...event, button, phase }).actions;
+    expect(on('up')).toMatchObject([{ kind: 'gotoScoreMarker', markerId: target }]);
+    expect(on('down')).toEqual([]);
+    expect(on('up', 'secondary')).toEqual([]);
+    expect(on('upOutside')).toEqual([]);
+    expect(on('cancel')).toEqual([]);
   });
 
   it('tries the documented Cast handler with both forwarding and local consumption', () => {

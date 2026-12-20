@@ -289,6 +289,21 @@ export function StudioTemplateCard({
             )}
           </svg>
         )}
+        {template.key === 'studio-postcards' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
+            <rect x="3" y="2" width="118" height="62" rx="3" fill="#fff8e9" stroke="#d7cbae" />
+            <path fill="#9ad7d0" d="M7 6h110v41H7z" />
+            <circle cx="89" cy="19" r="8" fill="#eb5538" />
+            <path fill="#499e9f" d="M7 22l22 10 14-4 18 7H7zm64 12 29-11 17 4v9H71z" />
+            <path fill="#167d8c" d="M7 34h110v13H7z" />
+            <path stroke="#ffdb91" d="M77 36h23m-17 3h12" />
+            <path fill="#143a4a" d="M37 39h40l-6 4H42zm20-27h1v27h-1zM15 14l5 2 5-2-5 4z" />
+            <path fill="#fff8e9" d="M55 13v24H38z" />
+            <path fill="#eb5538" d="M60 18l13 19H60zm-2-6 10 2-10 2z" />
+            <path stroke="#143a4a" strokeWidth="3" d="M9 55h31" />
+            <path stroke="#eb5538" strokeWidth="2" d="M98 55h15m-4-4 4 4-4 4" />
+          </svg>
+        )}
         {template.key === 'studio-sunrise' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#ffddac" />

@@ -397,7 +397,7 @@ function compileStudioBehaviorPlan(
   };
 }
 
-export type StudioSpriteActivationScoreIntent =
+export type StudioBehaviorScoreIntent =
   | { kind: 'signal'; signal: string }
   | { kind: 'goto'; markerId: string };
 
@@ -1481,7 +1481,7 @@ export class StudioBehaviorRuntime {
     tick: number,
     score: StudioScoreSnapshot,
   ): {
-    scoreIntents: StudioSpriteActivationScoreIntent[];
+    scoreIntents: StudioBehaviorScoreIntent[];
     fault?: StudioBehaviorFault;
     activated: boolean;
   } {
@@ -1494,7 +1494,7 @@ export class StudioBehaviorRuntime {
     )
       return { scoreIntents: [], activated: false };
 
-    const scoreIntents: StudioSpriteActivationScoreIntent[] = [];
+    const scoreIntents: StudioBehaviorScoreIntent[] = [];
     this.startTick(tick);
     const fault = this.dispatch(
       bindings,
@@ -1511,7 +1511,7 @@ export class StudioBehaviorRuntime {
       0,
       [],
       score.activeSpanIds,
-      { activationIntents: scoreIntents },
+      { orderedScore: scoreIntents },
     );
     return fault ? { scoreIntents: [], fault, activated: true } : { scoreIntents, activated: true };
   }
@@ -2043,9 +2043,7 @@ export class StudioBehaviorRuntime {
       score.activeSpanIds,
       signals,
       0,
-      undefined,
-      undefined,
-      edit,
+      { edit },
     );
     if (edit && mode === this.fields.modeRevision(spriteId))
       this.fields.key(
@@ -2066,7 +2064,10 @@ export class StudioBehaviorRuntime {
     tick: number,
     score: StudioScoreSnapshot,
     pointerTextRevision?: number,
-  ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
+  ): {
+    signals: (StudioSpriteMessageSignal | { kind: 'goto'; markerId: string })[];
+    fault?: StudioBehaviorFault;
+  } {
     // Edits queued ahead of this sample invalidate the glyph, never the release.
     if (!this.fields.textUnchanged(input.spriteId, pointerTextRevision))
       input = { ...input, charIndex: 0, wordIndex: 0, lineIndex: 0 };
@@ -2117,7 +2118,7 @@ export class StudioBehaviorRuntime {
       lineIndex,
     };
     this.startTick(tick);
-    const signals: string[] = [];
+    const orderedScore: StudioBehaviorScoreIntent[] = [];
     const fault = this.dispatchChain(
       [
         this.primaryDelivery({ ...context, kind: 'primaryPointer' }),
@@ -2127,12 +2128,17 @@ export class StudioBehaviorRuntime {
         [this.moviePointers, { ...context, kind: 'moviePointer' }],
       ],
       score.activeSpanIds,
-      signals,
+      [],
       0,
+      { orderedScore },
     );
     return fault
       ? { signals: [], fault }
-      : { signals: signals.map((signal) => ({ signal, depth: 1 })) };
+      : {
+          signals: orderedScore.map((effect) =>
+            effect.kind === 'goto' ? effect : { signal: effect.signal, depth: 1 },
+          ),
+        };
   }
 
   deliverMessage(
@@ -2176,7 +2182,10 @@ export class StudioBehaviorRuntime {
         ],
         [this.movieListeners, { ...event, kind: 'movieMessage', castId }],
       ];
-      fault = this.dispatchChain(chain, score.activeSpanIds, signals, depth, message, contactCause);
+      fault = this.dispatchChain(chain, score.activeSpanIds, signals, depth, {
+        message,
+        contactCause,
+      });
     }
     if (this.handlersAtTick === before) {
       const outcome = inactive ? 'inactive' : 'unhandled';
@@ -2230,9 +2239,17 @@ export class StudioBehaviorRuntime {
     activeSpanIds: readonly string[],
     signals: string[],
     depth: number,
-    message?: StudioSpriteMessage,
-    contactCause?: StudioPhysicsContactCause,
-    edit?: { allowed: boolean },
+    {
+      message,
+      contactCause,
+      edit,
+      orderedScore,
+    }: {
+      message?: StudioSpriteMessage;
+      contactCause?: StudioPhysicsContactCause;
+      edit?: { allowed: boolean };
+      orderedScore?: StudioBehaviorScoreIntent[];
+    } = {},
   ): StudioBehaviorFault | undefined {
     for (const [bindings, received] of chain) {
       if (!bindings?.length) continue;
@@ -2240,6 +2257,7 @@ export class StudioBehaviorRuntime {
       const fault = this.dispatch(bindings, received, depth, signals, activeSpanIds, {
         contactCause,
         delivery,
+        orderedScore,
       });
       if (edit && delivery.consumed) edit.allowed = false;
       if (fault || delivery.propagation === 'stopEvent') return fault;
@@ -2337,11 +2355,11 @@ export class StudioBehaviorRuntime {
     signals: string[],
     activeSpanIds: readonly string[],
     {
-      activationIntents,
+      orderedScore,
       contactCause,
       delivery,
     }: {
-      activationIntents?: StudioSpriteActivationScoreIntent[];
+      orderedScore?: StudioBehaviorScoreIntent[];
       contactCause?: StudioPhysicsContactCause;
       delivery?: EventDelivery;
     } = {},
@@ -2585,7 +2603,7 @@ export class StudioBehaviorRuntime {
           const count = this.flushInputEvents?.(event.tick) ?? 0;
           record('applied', effect, `Flushed ${count} waiting Stage inputs.`);
         } else if (effect.kind === 'signalScore') {
-          if (activationIntents) activationIntents.push({ kind: 'signal', signal: effect.signal });
+          if (orderedScore) orderedScore.push({ kind: 'signal', signal: effect.signal });
           else signals.push(effect.signal);
           record('applied', effect, `Score signal: ${effect.signal}`);
         } else if (effect.kind === 'setSpriteMoveable') {
@@ -2825,10 +2843,10 @@ export class StudioBehaviorRuntime {
                   message,
                 );
             } else {
-              if (!activationIntents)
-                throw new Error('Score marker jumps require sprite activation.');
+              if (!orderedScore)
+                throw new Error('Score marker jumps require activation or a Stage pointer event.');
               this.applyMarker?.(effect.markerId);
-              activationIntents.push({ kind: 'goto', markerId: effect.markerId });
+              orderedScore.push({ kind: 'goto', markerId: effect.markerId });
               record('applied', effect, `Score marker: ${effect.markerId}`);
             }
           } catch (cause) {
@@ -2962,7 +2980,7 @@ export class StudioBehaviorRuntime {
               depth,
               signals,
               this.liveSpanIds,
-              { contactCause, activationIntents },
+              { contactCause, orderedScore },
             );
             if (fault) return fault;
           }

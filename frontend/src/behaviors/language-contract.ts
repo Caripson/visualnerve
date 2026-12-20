@@ -1387,9 +1387,9 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     },
     gotoScoreMarker: {
       syntax: 'go to marker target',
-      events: ['spriteActivated'],
+      events: ['spriteActivated', ...studioPointerEvents],
       arguments: { target: 'text' },
-      unavailable: 'A marker jump requires a spriteActivated handler.',
+      unavailable: 'A marker jump requires sprite activation or a Stage pointer handler.',
     },
   },
   limits: developmentContract.limits,
