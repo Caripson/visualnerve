@@ -116,7 +116,8 @@ test('the help hub and guides render their content, local links and anchors', as
         await expect(code.filter({ hasText: /export video from "nodes"/ })).toBeVisible();
         for (const statement of [
           /on spriteActivated\s+highlight sprite with "#e59a28" for 1500 ticks\s+end/,
-          'put event.frame',
+          /on frameEntered\s+put "Arrived"\s+put event\.frame\s+end/,
+          'put event.frame.integerP',
           'send "show-result" to sprite recipient after 1500 ticks',
           'if event.message == "show-result" then',
         ]) {
