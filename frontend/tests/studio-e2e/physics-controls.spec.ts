@@ -95,7 +95,8 @@ async function setNumber(panel: Locator, name: string, value: string) {
   await expect(field).toHaveValue(value);
 }
 
-async function extendTestScene(page: Page) {
+async function openLivePhysicsScore(page: Page) {
+  await openPanel(page, 'Score');
   // Hold Score freezes the frame while physics still runs to the scene's time limit.
   // Leave time for the test to exercise the live controls on slower browsers.
   const panel = page.getByRole('region', { name: 'Score panel', exact: true });
@@ -455,7 +456,7 @@ test('captures the gravity committed by leaving an Inspector field to play Score
   await openPanel(page, 'Stage');
   await openPanel(page, 'Inspector');
   await draw(page, 'circle', 75, 58, 58);
-  await openPanel(page, 'Score');
+  await openLivePhysicsScore(page);
   const player = score(page);
   const inspector = physics(page);
   const verticalVelocity = inspector.getByLabel('Body Y velocity (m/s)', { exact: true });
@@ -560,7 +561,7 @@ test('authors a platform, changes its velocity, and applies one uncancelled Stag
   await expect(outline).toHaveCount(0);
   await draw(page, 'circle', 196, 44, 44);
   await expect(type).toHaveValue('dynamic');
-  await openPanel(page, 'Score');
+  await openLivePhysicsScore(page);
   const before = authored(await exportStudio(page));
   const ball = before.bodies!.find((body) => body.type === 'dynamic')!;
   const bodySelect = page.getByRole('combobox', { name: 'Stage sprite' });
@@ -704,6 +705,7 @@ test('links two drawn sprites to one saved body and retains both visual offsets'
   const inspector = physics(page);
   await setNumber(inspector, 'Gravity (m/s²)', '0');
   await draw(page, 'rectangle', 158, 66, 26, false);
+  await openLivePhysicsScore(page);
 
   const unlinked = authored(await exportStudio(page));
   const [body] = unlinked.bodies!;
@@ -728,7 +730,6 @@ test('links two drawn sprites to one saved body and retains both visual offsets'
   await inspector.getByRole('checkbox', { name: 'Show collider' }).check();
   await expect(outline).toHaveCount(1);
 
-  await openPanel(page, 'Score');
   const controls = score(page);
   await action(controls, 'Play').click();
   await action(controls, 'Hold Score').click();
@@ -772,8 +773,7 @@ test('removes and restores a live body, then releases a held force without chang
   await draw(page, 'circle', 110, 44, 44);
   const inspector = physics(page);
   await setNumber(inspector, 'Gravity (m/s²)', '0');
-  await openPanel(page, 'Score');
-  await extendTestScene(page);
+  await openLivePhysicsScore(page);
   const saved = authored(await exportStudio(page));
   const [body] = saved.bodies!;
   const sprite = stage(page).locator(`[data-body-id="${body.id}"]`);
@@ -831,8 +831,7 @@ test('releases a held force while its Worker start acknowledgement is missing', 
   await draw(page, 'circle', 110, 44, 44);
   const inspector = physics(page);
   await setNumber(inspector, 'Gravity (m/s²)', '0');
-  await openPanel(page, 'Score');
-  await extendTestScene(page);
+  await openLivePhysicsScore(page);
 
   const gate = await page.evaluateHandle(() => {
     const NativeWorker = window.Worker;
@@ -902,7 +901,7 @@ test('discards queued Inspector physics commands when Score resets', async ({ pa
   await draw(page, 'circle', 110, 44, 44);
   const inspector = physics(page);
   await setNumber(inspector, 'Gravity (m/s²)', '0');
-  await openPanel(page, 'Score');
+  await openLivePhysicsScore(page);
   const saved = authored(await exportStudio(page));
 
   const probe = await page.evaluateHandle(() => {
@@ -970,12 +969,12 @@ test('keeps a removed saved body inspectable and controllable until its run stop
   await openPanel(page, 'Inspector');
   await draw(page, 'circle', 110, 44, 44);
   await setNumber(physics(page), 'Gravity (m/s²)', '0');
+  await openLivePhysicsScore(page);
   const saved = authored(await exportStudio(page));
   const [body] = saved.bodies!;
   const sprite = stage(page).locator(`.studio-stage-sprite[data-body-id="${body.id}"]`);
   const collider = stage(page).locator(`[data-collider][data-body-id="${body.id}"]`);
 
-  await openPanel(page, 'Score');
   await page.getByRole('button', { name: 'Physics world', exact: true }).click();
   const world = page.getByRole('region', { name: 'Physics world', exact: true });
   const player = score(page);
@@ -1062,8 +1061,7 @@ test.describe('Tablet physics authoring', () => {
       await page.getByRole('button', { name: 'Undo', exact: true }).tap();
       await expect(mass).toHaveValue('1');
       await setNumber(inspector, 'Mass (kg)', '2');
-      await openPanel(page, 'Score');
-      await extendTestScene(page);
+      await openLivePhysicsScore(page);
       const beforeDrag = authored(await exportStudio(page));
       await expect(select).toHaveAttribute('aria-pressed', 'true');
       const circle = beforeDrag.sprites[0];
