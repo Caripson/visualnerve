@@ -42201,6 +42201,10 @@
             "description": "Score tempo points accept a custom fps from 1 to 3000, including fractions. Presets continue to use rate.",
             "type": "boolean"
           },
+          "studioTextChunks": {
+            "description": "VNS 4 reads, counts and edits char, word, item and line chunks in text. Positions start at one and ranges include both ends. Use put with into, before or after to edit a text variable or fieldText(event.spriteId) in a sprite handler. A bare name after into can introduce a local text variable. Item chunks use the movie itemDelimiter. Captured trials can override the entry delimiter.",
+            "type": "boolean"
+          },
           "studioTextHits": {
             "description": "VNS 4 reads the observed Stage text hit with mouseChar(), mouseWord(), mouseLine() and mouseItem(). Use select mouseWord or another text unit on a field. Inspect state.behaviors.itemDelimiter and inputState.",
             "type": "boolean"
@@ -43227,7 +43231,7 @@
           },
           "itemDelimiter": {
             "default": ",",
-            "description": "Movie-wide delimiter for mouseItem() and select mouseItem. Reset restores a comma. Use one Unicode scalar. Tab is the only allowed control character.",
+            "description": "Movie-wide delimiter for item chunks, mouseItem(), pointToItem() and select mouseItem. Reset restores a comma. Use one Unicode scalar. Tab is the only allowed control character.",
             "maxLength": 1,
             "minLength": 1,
             "pattern": "^[^\\x00-\\x08\\x0a-\\x1f\\x7f-\\x9f]+$",

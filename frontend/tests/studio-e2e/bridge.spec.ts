@@ -4147,12 +4147,16 @@ test('REST and MCP select field text at pointer hits, reject stale samples and r
   }
   definition.name = 'Pick an item';
   definition.source = `property picked as number = 0
+property label as text = ""
 on moviePointer
   if event.phase == "down" and mouseChar() > 0 then
     set picked to mouseItem()
     select mouseItem
-    if itemDelimiter() == "," then
-      set itemDelimiter to "|"
+    put item picked of fieldText(event.spriteId) into label
+    put "box" into word 2 of label
+    put the itemDelimiter & label
+    if the itemDelimiter == "," then
+      set the itemDelimiter to "|"
     end if
   end if
 end`;
@@ -4173,6 +4177,7 @@ end`;
     const path = '/diagrams/' + graph.diagram.id + '/studio';
     const original = await mcp<StudioDocument>(path);
     expect(original.capabilities.studioTextHits).toBe(true);
+    expect(original.capabilities.studioTextChunks).toBe(true);
     const started = await rest<Run>(
       path + '/runs',
       'POST',
@@ -4209,6 +4214,7 @@ end`;
     await rest(controls, 'POST', first);
     await expect.poll(current).toMatchObject({
       itemDelimiter: '|',
+      instanceProperties: [{ values: { picked: 2, label: 'red box' } }],
       inputState: { spriteId, castId: cast(spriteId), charIndex: 7, wordIndex: 2, lineIndex: 1 },
       fields: { values: [{ spriteId, start: 2, end: 9 }, { spriteId: decorativeId }] },
     });
@@ -4243,6 +4249,7 @@ end`;
     };
     await expect.poll(current).toMatchObject({
       inputState: observed,
+      instanceProperties: [{ values: { picked: 2, label: 'blue box' } }],
       fields: { values: [{ text: 'A,red pen!' }, { spriteId: decorativeId, start: 2, end: 11 }] },
     });
     await rest(controls, 'POST', { ...second, phase: 'up' });
@@ -4264,12 +4271,16 @@ end`;
     };
     const trials = path + '/behavior-trials';
     const selection = { kind: 'setFieldSelection', spriteId: decorativeId, start: 2, end: 11 };
+    // Isolated trials reuse the observations but start with declared property values.
+    const initialProperties = { picked: 0, label: '' };
     expect(await mcp(trials, 'POST', { source })).toMatchObject({
       result: {
         ok: true,
         itemDelimiter: '|',
         inputState: observed,
-        properties: { picked: 2 },
+        initialProperties,
+        properties: { picked: 2, label: 'blue box' },
+        output: [{ text: '|blue box' }],
         effects: [selection],
       },
     });
@@ -4277,7 +4288,9 @@ end`;
       result: {
         ok: true,
         itemDelimiter: ',',
-        properties: { picked: 1 },
+        initialProperties,
+        properties: { picked: 1, label: 'B|blue box' },
+        output: [{ text: ',B|blue box' }],
         effects: [
           { ...selection, start: 0 },
           { kind: 'setItemDelimiter', delimiter: '|' },

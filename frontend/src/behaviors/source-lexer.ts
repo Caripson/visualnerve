@@ -1,4 +1,4 @@
-import { studioNumericSuffixes } from './language-contract';
+import { studioNumericSuffixes, studioTextChunks } from './language-contract';
 
 export interface BehaviorSourceToken {
   kind: 'word' | 'string' | 'number' | 'symbol' | 'space' | 'comment' | 'invalid';
@@ -8,6 +8,36 @@ export interface BehaviorSourceToken {
 
 export const behaviorIdentifierStart = /^[\p{L}_]/u;
 export const behaviorLineBreak = /\r\n|\r|\n/u;
+
+// A saved variable can have the same name as a unit. Recognize an
+// explicit index in "word 1 of word" without consuming the bare variable.
+export function startsChunkIndex(
+  first?: { kind: string; text: string },
+  second?: { text: string },
+) {
+  if (!first) return false;
+  if (first.kind === 'number')
+    return !first.text.startsWith('-') || second?.text === 'of' || second?.text === 'to';
+  if (first.text === '(') return true;
+  return (
+    first.kind === 'word' &&
+    ![
+      'into',
+      'before',
+      'after',
+      'of',
+      'to',
+      'mod',
+      'contains',
+      'starts',
+      'and',
+      'or',
+      'then',
+    ].includes(first.text) &&
+    (first.text === 'the' ||
+      ['of', 'to', '(', '+', '-', '*', '/', '%', 'mod'].includes(second?.text ?? ''))
+  );
+}
 
 /** Split postfix reads (event.frame.float), but preserve qualified calls (helper.float(x)). */
 export function splitStudioNumericSuffixes(
@@ -26,7 +56,14 @@ export function splitStudioNumericSuffixes(
     return [token];
   const parts = text.split('.');
   let index = parts.length - 1;
-  while (index > 0 && studioNumericSuffixes.some((name) => name === parts[index])) index--;
+  while (
+    index > 0 &&
+    (studioNumericSuffixes.some((name) => name === parts[index]) ||
+      parts[index] === 'length' ||
+      studioTextChunks.some((name) => name === parts[index]) ||
+      (parts[index] === 'count' && studioTextChunks.some((name) => name === parts[index - 1])))
+  )
+    index--;
   if (index === parts.length - 1) return [token];
   const base = parts.slice(0, index + 1).join('.');
   const tokens: BehaviorSourceToken[] = [{ ...token, text: base }];
@@ -48,8 +85,10 @@ export function* scanBehaviorLine(
     [
       /\s+|#.*|"(?:[^"\\\x00-\x1f]|\\.)*"/.source,
       (allowDecimals ? /-?\d+(?:\.\d+)?/ : /-?\d+/).source,
-      ...(allowDecimals ? [/&&?|[()[\]{},.*/%-]/.source] : []),
-      /[\p{L}_][\p{L}\p{N}_.]*|==|!=|<=|>=|[=<>+]/u.source,
+      ...(allowDecimals ? [/&&?|\.\.|[()[\]{},.*/%-]/.source] : []),
+      // A range can start immediately after a name, as in notes.word[i..n].
+      (allowDecimals ? /[\p{L}_](?:[\p{L}\p{N}_]|\.(?!\.))*/u : /[\p{L}_][\p{L}\p{N}_.]*/u).source,
+      /==|!=|<=|>=|[=<>+]/.source,
     ].join('|'),
     'uy',
   );

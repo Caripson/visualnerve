@@ -29,7 +29,7 @@ function calculator() {
     source: `parameter formula as text
 on spriteActivated
   the floatPrecision = 4
-  set fieldText of sprite to string(value(fieldText(formula)))
+  put value(fieldText(formula)) into fieldText(event.spriteId)
 end`,
   };
   graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
@@ -60,6 +60,9 @@ async function calculate(stage: Locator, controls: Locator) {
     ['3 + 2 * 4', '11'],
     ['penny', 'VOID'],
     ['the sqrt of 3.0', '1.7321'],
+    ['word 2 of "hello world"', 'world'],
+    ['"one,two,three".item[1..2]', 'one,two'],
+    ['the number of chars in "Hej"', '3'],
   ]) {
     await formula.click();
     await formula.selectText();

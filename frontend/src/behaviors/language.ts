@@ -28,6 +28,7 @@ import {
   studioTextConstants,
   studioBooleanConstants,
   studioNumericSuffixes,
+  studioTextChunks,
   studioStateReaders,
   studioMediaReaders,
   studioMediaTrackReaders,
@@ -116,7 +117,20 @@ import {
   type StudioRunStyle,
   type StudioTextRun,
 } from './text-runs';
-import { behaviorLineBreak, scanBehaviorLine, splitStudioNumericSuffixes } from './source-lexer';
+import {
+  behaviorLineBreak,
+  scanBehaviorLine,
+  splitStudioNumericSuffixes,
+  startsChunkIndex,
+} from './source-lexer';
+import {
+  countChunks,
+  putChunk,
+  readChunk,
+  textOffset,
+  type ChunkRange,
+  type TextChunk,
+} from './text-chunks';
 import type { StudioScriptKind, StudioScriptSource } from './studio-scripts';
 import {
   geometryOperation,
@@ -1037,6 +1051,8 @@ type ComputedExpression = BehaviorLocation & {
 } & (
     | { op: 'value'; type: 'dynamic'; scope: ValueScope }
     | { op: 'void'; type: 'dynamic' }
+    | { op: 'chunk'; type: 'text' | 'number'; chunk: TextChunk; mode: 'range' | 'count' | 'last' }
+    | { op: 'editText'; type: 'text'; position: 'into' | 'before' | 'after' }
     | { op: 'require'; type: ExpressionType; alternative?: BehaviorParameterType }
     | { op: 'builtin'; type: 'dynamic' | StudioValueType; name: string }
     | { op: 'list'; type: CollectionType | 'dynamic' }
@@ -2822,6 +2838,7 @@ class Parser {
       (start.text === 'call' || start.text === 'callAncestor')
     )
       return this.parseInvocation(line, start, event);
+    if (this.studio && start.text === 'put') return this.parsePut(line, start, event);
     if (this.currentFunction) {
       if (start.text === 'return') {
         const value = this.parseExpression(line, event, this.currentFunction.result);
@@ -2863,6 +2880,12 @@ class Parser {
         noun = line.peek().text;
       const property =
         verb === 'the' ? noun : verb === 'set' && noun === 'the' ? line.peek(1).text : undefined;
+      if (property === 'itemDelimiter') {
+        if (verb === 'set') line.take();
+        line.take();
+        line.expect(verb === 'set' ? 'to' : '=');
+        return this.parseDelimiter(line, start, event);
+      }
       if (property === 'floatPrecision' || property === 'randomSeed') {
         if (verb === 'set') line.take();
         line.take();
@@ -2887,11 +2910,6 @@ class Parser {
         this.actionArguments('resetElapsedTimer', event, start);
         line.finish();
         return { ...where, kind: 'resetElapsedTimer' };
-      }
-      if (verb === 'put') {
-        const value = this.parseExpression(line, event);
-        line.finish();
-        return { ...where, kind: 'put', value };
       }
       if (
         ((verb === 'create' || verb === 'copy') && noun === 'vector') ||
@@ -3955,6 +3973,90 @@ class Parser {
     };
   }
 
+  private parseDelimiter(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
+    const args = this.actionArguments('setItemDelimiter', event, start);
+    const delimiter = this.parseExpression(line, event, args.delimiter);
+    if (delimiter.kind === 'literal') checkedDelimiter(delimiter.value, delimiter);
+    line.finish();
+    return { ...location(start), kind: 'setItemDelimiter', delimiter };
+  }
+
+  private parsePut(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
+    const where = location(start);
+    const input = this.parseExpression(line, event);
+    const position = line.peek().text;
+    if (position !== 'into' && position !== 'before' && position !== 'after') {
+      line.finish();
+      if (this.currentFunction) fail('context', start, 'Print values from an event handler.');
+      return { ...where, kind: 'put', value: input };
+    }
+    line.take();
+    // Lingo inserts the displayed text. Preserve direct text references for
+    // Studio's ID remapping when the assignment needs no conversion.
+    const text: Expression =
+      input.type === 'text'
+        ? input
+        : {
+            ...location(input),
+            kind: 'computed',
+            op: 'join',
+            type: 'text',
+            args: [input],
+            spaces: [],
+          };
+    const name = line.peek();
+    if (
+      position === 'into' &&
+      name.kind === 'word' &&
+      line.peek(1).kind === 'end' &&
+      !this.hasVariable(name.text)
+    ) {
+      this.checkAvailableLocal(name);
+      line.take();
+      const slot = this.nextLocal++;
+      this.locals.set(name.text, { slot, type: 'text' });
+      return { ...where, kind: 'writeLocal', slot, value: text };
+    }
+
+    const target = this.parsePrimary(line, event, 0);
+    line.finish();
+    let base = target;
+    while (base.kind === 'computed' && base.op === 'chunk' && base.mode !== 'count')
+      base = base.args[0];
+    if (base.type !== 'text') fail('type', base, 'A text insertion needs a text destination.');
+    const value: Expression =
+      position === 'into' && base === target
+        ? text
+        : {
+            ...where,
+            kind: 'computed',
+            op: 'editText',
+            type: 'text',
+            position,
+            args: [text, target],
+          };
+    if (base.kind === 'local') return { ...where, kind: 'writeLocal', slot: base.slot, value };
+    if (base.kind === 'property' || base.kind === 'global')
+      return {
+        ...where,
+        kind: base.kind === 'property' ? 'writeProperty' : 'writeGlobal',
+        name: base.name,
+        value,
+      };
+    if (
+      !this.currentFunction &&
+      base.kind === 'call' &&
+      base.field &&
+      base.name === 'fieldText' &&
+      base.args[0].kind === 'field' &&
+      base.args[0].name === 'event.spriteId'
+    ) {
+      this.actionArguments('setFieldText', event, start);
+      return { ...where, kind: 'setFieldText', text: value };
+    }
+    fail('context', base, 'Write to a text variable or fieldText(event.spriteId).');
+  }
+
   private parseLocal(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
     const name = line.take();
     this.checkAvailableLocal(name);
@@ -4542,12 +4644,8 @@ class Parser {
       return { ...location(start), kind: 'setEditShortCutsEnabled', enabled };
     }
     if (this.studio && name.text === 'itemDelimiter' && !mutable) {
-      const args = this.actionArguments('setItemDelimiter', event, start);
       line.expect('to');
-      const delimiter = this.parseExpression(line, event, args.delimiter);
-      if (delimiter.kind === 'literal') checkedDelimiter(delimiter.value, delimiter);
-      line.finish();
-      return { ...location(start), kind: 'setItemDelimiter', delimiter };
+      return this.parseDelimiter(line, start, event);
     }
     if (this.studio && name.text === 'fieldFocus' && !mutable) {
       const args = this.actionArguments('setFieldFocus', event, start);
@@ -4614,6 +4712,12 @@ class Parser {
   }
 
   private condition(left: Expression, operator?: Token, right?: Expression): Condition {
+    if (operator && right && (operator.text === 'contains' || operator.text === 'starts')) {
+      for (const arg of [left, right])
+        if (arg.type !== 'text' && arg.type !== 'dynamic')
+          fail('type', arg, 'String comparisons require text.');
+      return { kind: 'comparison', left, operator: operator.text, right };
+    }
     if (left.type === 'dynamic' || right?.type === 'dynamic')
       return operator && right
         ? { kind: 'comparison', operator: operator.text as Operator, left, right }
@@ -4708,7 +4812,13 @@ class Parser {
         expected,
         followedByCoordinate,
       );
-      const operator = line.takeOperator(this.contract.comparisons, false);
+      // In an older coordinate pair, starts or contains may name the second value.
+      const operator =
+        followedByCoordinate &&
+        (line.peek().text === 'starts' || line.peek().text === 'contains') &&
+        this.startsNamedOperand(line, line.peek().text)
+          ? undefined
+          : line.takeOperator(this.contract.comparisons, false);
       const right =
         operator &&
         this.parseJoinedText(
@@ -4917,6 +5027,44 @@ class Parser {
     }
   }
 
+  private chunkExpression(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    depth: number,
+    where: Token,
+    chunk: TextChunk,
+    mode: 'range' | 'count' | 'last',
+    source?: Expression,
+  ): ComputedExpression {
+    if (chunk === 'item') this.itemDelimiterReaders.add(this.currentFunction ?? event);
+    const bounds: Expression[] = [];
+    if (mode === 'range') {
+      if (source) line.expect('[');
+      do {
+        const bound = this.parseStudioExpression(line, event, depth + 1, 'number');
+        if (bound.type !== 'number' && bound.type !== 'dynamic')
+          fail('type', bound, 'A text position must be an integer.');
+        bounds.push(bound);
+      } while (bounds.length === 1 && line.accept(source ? '..' : 'to'));
+      if (source) line.expect(']');
+    }
+    if (!source) {
+      if (mode === 'range' || !line.accept('in')) line.expect('of');
+      source = this.parsePrimary(line, event, depth + 1);
+    }
+    if (source.type !== 'text' && source.type !== 'dynamic')
+      fail('type', source, 'Choose a text value for a chunk.');
+    return {
+      ...location(where),
+      kind: 'computed',
+      op: 'chunk',
+      chunk,
+      mode,
+      type: mode === 'count' ? 'number' : 'text',
+      args: [source, ...bounds],
+    };
+  }
+
   private parsePrimary(
     line: SourceLine,
     event: BehaviorEvent['kind'],
@@ -4927,11 +5075,25 @@ class Parser {
     let value = this.parseAtom(line, event, depth, expected, followedByCoordinate);
     while (line.accept('.')) {
       const suffix = line.take();
-      if (suffix.kind !== 'word' || !studioNumericSuffixes.some((name) => name === suffix.text))
-        fail('syntax', suffix, 'Expected a numeric conversion or math function after the dot.');
       if (++depth > STUDIO_FUNCTION_LIMITS.expressionDepth)
         fail('limit', suffix, 'Expressions are nested too deeply.');
-      value = this.numericCall(suffix, value);
+      const chunk = studioTextChunks.find((name) => name === suffix.text);
+      if (chunk) {
+        const mode = line.accept('.') ? 'count' : 'range';
+        if (mode === 'count') line.expect('count');
+        value = this.chunkExpression(line, event, depth, suffix, chunk, mode, value);
+      } else {
+        if (
+          suffix.kind !== 'word' ||
+          (suffix.text !== 'length' && !studioNumericSuffixes.some((name) => name === suffix.text))
+        )
+          fail(
+            'syntax',
+            suffix,
+            'Expected a conversion, math function or text property after the dot.',
+          );
+        value = this.numericCall(suffix, value);
+      }
     }
     return value;
   }
@@ -4946,9 +5108,43 @@ class Parser {
     const token = line.peek();
     if (depth > STUDIO_FUNCTION_LIMITS.expressionDepth)
       fail('limit', token, 'Expressions are nested too deeply.');
+    const chunk = studioTextChunks.find((name) => name === token.text);
+    if (
+      chunk &&
+      (!this.startsNamedOperand(line, chunk) ||
+        (!followedByCoordinate &&
+          this.hasVariable(chunk) &&
+          startsChunkIndex(line.peek(1), line.peek(2))))
+    ) {
+      line.take();
+      return this.chunkExpression(line, event, depth, token, chunk, 'range');
+    }
     // Older coordinate pairs can already use "the" as the first variable.
     if (token.kind === 'word' && token.text === 'the' && !this.hasVariable('the')) {
       const first = line.peek(1);
+      if (first.text === 'last' || first.text === 'number') {
+        line.take();
+        line.take();
+        const count = first.text === 'number';
+        if (count) line.expect('of');
+        const name = line.take();
+        const chunk = studioTextChunks.find((chunk) => name.text === (count ? chunk + 's' : chunk));
+        if (!chunk) fail('syntax', name, 'Expected a character, word, item or line chunk.');
+        return this.chunkExpression(line, event, depth, token, chunk, count ? 'count' : 'last');
+      }
+      if (first.text === 'itemDelimiter') {
+        line.take();
+        line.take();
+        this.itemDelimiterReaders.add(this.currentFunction ?? event);
+        return {
+          ...location(token),
+          kind: 'call',
+          builtin: true,
+          name: 'itemDelimiter',
+          type: 'text',
+          args: [],
+        };
+      }
       const modifier =
         first.kind === 'word' && Object.hasOwn(studioClockModifiers, first.text)
           ? studioClockModifiers[first.text as keyof typeof studioClockModifiers]
@@ -5078,7 +5274,8 @@ class Parser {
     if (!definition && token.text === 'value') {
       if (args.length !== 1 || (args[0].type !== 'text' && args[0].type !== 'dynamic'))
         fail('type', token, 'Expected one text expression for value.');
-      // The formula may read either value. The trace records actual reads only.
+      // A formula may depend on movie state. The trace records actual reads only.
+      this.itemDelimiterReaders.add(this.currentFunction ?? event);
       this.usesFrameTempo = true;
       this.usesRandom = true;
       return {
@@ -5945,6 +6142,10 @@ function eventFields(
 function compare(operator: Operator, left: BehaviorValue, right: BehaviorValue): boolean {
   if (operator === '==') return left === right;
   if (operator === '!=') return left !== right;
+  if (operator === 'contains' || operator === 'starts') {
+    const index = textOffset(right as string, left as string);
+    return operator === 'starts' ? index === 1 : index > 0;
+  }
   if (typeof left !== 'number' || typeof right !== 'number') return false;
   switch (operator) {
     case '<':
@@ -7154,11 +7355,56 @@ export function runBehavior(
     return studioValueText(result.value, result.type, currentPrecision);
   }
 
+  function chunkRange(expression: Extract<ComputedExpression, { op: 'chunk' }>): ChunkRange {
+    const { chunk: kind, args } = expression;
+    if (expression.mode === 'last') return { kind, first: 'last' };
+    const index = (bound: Expression) => {
+      const result = observe(bound);
+      if (result.type !== 'number') fail('type', bound, 'A text position must be an integer.');
+      return result.value as number;
+    };
+    return { kind, first: index(args[1]), ...(args[2] && { last: index(args[2]) }) };
+  }
+
+  function editText(expression: Extract<ComputedExpression, { op: 'editText' }>): string {
+    const text = read(expression.args[0]) as string;
+    let base = expression.args[1];
+    const chunks: Extract<ComputedExpression, { op: 'chunk' }>[] = [];
+    // Collect first. Index expressions can draw random numbers or call Parent
+    // methods and must run exactly once, in the same order as in a read.
+    while (base.kind === 'computed' && base.op === 'chunk') {
+      step(base);
+      chunks.unshift(base);
+      base = base.args[0];
+    }
+    const original =
+      base.kind === 'call' && proposedField ? proposedField.text : (read(base) as string);
+    const path = chunks.map(chunkRange);
+    const delimiter = path.some(({ kind }) => kind === 'item') ? currentDelimiter() : ',';
+    try {
+      return putChunk(original, path, delimiter, expression.position, text);
+    } catch (error) {
+      valueFailure(error, expression);
+    }
+  }
+
   function compute(expression: ComputedExpression): ValueResult {
     const { args } = expression;
     switch (expression.op) {
       case 'void':
         return noValue;
+      case 'editText':
+        return { type: 'text', value: editText(expression) };
+      case 'chunk': {
+        step(expression);
+        const source = observe(args[0]);
+        if (source.type !== 'text') fail('type', args[0], 'Choose a text value for a chunk.');
+        const text = source.value as string;
+        const delimiter = expression.chunk === 'item' ? currentDelimiter() : ',';
+        if (expression.mode === 'count')
+          return { type: 'number', value: countChunks(text, expression.chunk, delimiter) };
+        return { type: 'text', value: readChunk(text, chunkRange(expression), delimiter) };
+      }
       case 'require': {
         const result = observe(args[0]);
         if (result.type !== expression.type && result.type !== expression.alternative)
@@ -7379,6 +7625,11 @@ export function runBehavior(
       }
       const right = observe(condition.right);
       const { operator } = condition;
+      if (operator === 'contains' || operator === 'starts') {
+        if (left.type !== 'text' || right.type !== 'text')
+          fail('type', condition.left, 'String comparisons require text.');
+        return compare(operator, left.value as string, right.value as string);
+      }
       if (operator === '==' || operator === '!=') {
         if (left.type === 'void' || right.type === 'void')
           return (left.type === right.type) === (operator === '==');

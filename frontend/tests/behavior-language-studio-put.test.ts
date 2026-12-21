@@ -120,8 +120,8 @@ it('clips long text at a complete character and enforces a combined text budget'
   expect(result.output.map(({ text }) => text).join('')).toHaveLength(totalLength);
 });
 
-it('keeps put contextual to Studio handlers and rejects incomplete or assignment forms', () => {
-  for (const body of ['put', 'put 1 into x', 'put 1 before x', 'put 1 after x']) {
+it('keeps printing contextual to Studio handlers and rejects incomplete text edits', () => {
+  for (const body of ['put', 'put 1 into', 'put 1 before x', 'put 1 after x']) {
     expect(compileStudioBehavior(`on frameEntered\n  ${body}\nend`)).toMatchObject({
       ok: false,
       error: { code: 'syntax', line: 2 },

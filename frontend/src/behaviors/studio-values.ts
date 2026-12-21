@@ -1,5 +1,6 @@
 import { SeededRandom } from '../simulation/random';
 import { BEHAVIOR_LIMITS } from './language-contract';
+import { readChunk, textOffset } from './text-chunks';
 
 import {
   isGeometryType,
@@ -139,6 +140,7 @@ const signatures = {
   stringP: studioValueTypes.map((type) => signature('boolean', type)),
   listP: studioValueTypes.map((type) => signature('boolean', type)),
   length: [signature('number', 'text')],
+  chars: [signature('text', 'text', 'number', 'number')],
   floatP: studioValueTypes.map((type) => signature('boolean', type)),
   integerP: studioValueTypes.map((type) => signature('boolean', type)),
   string: studioValueTypes.map((type) => signature('text', type)),
@@ -169,7 +171,7 @@ const signatures = {
   inside: [signature('boolean', 'point', 'rect'), signature('boolean', 'rect', 'rect')],
   intersect: [signature('rect', 'rect', 'rect')],
   union: [signature('rect', 'rect', 'rect')],
-  offset: [signature('rect', 'rect', 'number', 'number')],
+  offset: [signature('rect', 'rect', 'number', 'number'), signature('number', 'text', 'text')],
   map: [signature('point', 'point', 'rect', 'rect'), signature('rect', 'rect', 'rect', 'rect')],
   contains: [signature('boolean', 'text', 'text')],
 };
@@ -383,8 +385,16 @@ function evaluate(
       return intersect(first as StudioRect, second as StudioRect);
     case 'union':
       return union(first as StudioRect, second as StudioRect);
+    case 'chars':
+      return readChunk(
+        first as string,
+        { kind: 'char', first: second as number, last: third as number },
+        ',',
+      );
     case 'offset':
-      return offset(first as StudioRect, second as number, third as number);
+      return typeof first === 'string'
+        ? textOffset(first, second as string)
+        : offset(first as StudioRect, second as number, third as number);
     case 'map':
       return mapGeometry(
         first as StudioPoint | StudioRect,

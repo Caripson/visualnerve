@@ -162,6 +162,7 @@ export const studioTextConstants = {
 export const studioMathProperties = { randomSeed: 'number', floatPrecision: 'number' } as const;
 export const STUDIO_DEFAULT_FLOAT_PRECISION = 4;
 export const STUDIO_MAX_FLOAT_PRECISION = 15;
+export const studioTextChunks = ['char', 'word', 'item', 'line'] as const;
 export const studioNumericSuffixes = [
   'abs',
   'atan',
@@ -317,7 +318,8 @@ export function isStudioBehaviorScope(value: unknown): value is BehaviorStudioSc
 const studioContexts = studioBehaviorScopes.map((scope) => `studio-${scope}` as const);
 export type BehaviorContext = (typeof contexts)[number] | (typeof studioContexts)[number];
 export type BehaviorParameterType = (typeof parameterTypes)[number] | 'decimal';
-export type BehaviorComparison = (typeof comparisons)[number];
+const studioComparisons = [...comparisons, 'contains', 'starts'] as const;
+export type BehaviorComparison = (typeof studioComparisons)[number];
 type OriginalBehaviorEvent = 'connectionAdded' | 'queueChanged' | 'message';
 export type BehaviorEventKind = OriginalBehaviorEvent | 'run';
 const positionEvents = [
@@ -1281,12 +1283,12 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
   contexts: studioContexts,
   parameterTypes: ['text', 'number', 'decimal', 'boolean'],
   keywords: new Set([...developmentContract.keywords, 'signal']),
-  comparisons,
+  comparisons: studioComparisons,
   precedence: [
     ['*', '/', '%', 'mod'],
     ['+', '-'],
     ['&', '&&'],
-    comparisons,
+    studioComparisons,
     ['not'],
     ['and', 'or'],
   ],

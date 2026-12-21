@@ -1344,6 +1344,7 @@ type StudioAuthoringCapabilities struct {
 	StudioSpriteTrails              *bool     `json:"studioSpriteTrails,omitempty"`
 	StudioSpriteTransforms          *bool     `json:"studioSpriteTransforms,omitempty"`
 	StudioTempoFps                  *bool     `json:"studioTempoFps,omitempty"`
+	StudioTextChunks                *bool     `json:"studioTextChunks,omitempty"`
 	StudioTextHits                  *bool     `json:"studioTextHits,omitempty"`
 	StudioTextPoints                *bool     `json:"studioTextPoints,omitempty"`
 	StudioTextRuns                  *bool     `json:"studioTextRuns,omitempty"`

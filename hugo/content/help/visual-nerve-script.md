@@ -2340,7 +2340,7 @@ You can print an expression from a movie, scene, Cast, sprite or frame handler. 
 
 Use **Copy messages** or **Save message log** to keep a local text copy. **Clear messages** clears the view. A new run or reset starts a new log. The window retains the last 128 entries per run. Each handler evaluation prints up to 32 entries with a limit of 1,024 UTF-16 code units per entry and 4,096 in total. A notice identifies shortened output or removed entries. A failed evaluation publishes no partial output. Text can include values entered by viewers. Review the log before sharing it.
 
-Use `put expression` inside event handlers. A helper function can return a value for the handler to print. The existing `put(map, key, value)` returns a new map. The Lingo text editing forms `put … into`, `before` and `after` are unavailable.
+Only event handlers can print. A helper function can return a value for the handler to print. To [edit text](#read-and-edit-text-chunks), add a destination after `into`, `before` or `after`. The function `put(map, key, value)` returns a new map.
 
 ### Measure a second in a movie script
 
@@ -2440,6 +2440,58 @@ The expression can use variables and event fields visible at the call, read Stud
 
 All `value` calls in a handler share a limit of 16,384 UTF-16 code units of input. Each expression uses one instruction for every four tokens or part thereof, plus the usual cost of the call and calculation. Exceeding a [running limit](#running-limits-and-diagnostics) stops the handler with a diagnostic.
 
+### Read and edit text chunks
+
+A chunk is a character, word, item or line of text. Use chunks to change one scene title in a list. Attach this Studio v4 script to the movie, review and allow it, open **Window → Message** and press **Play**.
+
+<!-- vn-script: edit-titles v4 -->
+```text
+on startMovie
+  local saved as text = the itemDelimiter
+  set the itemDelimiter to "|"
+  put "Intro|Lake Walk|Credits" into titles
+  put the number of items in titles
+  put "River" into word 1 of item 2 of titles
+  put "Evening " before item 2 of titles
+  put "!" after item 2 of titles
+  put titles.item[2]
+  put value("the last item of titles")
+  the itemDelimiter = saved
+end
+```
+
+**Message** shows `3`, `Evening River Walk!` and `Credits`. The first `put … into` creates a text variable named `titles` for this block. The next edit replaces just the word `Lake`. The space at the end of `"Evening "` separates the new word from `River`. Only the three statements without a destination print a message.
+
+The separator starts as a comma and applies to the whole movie. The script saves it, uses a vertical bar and restores the previous value. Choose one Unicode character. For tab-separated data, use `set the itemDelimiter to TAB`.
+
+| What you want | Expression |
+| --- | --- |
+| Characters 2 through 4 | `char 2 to 4 of title`, `title.char[2..4]` or `chars(title, 2, 4)` |
+| First word in the second item | `word 1 of item 2 of titles` or `titles.item[2].word[1]` |
+| Last line | `the last line of notes` |
+| Number of words | `the number of words in title` or `title.word.count` |
+| First matching position | `offset("fe", "Café")` gives `3`. A missing match gives `0`. |
+
+Positions start at 1 and include both ends. Try any of `char`, `word`, `item` or `line` in a range. A read past the last chunk gives empty text. A range that extends past the end stops at the last chunk. Words are separated by whitespace. Lines follow explicit line breaks. Consecutive separators leave empty items.
+
+Studio counts Unicode code points for `char` and `offset`. For example, `"A😀B".char.count` gives `3`. The expression `"A😀B".length` gives `4` because `length` counts UTF-16 code units.
+
+For a sign that changes when clicked, place a text sprite reading `Café Luna` on Stage. In Inspector, set **Playback editing** to **Read-only**. Attach this script to the sprite. Review and allow it, then choose **Preview Stage → Play** and click the sign.
+
+<!-- vn-script: open-sign v4 -->
+```text
+on spriteActivated
+  if fieldText(event.spriteId) starts "cafe " then
+    put "Open " before fieldText(event.spriteId)
+    put "!" after fieldText(event.spriteId)
+  end if
+end
+```
+
+The sign now says `Open Café Luna!`. A second click leaves it alone because it starts with `Open`. As in Director on Macintosh, the operators `starts` and `contains` and the text function `offset` ignore case and accents. For an exact match within a string, use `contains("Café", "cafe")`, which returns `false`.
+
+Use `fieldText(event.spriteId)` as a destination only for the current sprite's field. You can also edit a chunk such as `word 2 of fieldText(event.spriteId)`. Studio replaces the whole field on each edit, clears inline formatting and links, and places the caret at the end. To keep formatting, [replace the selected text](#select-and-replace-a-word).
+
 ### Choose how many decimal places to show
 
 Attach this Studio v4 script to a new movie. Open **Window → Message**, review and allow the script, then press **Play**. The script calculates one square root, shows it at several precisions and restores the original setting.
@@ -2530,7 +2582,7 @@ Studio evaluates these operators from the top row down. Use parentheses to chang
 | `*`, `/`, `%`, `mod` | Multiplication, division and remainder. Numeric division always returns a decimal. Use `%` for two integers or two decimals. `mod` takes integers only. The remainder follows the sign of the first value, so `-7 mod 4` gives `-3`. Division and remainder require a nonzero divisor. |
 | `+`, `-` | Addition and subtraction. As with multiplication, two integers give an integer. One or two decimal operands give a decimal. |
 | `&`, `&&` | Join displayed values directly with `&` or insert one space with `&&`. |
-| `==`, `!=`, `<`, `<=`, `>`, `>=` | Compare values of matching types. |
+| `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `starts` | Compare values of matching types. Use `contains` and `starts` to [search text](#read-and-edit-text-chunks). |
 | `not` | Reverse a boolean or comparison. |
 | `and`, `or` | Combine [boolean expressions](#boolean-expressions-in-studio) from left to right. |
 

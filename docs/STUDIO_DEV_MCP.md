@@ -1616,6 +1616,25 @@ Read `result.output` separately from `result.effects`. A trial returns only valu
 
 A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
+### Try text chunks
+
+Check `capabilities.studioTextChunks`. Save this Studio v4 movie script and run a `movieStarted` trial with `"itemDelimiter": "|"` next to `source`.
+
+```text
+property label as text = ""
+on startMovie
+  put item 2 of "A|blue ball" into label
+  put "box" into word 2 of label
+  put "!" after label
+  put the itemDelimiter & label
+  put label.word.count
+end
+```
+
+The two messages are `|blue box!` and `2`. The first three statements edit the property without printing. Check `result.initialProperties.label` for empty text and `result.properties.label` for `blue box!`. Repeat with a comma. The second item is now missing, so the first edit writes empty text.
+
+For a Stage field, [capture a text hit](#select-field-text-under-the-pointer) and try the handler on the recorded event. An item read uses the captured delimiter unless you override it. Trial properties and globals start at their declared values. In a sprite handler, `put "!" after fieldText(event.spriteId)` proposes a whole-field text replacement. The trial leaves the live field unchanged.
+
 ### Evaluate text in a trial
 
 Check `capabilities.studioValueExpressions` and `capabilities.studioDecimalState`. Save this Studio v4 movie script, set its text parameter `formula` to `3 + 2 * 4` and run a `movieStarted` trial.
@@ -1632,7 +1651,7 @@ on startMovie
 end
 ```
 
-With the declared initial values and compact display, the messages are `11` and `0.25`. Set `formula` to `penny` and repeat from the same initial state. The messages become `VOID` and `0.25`. The second expression reads the script's own property. Both assignments produce finite decimals. A captured trial uses the original entry state and leaves the running movie untouched.
+With the declared initial values and compact display, the messages are `11` and `0.25`. Set `formula` to `penny` and repeat from the same initial state. The messages become `VOID` and `0.25`. The second expression reads the script's own property. Both assignments produce finite decimals. A captured trial reuses observed event data and initializes properties and globals from the script's declarations. The running movie stays unchanged.
 
 The input must contain one complete expression. It can read visible values and call supported built-ins. It cannot issue commands, invoke user handlers or read Stage fields directly. Read a field in the enclosing script with `value(fieldText(formula))` when `formula` holds the sprite ID. See [expression limits](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-expressions-in-text).
 

@@ -119,6 +119,8 @@ const exampleVersions = {
   'print-frame': 4,
   'measure-second': 4,
   'read-expression': 4,
+  'edit-titles': 4,
+  'open-sign': 4,
   'decimal-places': 4,
   'circle-dot': 4,
   'repeat-roll': 4,
@@ -168,6 +170,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'movie-clocks' ||
               id === 'measure-second' ||
               id === 'read-expression' ||
+              id === 'edit-titles' ||
               id === 'decimal-places' ||
               id === 'repeat-roll' ||
               id === 'switch-clock' ||
@@ -932,6 +935,35 @@ describe('published Visual Nerve Script reference', () => {
       'cat\t3',
       '[1,2,3]',
     ]);
+  });
+
+  it('edits a nested word, prints only the three requested results and restores the separator', () => {
+    const event = defaultStudioBehaviorTrialEvent('movieStarted');
+    for (const delimiter of [',', '\t']) {
+      const { actions, output } = execute('edit-titles', {}, event, { itemDelimiter: delimiter });
+      expect(output?.map(({ text }) => text)).toEqual(['3', 'Evening River Walk!', 'Credits']);
+      expect(actions).toMatchObject([
+        { kind: 'setItemDelimiter', delimiter: '|' },
+        { kind: 'setItemDelimiter', delimiter },
+      ]);
+    }
+  });
+
+  it('edits a read-only sign twice on the first click and leaves it alone on the next', () => {
+    const event = defaultStudioBehaviorTrialEvent('spriteActivated');
+    if (event.kind !== 'spriteActivated') throw Error('Expected spriteActivated');
+    const { spriteId } = event;
+    const click = (text: string) =>
+      execute('open-sign', {}, event, {
+        fields: { focus: 'score', values: [{ spriteId, text, editable: false, start: 0, end: 0 }] },
+      });
+    const { actions, output } = click('Café Luna');
+    expect(actions).toMatchObject([
+      { kind: 'setFieldText', spriteId, text: 'Open Café Luna' },
+      { kind: 'setFieldText', spriteId, text: 'Open Café Luna!' },
+    ]);
+    expect(output).toBeUndefined();
+    expect(click('Open Café Luna!').actions).toEqual([]);
   });
 
   it('prints the documented decimal places without changing the root and restores the setting', () => {

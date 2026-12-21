@@ -22,7 +22,7 @@ The template library stores built-in and workspace-local source revisions. Copyi
 
 ## Studio version 4 Message output
 
-In an event handler, `put expression` evaluates the expression once and emits a value with its own source line and column. The statement proposes no action. Pure functions and earlier versions keep their existing grammar. A map update still uses `put(map, key, value)`. A failed evaluation discards its pending output. Each successful evaluation emits up to 32 lines, 1,024 UTF-16 code units per line and 4,096 in total. `outputTruncated` indicates shortening or omission. Studio keeps the most recent 128 messages in sequence with their event, script and Score position. Clearing the view leaves replay unchanged. The live bridge omits this local history. Isolated trials return only their own output. See [Message in Studio](../hugo/content/help/visual-nerve-script.md#print-values-with-put).
+In an event handler, `put expression` evaluates the expression once and emits a value with its own source line and column. The statement proposes no action. Only event handlers can print. The [text editing forms](#studio-text-chunks) take a destination and emit no message. A map update still uses `put(map, key, value)`. A failed evaluation discards its pending output. Each successful evaluation emits up to 32 lines, 1,024 UTF-16 code units per line and 4,096 in total. `outputTruncated` indicates shortening or omission. Studio keeps the most recent 128 messages in sequence with their event, script and Score position. Clearing the view leaves replay unchanged. The live bridge omits this local history. Isolated trials return only their own output. See [Message in Studio](../hugo/content/help/visual-nerve-script.md#print-values-with-put).
 
 ## Studio version 4 Explore input
 
@@ -76,6 +76,29 @@ Across one handler, `value` accepts up to 16,384 UTF-16 code units in total. Eac
 The operators `&` and `&&` join displayed values from left to right, after arithmetic and before comparisons. Only `&&` inserts a space. The text constants are `QUOTE` (double quote), `EMPTY` (empty text), `SPACE` (one space), `TAB` (horizontal tab) and `RETURN` (LF). `TRUE` and `FALSE` are boolean literals. `length(text)` counts UTF-16 code units. `stringP` tests for text and `listP` accepts lists, maps, points and rectangles. Both return false for `VOID`.
 
 Expressions in source and in `value` support nonempty list literals such as `[1, 2, 3]`. Each list contains up to 64 scalars of one type (`number`, `decimal`, `text` or `boolean`). An empty `[]` needs a declared list type. [Runnable movie script](../hugo/content/help/visual-nerve-script.md#evaluate-an-expression-in-text)
+
+### Studio text chunks
+
+With `capabilities.studioTextChunks`, VNS 4 reads and edits ranges of text. The *Director MX Lingo Dictionary* describes characters (pp. 125–127), items (pp. 324–325), lines (p. 342), words (p. 729), the last chunk (p. 335), counts (pp. 439–442) and the three editing forms of `put` (pp. 515–516). [Runnable movie and sprite examples](../hugo/content/help/visual-nerve-script.md#read-and-edit-text-chunks)
+
+| Chunk | Read | Count | Boundary |
+| --- | --- | --- | --- |
+| Character | `char 2 to 4 of x`, `x.char[2..4]`, `chars(x, 2, 4)` | `the number of chars in x`, `x.char.count` | One Unicode code point, including whitespace. |
+| Word | `word 2 of x`, `x.word[2]` | `the number of words in x`, `x.word.count` | Runs of non-whitespace characters, including punctuation. |
+| Item | `item 2 of x`, `x.item[2]` | `the number of items in x`, `x.item.count` | The current movie delimiter. Item text retains spaces. |
+| Line | `line 1 of x`, `x.line[1]` | `the number of lines in x`, `x.line.count` | Director uses CR. Studio also accepts LF and counts CRLF as one break. Soft wraps have no effect. |
+
+Use an integer expression for each index. All four kinds accept one-based inclusive ranges and `the last`, as in `the last word of x`. Nest reads with `word 2 of line 3 of x` or `x.line[3].word[2]`. Studio keeps all intervening separators. Empty text has zero chunks. Consecutive and trailing separators create empty items or lines. A nonpositive, reversed or missing range reads as empty text. An end past the final chunk clips to that chunk. Each chunk read or destination step consumes an instruction. Expressions inside `value(text)` can read chunks and `the itemDelimiter`.
+
+The delimiter starts as a comma. Read it with `the itemDelimiter` or `itemDelimiter()`. An event handler can write `the itemDelimiter = TAB`, `set the itemDelimiter to TAB` or `set itemDelimiter to TAB`. The same separator applies to all item operations, including pointer hits. A change emits `setItemDelimiter` and takes effect immediately within the handler. Choose a single Unicode scalar. Tab is the only permitted control character.
+
+The text operators `contains` and `starts` compare at the same precedence as `==`. Both ignore case and diacritics, as does `offset(needle, text)` following the Macintosh convention on pp. 446 and 626. The latter returns the first matching code point's one-based position in the original text, or zero for an absent or empty search. The existing `contains(text, part)` function still uses exact case-sensitive matching. Rectangle translation still uses `offset(rectangle, dx, dy)`. Both `x.length` and `length(x)` count UTF-16 code units, so supplementary characters count twice for length and once for `char`.
+
+`put expression into target` replaces the target with the displayed value. `before` and `after` insert at the two boundaries. The target can be a writable text variable or any nested chunk in it. A new bare name after `into` creates a block-scoped text local. Functions can write their locals and arguments. Parent methods can also write instance properties and declared globals. A numeric variable requires a typed assignment with `set`.
+
+Studio appends missing characters and words, adding a space before a missing word when needed. It extends missing lines and items with separators. A nonpositive or reversed destination or a result exceeding 16,384 UTF-16 code units fails the handler and discards pending changes.
+
+In handlers that support `set fieldText of sprite`, a field destination must be `fieldText(event.spriteId)` or a chunk of it. Each edit emits a whole-field `setFieldText` action, clearing inline styles and links and moving the caret to the end. Successive destination edits build on the proposed text. Ordinary `fieldText(id)` reads continue to observe the handler-entry snapshot.
 
 ### Studio decimal display
 

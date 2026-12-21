@@ -472,6 +472,10 @@ on spriteActivated
       'floatPrecision',
       'frame',
       'milliseconds',
+      'number of chars in',
+      'number of items in',
+      'number of lines in',
+      'number of words in',
       'randomSeed',
       'sqrt of',
       'ticks',
@@ -479,18 +483,26 @@ on spriteActivated
     ];
     const formats = ['short', 'long', 'abbreviated', 'abbrev', 'abbr'];
     const dates = ['date', 'time', ...formats.flatMap((form) => [form + ' date', form + ' time'])];
+    const texts = [
+      ...dates,
+      'itemDelimiter',
+      'last char of',
+      'last word of',
+      'last item of',
+      'last line of',
+    ];
     expect(choices('put ')).toEqual(
       expect.arrayContaining([...numbers, ...dates].map((name) => 'the ' + name)),
     );
     expect(choices('local n as number = the ').sort()).toEqual(numbers);
-    expect(choices('local t as text = the ').sort()).toEqual(dates.sort());
+    expect(choices('local t as text = the ').sort()).toEqual(texts.sort());
     expect(choices('local fps as decimal = the ').sort()).toEqual(['frameTempo', 'sqrt of']);
     for (const form of formats) {
       expect(choices('put the ' + form + ' ').sort()).toEqual(['date', 'time']);
       expect(choices('put the ' + form + ' d')).toEqual(['date']);
     }
     expect(choices('if the ticks > the ').sort()).toEqual(numbers);
-    expect(choices('if the long date ')).toEqual(['==', '!=']);
+    expect(choices('if the long date ')).toEqual(['==', '!=', 'contains', 'starts']);
     expect(choices('start timer "blink" every the milliseconds ')).toContain('ms');
     const source = body + 'put the long timx';
     const [option] = behaviorCompletions(source, 4, source.length - 1);
@@ -770,8 +782,8 @@ on frameEntered
   it('suggests both seed writes in handlers and only reads the seed in expressions', () => {
     const body = 'on startMovie\n  ';
     const choices = (expression: string) => suggestions(body + expression, 4);
-    expect(choices('the ').sort()).toEqual(['floatPrecision', 'randomSeed']);
-    expect(choices('set the ').sort()).toEqual(['floatPrecision', 'randomSeed']);
+    expect(choices('the ').sort()).toEqual(['floatPrecision', 'itemDelimiter', 'randomSeed']);
+    expect(choices('set the ').sort()).toEqual(['floatPrecision', 'itemDelimiter', 'randomSeed']);
     expect(choices('the randomSeed ')).toEqual(['=']);
     expect(choices('set the randomSeed ')).toEqual(['to']);
     for (const form of ['the randomSeed = ', 'set the randomSeed to ']) {
@@ -857,6 +869,130 @@ on frameEntered
       expect(line).toContainEqual({ kind: 'function', text: 'sqrt' });
     expect(lines[7]).toContainEqual({ kind: 'field', text: 'event.frame' });
     expect(lines[8]).toContainEqual({ kind: 'function', text: 'math.sqrt' });
+  });
+
+  it('completes nested text slices and reads their positions as one-based integers', () => {
+    const body = 'parameter notes as text\nparameter pos as number\non startMovie\n  ';
+    const options = (line: string) => suggestions(body + line, 4);
+    for (const name of ['char', 'word', 'item', 'line']) {
+      expect(options('put ' + name + ' ')).toEqual(expect.arrayContaining(['pos', '1']));
+      expect(options('put ' + name + ' ')).not.toContain('notes');
+      expect(options('put ' + name + ' pos ')).toEqual(['of', 'to']);
+      expect(options('put ' + name + ' pos to pos + 1 ')).toEqual(['of']);
+      expect(options('put the number of ')).toContain(name + 's in');
+      expect(options('put the last ')).toContain(name + ' of');
+      expect(options('put notes.')).toEqual(expect.arrayContaining([name + '[]', name + '.count']));
+      expect(options('put notes.' + name + '.')).toEqual(['count']);
+    }
+    for (const start of [
+      'put char 1 of word 3 of ',
+      'put the last word in ',
+      'put the number of lines in ',
+    ]) {
+      expect(options(start)).toEqual(expect.arrayContaining(['notes', 'word', 'fieldText()']));
+      expect(options(start)).not.toContain('pos');
+    }
+    expect(options('put notes.word[1')).toEqual([']', '..']);
+    expect(options('put notes.word[pos..')).toContain('pos');
+    expect(options('put notes.word[1..3')).toEqual([']']);
+    expect(options('if notes.word[1].char.count ')).toContain('>');
+    expect(options('if notes.word[1] ')).not.toContain('>');
+    expect(options('put notes.word[1].le')).toEqual(['length']);
+    expect(options('put pos.wo')).toEqual([]);
+    expect(options('draw line ')).toContain('"guide"');
+    expect(options('draw line "guide" ')).toEqual(['from']);
+    expect(options('put chars(notes, ')).toContain('1');
+    expect(options('put chars(notes, 1, ')).not.toContain('0');
+    expect(options('put offset("a", ')).toContain('notes');
+    expect(options('put offset("a", ')).not.toContain('pos');
+    const partial = body + 'put notes.wo';
+    const [option] = behaviorCompletions(partial, 4, partial.length);
+    expect(option.cursor).toBe('word['.length);
+    const line = partial + 'rx[1]';
+    const [fix] = behaviorCompletions(line, 4, partial.length);
+    expect(line.slice(0, fix.from) + fix.label + line.slice(fix.to)).toBe(
+      body + 'put notes.word[1]',
+    );
+  });
+
+  it('offers text writes only to writable variables or the current Stage field', () => {
+    const body = `parameter other as text
+property notes as text = ""
+global total as number = 0
+on spriteActivated
+  put total into summary
+  `;
+    const options = (line: string) => suggestions(body + line, 4);
+    expect(options('put "x" ')).toEqual(expect.arrayContaining(['into', 'before', 'after']));
+    expect(options('put summary.')).toContain('length');
+    for (const start of [
+      'put "a" before ',
+      'put 1 into char 2 of ',
+      'put summary after the last word of ',
+    ]) {
+      expect(options(start)).toEqual(expect.arrayContaining(['summary', 'notes', 'fieldText()']));
+      for (const name of ['other', 'total', 'event.spriteId'])
+        expect(options(start)).not.toContain(name);
+    }
+    expect(options('put 3 into fieldText(')).toEqual(['event.spriteId']);
+    expect(options('put 3 into notes.wo')).toEqual(['word[]']);
+    expect(options('put 3 into notes.le')).toEqual([]);
+    expect(options('if total > 0 then\n    put 1 into part\n  end if\n  put par')).not.toContain(
+      'part',
+    );
+    expect(suggestions('on startMovie\n  put 3 into ', 4)).not.toContain('fieldText()');
+    const fn = 'function label(name as text) as text\n  ';
+    expect(suggestions(fn + 'put "a" after ', 4)).toContain('name');
+    expect(suggestions(fn + 'put "a" after ', 4)).not.toContain('fieldText()');
+  });
+
+  it('colors chunk syntax and text operators in context without reserving the names', () => {
+    const body = 'parameter starts as text\nparameter word as text\non startMovie\n  ';
+    const commands = [
+      'put starts into label',
+      'put char 1 to length(label) of label before line 2 of label',
+      'put the number of words in the last item of label',
+      'if label.item[1..2] contains starts and word starts "A" then',
+      'put contains(word, starts)',
+      'put label.word.count & label.length',
+      'put helper.word(label)',
+    ];
+    const source = body + commands.join('\n  ');
+    const lines = highlightBehaviorSource(source, 4);
+    expect(lines.map((line) => line.map(({ text }) => text).join('')).join('\n')).toBe(source);
+    for (const text of ['char', 'to', 'of', 'before', 'line'])
+      expect(lines[4]).toContainEqual({ kind: 'keyword', text });
+    expect(lines[4]).toContainEqual({ kind: 'function', text: 'length' });
+    for (const text of ['the', 'number', 'of', 'words', 'in', 'last', 'item'])
+      expect(lines[5]).toContainEqual({ kind: 'keyword', text });
+    expect(lines[6].filter(({ text }) => text === 'starts')).toEqual([
+      { kind: 'word', text: 'starts' },
+      { kind: 'keyword', text: 'starts' },
+    ]);
+    expect(lines[6]).toContainEqual({ kind: 'keyword', text: 'contains' });
+    expect(lines[6]).toContainEqual({ kind: 'word', text: 'word' });
+    expect(lines[7]).toContainEqual({ kind: 'function', text: 'contains' });
+    for (const text of ['count', 'length'])
+      expect(lines[8]).toContainEqual({ kind: 'function', text });
+    expect(lines[9]).toContainEqual({ kind: 'function', text: 'helper.word' });
+    expect(suggestions(body + 'if word starts ', 4)).toContain('starts');
+    expect(suggestions(body + 'if word contains word ', 4)).toContain('then');
+    expect(suggestions(body + 'if event.frame ', 4)).not.toContain('contains');
+    for (const form of ['set the itemDelimiter to ', 'the itemDelimiter = ']) {
+      expect(suggestions(body + form, 4)).toEqual(expect.arrayContaining(['TAB', '","']));
+      expect(highlightBehaviorSource(body + form + 'TAB', 4)[3]).toContainEqual({
+        kind: 'keyword',
+        text: 'itemDelimiter',
+      });
+    }
+    for (const version of [1, 2, 3]) {
+      expect(suggestions('on queueChanged\n  if "ab" ', version)).not.toContain('contains');
+      expect(suggestions('on queueChanged\n  if the num', version)).toEqual([]);
+      expect(highlightBehaviorSource('put word 1 of label', version)[0]).toContainEqual({
+        kind: 'word',
+        text: 'word',
+      });
+    }
   });
 
   it('offers play marker within blocks, play done at exits and only required text marker parameters', () => {
@@ -1417,4 +1553,15 @@ it('suggests primary handlers by device, including later handlers, reset, discon
   expect(suggestions('on primaryPointer "gate"\n  signal score event.h', 4)).toContain(
     'event.handler',
   );
+});
+
+it('distinguishes a selected word from its same-named source', () => {
+  const tokens = highlightBehaviorSource(
+    'on frameEntered\n  put "red ball" into word\n  put word 2 of word\nend',
+    4,
+  )[2];
+  expect(tokens.filter((t) => t.text === 'word')).toEqual([
+    { kind: 'keyword', text: 'word' },
+    { kind: 'word', text: 'word' },
+  ]);
 });

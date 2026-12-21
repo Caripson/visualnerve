@@ -3136,11 +3136,15 @@ func TestStudioFieldScrollContract(t *testing.T) {
 	}
 }
 
-func TestStudioTextHitContract(t *testing.T) {
+func TestStudioTextHitAndChunkContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
-	if props("StudioAuthoringCapabilities")["studioTextHits"].(object)["type"] != "boolean" {
-		t.Fatal("Missing text hit capability")
+	capabilities := schemas["StudioAuthoringCapabilities"].(object)
+	for _, name := range []string{"studioTextHits", "studioTextChunks"} {
+		field, ok := capabilities["properties"].(object)[name].(object)
+		if !ok || field["type"] != "boolean" || field["nullable"] == true || slices.Contains(capabilities["required"].([]any), any(name)) {
+			t.Fatalf("Expected optional boolean capability %s, got %v", name, field)
+		}
 	}
 	run := props("StudioBehaviorRunProjection")
 	trace := run["trace"].(object)["items"].(object)["properties"].(object)

@@ -526,6 +526,8 @@ With `capabilities.studioFloatPrecision`, [try different decimal displays](STUDI
 
 Check `capabilities.studioValueExpressions` to [try a text expression](STUDIO_DEV_MCP.md#evaluate-text-in-a-trial) with the script's usual parameters. A v4 script can test an invalid result with `voidP`. Check `capabilities.studioDecimalState` before using a decimal property or global across calls. No extra tool arguments are required.
 
+With `capabilities.studioTextChunks`, [try a text edit](STUDIO_DEV_MCP.md#try-text-chunks) in a Studio v4 trial. Supply `data.itemDelimiter` when needed. Inspect `result.output` for printed values, `result.properties` and `result.globals` for assignments, and `result.effects` for proposed field changes.
+
 The connected Studio workspace reports available authoring actions through `GET /diagrams/{diagramId}/studio`. Use **Read + write** to validate a proposed batch through `POST /diagrams/{diagramId}/studio/commands/validate`. Sprite, span and channel removals clean up their dependent records in the same authored edit. Use a reserved operation ID for the subsequent commit, start, or live control. A retry of the same physics impulse with the same reserved ID recovers its original acceptance tick. OpenAPI marks operations that require Studio with `x-visual-nerve-studio-required`. [Studio MCP examples](STUDIO_DEV_MCP.md) · [Studio parity matrix](STUDIO_PARITY.md)
 
 Check `capabilities.authoringActions` for `chartNode.create` to [create and animate a Chart node](STUDIO_DEV_MCP.md#create-and-animate-a-chart-node) in one batch. Use a fresh node UUID and pass it to `sprite.placeAtPlayhead` as `nodeId`. The two `keyframe.upsert` actions in the example move the sprite on Stage while the node stays in place on the Chart.
