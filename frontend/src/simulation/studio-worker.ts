@@ -5,6 +5,7 @@ import {
   StudioBehaviorRuntime,
   type PendingStudioSpriteMessage,
   type StudioBehaviorFault,
+  type StudioDebugObserver,
   type StudioSpriteMessageProposal,
   type StudioSpriteMessageTrace,
 } from '../studio/behavior-runtime';
@@ -288,6 +289,18 @@ export class StudioWorkerRun {
         ? { boundary: { tick: boundary.tick, nativeSlices: boundary.nativeSlices } }
         : {}),
     };
+  }
+
+  matchesDebugSource(id: string, source: string) {
+    return (
+      this.capture.behaviorSources?.some(
+        (s) => s.id === id && s.version === 4 && s.source === source,
+      ) ?? false
+    );
+  }
+
+  setDebugObserver(observer?: StudioDebugObserver) {
+    if (this.behaviors) this.behaviors.debugObserver = observer;
   }
 
   recreate() {

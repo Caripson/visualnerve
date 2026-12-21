@@ -451,6 +451,16 @@ To start at a saved Score position, pass `start: {sceneId, frame}` or `start: {m
 
 `pause` waits for the current simulation boundary to settle and returns the published paused run and `snapshotId`. Both clocks are frozen. An already completed or failed run returns its terminal state. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Confirmation times out after 10 seconds with 504. The same retained operation ID returns the original response through either transport.
 
+### Read a run paused in the local debugger
+
+The author can stop a Studio v4 script on a line in **Window → Message → Debug**. Breakpoints apply to runs started in the editor. Runs started through REST or MCP, isolated trials and exported Players ignore them.
+
+While the author inspects a statement, `GET /studio/runs/{runId}` shows `paused` and the last published movie state. The script may be inspecting a later frame or a new value that has yet to reach Stage. The first breakpoint can even leave `state.score.started` false. The snapshot omits the debugger's pause reason, breakpoints, call stack, watch expressions and results. A breakpoint does not create `state.behaviorFault`.
+
+Only the editor offers **Continue** and script stepping. `step-forward` and `step-backward` move the Score. During the stop, Play, live inputs, preview changes, run replacement and replay verification return 409. `pause` leaves the stop intact. Authorized `reset` and `stop` discard the unfinished work. Stop skips exit handlers at a breakpoint.
+
+Read the latest snapshot after the author continues. A watch update can change `snapshotId` while the movie tick stays fixed. Use the new ID for a captured trial or frame export. To inspect variables in a separate evaluation, [run a trial with showLocals and showGlobals](#inspect-variables-in-a-trial).
+
 ### Replace a Score preview
 
 Check `capabilities.replacePreview` in `GET /studio`. Use **Read + write** to send `preview` with a position in the captured Score through the active run's controls. The response includes the published `state.preview.position` and `snapshotId` after the active simulation boundary settles. To replace the run, the position must also exist in the saved Score. Use that response's run ID and snapshot ID and read the current saved `baseVersion` from `GET /studio`. Use them in **POST** `/diagrams/{diagramId}/studio/runs`. This body starts at frame 17 of the specified saved scene.

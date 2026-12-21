@@ -12,6 +12,7 @@ async function openMessageExample(
   page: Page,
   graph: StudioEnvelope['graph'],
   definitions: { name: string; source: string }[],
+  shared?: { name: string; source: string },
 ) {
   const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
   await openWorkspace(page);
@@ -26,12 +27,21 @@ async function openMessageExample(
   const code = panel('Code');
   for (const { name, source } of definitions) {
     if (!(await cast.getByRole('list', { name: 'Behavior definitions' }).isVisible()))
-      await cast.getByText(`Behaviors (${definitions.length})`, { exact: true }).click();
+      await cast
+        .getByText(`Behaviors (${definitions.length + (shared ? 1 : 0)})`, { exact: true })
+        .click();
     await button(cast, 'Open in Code · ' + name).click();
     await button(code, 'Review saved source').click();
     const review = code.getByRole('group', { name: 'Review ' + name, exact: true });
-    expect(await review.locator('code').textContent()).toBe(source);
-    await button(review, 'Allow saved source').click();
+    expect(await review.locator('code').first().textContent()).toBe(source);
+    if (shared) {
+      const module = review.getByRole('group', {
+        name: 'Shared script · ' + shared.name,
+        exact: true,
+      });
+      expect(await module.locator('code').textContent()).toBe(shared.source);
+    }
+    await button(review, shared ? 'Allow reviewed sources' : 'Allow saved source').click();
     await expect(button(code, 'Revoke execution trust')).toBeVisible();
     await button(code, 'Close Code panel').click();
   }
@@ -374,4 +384,139 @@ end`,
   await submit('showGlobals');
   await expect(values).toHaveCount(0);
   await expect(consoleLog).toContainText('OK');
+});
+
+test('Debug steps between movie, shared Cast and frame handlers without committing a partial visit', async ({
+  page,
+}) => {
+  const { graph, studio } = interactiveExample('Debug a relay', 'Opening', {
+    widthPx: 420,
+    heightPx: 240,
+    background: '#f7f6ec',
+  });
+  const sceneId = studio.scenes[0].id;
+  const shared = {
+    id: randomUUID(),
+    name: 'Relay calculations',
+    version: 4,
+    source: `module
+function twice(n as number) as number
+  set doubled to n + n
+  return doubled
+end function`,
+  };
+  const movie = {
+    id: randomUUID(),
+    name: 'Relay start',
+    version: 4,
+    source: `use "${shared.id}" as Calc
+global score as number = 1
+on startMovie
+  set laps to 3
+  set score to Calc.twice(laps)
+  put score
+end`,
+  };
+  const frame = {
+    id: randomUUID(),
+    name: 'Finish line',
+    version: 4,
+    source: `use "${shared.id}" as Calc
+global score as number = 1
+on frameEntered
+  set total to Calc.twice(score)
+  put total
+end`,
+  };
+  const definitions = [shared, movie, frame];
+  graph.diagram.settings.behaviors = { definitions, bindings: [] };
+  studio.movieBehaviors = [
+    { id: randomUUID(), definitionId: movie.id, enabled: true, parameters: {} },
+  ];
+  studio.frameBehaviors = [
+    { id: randomUUID(), definitionId: frame.id, enabled: true, parameters: {}, sceneId, frame: 1 },
+  ];
+  studio.cues = [
+    { id: randomUUID(), sceneId, frame: 1, action: { kind: 'wait', signal: 'finish' } },
+  ];
+  graph.diagram.settings.studio = studio;
+  const { controls, message } = await openMessageExample(page, graph, [movie, frame], shared);
+  await windowMenu(page).click();
+  await button(page, 'Open Message').click();
+  await button(message, 'Debug').click();
+  const panel = message.getByRole('region', { name: 'Script debugger' });
+  const source = panel.getByLabel('Debug script', { exact: true });
+  const stack = panel.getByLabel('Call stack', { exact: true });
+  const watch = panel.getByRole('textbox', { name: 'Watch variable' });
+  const watches = panel.getByRole('list', { name: 'Watches' });
+  const add = async (name: string) => {
+    await watch.fill(name);
+    await watch.press('Enter');
+  };
+  const toggle = async (name: string, line: number) => {
+    await source.selectOption({ label: name });
+    const marker = button(panel, 'Toggle breakpoint on line ' + line);
+    await marker.click();
+    await expect(marker).toHaveAttribute('aria-pressed', 'true');
+  };
+  await toggle(movie.name, 5);
+  await toggle(frame.name, 4);
+  await button(controls, 'Play').click();
+  await expect(panel).toContainText('Breakpoint · Line 5');
+  await expect(controls.getByText('Paused in Debug', { exact: true })).toBeVisible();
+  await expect(button(controls, 'Play')).toBeDisabled();
+  await expect(button(controls, 'Reset')).toBeEnabled();
+  await expect(source.locator('option:checked')).toHaveText(movie.name);
+  await add('laps');
+  await add('score');
+  await add('event.frame');
+  await expect(watches).toContainText('3');
+  await button(panel, 'Step into').click();
+  await expect(panel).toContainText('Step · Line 3');
+  await expect(source.locator('option:checked')).toHaveText(shared.name);
+  await expect(stack.locator('option')).toHaveCount(2);
+  await add('n * 7');
+  await expect(watches).toContainText('21');
+  await stack.selectOption('1');
+  await expect(source.locator('option:checked')).toHaveText(movie.name);
+  await expect(watches).toContainText('3');
+  await add('laps + score + event.frame');
+  await expect(watches).toContainText('4');
+  await stack.selectOption('0');
+  await expect(watches).toContainText('21');
+  await button(panel, 'Step over').click();
+  await expect(panel).toContainText('Step · Line 4');
+  await expect(panel).toContainText('doubled');
+  await button(panel, 'Step out').click();
+  await expect(panel).toContainText('Step · Line 6');
+  await expect(watches).toContainText('6');
+  await button(panel, 'Continue').click();
+  await expect(panel).toContainText('Breakpoint · Line 4');
+  await expect(source.locator('option:checked')).toHaveText(frame.name);
+  await expect(button(controls, 'Verify replay')).toBeDisabled();
+  await button(panel, 'Step over').click();
+  await expect(panel).toContainText('Step · Line 5');
+  await add('total');
+  await expect(watches).toContainText('12');
+  await button(panel, 'Continue').click();
+  await expect(controls.getByText('Waiting for finish', { exact: true })).toBeVisible();
+  await button(controls, 'Pause').click();
+  await button(message, 'Run log').click();
+  const values = message.getByRole('log', { name: 'Message output' }).locator('pre');
+  await expect(values).toHaveText(['6', '12']);
+  await button(controls, 'Verify replay').click();
+  await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  await expect(values).toHaveText(['6', '12']);
+  await button(controls, 'Reset').click();
+  await button(controls, 'Play').click();
+  await expect(panel).toContainText('Breakpoint · Line 5');
+  await button(controls, 'Reset').click();
+  await expect(stack).toHaveCount(0);
+  await button(controls, 'Play').click();
+  await expect(panel).toContainText('Breakpoint · Line 5');
+  await button(panel, 'Cancel debugging').click();
+  await expect(controls.getByText('Waiting for finish', { exact: true })).toBeVisible();
+  await expect(panel).toContainText('0 breakpoints');
+  await button(message, 'Run log').click();
+  await expect(values).toHaveText(['6', '12']);
 });

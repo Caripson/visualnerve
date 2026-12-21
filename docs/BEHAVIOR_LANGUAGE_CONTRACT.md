@@ -31,6 +31,14 @@ With `capabilities.studioShowVariables`, use `showGlobals` or `showLocals` as a 
 - `showLocals` prints the current function’s arguments in parameter order, followed by visible locals in declaration order. In a handler it shows the handler’s visible locals. Active enclosing blocks count. The caller’s locals, event fields, attachment parameters and instance properties stay out of this list.
 - `showGlobals` prints current global values in declaration order. During playback this includes globals declared by other scripts in the run. An isolated trial starts from the selected program’s declared values, including when its event comes from a captured trace row.
 
+### Statement debugger
+
+[Message → Debug](../hugo/content/help/visual-nerve-script.md#step-through-a-script) is available in editable Studio sessions. It stops before an executable statement in the captured v4 source. Breakpoints match the definition ID, complete source text and one-based line. The selected stack frame determines the visible names. The innermost frame comes first. The caller stays on the calling statement until the function returns. Loop iterations and repeated visits to a Score frame create separate stops.
+
+**Step into** advances to the next statement. **Step over** runs deeper calls and stops at the next statement at the current depth or closer to the handler. **Step out** returns toward the caller. Explicit breakpoints in intervening calls still apply. The selected frame affects inspection only. Step commands always start at the innermost frame.
+
+A watch reads captured locals, arguments, parameters, properties, globals and event fields. An unqualified local takes precedence over a global. Use `local.name`, `global.name`, `parameter.name`, `property.name` or `event.name` for direct inspection. A formula such as `float(n) / 2` gets its own evaluation budget and resolves values from the selected frame. User functions, commands and live host reads are unavailable. An error stays with its watch. Watching never advances the movie's random state, changes a timer, records an input or prints output. A displayed value is limited to 512 UTF-16 code units.
+
 ### Statement and Cast load tracing
 
 With `capabilities.studioScriptTrace`, Studio exposes three movie-wide settings. Read them with `the trace`, `the traceLoad` and `the traceLogFile`. A new run or reset restores the defaults. Write a setting with either `the trace = TRUE` or `set the trace to TRUE`. Later handlers see changes made by successful evaluations. [Trace three visits to the same frame](../hugo/content/help/visual-nerve-script.md#trace-three-visits-to-one-frame)

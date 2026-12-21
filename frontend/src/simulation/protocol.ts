@@ -1,4 +1,9 @@
 import type { StudioClock } from '../studio/clock';
+import type {
+  StudioBreakpoint,
+  StudioDebugAction,
+  StudioDebugPause,
+} from '../behaviors/debug-types';
 import type { StudioTextRun } from '../behaviors/text-runs';
 import type { StudioFieldLayout } from '../behaviors/field-layout';
 import type { StudioPointerHit } from '../behaviors/input-state';
@@ -233,6 +238,9 @@ export type StudioMonitorRate = (typeof studioMonitorRates)[number];
 export type StudioWorkerCommand =
   | { kind: 'studio-start'; capture: StudioRunCapture }
   | { kind: 'studio-monitor-rate'; rate: StudioMonitorRate }
+  | { kind: 'studio-debug-config'; breakpoints: StudioBreakpoint[] }
+  | { kind: 'studio-debug-control'; action: StudioDebugAction; pauseId: number }
+  | { kind: 'studio-debug-watches'; pauseId: number; frameIndex: number; expressions: string[] }
   | Exclude<StudioControlCommand, { kind: 'studio-reset' }>
   | { kind: 'studio-reset'; resetRevision?: number }
   | { kind: 'studio-play-command'; requestId: string }
@@ -290,6 +298,8 @@ export type StudioWorkerViewUpdate =
       resetRevision: number;
       periodic?: true;
       openingClock?: StudioClock;
+      /** Local authoring data, separate from the public run and replay projections. */
+      debugPause?: StudioDebugPause;
     }
   | Extract<WorkerUpdate, { kind: 'error' }>;
 

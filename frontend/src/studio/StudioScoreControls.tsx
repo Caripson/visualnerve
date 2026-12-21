@@ -79,6 +79,7 @@ interface StudioScoreControlsProps {
   running: boolean;
   resetting?: boolean;
   pausedOnBehaviorFault?: boolean;
+  pausedInDebugger?: boolean;
   preview?: StudioScorePosition;
   error?: string;
   onPlay: (markerId?: string | null) => void;
@@ -299,6 +300,7 @@ export function StudioScoreControls({
   running,
   resetting = false,
   pausedOnBehaviorFault,
+  pausedInDebugger,
   preview,
   error,
   onPlay,
@@ -378,7 +380,8 @@ export function StudioScoreControls({
     !!savedPreviewScene &&
     preview.frame < savedPreviewScene.frameCount;
   const runError = error || (pausedOnBehaviorFault ? undefined : snapshot?.fault?.message);
-  const liveScore = !pausedOnBehaviorFault && !!snapshot?.started && !snapshot.fault && !preview;
+  const blocked = pausedInDebugger || pausedOnBehaviorFault;
+  const liveScore = !blocked && !!snapshot?.started && !snapshot.fault && !preview;
   const pausedScore = liveScore && status === 'paused';
   const canControl = !resetting && liveScore && (running || status === 'paused');
   const loop = snapshot?.loopRange;
@@ -405,7 +408,7 @@ export function StudioScoreControls({
     !running &&
     !preview &&
     !snapshot?.fault &&
-    !pausedOnBehaviorFault &&
+    !blocked &&
     !(playbackOnly && status === 'failed');
   const play = () =>
     onPlay(
@@ -418,8 +421,7 @@ export function StudioScoreControls({
     const position = preview ?? livePosition;
     const displayedScene = (position && capturedScenes.get(position.sceneId)) ?? scene;
     const frame = position?.frame ?? 0;
-    const canSeek =
-      !resetting && !replaying && !pausedOnBehaviorFault && !snapshot?.fault && status !== 'failed';
+    const canSeek = !resetting && !replaying && !blocked && !snapshot?.fault && status !== 'failed';
     const seek = (next: number) => onPreview({ sceneId: displayedScene.id, frame: next });
     const canLoop = canSeek && !completed && !(pausedScore && pendingInputs);
     return (
@@ -502,7 +504,12 @@ export function StudioScoreControls({
               type="button"
               disabled={
                 !replaying &&
-                (resetting || running || !!preview || !snapshot?.started || status === 'failed')
+                (resetting ||
+                  pausedInDebugger ||
+                  running ||
+                  !!preview ||
+                  !snapshot?.started ||
+                  status === 'failed')
               }
               onClick={onReplay}
             >
@@ -616,9 +623,7 @@ export function StudioScoreControls({
         <div className="studio-score-marker-control">
           <select
             aria-label="Score marker"
-            disabled={
-              resetting || pausedOnBehaviorFault || completed || (playbackOnly && showingOpening)
-            }
+            disabled={resetting || blocked || completed || (playbackOnly && showingOpening)}
             value={showingOpening ? startMarker : markerId}
             onChange={(event) => {
               const { value } = event.currentTarget;
@@ -656,17 +661,19 @@ export function StudioScoreControls({
           <span role="status">
             {resetting
               ? 'Resetting…'
-              : pausedOnBehaviorFault
-                ? 'Paused on Behavior fault'
-                : status === 'completed'
-                  ? 'Completed'
-                  : status === 'failed'
-                    ? 'Failed'
-                    : running
-                      ? 'Playing'
-                      : snapshot?.started
-                        ? 'Paused'
-                        : 'Ready'}
+              : pausedInDebugger
+                ? 'Paused in Debug'
+                : pausedOnBehaviorFault
+                  ? 'Paused on Behavior fault'
+                  : status === 'completed'
+                    ? 'Completed'
+                    : status === 'failed'
+                      ? 'Failed'
+                      : running
+                        ? 'Playing'
+                        : snapshot?.started
+                          ? 'Paused'
+                          : 'Ready'}
             {!resetting && snapshot?.held ? ' · Score held' : ''}
           </span>
           <span>
@@ -702,7 +709,7 @@ export function StudioScoreControls({
             )}
           </p>
         )}
-        {previewScene && (
+        {previewScene && !pausedInDebugger && (
           <form
             className="studio-score-preview-control"
             aria-label="Preview Score position"

@@ -1,5 +1,6 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { StudioDebugPause } from '../src/behaviors/debug-types';
 import { mcpSetupNote } from '../src/integration/setup';
 import type {
   StudioRunCapture,
@@ -206,6 +207,7 @@ async function studioPreviewFixture() {
   const { StudioPhysicsRuntime } = await import('../src/studio/physics-runtime');
   const workers: PreviewWorker[] = [];
   class PreviewWorker {
+    commands: StudioWorkerCommand[] = [];
     onmessage?: (event: MessageEvent<StudioWorkerUpdate>) => void;
     run?: InstanceType<typeof StudioWorkerRun>;
     resetRevision = 0;
@@ -214,6 +216,7 @@ async function studioPreviewFixture() {
       workers.push(this);
     }
     postMessage(command: StudioWorkerCommand) {
+      this.commands.push(command);
       if (command.kind === 'studio-start')
         this.run = new StudioWorkerRun(command.capture, StudioPhysicsRuntime);
       else if (command.kind === 'studio-play-command') {
@@ -325,6 +328,250 @@ async function studioPreviewFixture() {
     projectOf: getStudioProject,
   };
 }
+
+async function studioDebugFixture() {
+  const fixture = await studioPreviewFixture();
+  const { db, graph, diagramId, projectOf } = fixture;
+  const { approveBehaviorSource, resetBehaviorTrust } = await import('../src/behaviors/trust');
+  const source = 'on startMovie\n  set x to 3\n  put x\nend';
+  const definition = { id: crypto.randomUUID(), name: 'Intro', version: 4, source };
+  const instanceId = crypto.randomUUID();
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  projectOf(graph)!.movieBehaviors = [
+    { id: instanceId, definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  await db.diagrams.put(graph.diagram);
+  resetBehaviorTrust(diagramId);
+  approveBehaviorSource(diagramId, definition);
+  const point = { sourceId: definition.id, source, line: 3 };
+  const pause: StudioDebugPause = {
+    pauseId: 1,
+    reason: 'breakpoint',
+    definitionId: definition.id,
+    instanceId,
+    event: 'movieStarted',
+    tick: 0,
+    frame: 0,
+    eventFields: [],
+    frames: [
+      {
+        line: 3,
+        column: 3,
+        locals: [{ name: 'x', value: '3', type: 'number' }],
+        properties: [],
+        parameters: [],
+        globals: [],
+      },
+    ],
+  };
+  return {
+    ...fixture,
+    point,
+    pause,
+    cleanup: async () => {
+      resetBehaviorTrust();
+      await fixture.cleanup();
+    },
+  };
+}
+
+it('arms only the captured source before Play and scopes debug controls to the current stop', async () => {
+  const { service, graph, workers, diagramId, point, pause, cleanup } = await studioDebugFixture();
+  try {
+    const requested = [
+      { ...point, source: point.source + ' ' },
+      { ...point, sourceId: 'other' },
+      { ...point, line: 0 },
+      { ...point, line: 2.5 },
+      { ...point, line: 5 },
+      { ...point },
+      { ...point },
+    ];
+    service.setStudioBreakpoints(diagramId, requested);
+    requested.at(-2)!.line = 2;
+    const { id } = await service.startStudio(graph);
+    const [worker] = workers;
+    const control = (
+      kind: 'studio-play' | 'studio-replay' | 'studio-reset' | 'studio-stop' | 'studio-pause',
+    ) => service.controlStudio(diagramId, id, { kind });
+    await control('studio-play');
+    expect(worker.commands).toEqual([
+      expect.objectContaining({ kind: 'studio-start' }),
+      { kind: 'studio-debug-config', breakpoints: [point] },
+      expect.objectContaining({ kind: 'studio-play-command' }),
+    ]);
+    worker.run!.pause();
+    const stop = {
+      kind: 'studio-state',
+      state: worker.run!.state(),
+      resetRevision: 0,
+      debugPause: pause,
+    } as const;
+    worker.emit(stop);
+    const paused = service.studioView(diagramId)!;
+    expect(paused.debugPause).toEqual(pause);
+    expect(paused.state).not.toHaveProperty('debugPause');
+    await control('studio-pause');
+    for (const kind of ['studio-play', 'studio-replay'] as const)
+      await expect(control(kind)).rejects.toMatchObject({ status: 409 });
+    await expect(
+      service.startStudioFromReady(
+        graph,
+        {},
+        {
+          runId: id,
+          snapshotId: paused.snapshotId,
+          resetRevision: 0,
+        },
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    service.studioDebugControl(diagramId, 'other', 1, 'continue');
+    service.studioDebugControl(diagramId, id, 2, 'over');
+    service.setStudioDebugWatches(diagramId, id, 2, 0, ['x']);
+    service.setStudioDebugWatches(diagramId, id, 1, 1, ['x']);
+    expect(worker.commands).toHaveLength(3);
+    service.setStudioDebugWatches(diagramId, id, 1, 0, ['x + 1', 'x'.repeat(257)]);
+    expect(worker.commands.at(-1)).toEqual({
+      kind: 'studio-debug-watches',
+      pauseId: 1,
+      frameIndex: 0,
+      expressions: ['x + 1'],
+    });
+    const watches = Array.from({ length: 17 }, (_, index) => 'x + ' + index);
+    service.setStudioDebugWatches(diagramId, id, 1, 0, watches);
+    expect(worker.commands.at(-1)).toMatchObject({ expressions: watches.slice(0, 16) });
+    service.setStudioBreakpoints(diagramId, []);
+    expect(worker.commands.at(-1)).toEqual({ kind: 'studio-debug-config', breakpoints: [] });
+    service.studioDebugControl(diagramId, id, 1, 'into');
+    expect(worker.commands.at(-1)).toEqual({
+      kind: 'studio-debug-control',
+      pauseId: 1,
+      action: 'into',
+    });
+    worker.ack();
+    expect(service.studioView(diagramId)?.debugPause).toBeUndefined();
+    worker.emit({ ...stop, debugPause: { ...pause, pauseId: 2, reason: 'step' } });
+    await control('studio-reset');
+    worker.emit(stop);
+    expect(service.studioView(diagramId)?.debugPause).toBeUndefined();
+    expect(service.studioView(diagramId)?.resetRevision).toBe(1);
+    worker.emit({ ...stop, resetRevision: 1, debugPause: { ...pause, pauseId: 3 } });
+    await control('studio-stop');
+    expect(worker.commands.at(-1)?.kind).toBe('studio-reset');
+    expect(worker.terminated).toBe(true);
+    expect(service.studioView(diagramId)).toBeUndefined();
+  } finally {
+    await cleanup();
+  }
+});
+
+it('allows a debugger stop during Explain startup before the first Score frame commits', async () => {
+  const { service, graph, workers, diagramId, point, pause, cleanup } = await studioDebugFixture();
+  try {
+    service.setStudioBreakpoints(diagramId, [point]);
+    const opening = service.startStudioForExplain(
+      graph,
+      {},
+      {
+        signal: new AbortController().signal,
+        pauseAtStart: true,
+      },
+    );
+    await vi.waitFor(() => expect(workers).toHaveLength(1));
+    const [worker] = workers;
+    worker.ack();
+    await vi.waitFor(() => expect(worker.commands.at(-1)?.kind).toBe('studio-explain-marker'));
+    expect(worker.commands[1]).toEqual({ kind: 'studio-debug-config', breakpoints: [point] });
+    worker.emit({
+      kind: 'studio-state',
+      state: worker.run!.state(),
+      resetRevision: 0,
+      debugPause: pause,
+    });
+    const run = await opening;
+    expect(run.debugPause).toEqual(pause);
+    expect(run.state?.score.started).toBe(false);
+    service.studioDebugControl(diagramId, run.id, pause.pauseId, 'cancel');
+    expect(worker.commands.at(-1)).toEqual({
+      kind: 'studio-debug-control',
+      pauseId: 1,
+      action: 'cancel',
+    });
+  } finally {
+    await cleanup();
+  }
+});
+
+it('keeps debugger data out of bridge reads and breakpoints out of API-owned runs', async () => {
+  const { db, service, graph, workers, diagramId, point, pause, cleanup } =
+    await studioDebugFixture();
+  const { simulationService } = await import('../src/simulation/service');
+  const { studioCommand } = await import('../src/storage/studio-commands');
+  const { Repository } = await import('../src/storage/repository');
+  try {
+    await db.settings.put({ key: 'mcp-access', value: 'write' });
+    service.setStudioBreakpoints(diagramId, [point]);
+    const { id } = await service.startStudio(graph);
+    pause.frames[0].locals[0].value = 'visible only while debugging';
+    pause.watches = { frameIndex: 0, values: [{ name: 'x + 1', type: 'number', value: '4' }] };
+    const [worker] = workers;
+    worker.emit({
+      kind: 'studio-state',
+      state: worker.run!.state(),
+      resetRevision: 0,
+      debugPause: pause,
+    });
+    vi.spyOn(simulationService, 'studioView').mockImplementation((key) => service.studioView(key));
+    const snapshot = await studioCommand(
+      new Repository(db),
+      diagramId,
+      new URL(`http://browser.local/diagrams/${diagramId}/studio/runs/${id}`),
+      'GET',
+      undefined,
+      {},
+      { inspect: vi.fn(), mutate: vi.fn(), transact: vi.fn() },
+    );
+    expect(snapshot).toMatchObject({ id, status: 'paused' });
+    expect(snapshot).not.toHaveProperty('debugPause');
+    expect(JSON.stringify(snapshot)).not.toContain('visible only while debugging');
+    expect(JSON.stringify(snapshot)).not.toContain('x + 1');
+    service.stopStudio(diagramId, id);
+    await service.startStudio(graph, { origin: 'api' });
+    service.setStudioBreakpoints(diagramId, [{ ...point, line: 2 }]);
+    expect(workers[1].commands.map(({ kind }) => kind)).toEqual(['studio-start']);
+  } finally {
+    await cleanup();
+  }
+});
+
+it('ends Stop cleanly if a breakpoint arrives while waiting for the worker to pause', async () => {
+  const { service, graph, workers, diagramId, point, pause, cleanup } = await studioDebugFixture();
+  try {
+    service.setStudioBreakpoints(diagramId, [point]);
+    const { id } = await service.startStudio(graph);
+    const [worker] = workers;
+    await service.controlStudio(diagramId, id, { kind: 'studio-play' });
+    const post = worker.postMessage.bind(worker);
+    vi.spyOn(worker, 'postMessage').mockImplementation((command) => {
+      if (command.kind !== 'studio-projection-command') return post(command);
+      worker.run!.pause();
+      worker.emit({
+        kind: 'studio-state',
+        state: worker.run!.state(),
+        resetRevision: 0,
+        debugPause: pause,
+      });
+      worker.emit({ kind: 'studio-projection-result', requestId: command.requestId });
+    });
+    const finalize = vi.spyOn(worker.run!, 'finalize');
+    await service.controlStudio(diagramId, id, { kind: 'studio-stop' });
+    expect(finalize).not.toHaveBeenCalled();
+    expect(worker.terminated).toBe(true);
+    expect(service.studioView(diagramId)).toBeUndefined();
+  } finally {
+    await cleanup();
+  }
+});
 
 it('starts without trusting muted frame code, preserves the saved attachment and requires review again when enabled', async () => {
   const { db, graph, diagramId, service, workers, cleanup, projectOf } =

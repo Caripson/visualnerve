@@ -1506,6 +1506,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"behaviors": ref("StudioBehaviorRunProjection"), "physics": ref("StudioPhysicsRunProjection"),
 		"explore": ref("StudioExploreRunState"), "behaviorFault": ref("StudioBehaviorFault"),
 	})
+	schemas["StudioRunState"].(object)["description"] = "At a local debugger stop, an editor-started run reports paused with the last published movie state. Breakpoints, call stacks and watches stay in the editor. Play, live inputs, preview changes, replay and run replacement return 409 until the author continues. Reset or Stop discards the unfinished work. Runs started through REST or MCP ignore editor breakpoints."
 	schemas["StudioReplayVerification"] = strictObject([]string{"version", "tick", "commandCount", "inputCount"}, object{
 		"version":      object{"type": "integer", "enum": []int{1}},
 		"tick":         count,

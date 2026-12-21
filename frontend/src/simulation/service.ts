@@ -7,6 +7,15 @@ import { readWorkspaceIdentity } from '../storage/migration-settings';
 import { StorageError } from '../model/validation';
 import { AppUpdateBlockedError } from '../updates/errors';
 import { behaviorsEnabled } from '../behaviors/feature';
+import {
+  studioBreakpointLimit,
+  studioWatchLimit,
+  studioWatchLength,
+  type StudioBreakpoint,
+  type StudioDebugAction,
+  type StudioDebugPause,
+} from '../behaviors/debug-types';
+import { behaviorLineBreak } from '../behaviors/source-lexer';
 import { getBehaviorLibrary } from '../behaviors/document';
 import {
   behaviorTrust,
@@ -117,6 +126,7 @@ export interface StudioSimulationView {
    * Neither field is part of the public Studio run state. */
   openingClock?: import('../studio/clock').StudioClock;
   globalDeclarations?: readonly import('../behaviors/language').BehaviorProperty[];
+  debugPause?: StudioDebugPause;
   id: string;
   diagramId: string;
   diagramVersion: number;
@@ -182,6 +192,7 @@ type StudioStartRequest =
   | (StudioExplainStartRequest & { kind: 'explain' });
 interface LiveStudioRun {
   view: StudioSimulationView;
+  appliedBreakpoints?: readonly StudioBreakpoint[];
   origin: 'ui' | 'api';
   operation: WorkspaceOperation;
   client?: ReturnType<typeof createStudioSimulationClient>;
@@ -238,6 +249,8 @@ interface LiveRun {
 }
 export const simulationRuntimeLimits = { cachedRuns: 60, activeRuns: 4 };
 const studioStartupTimeoutMs = 10_000;
+const debuggerPausedMessage =
+  'Execution is paused in the Message debugger. Continue there, reset or stop this run.';
 
 function studioRunActive() {
   return new StudioBridgeCommandError(
@@ -413,6 +426,7 @@ export class SimulationService {
   private runs = new Map<string, LiveRun>();
   private studioRuns = new Map<string, LiveStudioRun>();
   private studioStarts = new Map<string, AbortController>();
+  private studioBreakpoints = new Map<string, StudioBreakpoint[]>();
   private activeRuns = new Map<string, string>();
   private listeners = new Set<() => void>();
   private studioStopListeners = new Set<
@@ -589,6 +603,7 @@ export class SimulationService {
     const previous = this.studioRuns.get(diagramId);
     function checkRequest(active: LiveStudioRun | undefined) {
       request?.signal?.throwIfAborted();
+      if (active?.view.debugPause) throw new StorageError(409, debuggerPausedMessage);
       if (ready) {
         if (ready.isCurrent && !ready.isCurrent()) throw studioStartCancelled();
         const state = active?.view.state;
@@ -923,6 +938,7 @@ export class SimulationService {
         entry.client = createStudioSimulationClient(capture, (update) =>
           this.publishStudioUpdate(entry, update),
         );
+      this.applyStudioBreakpoints(entry);
       this.watchPermissions();
       this.emit();
       return entry.view;
@@ -946,11 +962,12 @@ export class SimulationService {
     const snapshotId = entry.view.snapshotId + 1;
     entry.view =
       update.kind === 'error'
-        ? { ...entry.view, snapshotId, error: update.message }
+        ? { ...entry.view, snapshotId, debugPause: undefined, error: update.message }
         : {
             ...entry.view,
             snapshotId,
             ...(update.openingClock && { openingClock: update.openingClock }),
+            debugPause: update.debugPause,
             state: update.state,
             resetRevision: update.resetRevision,
             error: undefined,
@@ -1030,9 +1047,12 @@ export class SimulationService {
       await checkCandidate();
       signal.throwIfAborted();
       requireHealthyStudioStart(entry.view);
+      this.applyStudioBreakpoints(entry);
       entry.client.send({ kind: 'studio-explain-marker', pause: request.pauseAtStart });
       await wait(
-        (state) => state.score.started && (!request.pauseAtStart || state.status === 'paused'),
+        (state) =>
+          !!entry.view.debugPause ||
+          (state.score.started && (!request.pauseAtStart || state.status === 'paused')),
         'Score did not confirm the Explain step.',
       );
     }
@@ -1049,6 +1069,76 @@ export class SimulationService {
     const live = this.studioRuns.get(diagramId);
     if (live?.view.id === id && !live.view.error && !live.stopping)
       live.client?.setMonitorRate(rate);
+  }
+
+  /** Store only editor-session choices. A saved revision with different text cannot inherit them. */
+  setStudioBreakpoints(diagramId: string, breakpoints: readonly StudioBreakpoint[]) {
+    const points: StudioBreakpoint[] = [];
+    for (const { sourceId, source, line } of breakpoints) {
+      if (
+        !Number.isSafeInteger(line) ||
+        line < 1 ||
+        line > source.split(behaviorLineBreak).length ||
+        points.some(
+          (point) => point.sourceId === sourceId && point.line === line && point.source === source,
+        )
+      )
+        continue;
+      points.push({ sourceId, source, line });
+      if (points.length === studioBreakpointLimit) break;
+    }
+    if (points.length) this.studioBreakpoints.set(diagramId, points);
+    else this.studioBreakpoints.delete(diagramId);
+    const live = this.studioRuns.get(diagramId);
+    if (live) this.applyStudioBreakpoints(live);
+  }
+
+  private applyStudioBreakpoints(live: LiveStudioRun) {
+    if (live.origin !== 'ui' || !live.client || live.view.error || live.stopping) return;
+    const points = this.studioBreakpoints.get(live.view.diagramId);
+    if (live.appliedBreakpoints === points) return;
+    const matching = points?.filter(({ sourceId, source }) =>
+      live.view.behaviorSources?.some((item) => item.id === sourceId && item.source === source),
+    );
+    if (matching?.length || live.appliedBreakpoints) live.client.setBreakpoints(matching ?? []);
+    live.appliedBreakpoints = points;
+  }
+
+  private debugClient(diagramId: string, id: string, pauseId: number, frameIndex?: number) {
+    const live = this.studioRuns.get(diagramId);
+    if (
+      !live?.client ||
+      live.origin !== 'ui' ||
+      live.view.id !== id ||
+      live.view.debugPause?.pauseId !== pauseId ||
+      (frameIndex !== undefined &&
+        (!Number.isSafeInteger(frameIndex) || !live.view.debugPause.frames[frameIndex])) ||
+      live.stopping ||
+      live.client.hasPendingReset() ||
+      live.operation.signal.aborted ||
+      collaborationPermissions.role(diagramId) ||
+      !live.behaviorAuthority?.()
+    )
+      return;
+    return live.client;
+  }
+
+  studioDebugControl(diagramId: string, id: string, pauseId: number, action: StudioDebugAction) {
+    this.debugClient(diagramId, id, pauseId)?.debugControl(pauseId, action);
+  }
+
+  setStudioDebugWatches(
+    diagramId: string,
+    id: string,
+    pauseId: number,
+    frameIndex: number,
+    expressions: readonly string[],
+  ) {
+    this.debugClient(diagramId, id, pauseId, frameIndex)?.setDebugWatches(
+      pauseId,
+      frameIndex,
+      expressions.slice(0, studioWatchLimit).filter((value) => value.length <= studioWatchLength),
+    );
   }
 
   studioResetPending(diagramId: string, id: string) {
@@ -1119,6 +1209,10 @@ export class SimulationService {
     }
     checkAuthority();
     if (live.stopping) throw new StorageError(409, 'Wait for Studio to finish stopping.');
+    if (live.view.debugPause && command.kind !== 'studio-reset' && command.kind !== 'studio-stop') {
+      if (command.kind === 'studio-pause') return;
+      throw new StorageError(409, debuggerPausedMessage);
+    }
     const resetting = client.hasPendingReset();
     if (resetting && (command.kind === 'studio-play' || command.kind === 'studio-replay'))
       throw new StorageError(
@@ -1323,6 +1417,7 @@ export class SimulationService {
       const { state, project, error } = live.view;
       if (
         !error &&
+        !live.view.debugPause &&
         !state?.behaviorFault &&
         !isStudioRunTerminal(state?.status) &&
         (state?.behaviors?.timers?.length ||
@@ -2409,6 +2504,7 @@ export class SimulationService {
     this.permissionRefresh++;
     for (const diagramId of this.studioStarts.keys()) this.cancelStudioStart(diagramId);
     this.studioStarts.clear();
+    this.studioBreakpoints.clear();
     for (const [diagramId, live] of this.studioRuns) this.stopStudio(diagramId, live.view.id);
     for (const [id, live] of this.runs) this.removeLive(id, live);
     this.runs.clear();

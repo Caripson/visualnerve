@@ -85,6 +85,12 @@ import {
   type StudioPositionEventKind,
 } from './language-contract';
 import {
+  studioWatchLength,
+  type BehaviorDebugFrame,
+  type BehaviorDebugHook,
+  type DebugVariable,
+} from './debug-types';
+import {
   changedTimer,
   isNamedTimerAction,
   readTimer,
@@ -996,6 +1002,8 @@ export interface BehaviorBindingResolver {
 }
 
 export interface BehaviorRunOptions extends BehaviorBindingResolver {
+  /** Synchronous worker hook. Inspect while stopped at the statement, before its effects. */
+  onDebugStatement?: BehaviorDebugHook;
   /** Private worker state for the same captured handler. Never accepted as script input. */
   continuation?: BehaviorContinuation;
   budget?: BehaviorBudget;
@@ -1174,6 +1182,14 @@ type MovieTarget =
   | (BehaviorLocation & { kind: 'field'; type: 'text'; name: 'event.spriteId' });
 
 type LocalSlot = LocalVariable | { slot: number; type: 'dynamic' };
+// Every block owns a map and slot numbers increase across all declarations. Keep
+// the map once per block with the visible cutoff at each statement. This avoids
+// copying an expanding scope into the program or retaining discarded programs.
+const debugScopes = new WeakMap<
+  Statement,
+  { slots: ReadonlyMap<string, LocalSlot>; before: number }
+>();
+
 interface LocalVariable {
   slot: number;
   type: ExpressionType;
@@ -2312,7 +2328,7 @@ class Parser {
   // An implicit [] can take its element type from the next insertion.
   // Never infer across control flow or override an explicit local type.
   private pendingEmpty?: { slot: number; initial: Extract<Operand, { kind: 'empty' }> };
-  private readingFormula = false;
+  private readingFormula?: 'value' | 'watch';
 
   constructor(
     private readonly lines: readonly string[],
@@ -2330,11 +2346,12 @@ class Parser {
     scope: ValueScope,
     event: BehaviorEvent['kind'],
     charge: () => void,
+    origin: 'value' | 'watch' = 'value',
   ): Expression {
     if (behaviorLineBreak.test(text)) fail('syntax', where, 'Expected one expression.');
     const tokens = tokenize(text, where.line, true, true, charge);
     const parser = new Parser([], where, studioBehaviorLanguageContract());
-    parser.readingFormula = true;
+    parser.readingFormula = origin;
     parser.scriptKind = program.scriptKind;
     parser.locals = new Map(scope.locals);
     if (scope.functionName) {
@@ -2969,7 +2986,10 @@ class Parser {
         }
         if (start.text === 'on')
           fail('syntax', start, `Expected "${ending}" before the next handler.`);
-        body.push(this.parseStatement(line, start, event, depth));
+        const before = this.nextLocal;
+        const statement = this.parseStatement(line, start, event, depth);
+        if (this.studio) debugScopes.set(statement, { slots: this.locals, before });
+        body.push(statement);
         line = this.nextLine();
       }
       fail('syntax', this.end, `Expected "${ending}" before the end of the source.`);
@@ -5939,6 +5959,12 @@ class Parser {
       }
       if (property.kind === 'word' && Object.hasOwn(studioClockProperties, property.text)) {
         const name = property.text as keyof typeof studioClockProperties;
+        if (this.readingFormula === 'watch' && (name === 'time' || name === 'date'))
+          fail(
+            'context',
+            property,
+            'A watch cannot read the host clock. Try event.tick or the timer.',
+          );
         if (modifier && name !== 'date' && name !== 'time')
           fail('syntax', property, 'A time format requires time or date.');
         line.take();
@@ -6023,7 +6049,13 @@ class Parser {
       !propertyReaders.has(token.text) &&
       !studioBuiltinNames.includes(token.text)
     )
-      fail('context', token, 'Only expression functions are available inside value().');
+      fail(
+        'context',
+        token,
+        this.readingFormula === 'watch'
+          ? 'A watch can use captured values and built-in expression functions.'
+          : 'Only expression functions are available inside value().',
+      );
     const separator = token.text.indexOf('.');
     const imported = separator > 0 ? this.imports.get(token.text.slice(0, separator)) : undefined;
     if (this.currentFunction && imported?.program.scriptKind === 'parent' && !imported.inherited)
@@ -6942,6 +6974,33 @@ function eventFields(
   }
 }
 
+function debugVariable(
+  name: string,
+  { value, type }: ValueResult,
+  precision?: number,
+): DebugVariable {
+  const text = studioValueText(value, type, () => precision);
+  return {
+    name,
+    type,
+    value: text.length <= 512 ? text : text.slice(0, 511).replace(/[\uD800-\uDBFF]$/u, '') + '…',
+  };
+}
+
+/** Match the fields visible to the script, including typed message values and defaults. */
+export function studioDebugEventFields(event: BehaviorStudioEvent): DebugVariable[] {
+  const contract: CompilerContract = studioBehaviorLanguageContract();
+  const types = contract.events[event.kind]?.fields ?? {};
+  const args = 'message' in event ? (event.args ?? (event.payload ? [event.payload] : [])) : [];
+  const fields = eventFields(event, args);
+  const variables: DebugVariable[] = [];
+  for (const [name, type] of Object.entries(types)) {
+    if (Object.hasOwn(fields, name))
+      variables.push(debugVariable(name.slice('event.'.length), { type, value: fields[name] }));
+  }
+  return variables;
+}
+
 function compare(operator: Operator, left: BehaviorValue, right: BehaviorValue): boolean {
   if (operator === '==') return left === right;
   if (operator === '!=') return left !== right;
@@ -7041,6 +7100,86 @@ export interface BehaviorContinuation {
 }
 
 type ExecutionFrame = BehaviorCursor & { body: readonly Statement[]; loop?: BehaviorLocation };
+
+interface DebugInvocation {
+  statement: Statement;
+  sourceId?: string;
+  functionName?: string;
+  program: BehaviorProgram;
+  instancePrefix: string;
+  locals: ReadonlyMap<number, StudioValue | ValueResult>;
+}
+
+interface DebugSnapshot {
+  event: BehaviorEvent;
+  frames: { display: BehaviorDebugFrame; variables: ReadonlyMap<string, ValueResult> }[];
+  settings: Pick<
+    BehaviorRunOptions,
+    | 'floatPrecision'
+    | 'itemDelimiter'
+    | 'timerStartTick'
+    | 'frameTempo'
+    | 'randomSeed'
+    | 'traceSettings'
+  >;
+}
+
+// Use the restricted grammar of value(), with no functions, imports, host callbacks
+// or statements supplied by the watch. Each expression has a fresh runtime budget
+// and writes just one private result slot. No output goes to Message or replay.
+function evaluateDebugWatch(snapshot: DebugSnapshot, index: number, name: string): DebugVariable {
+  const error = (value: string) => ({ name, type: 'error', value });
+  const { event, settings } = snapshot;
+  const frame = snapshot.frames[index];
+  if (!frame || !('tick' in event)) return error('Select a paused Studio frame.');
+  if (!name.trim() || name.length > studioWatchLength)
+    return error(`Enter one expression of up to ${studioWatchLength} characters.`);
+  try {
+    const direct = frame.variables.get(name.trim());
+    if (direct) return debugVariable(name, direct, settings.floatPrecision);
+    const slots = new Map<string, LocalSlot>();
+    const values = new Map<number, StudioValue | ValueResult>();
+    for (const [key, result] of frame.variables) {
+      const slot = slots.size;
+      slots.set(key, { slot, type: result.type === 'void' ? 'dynamic' : result.type });
+      values.set(slot, result.type === 'void' ? result : result.value);
+    }
+
+    const body: Statement[] = [];
+    const program: BehaviorProgram = {
+      version: BEHAVIOR_STUDIO_VERSION,
+      parameters: [],
+      contexts: [],
+      handlers: [{ ...START, kind: event.kind, body }],
+    };
+    // The prompt has its own 256-character bound. Tokenizing must not charge
+    // the interrupted handler's step counter.
+    const value = Parser.formula(
+      name,
+      START,
+      program,
+      { globals: [], locals: [...slots] },
+      event.kind,
+      () => {},
+      'watch',
+    );
+    const slot = slots.size;
+    body.push({ ...START, kind: 'writeLocal', slot, dynamic: true, value });
+    const run = executeBehavior(program, {}, event, settings, { slots, values });
+    if (!run.ok) return error(run.error.message);
+    return debugVariable(
+      name,
+      localResult(values, { slot, type: 'dynamic' }, START),
+      settings.floatPrecision,
+    );
+  } catch (cause) {
+    return error(
+      cause instanceof LanguageError
+        ? cause.diagnostic.message
+        : 'Cannot evaluate this expression.',
+    );
+  }
+}
 
 function executionFrames(body: readonly Statement[], resume?: BehaviorContinuation) {
   const frames: ExecutionFrame[] = [{ branch: 'handler', next: resume?.frames[0].next ?? 0, body }];
@@ -7527,6 +7666,91 @@ function executeBehavior(
   let callDepth = 0;
   let activeProgram = program;
   let instancePrefix = '';
+  const { onDebugStatement } = options;
+  let debugStack: DebugInvocation[] | undefined;
+
+  function inspectFrame(frame: DebugInvocation): DebugSnapshot['frames'][number] {
+    // Displaying a decimal must not record a read of the movie precision or
+    // consume an instruction, trace row or put entry.
+    const variables = new Map<string, ValueResult>();
+    function variable(name: string, result: ValueResult): DebugVariable {
+      // Local and receiver names take precedence over other scripts' globals.
+      if (!variables.has(name)) variables.set(name, result);
+      return debugVariable(name, result, nextFloatPrecision ?? entryPrecision);
+    }
+
+    const visible: DebugVariable[] = [];
+    const scope = debugScopes.get(frame.statement);
+    if (scope) {
+      for (const [name, slot] of scope.slots) {
+        // A loop may still carry the previous iteration's value before a declaration.
+        if (slot.slot < scope.before && frame.locals.has(slot.slot))
+          visible.push(variable(name, localResult(frame.locals, slot, frame.statement)));
+      }
+    }
+    const properties =
+      !frame.functionName || frame.program.scriptKind === 'parent'
+        ? (frame.program.properties ?? [])
+        : [];
+    const display = {
+      ...location(frame.statement),
+      ...(frame.sourceId && { sourceId: frame.sourceId }),
+      ...(frame.functionName && { functionName: frame.functionName }),
+      locals: visible,
+      parameters: frame.functionName
+        ? []
+        : frame.program.parameters.map(({ name, type }) =>
+            variable(name, { type, value: resolvedBindings[name] }),
+          ),
+      properties: stagedState
+        ? properties.map(({ name, type }) =>
+            variable(name, { type, value: stagedState[frame.instancePrefix + name] }),
+          )
+        : [],
+      globals: declarations.map(({ name, type }) =>
+        variable(name, { type, value: stagedGlobals![name] }),
+      ),
+    };
+    return { display, variables };
+  }
+
+  function debugStatement(statement: Statement, hook: BehaviorDebugHook) {
+    // The host enters a lifecycle/timer method through a synthetic invoke. Its
+    // instance declaration is not an executable line or a separate caller.
+    const depth = callDepth - ('instance' in event && event.instance ? 1 : 0);
+    if (depth < 0) return;
+    const stack = (debugStack ??= []);
+    stack.length = depth;
+    stack.push({
+      statement,
+      sourceId,
+      functionName,
+      program: activeProgram,
+      instancePrefix,
+      locals,
+    });
+    // Capture once, only on an actual stop. Watch edits can then use the exact
+    // typed values even after a nested call has unwound to the worker.
+    let captured: DebugSnapshot | undefined;
+    const snapshot = () =>
+      (captured ??= {
+        event: structuredClone(event),
+        frames: stack.map(inspectFrame).reverse(),
+        settings: {
+          floatPrecision: nextFloatPrecision ?? entryPrecision,
+          itemDelimiter,
+          timerStartTick,
+          frameTempo,
+          randomSeed: randomStream?.seed ?? options.randomSeed,
+          traceSettings: { ...(nextTraceSettings ?? initialTrace) },
+        },
+      });
+    hook(
+      { ...location(statement), ...(sourceId && { sourceId }), depth },
+      () => snapshot().frames.map(({ display }) => display),
+      (index, text) => evaluateDebugWatch(snapshot(), index, text),
+    );
+  }
 
   function readOperand(expression: Operand): StudioValue {
     if (expression.kind === 'empty' && expression.type === 'list') return makeLingoList('list', []);
@@ -8826,6 +9050,7 @@ function executeBehavior(
         continue;
       }
       const statement = current.body[current.next++];
+      if (onDebugStatement) debugStatement(statement, onDebugStatement);
       step(statement);
       if ((nextTraceSettings ?? initialTrace).trace) {
         const source = activeProgram.traceSource?.[statement.line - 1];

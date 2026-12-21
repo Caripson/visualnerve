@@ -706,8 +706,15 @@ function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
   else index.set(key, [value]);
 }
 
+export type StudioDebugObserver = (
+  identity: { instanceId: string; definitionId: string },
+  event: BehaviorStudioEvent,
+) => import('../behaviors/debug-types').BehaviorDebugHook;
+
 /** Evaluates events and schedules callbacks against the captured Studio clock. */
 export class StudioBehaviorRuntime {
+  /** Installed only while the editor is advancing a watched run. */
+  debugObserver?: StudioDebugObserver;
   readonly timers = new StudioTimers();
   private readonly directToStage = new Map<string, boolean>();
   private readonly spriteDirectToStage = new Map<string, boolean>();
@@ -3216,11 +3223,17 @@ export class StudioBehaviorRuntime {
         const message = `Studio exceeded ${handlersPerTick} Behavior handlers at tick ${event.tick}.`;
         return fail(handler, message, message);
       }
-      const tempo = entry.program.usesFrameTempo ? (exitTempo ?? this.readTempo?.()) : undefined;
+      // A watch may read the live tempo even when the script never reads it.
+      // Only a script's own onFrameTempoRead callback records a trace sample.
+      const tempo =
+        entry.program.usesFrameTempo || this.debugObserver
+          ? (exitTempo ?? this.readTempo?.())
+          : undefined;
       let placements:
         | Map<StudioPlacementAction, { count: number; settings: StudioTraceSettings }>
         | undefined;
       const evaluation = runBehavior(entry.program, entry.parameters, event, {
+        onDebugStatement: this.debugObserver?.(identity, event),
         onProposePlacement: this.unseenCast
           ? (action, count, settings) => {
               (placements ??= new Map()).set(action, { count, settings });

@@ -7,6 +7,7 @@ import { setStudioExplainHost } from '../presentation/service';
 import type { StudioControlCommand, StudioRunState } from '../simulation/protocol';
 import {
   simulationService,
+  StudioControlReset,
   type StudioSimulationStart,
   type StudioSimulationView,
 } from '../simulation/service';
@@ -50,6 +51,7 @@ function waitForStudioState(
   ready: (state: StudioRunState, resetRevision: number) => boolean,
 ) {
   return new Promise<void>((resolve, reject) => {
+    let debuggerRevision: number | undefined;
     const cleanup = () => {
       clearTimeout(timer);
       unsubscribe();
@@ -70,6 +72,8 @@ function waitForStudioState(
         if (current.state?.behaviorFault)
           finish(new StorageError(409, current.state.behaviorFault.message));
         else if (current.error) finish(new StorageError(409, current.error));
+        else if (debuggerRevision !== undefined && current.resetRevision !== debuggerRevision)
+          finish(new StudioControlReset());
         else if (current.state && ready(current.state, current.resetRevision)) finish();
         else if (current.state?.status === 'failed' || current.state?.status === 'completed')
           finish(
@@ -78,12 +82,23 @@ function waitForStudioState(
               current.state.message || 'The Score run ended before entering this step.',
             ),
           );
+        else if (current.debugPause) {
+          // A breakpoint can interrupt an admitted marker or input before it commits.
+          // Wait for that exact result after Continue, however long inspection takes.
+          clearTimeout(timer);
+          debuggerRevision = current.resetRevision;
+        } else if (debuggerRevision !== undefined) {
+          debuggerRevision = undefined;
+          timer = deadline();
+        }
       }
     };
-    const timer = setTimeout(
-      () => finish(new StorageError(409, 'Score did not confirm the Explain step.')),
-      10000,
-    );
+    const deadline = () =>
+      setTimeout(
+        () => finish(new StorageError(409, 'Score did not confirm the Explain step.')),
+        10000,
+      );
+    let timer = deadline();
     const unsubscribe = simulationService.subscribe(inspect);
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
@@ -153,6 +168,7 @@ export function useStudioExplainPlayback(
       paused: boolean,
       { control, wait, signal }: ReturnType<typeof explainOperation>,
     ) => {
+      if (paused && run.debugPause) return;
       if (!paused && run.state?.preview) await control(run.id, { kind: 'studio-leave-preview' });
       signal.throwIfAborted();
       await control(run.id, { kind: paused ? 'studio-pause' : 'studio-play' });

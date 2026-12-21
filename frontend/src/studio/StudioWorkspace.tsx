@@ -812,6 +812,7 @@ function StudioWorkspaceView({
   const resetting = !!run && !run.error && simulationService.studioResetPending(diagramId, run.id);
   const live = run?.state;
   const behaviorFault = live?.behaviorFault;
+  const pausedInDebugger = !!run?.debugPause;
   const player = usePresentation();
   const explainAudience =
     player.open && player.source === 'explain' && player.diagramId === diagramId;
@@ -891,6 +892,7 @@ function StudioWorkspaceView({
   const [visibleCollider, setVisibleCollider] = useState<string>();
   const [shapeTool, setShapeTool] = useState<StudioStageTool | 'distort'>();
   const [toolsHidden, setToolsHidden] = useState(false);
+  const [debuggerVisible, setDebuggerVisible] = useState(false);
   const [stageKeyboardOutline, setStageKeyboardOutline] = useState<StageKeyboardOutline>();
   const [stageMemberDraft, setStageMemberDraft] = useState<StageMemberDraft>();
   const [stageShapeDraft, setStageShapeDraft] = useState<StageShapeDraft>();
@@ -1022,7 +1024,7 @@ function StudioWorkspaceView({
   >(openedFromExplore ? 'explore' : 'sprite');
   const [panelRequest, setPanelRequest] = useState<
     | {
-        id: 'inspector' | ScoreWindowId | 'code' | 'paint' | 'vector' | 'cast';
+        id: 'inspector' | ScoreWindowId | 'code' | 'paint' | 'vector' | 'cast' | 'message';
         focus?: 'cast-usage';
         scoreUsage?: StudioScoreUsageRequest;
       }
@@ -1374,8 +1376,11 @@ function StudioWorkspaceView({
   const selectedChartNode = graph.nodes.find(({ id }) => id === selectedNodeId);
   const previewBindings = (reusableRun(run)?.project ?? project)?.chartBindings;
   const chartTargets = useMemo(
-    () => new Set(behaviorFault ? [] : previewBindings?.map(({ nodeId }) => nodeId)),
-    [behaviorFault, previewBindings],
+    () =>
+      new Set(
+        behaviorFault || pausedInDebugger ? [] : previewBindings?.map(({ nodeId }) => nodeId),
+      ),
+    [behaviorFault, pausedInDebugger, previewBindings],
   );
   const scene =
     editingScene ??
@@ -1494,6 +1499,7 @@ function StudioWorkspaceView({
     editable &&
     !resetting &&
     !!live?.physics &&
+    !pausedInDebugger &&
     !behaviorFault &&
     !previewPosition &&
     (live.status === 'running' || live.status === 'paused');
@@ -3769,7 +3775,7 @@ function StudioWorkspaceView({
   }
 
   function revealPanel(
-    panel: 'inspector' | 'score' | 'monitor' | 'code' | 'paint' | 'vector' | 'cast',
+    panel: 'inspector' | 'score' | 'monitor' | 'code' | 'paint' | 'vector' | 'cast' | 'message',
     scoreUsage?: StudioScoreUsageRequest,
   ) {
     const saved = currentLayout.current;
@@ -4915,10 +4921,11 @@ function StudioWorkspaceView({
   }
 
   const exploreRunEnded = !!run?.error || live?.status === 'completed' || live?.status === 'failed';
-  const exploreRunBlocked = resetting || !!behaviorFault || exploreRunEnded;
+  const exploreRunBlocked = resetting || pausedInDebugger || !!behaviorFault || exploreRunEnded;
   const exploreRunning = live?.status === 'running';
   const replaying = !!run && replayRun === run.id;
   const canVerifyExploreReplay =
+    !pausedInDebugger &&
     !resetting &&
     !replaying &&
     !run?.error &&
@@ -5222,7 +5229,9 @@ function StudioWorkspaceView({
                         playStudio(undefined, { kind: 'stage-sprite', spriteId, input })
                     : undefined
                 }
-                buttonAvailable={() => !resetting && !previewPosition && !behaviorFault}
+                buttonAvailable={() =>
+                  !resetting && !previewPosition && !behaviorFault && !pausedInDebugger
+                }
                 audienceFrame={stageAudience ? stageFrame : undefined}
               />
             )}
@@ -5321,7 +5330,9 @@ function StudioWorkspaceView({
                 className="studio-action-icon"
                 aria-label="Play Stage"
                 title="Play Stage"
-                disabled={resetting || live?.status === 'running' || !!behaviorFault}
+                disabled={
+                  resetting || live?.status === 'running' || !!behaviorFault || pausedInDebugger
+                }
                 onClick={() => {
                   changeEditorPreview(undefined);
                   playStudio(undefined, undefined, true);
@@ -5831,19 +5842,21 @@ function StudioWorkspaceView({
     (inspectorTarget === 'explore' && !exploring)
       ? 'sprite'
       : inspectorTarget;
-  const exploreStatus = behaviorFault
-    ? 'Paused on Behavior fault'
-    : live?.preview
-      ? 'Play to return from the Score preview.'
-      : exploreRunEnded
-        ? 'Reset to start from the captured settings.'
-        : Object.keys(live?.explore?.pendingValues ?? {}).length
-          ? 'Applying change'
-          : exploreRunning
-            ? 'Playing'
-            : live
-              ? 'Paused'
-              : 'Ready to explore';
+  const exploreStatus = pausedInDebugger
+    ? 'Paused in Debug'
+    : behaviorFault
+      ? 'Paused on Behavior fault'
+      : live?.preview
+        ? 'Play to return from the Score preview.'
+        : exploreRunEnded
+          ? 'Reset to start from the captured settings.'
+          : Object.keys(live?.explore?.pendingValues ?? {}).length
+            ? 'Applying change'
+            : exploreRunning
+              ? 'Playing'
+              : live
+                ? 'Paused'
+                : 'Ready to explore';
   const changes = live?.explore?.changes.slice(-12).reverse();
   const explainInspector = useMemo(
     () => (
@@ -6280,6 +6293,7 @@ function StudioWorkspaceView({
         running={live?.status === 'running'}
         resetting={resetting}
         pausedOnBehaviorFault={!!behaviorFault}
+        pausedInDebugger={pausedInDebugger}
         preview={previewPosition}
         error={
           (!chartPreview && !stagePreview && runError) ||
@@ -6403,7 +6417,7 @@ function StudioWorkspaceView({
           onEditFrames={editable ? editFrames : undefined}
           loopRange={live?.score.loopRange}
           onLoopFrames={
-            editable && !resetting && !behaviorFault && !replaying
+            editable && !resetting && !behaviorFault && !pausedInDebugger && !replaying
               ? (range) => playStudio(undefined, { kind: 'loop-range', ...range }, true)
               : undefined
           }
@@ -6942,6 +6956,26 @@ function StudioWorkspaceView({
         >
           <Minimize size={16} aria-hidden="true" />
         </button>
+      )}
+      {run?.debugPause && !debuggerVisible && (
+        <div className="notice studio-debug-notice">
+          <span role="status">
+            Script paused. Open Window → Message → Debug to step through the code.
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              simulationService.studioDebugControl(
+                diagramId,
+                run.id,
+                run.debugPause!.pauseId,
+                'continue',
+              )
+            }
+          >
+            Resume script
+          </button>
+        </div>
       )}
       {behaviorFault && run && (
         <StudioBehaviorFaultNotice
@@ -8043,7 +8077,26 @@ function StudioWorkspaceView({
               renderScore('score2')
             : undefined,
           code,
-          message: <StudioMessage key={documentSession} run={run} />,
+          message: (
+            <StudioMessage
+              key={documentSession}
+              run={run}
+              debug={
+                editable
+                  ? {
+                      diagramId,
+                      service: simulationService,
+                      definitions: behaviorDefinitions,
+                      onVisibilityChange: setDebuggerVisible,
+                      onPause: () => {
+                        if (stageOnly) fullscreen.exit();
+                        revealPanel('message');
+                      },
+                    }
+                  : undefined
+              }
+            />
+          ),
           diagnostics: (
             <StudioBehaviorDiagnostics
               open={layout.panels.diagnostics.open && editable && !spatial && !stageOnly}

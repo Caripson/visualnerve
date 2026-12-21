@@ -1140,6 +1140,273 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     return update.state;
   };
 
+  const debugDefinition = (id: string, source: string) => ({ id, name: id, source, version: 4 });
+  const movieDebug = debugDefinition(
+    'Movie',
+    `use "Measure" as Calc
+global score as number = 1
+on startMovie
+  set laps to 3
+  set score to Calc.twice(laps)
+  put score
+end`,
+  );
+  const frameDebug = debugDefinition(
+    'Frame',
+    `use "Measure" as Calc
+global score as number = 1
+on frameEntered
+  set total to Calc.twice(score)
+  put total
+end`,
+  );
+  const sharedDebug = debugDefinition(
+    'Measure',
+    `module
+function twice(n as number) as number
+  set doubled to n + n
+  return doubled
+end function`,
+  );
+  const point = (definition: typeof movieDebug, line: number) => ({
+    sourceId: definition.id,
+    source: definition.source,
+    line,
+  });
+  const startDebug = (...breakpoints: ReturnType<typeof point>[]) => {
+    const config = capture();
+    config.options.durationSeconds = 3;
+    config.behaviorSources = [movieDebug, frameDebug, sharedDebug];
+    config.project.movieBehaviors = [
+      { id: 'm', definitionId: 'Movie', enabled: true, parameters: {} },
+    ];
+    config.project.frameBehaviors = [
+      { id: 'f', definitionId: 'Frame', enabled: true, parameters: {}, ...normal(1) },
+    ];
+    send({ kind: 'studio-start', capture: config });
+    send({ kind: 'studio-debug-config', breakpoints });
+    send({ kind: 'studio-play' });
+  };
+  const lastDebug = () =>
+    [...messages].reverse().find((update) => update.kind === 'studio-state')?.debugPause;
+  const stepDebug = async (action: 'into' | 'over' | 'out' | 'cancel' | 'continue', ms = 2) => {
+    const pause = lastDebug();
+    if (!pause) throw Error(JSON.stringify(messages.filter((m) => m.kind === 'error')));
+    send({ kind: 'studio-debug-control', pauseId: pause.pauseId, action });
+    await vi.advanceTimersByTimeAsync(ms);
+    expect(messages.filter((m) => m.kind === 'error')).toEqual([]);
+  };
+
+  it('halts before shared calls, inspects caller and callee, then resumes without replaying visible writes', async () => {
+    startDebug(point(movieDebug, 5), point(frameDebug, 4));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(lastDebug()).toMatchObject({
+      reason: 'breakpoint',
+      instanceId: 'm',
+      definitionId: 'Movie',
+      event: 'movieStarted',
+      frame: 0,
+      frames: [
+        {
+          line: 5,
+          locals: [{ name: 'laps', value: '3' }],
+          globals: [{ name: 'score', value: '1' }],
+        },
+      ],
+    });
+    expect(state().status).toBe('paused');
+    expect(state().behaviors?.output ?? []).toEqual([]);
+    expect(state()).not.toHaveProperty('debugPause');
+    const before = messages.length;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(messages).toHaveLength(before);
+    await stepDebug('into');
+    expect(lastDebug()).toMatchObject({
+      reason: 'step',
+      frames: [
+        {
+          line: 3,
+          sourceId: 'Measure',
+          functionName: 'twice',
+          locals: [{ name: 'n', value: '3' }],
+        },
+        { line: 5 },
+      ],
+    });
+    const pauseId = lastDebug()!.pauseId;
+    const watch = (frameIndex: number, expressions: string[]) =>
+      send({ kind: 'studio-debug-watches', pauseId, frameIndex, expressions });
+    watch(0, ['n + 11', 'put n', '1 / 0']);
+    expect(lastDebug()?.watches).toMatchObject({
+      frameIndex: 0,
+      values: [{ type: 'number', value: '14' }, { type: 'error' }, { type: 'error' }],
+    });
+    watch(1, ['laps + score + event.frame']);
+    expect(lastDebug()?.watches).toMatchObject({ frameIndex: 1, values: [{ value: '4' }] });
+    const seen = messages.length;
+    watch(2, ['n']);
+    watch(1, ['x'.repeat(257)]);
+    watch(0, Array(17).fill('n'));
+    expect(messages).toHaveLength(seen);
+    await stepDebug('over');
+    watch(0, ['n']);
+    expect(lastDebug()?.watches).toBeUndefined();
+    expect(lastDebug()?.frames[0]).toMatchObject({
+      line: 4,
+      locals: [
+        { name: 'n', value: '3' },
+        { name: 'doubled', value: '6' },
+      ],
+    });
+    await stepDebug('out');
+    expect(lastDebug()).toMatchObject({
+      frames: [{ line: 6, globals: [{ name: 'score', value: '6' }] }],
+    });
+    expect(state().behaviors?.output ?? []).toEqual([]);
+    await stepDebug('continue', 60);
+    expect(lastDebug()).toMatchObject({
+      reason: 'breakpoint',
+      instanceId: 'f',
+      definitionId: 'Frame',
+      event: 'frameEntered',
+      frame: 1,
+      frames: [{ line: 4 }],
+    });
+    expect(state().behaviors?.output?.map((row) => row.text)).toEqual(['6']);
+    await stepDebug('over');
+    expect(lastDebug()).toMatchObject({
+      frames: [{ line: 5, locals: [{ name: 'total', value: '12' }] }],
+    });
+    await stepDebug('continue', 40);
+    send({ kind: 'studio-pause' });
+    expect(lastDebug()).toBeUndefined();
+    expect(state().behaviors?.output?.map((row) => row.text)).toEqual(['6', '12']);
+    send({ kind: 'studio-replay', requestId: 'verify' });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(messages.at(-1)).toMatchObject({
+      kind: 'studio-replay-result',
+      verification: { commandCount: 2 },
+    });
+    expect(lastDebug()).toBeUndefined();
+    expect(state().behaviors?.output?.map((row) => row.text)).toEqual(['6', '12']);
+  });
+
+  it('matches exact captured sources, resets partial handlers and ignores obsolete resume commands', async () => {
+    startDebug({ ...point(movieDebug, 4), source: 'changed draft' }, point(sharedDebug, 4));
+    await vi.advanceTimersByTimeAsync(1);
+    const old = lastDebug()!;
+    expect(old.frames[0]).toMatchObject({ sourceId: 'Measure', line: 4 });
+    send({ kind: 'studio-play-command', requestId: 'refused' });
+    expect(messages.at(-1)).toMatchObject({ kind: 'studio-play-result', error: { status: 409 } });
+    send({ kind: 'studio-replay', requestId: 'busy' });
+    expect(messages.at(-1)).toMatchObject({ kind: 'studio-replay-result', error: { status: 409 } });
+    send({ kind: 'studio-reset', resetRevision: 1 });
+    expect(lastDebug()).toBeUndefined();
+    expect(state().score.started).toBe(false);
+    expect(state().behaviors?.output ?? []).toEqual([]);
+    send({ kind: 'studio-play' });
+    await vi.advanceTimersByTimeAsync(1);
+    const current = lastDebug()!;
+    expect(current.pauseId).toBeGreaterThan(old.pauseId);
+    send({ kind: 'studio-debug-control', action: 'continue', pauseId: old.pauseId });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(lastDebug()).toEqual(current);
+    await stepDebug('cancel', 80);
+    expect(lastDebug()).toBeUndefined();
+    expect(state().behaviors?.output?.map((row) => row.text)).toEqual(['6', '12']);
+  });
+
+  it('acknowledges and records a paused Score step once when it stops inside an imported function', async () => {
+    startDebug(point(frameDebug, 4));
+    await vi.advanceTimersByTimeAsync(1);
+    send({ kind: 'studio-pause' });
+    expect(state().score.position.frame).toBe(0);
+    send({ kind: 'studio-score-command', requestId: 'step', intent: { kind: 'step-forward' } });
+    expect(messages.at(-1)).toMatchObject({
+      kind: 'studio-score-result',
+      requestId: 'step',
+      tick: 1,
+    });
+    expect(lastDebug()).toMatchObject({ frame: 1, definitionId: 'Frame' });
+    await stepDebug('into');
+    expect(lastDebug()?.frames[0].sourceId).toBe('Measure');
+    await stepDebug('continue', 25);
+    expect(state().status).toBe('paused');
+    expect(state().inputs).toHaveLength(1);
+    expect(messages.filter((m) => 'requestId' in m && m.requestId === 'step')).toHaveLength(1);
+    send({ kind: 'studio-replay', requestId: 'verify' });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(messages.at(-1)).toMatchObject({
+      kind: 'studio-replay-result',
+      verification: { commandCount: 3, inputCount: 1 },
+    });
+  });
+
+  it('distinguishes repeated stops on one line and resumes after a sliced native boundary', async () => {
+    const movie = debugDefinition(
+      'Repeat',
+      `on startMovie
+  set visits to 0
+  repeat 3
+    set visits to visits + 1
+    put visits
+  end repeat
+end`,
+    );
+    const config = capture([], 0);
+    config.model = createBasicModel({ particles: 1600, processingSeconds: 0.01 });
+    config.behaviorSources = [movie];
+    config.project.movieBehaviors = [
+      { id: 'm', definitionId: movie.id, enabled: true, parameters: {} },
+    ];
+    send({ kind: 'studio-start', capture: config });
+    send({ kind: 'studio-debug-config', breakpoints: [point(movie, 5)] });
+    send({ kind: 'studio-play' });
+    await vi.advanceTimersByTimeAsync(20);
+    for (const n of [1, 2, 3]) {
+      expect(lastDebug()).toMatchObject({
+        reason: 'breakpoint',
+        pauseId: n,
+        frames: [{ line: 5, locals: [{ name: 'visits', value: String(n) }] }],
+      });
+      expect(state().behaviors?.output ?? []).toEqual([]);
+      await stepDebug('continue', 5);
+    }
+    send({ kind: 'studio-pause' });
+    expect(state().behaviors?.output?.map((row) => row.text)).toEqual(['1', '2', '3']);
+    send({ kind: 'studio-replay', requestId: 'loop-replay' });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(messages.at(-1)).toMatchObject({
+      kind: 'studio-replay-result',
+      verification: { commandCount: 2 },
+    });
+  });
+
+  it('lets reset cancel a long resume even when a step and an input are queued', async () => {
+    startDebug(point(frameDebug, 4));
+    await vi.advanceTimersByTimeAsync(1);
+    // Each pause/play pair is a journal entry even though time does not advance.
+    for (let n = 0; n < 40; n++) {
+      send({ kind: 'studio-pause' });
+      send({ kind: 'studio-play' });
+    }
+    await vi.advanceTimersByTimeAsync(60);
+    const pauseId = lastDebug()!.pauseId;
+    send({ kind: 'studio-debug-control', pauseId, action: 'into' });
+    send({ kind: 'studio-debug-control', pauseId, action: 'continue' });
+    send({ kind: 'studio-score-command', intent: { kind: 'step-forward' }, requestId: 'blocked' });
+    expect(messages.at(-1)).toMatchObject({ kind: 'studio-score-result', error: { status: 409 } });
+    send({ kind: 'studio-reset', resetRevision: 4 });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(messages.at(-1)).toMatchObject({
+      kind: 'studio-state',
+      resetRevision: 4,
+      state: { status: 'paused', inputs: [], score: { started: false } },
+    });
+    expect(lastDebug()).toBeUndefined();
+    expect(state().behaviors?.output ?? []).toEqual([]);
+  });
+
   it('sends the clock origin once to Message, outside the public run state and saved capture', () => {
     const config = capture();
     const before = structuredClone(config);

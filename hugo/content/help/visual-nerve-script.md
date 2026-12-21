@@ -2554,6 +2554,23 @@ Inside a function, `showLocals` lists the arguments first and then the visible l
 
 During playback, `showGlobals` includes globals declared by other active scripts. An empty scope prints no lines. Each variable uses one **Put** row and counts toward the same output limit as `put`.
 
+### Step through a script
+
+Use **Window → Message → Debug** to see how a value changes while your movie is running. Try the [points example](#inspect-globals-and-locals) above. Save and review the movie script, allow it to run, then follow these steps.
+
+1. Choose the script in **Debug script**. Click line **10**, `set total to score + points(3)`, then press **Play**. Studio stops **before** the assignment. The global `score` is 5. There is no `total` yet.
+2. Choose **Step into**. The first statement of `points` is on line 4. In **Watch**, type `visit * 5` and press **Enter**. It shows 15. Use **Call stack** to inspect the line that called the function, then select `points` again.
+3. Choose **Step over** to execute line 4. **Locals** now includes `answer = 15`. **Step out** returns to the handler and stops on line 11 with `total = 20`.
+4. Choose **Continue** to run to the next breakpoint or the end of playback. Switch to **Run log** to see the four printed values.
+
+Click an executable line again to remove its breakpoint. **Clear breakpoints** removes them all and leaves the current stop available for inspection. **Cancel debugging** clears breakpoints and resumes playback. **Reset** discards unfinished work and keeps your breakpoints for another run. Use **Stop run** to end playback. A breakpoint inside a call can interrupt **Step over** or **Step out**.
+
+**What you see at a stop.** Debug shows the exact source captured at Play, including a shared script called by another handler. Switch **Call stack** to inspect a caller. **Show active statement** returns to the innermost call. Stage, Score and Run log keep their last published values until the pending changes finish. Use the frame, visit and tick shown in Debug to tell repeated visits apart. A breakpoint stays with that exact script text. If you edit the script, start a new run and set a breakpoint on the new text.
+
+**Watch a value.** Select the eye next to a variable or enter a name such as `event.frame`, `global.score` or `local.total`. Expressions such as `visit * 5` use the selected call's values and the restricted [formula language](#evaluate-an-expression-in-text). An unavailable variable or invalid expression affects only that watch. A watch cannot run a command, call your script or poll a device. For a clock or device reading, assign it to a local in the script and stop on the following line.
+
+Up to 64 breakpoints and 16 watches of 256 characters each stay in the open document session. They are private to the editor. Exported HTML and ZIP Players contain no debugger session. Continuing a long run may take a moment while Studio reconstructs its history. After the replay history limit, reset the run to use breakpoints again.
+
 ### Trace three visits to one frame
 
 Use this example to see why a line runs more than once. Start with a Studio movie that has at least two frames. Place a Cast member named **Title** at frame 0. Leave frame 0 free of wait cues. Add a **Wait for signal** cue at frame 1 so the movie pauses there.

@@ -88,10 +88,12 @@
 }
 
 @container (max-width: 25rem) {
-  .studio-message-views svg {
+  .studio-message:not([data-debugging]) .studio-message-views span,
+  .studio-message[data-debugging] .studio-message-views svg {
     display: none;
   }
   .studio-message-views button {
+    min-width: 1.75rem;
     padding-inline: 0.25rem;
   }
   .studio-message-file {

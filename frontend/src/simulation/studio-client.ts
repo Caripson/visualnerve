@@ -11,6 +11,7 @@ import type {
   StudioWorkerViewUpdate,
 } from './protocol';
 import { StorageError } from '../model/errors';
+import type { StudioBreakpoint, StudioDebugAction } from '../behaviors/debug-types';
 import type { StudioPhysicsCommand } from '../studio/physics-definition';
 import type { StudioScoreIntent } from '../studio/score-runtime';
 
@@ -69,6 +70,7 @@ export function createStudioSimulationClient(
   const pendingResets = new Map<number, { resolve(): void; reject(reason: unknown): void }>();
   let closed: { reason: unknown } | undefined;
   let runtimeError: StorageError | undefined;
+  let debuggerPaused = false;
   let sequence = 0;
   let resetRevision = 0;
   let publishedResetRevision = 0;
@@ -88,6 +90,7 @@ export function createStudioSimulationClient(
     displayBehind = false;
   }
   function publish(event: StudioWorkerViewUpdate) {
+    debuggerPaused = event.kind === 'studio-state' && !!event.debugPause;
     if (event.kind === 'studio-state')
       publishedResetRevision = Math.max(publishedResetRevision, event.resetRevision);
     update(event);
@@ -146,6 +149,7 @@ export function createStudioSimulationClient(
     }
     if (
       event.kind === 'studio-state' &&
+      !event.debugPause &&
       event.periodic &&
       sampleOnDisplay &&
       typeof requestAnimationFrame === 'function'
@@ -324,6 +328,30 @@ export function createStudioSimulationClient(
       if (!closed)
         worker.postMessage({ kind: 'studio-monitor-rate', rate } satisfies StudioWorkerCommand);
     },
+    setBreakpoints(breakpoints: StudioBreakpoint[]) {
+      if (!closed)
+        worker.postMessage({
+          kind: 'studio-debug-config',
+          breakpoints,
+        } satisfies StudioWorkerCommand);
+    },
+    debugControl(pauseId: number, action: StudioDebugAction) {
+      if (!closed)
+        worker.postMessage({
+          kind: 'studio-debug-control',
+          pauseId,
+          action,
+        } satisfies StudioWorkerCommand);
+    },
+    setDebugWatches(pauseId: number, frameIndex: number, expressions: string[]) {
+      if (!closed)
+        worker.postMessage({
+          kind: 'studio-debug-watches',
+          pauseId,
+          frameIndex,
+          expressions,
+        } satisfies StudioWorkerCommand);
+    },
     sendReset,
     hasPendingReset: () => publishedResetRevision < resetRevision,
     hasPendingControls: () => dispatched.size > 0 || publishedResetRevision < resetRevision,
@@ -335,6 +363,9 @@ export function createStudioSimulationClient(
     sendProjectionControl,
     sendFinalize: async (signal: AbortSignal) => {
       await sendProjectionControl({ kind: 'studio-pause' }, signal);
+      // Stop can meet a breakpoint while waiting for the Pause acknowledgement.
+      // The service will dispose this partial boundary without running exit handlers.
+      if (debuggerPaused) return;
       const result = await sendAcknowledged({ kind: 'studio-finalize-command' }, signal);
       if (result.kind !== 'studio-finalize-result')
         throw new StorageError(500, 'Studio sent an invalid Stop response.');

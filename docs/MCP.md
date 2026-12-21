@@ -590,6 +590,8 @@ Send `play` to the run's `/controls` endpoint for confirmed playback. If a Score
 
 Send `pause` to receive the published paused or terminal run and its exact `snapshotId`. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Inspect the active run after a 504 or recover the original operation receipt before issuing a fresh command. [Studio run controls](STUDIO_DEV_MCP.md#start-a-studio-run)
 
+If a control returns 409 at a [local debugger stop](STUDIO_DEV_MCP.md#read-a-run-paused-in-the-local-debugger), the author can continue in **Window → Message → Debug**. The GET response shows `paused` and the last published movie state. Breakpoints, call stacks and watches stay local. `reset` and `stop` discard the unfinished work. Runs started through REST or MCP ignore editor breakpoints.
+
 Send `preview` with a position in the captured Score to receive the projected frame and its `snapshotId` in the response. `leave-preview` responds with the live projection. A newer preview change can supersede an earlier pending request with 409. Inspect the active run after a 504, since the preview change may already have taken effect. [Replace a Score preview](STUDIO_DEV_MCP.md#replace-a-score-preview)
 
 When `capabilities.scoreTransport` is true, post `data: {kind: "loop-range", sceneId, firstFrame: 12, endFrame: 18}` to the run's `/controls` path to repeat frames 12–17. The range can start a Ready Score. Pause to use `step-forward` and `step-backward` immediately. Both wrap within `state.score.loopRange`. Use `clear-loop` to resume ordinary playback from the current frame. The loop belongs to the live run. [Step and loop a live Score](STUDIO_DEV_MCP.md#step-and-loop-a-live-score)

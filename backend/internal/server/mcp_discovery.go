@@ -137,6 +137,8 @@ Play waits for Worker confirmation. Play and replay return 409 while Reset await
 
 Pause returns the published paused or terminal run and snapshotId once the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Missing confirmation returns 504 after 10 seconds, and the pause may have taken effect.
 
+At a breakpoint in an editor-started run, GET reports paused with the last published movie state. Breakpoints, call stacks and watches stay local. Play, live inputs, preview changes, replay and run replacement return 409 until the author continues in Window > Message > Debug. Pause preserves the stop. Reset or Stop discards unfinished work. Runs started through REST or MCP ignore editor breakpoints.
+
 Preview uses positions in the captured Score. Preview and leave-preview return the published view and snapshotId after the active simulation boundary settles. A newer preview change can supersede an earlier pending request with 409. Missing confirmation returns 504 after 10 seconds. Check the current run and the retained operation receipt before issuing a fresh command.
 During a pending or active Score preview, hold, resume, next, goto, signal and wait-input return 409 and preserve existing queued inputs and the preview. Send leave-preview before submitting a new live Score input. Paused live runs can still queue these inputs for Play.
 

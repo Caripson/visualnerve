@@ -13,6 +13,8 @@ import {
   type WorkerUpdate,
   type StudioInputResult,
   type StudioWorkerCommand,
+  type StudioRunState,
+  type StudioRuntimeIntent,
   type StudioWorkerUpdate,
   type SimulationSpeed,
   type ExecutionOptions,
@@ -21,6 +23,7 @@ import { captureStudioClock, type StudioClock } from '../studio/clock';
 import { StudioWorkerRun } from './studio-worker';
 import { isStudioPointerSample } from './studio-input-limits';
 import { StudioReplayHistory } from './studio-replay';
+import { StudioScriptDebugger } from './studio-debugger';
 import type { StudioPhysicsRuntime } from '../studio/physics-runtime';
 import type { SimulationModel } from './types';
 
@@ -50,6 +53,9 @@ let studioPacing:
   | { anchorAt: number; anchorTick: number; lastWakeAt: number; deadlineAt: number }
   | undefined;
 let studioHistory = new StudioReplayHistory();
+let scriptDebugger = new StudioScriptDebugger();
+let committedState: StudioRunState | undefined;
+let debugTimer: ReturnType<typeof setTimeout> | undefined;
 let activeReplay:
   | {
       requestId: string;
@@ -116,6 +122,7 @@ function tick() {
 function publishStudio(run: StudioWorkerRun, periodic = false, openingClock?: StudioClock) {
   if (!run.canPublish) return;
   const state = run.state();
+  committedState = scriptDebugger.enabled ? state : undefined;
   const pauseReady = studioProjectionRequests.pause !== undefined && state.status !== 'running';
   const control = studioProjectionRequests.preview?.control;
   const previewReady =
@@ -164,6 +171,94 @@ function studioClockTick(pacing: NonNullable<typeof studioPacing>, now: number, 
   return pacing.anchorTick + elapsedTicks;
 }
 
+// The last coherent Stage remains visible while the debugger inspects a script in flight.
+// A partial boundary must never be treated as a public playback or replay checkpoint.
+function publishDebugPause() {
+  const debugPause = scriptDebugger.pause;
+  if (!debugPause || !committedState) throw new Error('No committed Studio state for this stop.');
+  if (timer !== undefined) clearTimeout(timer);
+  timer = undefined;
+  studioPacing = undefined;
+  post({
+    kind: 'studio-state',
+    state: { ...committedState, status: 'paused' },
+    resetRevision: studioResetRevision,
+    debugPause,
+  });
+  settleStudioProjection('pause');
+  settleStudioProjection('preview', 'A breakpoint interrupted the Score preview.');
+}
+
+function clearDebugRun() {
+  if (debugTimer !== undefined) clearTimeout(debugTimer);
+  debugTimer = undefined;
+  scriptDebugger.reset();
+  committedState = undefined;
+}
+
+function resumeDebugRun(command: Extract<StudioWorkerCommand, { kind: 'studio-debug-control' }>) {
+  const original = studio;
+  if (!original) return;
+  const advance = scriptDebugger.resume(original, studioHistory, command.pauseId, command.action);
+  if (!advance) return;
+  const restore = () => {
+    debugTimer = undefined;
+    try {
+      // Yield regularly so a reset can interrupt a long reconstruction.
+      const deadline = performance.now() + 8;
+      let restored: StudioWorkerRun | undefined;
+      // Also bound the number of slices when a browser coarsens the clock.
+      for (let slices = 0; slices < 64; slices++) {
+        restored = advance();
+        if (restored || performance.now() >= deadline) break;
+      }
+      if (!restored) {
+        debugTimer = setTimeout(restore, 0);
+        return;
+      }
+      original.dispose();
+      studio = restored;
+      if (scriptDebugger.pause) {
+        publishDebugPause();
+        return;
+      }
+      if (restored.running)
+        startStudioPacing(
+          restored,
+          restored.pausedInputTarget ?? restored.replayCheckpoint().boundary?.tick,
+        );
+      publishStudio(restored);
+      if (restored.running && timer === undefined) timer = setTimeout(tick, 0);
+    } catch (error) {
+      clearDebugRun();
+      studio?.dispose();
+      studio = undefined;
+      post({
+        kind: 'error',
+        message: error instanceof Error ? error.message : 'Studio could not resume this script.',
+      });
+    }
+  };
+  restore();
+}
+
+function admitStudioInput(run: StudioWorkerRun, intent: StudioRuntimeIntent) {
+  const apply = (live: StudioWorkerRun) =>
+    studioHistory.apply(live, { kind: 'studio-input', intent });
+  // Paused Score and Explore controls can execute a whole boundary synchronously.
+  if (
+    !scriptDebugger.enabled ||
+    !committedState ||
+    (run.running && run.pausedInputTarget === undefined)
+  )
+    return apply(run);
+  const admitted = scriptDebugger.run(run, studioHistory, apply);
+  if (admitted !== undefined) return admitted;
+  if (run.pausedInputTarget === undefined)
+    throw new Error('Missing Studio input tick at a breakpoint.');
+  return run.pausedInputTarget;
+}
+
 function tickStudio(run: StudioWorkerRun) {
   if (!run.running) return;
   try {
@@ -177,7 +272,15 @@ function tickStudio(run: StudioWorkerRun) {
         );
       }
     }
-    const reached = run.advance(studioTarget);
+    const target = studioTarget;
+    const reached =
+      scriptDebugger.enabled && committedState
+        ? scriptDebugger.run(run, studioHistory, (live) => live.advance(target))
+        : run.advance(target);
+    if (reached === undefined) {
+      publishDebugPause();
+      return;
+    }
     studioCatchup = !reached;
     if (!run.running || (speed === 'max' ? performance.now() - lastPublish >= 50 : reached))
       publishStudio(run, run.running);
@@ -286,6 +389,41 @@ function handleStudioCommand(
   command: Exclude<StudioWorkerCommand, { kind: 'studio-replay-cancel' | 'studio-monitor-rate' }>,
   physicsRuntime?: typeof StudioPhysicsRuntime,
 ) {
+  if (command.kind === 'studio-debug-config') {
+    if (
+      studio &&
+      !(typeof __VISUAL_NERVE_PLAYER_RUNTIME__ !== 'undefined' && __VISUAL_NERVE_PLAYER_RUNTIME__)
+    ) {
+      scriptDebugger.configure(studio, command.breakpoints);
+      if (!scriptDebugger.enabled) committedState = undefined;
+      else if (!committedState && studio.canPublish) committedState = studio.state();
+    }
+    return;
+  }
+  if (command.kind === 'studio-debug-watches') {
+    if (scriptDebugger.watch(command.pauseId, command.frameIndex, command.expressions))
+      publishDebugPause();
+    return;
+  }
+  if (command.kind === 'studio-debug-control') {
+    resumeDebugRun(command);
+    return;
+  }
+  if (scriptDebugger.pause && command.kind !== 'studio-reset' && command.kind !== 'studio-start') {
+    const message = 'Continue or cancel debugging before controlling the Studio run.';
+    if (command.kind === 'studio-replay') rejectReplay(command.requestId, message);
+    else if ('requestId' in command) {
+      if (command.kind === 'studio-projection-command' && command.control.kind === 'studio-pause')
+        post({ kind: 'studio-projection-result', requestId: command.requestId });
+      else
+        post({
+          kind: studioInputResults[command.kind],
+          requestId: command.requestId,
+          error: { status: 409, message },
+        });
+    }
+    return;
+  }
   if (command.kind === 'studio-replay') {
     verifyStudioReplay(command.requestId, command.reportProgress);
     return;
@@ -301,6 +439,8 @@ function handleStudioCommand(
     studio?.dispose();
     engine?.stop();
     engine = undefined;
+    clearDebugRun();
+    scriptDebugger = new StudioScriptDebugger();
     studio = run;
     studioHistory = new StudioReplayHistory();
     studioResetRevision = 0;
@@ -376,7 +516,13 @@ function handleStudioCommand(
         break;
       }
       case 'studio-reset':
-        studio.reset();
+        if (scriptDebugger.pause) {
+          // A suspended interpreter owns an incomplete transaction. Discard it without finalizers.
+          const fresh = studio.recreate();
+          studio.dispose();
+          studio = fresh;
+        } else studio.reset();
+        clearDebugRun();
         settleStudioProjection('pause', 'Studio Reset interrupted this pause.');
         settleStudioProjection('preview', 'Studio Reset replaced this preview.');
         studioResetRevision = command.resetRevision ?? studioResetRevision + 1;
@@ -386,7 +532,7 @@ function handleStudioCommand(
         studioPacing = undefined;
         break;
       case 'studio-input':
-        studioHistory.apply(studio, command);
+        admitStudioInput(studio, command.intent);
         break;
       case 'studio-physics-command':
       case 'studio-activation-command':
@@ -422,7 +568,7 @@ function handleStudioCommand(
               409,
               'Leave the Score preview before changing Explore controls.',
             );
-          const tick = studioHistory.apply(studio, { kind: 'studio-input', intent });
+          const tick = admitStudioInput(studio, intent);
           inputResult = { kind: studioInputResults[command.kind], requestId, tick };
         } catch (error) {
           if (!(error instanceof StorageError)) throw error;
@@ -481,6 +627,11 @@ function handleStudioCommand(
     }
   }
 
+  if (scriptDebugger.pause) {
+    publishDebugPause();
+    if (inputResult) post(inputResult);
+    return;
+  }
   if (!studio.running && timer !== undefined) {
     clearTimeout(timer);
     timer = undefined;
@@ -540,6 +691,7 @@ function receiveCommand(
     if (studio && command.kind !== 'start') return;
     if (command.kind === 'start') {
       if (timer) clearTimeout(timer);
+      clearDebugRun();
       settleStudioProjection('pause', 'A simulation interrupted this Studio pause.');
       settleStudioProjection('preview', 'A simulation replaced the Studio run.');
       studio?.dispose();

@@ -4711,6 +4711,7 @@ type StudioRunInput struct {
 	UseModelBehaviors *bool                       `json:"useModelBehaviors,omitempty"`
 }
 
+// StudioRunState. At a local debugger stop, an editor-started run reports paused with the last published movie state. Breakpoints, call stacks and watches stay in the editor. Play, live inputs, preview changes, replay and run replacement return 409 until the author continues. Reset or Stop discards the unfinished work. Runs started through REST or MCP ignore editor breakpoints.
 type StudioRunState struct {
 	BehaviorFault *StudioBehaviorFault         `json:"behaviorFault,omitempty"`
 	Behaviors     *StudioBehaviorRunProjection `json:"behaviors,omitempty"`

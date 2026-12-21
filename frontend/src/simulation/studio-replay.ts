@@ -62,6 +62,16 @@ export class StudioReplayHistory {
     return result;
   }
 
+  get available() {
+    return this.entries !== undefined;
+  }
+
+  /** Replay the exact prefix preceding an interrupted, uncommitted scheduler slice. */
+  restore(run: StudioWorkerRun, checkpoint: StudioReplayCheckpoint) {
+    if (!this.entries) mismatch();
+    return new StudioReplayCursor(run.recreate(), this.entries, checkpoint);
+  }
+
   prepare(run: StudioWorkerRun) {
     if (!this.entries)
       throw new StorageError(
@@ -84,26 +94,14 @@ function mismatch(): never {
 }
 
 /** Reconstruct one bounded slice at a time without advancing the live run. */
-class StudioReplay {
+class StudioReplayCursor {
   private cursor = 0;
-  private readonly expected: string;
-  private readonly target: StudioReplayCheckpoint;
-  readonly verification: StudioReplayVerification;
 
   constructor(
     readonly candidate: StudioWorkerRun,
     private readonly entries: readonly ReplayEntry[],
-    projection: ReturnType<StudioWorkerRun['replayProjection']>,
-  ) {
-    this.expected = JSON.stringify(projection);
-    this.target = projection.checkpoint;
-    this.verification = {
-      version: 1,
-      tick: projection.state.tick,
-      commandCount: entries.length,
-      inputCount: projection.state.inputs.length,
-    };
-  }
+    private readonly target: StudioReplayCheckpoint,
+  ) {}
 
   advance(): boolean {
     const entry = this.entries[this.cursor];
@@ -113,7 +111,6 @@ class StudioReplay {
       this.cursor++;
       return false;
     }
-    if (JSON.stringify(this.candidate.replayProjection()) !== this.expected) mismatch();
     return true;
   }
 
@@ -139,5 +136,31 @@ class StudioReplay {
     if (!this.candidate.running) mismatch();
     this.candidate.advance(tick);
     return false;
+  }
+}
+
+class StudioReplay extends StudioReplayCursor {
+  private readonly expected: string;
+  readonly verification: StudioReplayVerification;
+
+  constructor(
+    candidate: StudioWorkerRun,
+    entries: readonly ReplayEntry[],
+    projection: ReturnType<StudioWorkerRun['replayProjection']>,
+  ) {
+    super(candidate, entries, projection.checkpoint);
+    this.expected = JSON.stringify(projection);
+    this.verification = {
+      version: 1,
+      tick: projection.state.tick,
+      commandCount: entries.length,
+      inputCount: projection.state.inputs.length,
+    };
+  }
+
+  override advance(): boolean {
+    if (!super.advance()) return false;
+    if (JSON.stringify(this.candidate.replayProjection()) !== this.expected) mismatch();
+    return true;
   }
 }

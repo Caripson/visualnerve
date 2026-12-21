@@ -3,7 +3,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { blankGraph } from '../src/model/types';
 import { waitForStudioExplainHost } from '../src/presentation/service';
 import { createBasicModel } from '../src/simulation/examples';
-import { simulationService } from '../src/simulation/service';
+import {
+  simulationService,
+  StudioControlReset,
+  type StudioSimulationView,
+} from '../src/simulation/service';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { useEditor } from '../src/state/editor';
 import { workspace } from '../src/storage/workspace';
@@ -72,10 +76,90 @@ async function setup() {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   useEditor.setState({ graph: null });
   vi.restoreAllMocks();
 });
+
+it.each(['continue', 'reset', 'timeout'] as const)(
+  'waits for the admitted Explain marker across a debugger pause and handles %s',
+  async (action) => {
+    const { host, signal, step, existingRun } = await setup();
+    const markerId = step.score!.markerId;
+    step.score = { mode: 'continue', markerId };
+    const existing = existingRun();
+    const worker = new StudioWorkerRun(existing, StudioPhysicsRuntime);
+    const state = worker.state();
+    worker.dispose();
+    let live: StudioSimulationView = { ...existing, state };
+    vi.spyOn(simulationService, 'studioView').mockImplementation(() => live);
+    vi.spyOn(simulationService, 'controlStudio').mockResolvedValue({
+      tick: 0,
+      explainMarkerOrdinal: 1,
+    });
+    let publish = () => {};
+    const unsubscribe = vi.fn();
+    vi.spyOn(simulationService, 'subscribe').mockImplementation((inspect) => {
+      publish = inspect;
+      return unsubscribe;
+    });
+    vi.useFakeTimers();
+    const result = Promise.resolve(host.enterStep(step, signal, 'next')).catch(
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    live = {
+      ...live,
+      snapshotId: 2,
+      debugPause: {
+        pauseId: 1,
+        reason: 'breakpoint',
+        definitionId: 'movie',
+        instanceId: 'binding',
+        event: 'frameEntered',
+        tick: 0,
+        frame: 2,
+        eventFields: [],
+        frames: [],
+      },
+    };
+    publish();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(unsubscribe).not.toHaveBeenCalled();
+    live = {
+      ...live,
+      debugPause: undefined,
+      snapshotId: 3,
+      resetRevision: action === 'reset' ? 1 : 0,
+    };
+    publish();
+    if (action === 'reset') expect(await result).toBeInstanceOf(StudioControlReset);
+    else if (action === 'timeout') {
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await result).toMatchObject({
+        status: 409,
+        message: 'Score did not confirm the Explain step.',
+      });
+    } else {
+      expect(unsubscribe).not.toHaveBeenCalled();
+      live = {
+        ...live,
+        snapshotId: 4,
+        state: {
+          ...state,
+          inputs: [
+            { tick: 0, sequence: 1, explainMarkerOrdinal: 1, intent: { kind: 'goto', markerId } },
+          ],
+        },
+      };
+      publish();
+      expect(await result).toBeUndefined();
+    }
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
 
 it.each([
   { reason: 'initial', chosen: alternateId, expected: alternateId },

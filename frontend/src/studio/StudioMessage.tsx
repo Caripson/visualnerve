@@ -1,9 +1,10 @@
-import { Copy, Download, FileDown, ScrollText, Terminal, Trash2 } from 'lucide-react';
+import { Bug, Copy, Download, FileDown, ScrollText, Terminal, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { download } from '../export/semantic';
 import type { StudioSimulationView } from '../simulation/service';
 import type { StudioMessageLine } from './behavior-runtime';
 import { StudioDockPanelVisibility } from './StudioDock';
+import { StudioDebugger, type StudioDebuggerSession } from './StudioDebugger';
 import { StudioMessageConsole } from './StudioMessageConsole';
 import './message.css';
 
@@ -55,9 +56,19 @@ function outputNotice(lines: StudioMessageLine[], omitted: boolean) {
     .join(' ');
 }
 
-export function StudioMessage({ run }: { run?: StudioSimulationView }) {
+export function StudioMessage({
+  run,
+  debug,
+}: {
+  run?: StudioSimulationView;
+  debug?: StudioDebuggerSession;
+}) {
   const visible = useContext(StudioDockPanelVisibility);
-  const [view, setView] = useState<'console' | 'log'>();
+  const [view, setView] = useState<'console' | 'log' | 'debug'>();
+  const pause = run?.debugPause;
+  useLayoutEffect(() => {
+    if (pause) setView('debug');
+  }, [run?.id, run?.resetRevision, pause?.pauseId]);
   const last = useRef<
     Pick<StudioSimulationView, 'id' | 'resetRevision' | 'behaviorSources'> & {
       lines: StudioMessageLine[];
@@ -74,16 +85,41 @@ export function StudioMessage({ run }: { run?: StudioSimulationView }) {
   }, [run]);
   const capture = run ?? last.current;
   const lines = run ? run.state?.behaviors?.output : last.current?.lines;
+  const showDebug = !!debug && view === 'debug';
   const showLog = view ? view === 'log' : !!lines?.length;
+  const showConsole = !showDebug && !showLog;
   return (
-    <div className="studio-message" hidden={!visible}>
+    <div className="studio-message" hidden={!visible} data-debugging={showDebug || undefined}>
       <div className="studio-message-views" role="group" aria-label="Message view">
-        <button type="button" aria-pressed={!showLog} onClick={() => setView('console')}>
-          <Terminal size={14} aria-hidden="true" /> Console
+        <button
+          type="button"
+          aria-label="Console"
+          title="Console"
+          aria-pressed={showConsole}
+          onClick={() => setView('console')}
+        >
+          <Terminal size={14} aria-hidden="true" /> <span>Console</span>
         </button>
-        <button type="button" aria-pressed={showLog} onClick={() => setView('log')}>
-          <ScrollText size={14} aria-hidden="true" /> Run log
+        <button
+          type="button"
+          aria-label="Run log"
+          title="Run log"
+          aria-pressed={showLog}
+          onClick={() => setView('log')}
+        >
+          <ScrollText size={14} aria-hidden="true" /> <span>Run log</span>
         </button>
+        {debug && (
+          <button
+            type="button"
+            aria-label="Debug"
+            title="Debug"
+            aria-pressed={showDebug}
+            onClick={() => setView('debug')}
+          >
+            <Bug size={14} aria-hidden="true" /> <span>Debug</span>
+          </button>
+        )}
       </div>
       <MessageLog
         key={capture ? `${capture.id}:${capture.resetRevision}` : ''}
@@ -94,9 +130,18 @@ export function StudioMessage({ run }: { run?: StudioSimulationView }) {
       />
       <StudioMessageConsole
         run={run}
-        active={visible && !showLog}
+        active={visible && showConsole}
         show={() => setView('console')}
       />
+      {debug && (
+        <StudioDebugger
+          key={debug.diagramId}
+          session={debug}
+          run={run}
+          active={showDebug}
+          visible={visible}
+        />
+      )}
     </div>
   );
 }
