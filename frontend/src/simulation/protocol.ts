@@ -1,3 +1,4 @@
+import type { StudioClock } from '../studio/clock';
 import type { StudioTextRun } from '../behaviors/text-runs';
 import type { StudioFieldLayout } from '../behaviors/field-layout';
 import type { StudioPointerHit } from '../behaviors/input-state';
@@ -283,7 +284,13 @@ export type StudioInputResult =
     };
 
 export type StudioWorkerViewUpdate =
-  | { kind: 'studio-state'; state: StudioRunState; resetRevision: number; periodic?: true }
+  | {
+      kind: 'studio-state';
+      state: StudioRunState;
+      resetRevision: number;
+      periodic?: true;
+      openingClock?: StudioClock;
+    }
   | Extract<WorkerUpdate, { kind: 'error' }>;
 
 export type StudioWorkerUpdate =

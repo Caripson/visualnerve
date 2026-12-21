@@ -518,6 +518,8 @@ With `capabilities.behaviorTrials`, use `visual_nerve_request` to post to `/diag
 
 When `capabilities.studioMessageOutput` is true, use `put event.frame` in a Studio v4 handler to inspect a value. The trial returns its own ordered entries in `result.output` with `line`, `column` and `text`. Check `result.outputTruncated` before relying on the full text or entry count. The workspace keeps live Message history local.
 
+When `capabilities.studioShowVariables` is true, [inspect variables in a trial](STUDIO_DEV_MCP.md#inspect-variables-in-a-trial) with `showLocals` or `showGlobals` in the saved script. Each `name = value` line uses one of the trial’s 32 printed entries. Read `result.output` for that evaluation only.
+
 When `capabilities.studioScriptTrace` is true, [trace an isolated handler](STUDIO_DEV_MCP.md#trace-one-handler) with `traceSettings` and inspect its ordered `result.output`. A `statement` entry shows source. An entry without a category shows a printed value. Check `result.nextTraceSettings` for script changes. A log name labels output. Only a user in the local Message window can start a log download.
 
 Use `capabilities.studioLingoClock` to check for clock and elapsed-time reads. To [repeat a trial at a chosen instant](STUDIO_DEV_MCP.md#replay-a-clock-reading), provide `clock` and `timerStartTick` or reuse the sample on a captured trace. With `capabilities.studioNumericConversions`, use `put float(7) / 2` to print `3.5` and `put integer(3.5)` to print `4`.

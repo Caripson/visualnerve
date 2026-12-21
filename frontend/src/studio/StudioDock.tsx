@@ -962,7 +962,9 @@ export function StudioDock({
         return;
       const focused = doc.activeElement;
       if (
-        focused?.closest('input, textarea, select, [role="dialog"]') ||
+        focused?.closest('input, select, [role="dialog"]') ||
+        (focused?.closest('textarea') &&
+          !(hidePanels && focused.matches('[data-message-command]'))) ||
         (focused instanceof HTMLElement && focused.isContentEditable) ||
         doc.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')
       )

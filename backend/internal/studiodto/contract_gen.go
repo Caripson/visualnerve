@@ -1336,6 +1336,7 @@ type StudioAuthoringCapabilities struct {
 	StudioScriptInheritance         *bool     `json:"studioScriptInheritance,omitempty"`
 	StudioScriptTrace               *bool     `json:"studioScriptTrace,omitempty"`
 	StudioSharedScripts             *bool     `json:"studioSharedScripts,omitempty"`
+	StudioShowVariables             *bool     `json:"studioShowVariables,omitempty"`
 	StudioSoundMix                  *bool     `json:"studioSoundMix,omitempty"`
 	StudioSpriteBackdropInk         *bool     `json:"studioSpriteBackdropInk,omitempty"`
 	StudioSpriteColorInk            *bool     `json:"studioSpriteColorInk,omitempty"`

@@ -152,6 +152,7 @@ export const studioInputReaders = {
   lastEventTicks: { args: [], result: 'number' },
 } as const;
 export const studioBooleanConstants = { TRUE: true, FALSE: false } as const;
+export const studioVariableCommands = ['showGlobals', 'showLocals'] as const;
 export const studioTextConstants = {
   QUOTE: '"',
   SPACE: ' ',

@@ -310,7 +310,7 @@ export function compileStudioBehaviorBindings(
   return compileStudioBehaviorPlan(project, sources).bindings;
 }
 
-function compileStudioBehaviorPlan(
+export function compileStudioBehaviorPlan(
   project: StudioBehaviorProject,
   sources: readonly StudioBehaviorSource[],
 ) {

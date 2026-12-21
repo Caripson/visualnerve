@@ -1618,6 +1618,27 @@ Read `result.output` separately from `result.effects`. The field is absent when 
 
 A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
+### Inspect variables in a trial
+
+Check `capabilities.studioShowVariables`. Save the [Inspect globals and locals example](../hugo/content/help/visual-nerve-script.md#inspect-globals-and-locals) as a Studio v4 movie script. Read its definition ID and the current `baseVersion`. Send a [saved handler trial](#try-a-studio-behavior-handler) with `scope: "movie"` and this event.
+
+```json
+{"kind":"movieStarted","sceneId":"test-scene","frame":0,"tick":0,"arrivalOrdinal":1}
+```
+
+The two `showLocals` calls print different variables. The first runs inside `points`. The second runs in the handler after the function returns. `showGlobals` prints the current global score. Look for these four entries in `result.output`.
+
+```json
+[
+  {"line":5,"column":3,"functionName":"points","text":"visit = 3"},
+  {"line":5,"column":3,"functionName":"points","text":"answer = 15"},
+  {"line":11,"column":3,"text":"total = 20"},
+  {"line":12,"column":3,"text":"score = 5"}
+]
+```
+
+The result has no proposed effects. Each printed row shares the `put` budget and omits `category`. If statement tracing is on, the commands themselves also appear as `statement` entries. A captured trial uses the original event and starts with the selected script’s declared globals. The running movie and its local Message history remain unchanged.
+
 ### Trace one handler
 
 Check `capabilities.studioScriptTrace`. Save this Studio v4 movie script and run a trial for `movieStarted`.

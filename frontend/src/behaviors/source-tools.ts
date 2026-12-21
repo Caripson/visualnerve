@@ -17,6 +17,7 @@ import {
   studioClockProperties,
   studioMathProperties,
   studioTraceProperties,
+  studioVariableCommands,
   studioNumericSuffixes,
   studioListReaders,
   studioPropertyReaders,
@@ -852,6 +853,8 @@ export function highlightBehaviorSource(source: string, version: number) {
     }
     if (studio) {
       if (opening || closing) commandWords.add(head);
+      if (head && !second && studioVariableCommands.some((name) => name === head.text))
+        commandWords.add(head);
       if (head && listCommands.has(head.text) && second?.kind === 'word') commandWords.add(head);
       if (content[1]?.text === '.' || content[1]?.text === '[') {
         const method = content.findIndex(
@@ -2352,6 +2355,16 @@ function candidateList(
       choice(block ? `end ${block.kind}` : fn ? 'end function' : 'end'),
       ...(fn ? [choice('return', fn.result)] : []),
       ...(studio ? [choice('put', 'Display a value or write text')] : []),
+      ...(studio
+        ? studioVariableCommands.map((name) =>
+            choice(
+              name,
+              name === 'showGlobals'
+                ? 'Display all movie globals in Message'
+                : 'Display arguments and visible local variables in Message',
+            ),
+          )
+        : []),
       ...traceWrites.flatMap(([name]) => [
         choice(`the ${name} =`, propertyHints.get('the ' + name)),
         choice(`set the ${name} to`, propertyHints.get('the ' + name)),

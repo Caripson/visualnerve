@@ -5279,6 +5279,68 @@ async function approveMovieSource(page: Page, definitionId: string) {
   await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
 }
 
+test('REST and MCP inspect globals and function locals in an isolated trial', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { definition } = fixture;
+  const project = getStudioProject(graph)!;
+  const help = await readFile('../hugo/content/help/visual-nerve-script.md', 'utf8');
+  definition.name = 'Inspect variables';
+  definition.source = help
+    .split('<!-- vn-script: show-variables v4 -->')[1]
+    .split('```text\n')[1]
+    .split('\n```')[0];
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'read', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioShowVariables).toBe(true);
+    expect((await mcp<StudioDocument>(path)).capabilities.studioShowVariables).toBe(true);
+    const guide = await readFile('../docs/STUDIO_DEV_MCP.md', 'utf8');
+    const [, event, output] = guide
+      .split('### Inspect variables in a trial')[1]
+      .split('### Trace one handler')[0]
+      .split('```json\n');
+    const body = {
+      source: {
+        kind: 'saved',
+        baseVersion: initial.baseVersion,
+        definitionId: definition.id,
+        scope: 'movie',
+      },
+      event: JSON.parse(event.split('\n```')[0]),
+    };
+    const trials = path + '/behavior-trials';
+    const trial = await rest<{ result: { output: unknown[] } }>(trials, 'POST', body);
+    expect(await mcp(trials, 'POST', body)).toEqual(trial);
+    expect(trial.result).toMatchObject({
+      ok: true,
+      initialGlobals: { score: 5 },
+      globals: { score: 5 },
+      effects: [],
+    });
+    expect(trial.result.output).toEqual(JSON.parse(output.split('\n```')[0]));
+    expect(await rest<StudioDocument>(path)).toEqual(initial);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP reproduce captured script tracing without exposing live logs', async ({
   page,
   playwright,

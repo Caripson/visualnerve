@@ -60,7 +60,7 @@ import {
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
 import {
   captureStudioBehaviorSources,
-  compileStudioBehaviorBindings,
+  compileStudioBehaviorPlan,
   type StudioBehaviorSource,
 } from '../studio/behavior-runtime';
 import {
@@ -113,6 +113,10 @@ export interface SimulationView {
   replayTimeSeconds?: number;
 }
 export interface StudioSimulationView {
+  /** Local Message uses the same opening instant and declaration types as the worker.
+   * Neither field is part of the public Studio run state. */
+  openingClock?: import('../studio/clock').StudioClock;
+  globalDeclarations?: readonly import('../behaviors/language').BehaviorProperty[];
   id: string;
   diagramId: string;
   diagramVersion: number;
@@ -690,7 +694,7 @@ export class SimulationService {
       project,
       getBehaviorLibrary(graph).definitions,
     );
-    compileStudioBehaviorBindings(project, behaviorSources);
+    const { globals: globalDeclarations } = compileStudioBehaviorPlan(project, behaviorSources);
     const savedModelBehaviors = input.useModelBehaviors
       ? captureSimulationBehaviors(graph, undefined, input.scenarioId)
       : undefined;
@@ -839,6 +843,7 @@ export class SimulationService {
           project: capture.project,
           stageChart,
           behaviorSources: capture.behaviorSources,
+          ...(globalDeclarations.length && { globalDeclarations }),
           model: capture.model,
           options: capture.options,
           ...(capture.physicsScenarioId === undefined
@@ -945,6 +950,7 @@ export class SimulationService {
         : {
             ...entry.view,
             snapshotId,
+            ...(update.openingClock && { openingClock: update.openingClock }),
             state: update.state,
             resetRevision: update.resetRevision,
             error: undefined,

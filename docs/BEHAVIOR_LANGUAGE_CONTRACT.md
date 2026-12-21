@@ -24,6 +24,13 @@ The template library stores built-in and workspace-local source revisions. Copyi
 
 A Studio v4 handler or function can print a value with `put expression`. The interpreter evaluates the expression once, then emits its value with the statement’s source line and column. If a function prints while calculating that value, the function’s output comes first. The [text editing forms](#studio-text-chunks) take a destination and emit no message. The function `put(map, key, value)` returns a new map. See [Message in Studio](../hugo/content/help/visual-nerve-script.md#print-values-with-put).
 
+### Inspect globals and locals
+
+With `capabilities.studioShowVariables`, use `showGlobals` or `showLocals` as a standalone command in a Studio v4 handler or function. Each variable produces one `name = value` line at the command’s source location. An empty scope produces no values. Both commands use the same formatting and output budget as `put`, including symbol spelling, decimal precision, list notation and `VOID`. Text appears without surrounding quotes. Inspecting variables leaves them unchanged. [Run the example in Message](../hugo/content/help/visual-nerve-script.md#inspect-globals-and-locals)
+
+- `showLocals` prints the current function’s arguments in parameter order, followed by visible locals in declaration order. In a handler it shows the handler’s visible locals. Active enclosing blocks count. The caller’s locals, event fields, attachment parameters and instance properties stay out of this list.
+- `showGlobals` prints current global values in declaration order. During playback this includes globals declared by other scripts in the run. An isolated trial starts from the selected program’s declared values, including when its event comes from a captured trace row.
+
 ### Statement and Cast load tracing
 
 With `capabilities.studioScriptTrace`, Studio exposes three movie-wide settings. Read them with `the trace`, `the traceLoad` and `the traceLogFile`. A new run or reset restores the defaults. Write a setting with either `the trace = TRUE` or `set the trace to TRUE`. Later handlers see changes made by successful evaluations. [Trace three visits to the same frame](../hugo/content/help/visual-nerve-script.md#trace-three-visits-to-one-frame)
@@ -36,11 +43,11 @@ With `capabilities.studioScriptTrace`, Studio exposes three movie-wide settings.
 
 A Cast load means the first placement of an authored Cast member in the run. This includes untimed placements at startup, Score spans and placements from code. The first placement counts even when tracing is off. Reusing the member or revisiting the frame does not cause a second load record. Browser playback has no disk offsets. A handler trial has no live placement history and emits no load records.
 
-Each successful handler evaluation, including its function calls, has separate budgets for `put` values and statement traces. Each category permits up to 32 entries, 1,024 UTF-16 code units per entry and 4,096 units in total. The combined output can therefore contain 64 entries. `outputTruncated` indicates shortening or omission. A failed evaluation discards pending output and setting changes. Printing and tracing propose no effects.
+Each successful handler evaluation, including its function calls, has separate budgets for printed values (`put`, `showLocals` and `showGlobals`) and statement traces. Each category permits up to 32 entries, 1,024 UTF-16 code units per entry and 4,096 units in total. The combined output can therefore contain 64 entries. `outputTruncated` indicates shortening or omission. A failed evaluation discards pending output and setting changes. Printing and tracing propose no effects.
 
 The Message window keeps the latest 128 entries per run across all categories. A visit number identifies the Score arrival, including another visit to the same frame. Clearing the view leaves replay unchanged. A user can select a log name and click **Save trace log** to download only the retained, uncleared entries with that label. Studio derives a safe local `.txt` filename. The standalone Player uses the same settings and records internally while keeping the log hidden from the audience.
 
-REST and MCP omit live Message history. Run state exposes current `traceSettings` when in use, and an event trace row can carry the settings at handler entry. An isolated trial can supply `traceSettings` to override captured settings. A successful result can return `traceSettings`, `nextTraceSettings` and its own ordered `output`. A statement entry has `category: "statement"`. A `put` entry omits `category`. Entries can include `logFile`, `functionName` and a module’s `sourceId`.
+REST and MCP omit live Message history. Run state exposes current `traceSettings` when in use, and an event trace row can carry the settings at handler entry. An isolated trial can supply `traceSettings` to override captured settings. A successful result can return `traceSettings`, `nextTraceSettings` and its own ordered `output`. A statement entry has `category: "statement"`. Printed values omit `category`. Entries can include `logFile`, `functionName` and a module’s `sourceId`.
 
 ## Studio version 4 Explore input
 

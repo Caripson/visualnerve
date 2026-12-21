@@ -1770,8 +1770,10 @@ func TestStudioTimerContract(t *testing.T) {
 func TestStudioBehaviorTrialOutputSchema(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
-	if props("StudioAuthoringCapabilities")["studioMessageOutput"].(object)["type"] != "boolean" {
-		t.Fatal("expected studioMessageOutput capability")
+	for _, name := range []string{"studioMessageOutput", "studioShowVariables"} {
+		if props("StudioAuthoringCapabilities")[name].(object)["type"] != "boolean" || slices.Contains(schemas["StudioAuthoringCapabilities"].(object)["required"].([]any), any(name)) {
+			t.Errorf("expected optional %s capability", name)
+		}
 	}
 	success := props("StudioBehaviorTrialSuccess")
 	output := success["output"].(object)

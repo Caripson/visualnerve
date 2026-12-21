@@ -236,13 +236,18 @@ end`,
     id: crypto.randomUUID(),
     name: 'Lap',
     version: 4,
-    source: `function half(n as number) as decimal
+    source: `global halfVisits as number = 0
+
+function half(n as number) as decimal
+  showLocals
   put n
   return float(n) / 2
 end function
 on frameEntered
   put the time
   put event.arrivalOrdinal
+  halfVisits = event.arrivalOrdinal
+  showGlobals
   put 7 / 2
   put float(7) / 2
   put half(7)
@@ -303,8 +308,10 @@ end`,
         expect(live.filter((item) => !item.category).map((item) => item.text)).toEqual([
           '10:35',
           String(arrivalOrdinal),
+          `halfVisits = ${arrivalOrdinal}`,
           '3.5',
           '3.5',
+          'n = 7',
           '7',
           '3.5',
         ]);

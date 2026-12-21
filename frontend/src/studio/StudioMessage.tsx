@@ -1,9 +1,10 @@
-import { Copy, Download, FileDown, Trash2 } from 'lucide-react';
+import { Copy, Download, FileDown, ScrollText, Terminal, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { download } from '../export/semantic';
 import type { StudioSimulationView } from '../simulation/service';
 import type { StudioMessageLine } from './behavior-runtime';
 import { StudioDockPanelVisibility } from './StudioDock';
+import { StudioMessageConsole } from './StudioMessageConsole';
 import './message.css';
 
 function category(line: StudioMessageLine) {
@@ -56,6 +57,7 @@ function outputNotice(lines: StudioMessageLine[], omitted: boolean) {
 
 export function StudioMessage({ run }: { run?: StudioSimulationView }) {
   const visible = useContext(StudioDockPanelVisibility);
+  const [view, setView] = useState<'console' | 'log'>();
   const last = useRef<
     Pick<StudioSimulationView, 'id' | 'resetRevision' | 'behaviorSources'> & {
       lines: StudioMessageLine[];
@@ -72,14 +74,30 @@ export function StudioMessage({ run }: { run?: StudioSimulationView }) {
   }, [run]);
   const capture = run ?? last.current;
   const lines = run ? run.state?.behaviors?.output : last.current?.lines;
+  const showLog = view ? view === 'log' : !!lines?.length;
   return (
-    <MessageLog
-      key={capture ? `${capture.id}:${capture.resetRevision}` : ''}
-      lines={lines ?? []}
-      sources={capture?.behaviorSources}
-      visible={visible}
-      ended={!run}
-    />
+    <div className="studio-message" hidden={!visible}>
+      <div className="studio-message-views" role="group" aria-label="Message view">
+        <button type="button" aria-pressed={!showLog} onClick={() => setView('console')}>
+          <Terminal size={14} aria-hidden="true" /> Console
+        </button>
+        <button type="button" aria-pressed={showLog} onClick={() => setView('log')}>
+          <ScrollText size={14} aria-hidden="true" /> Run log
+        </button>
+      </div>
+      <MessageLog
+        key={capture ? `${capture.id}:${capture.resetRevision}` : ''}
+        lines={lines ?? []}
+        sources={capture?.behaviorSources}
+        visible={visible && showLog}
+        ended={!run}
+      />
+      <StudioMessageConsole
+        run={run}
+        active={visible && !showLog}
+        show={() => setView('console')}
+      />
+    </div>
   );
 }
 
@@ -127,16 +145,12 @@ function MessageLog({
   }
 
   return (
-    <div className="studio-message">
+    <>
       <div className="studio-message-actions">
-        <span>
-          {ended && latest ? 'Last run · ' : ''}
-          {shown.length} {shown.length === 1 ? 'message' : 'messages'}
-        </span>
         {file && (
           <div className="studio-message-file">
             <label>
-              Trace log
+              <span>Trace log</span>
               <select
                 aria-label="Trace log file"
                 title={file}
@@ -167,73 +181,83 @@ function MessageLog({
             </button>
           </div>
         )}
-        <button
-          type="button"
-          className="studio-action-icon"
-          disabled={!shown.length}
-          onClick={copy}
-          aria-label="Copy messages"
-          title="Copy messages"
-        >
-          <Copy size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="studio-action-icon"
-          disabled={!shown.length}
-          onClick={() => download('studio-message-log.txt', asText(), 'text/plain;charset=utf-8')}
-          aria-label="Save message log"
-          title="Save message log"
-        >
-          <Download size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="studio-action-icon"
-          disabled={!shown.length}
-          onClick={() => {
-            setCleared(latest);
-            setSelected('');
-            follow.current = true;
-            setStatus('');
-          }}
-          aria-label="Clear messages"
-          title="Clear messages"
-        >
-          <Trash2 size={15} aria-hidden="true" />
-        </button>
+        <div className="studio-message-log-tools">
+          <button
+            type="button"
+            className="studio-action-icon"
+            disabled={!shown.length}
+            onClick={copy}
+            aria-label="Copy messages"
+            title="Copy messages"
+          >
+            <Copy size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="studio-action-icon"
+            disabled={!shown.length}
+            onClick={() => download('studio-message-log.txt', asText(), 'text/plain;charset=utf-8')}
+            aria-label="Save message log"
+            title="Save message log"
+          >
+            <Download size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="studio-action-icon"
+            disabled={!shown.length}
+            onClick={() => {
+              setCleared(latest);
+              setSelected('');
+              follow.current = true;
+              setStatus('');
+            }}
+            aria-label="Clear messages"
+            title="Clear messages"
+          >
+            <Trash2 size={15} aria-hidden="true" />
+          </button>
+        </div>
       </div>
-      {(status || notice) && (
-        <span role="status">
-          {status} {notice}
-        </span>
-      )}
-      <div
-        ref={list}
-        className="studio-message-log"
-        role="log"
-        tabIndex={0}
-        aria-label="Message output"
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-        }}
-      >
-        {!shown.length && (
-          <p>
-            Run a Studio script with <code>put "Hello"</code> to see its output here.
-          </p>
-        )}
-        {shown.map((line) => (
-          <div key={line.sequence}>
-            <span className="studio-message-kind" data-kind={line.category ?? 'put'}>
-              {category(line)}
+      <div className="studio-message-feed">
+        <div className="studio-message-summary">
+          <span>
+            {ended && latest ? 'Last run · ' : ''}
+            {shown.length} {shown.length === 1 ? 'message' : 'messages'}
+          </span>
+          {(status || notice) && (
+            <span role="status">
+              {status} {notice}
             </span>
-            <span>{source(line, sources)}</span>
-            <pre>{line.text}</pre>
-          </div>
-        ))}
+          )}
+        </div>
+        <div
+          ref={list}
+          className="studio-message-log"
+          role="log"
+          tabIndex={0}
+          aria-label="Message output"
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+          }}
+        >
+          {!shown.length && (
+            <p>
+              Run a Studio script with <code>put "Hello"</code> to see its output here.
+            </p>
+          )}
+          {shown.map((line) => (
+            <div key={line.sequence}>
+              <span className="studio-message-kind" data-kind={line.category ?? 'put'}>
+                {category(line)}
+              </span>
+              <span>{source(line, sources)}</span>
+              <pre>{line.text}</pre>
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

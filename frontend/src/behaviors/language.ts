@@ -26,6 +26,7 @@ import {
   studioClockProperties,
   studioMathProperties,
   studioTraceProperties,
+  studioVariableCommands,
   STUDIO_DEFAULT_TRACE_SETTINGS,
   type StudioTraceSettings,
   isStudioTraceSettings,
@@ -145,6 +146,7 @@ import {
   type TextChunk,
 } from './text-chunks';
 import type { StudioScriptKind, StudioScriptSource } from './studio-scripts';
+import { validLingoValue } from './lingo-lists';
 import {
   geometryOperation,
   geometryOperationType,
@@ -172,6 +174,7 @@ import {
   studioBuiltinNames,
   studioBuiltinSignatures,
   studioValueText,
+  studioValueTypes,
   validCollection,
   validGeometry,
   type CollectionType,
@@ -1088,6 +1091,29 @@ type ValueScope = {
   functionName?: string;
 };
 type ValueResult = { type: ExpressionType | 'void'; value: StudioValue };
+
+export interface StudioMessageVariable {
+  name: string;
+  type: StudioValueType | 'void';
+  value: StudioValue;
+}
+
+interface MessageScope {
+  slots: ReadonlyMap<string, LocalSlot>;
+  values: Map<number, StudioValue | ValueResult>;
+  clearedGlobals?: true;
+}
+
+function localResult(
+  locals: ReadonlyMap<number, StudioValue | ValueResult>,
+  { slot, type }: LocalSlot,
+  where: BehaviorLocation,
+): ValueResult {
+  const stored = locals.get(slot);
+  if (stored === undefined) fail('binding', where, 'This variable is no longer available.');
+  return type === 'dynamic' ? (stored as ValueResult) : { type, value: stored as StudioValue };
+}
+
 type ComputedExpression = BehaviorLocation & {
   kind: 'computed';
   args: Expression[];
@@ -1194,6 +1220,8 @@ type Statement = BehaviorLocation &
       }
     | { kind: 'writeLocal'; slot: number; value: Expression; dynamic?: true }
     | { kind: 'put'; value: Expression }
+    | { kind: 'showGlobals' }
+    | { kind: 'showLocals'; locals: readonly [string, LocalSlot][] }
     | { kind: 'writeTrace'; property: keyof StudioTraceSettings; value: Expression }
     | { kind: 'return'; value: Expression }
     | { kind: 'writeProperty'; name: string; value: Expression }
@@ -2332,6 +2360,38 @@ class Parser {
     return this.contract.version === BEHAVIOR_STUDIO_VERSION;
   }
 
+  // Message accepts a handler body only. Parse the submitted lines directly so
+  // neither declarations nor an extra "end" can escape into another handler.
+  message(
+    event: BehaviorStudioEvent['kind'],
+    variables: readonly StudioMessageVariable[],
+    globals: readonly BehaviorProperty[],
+    expression: boolean,
+  ) {
+    for (const global of globals) this.globals.set(global.name, global);
+    for (const { name } of variables) {
+      if (this.globals.has(name)) fail('binding', START, `"${name}" is already a movie global.`);
+      this.checkAvailableLocal({ ...START, kind: 'word', text: name });
+      this.locals.set(name, { slot: this.nextLocal++, type: 'dynamic' });
+    }
+    const body: Statement[] = [];
+    for (let line = this.nextLine(); line; line = this.nextLine()) {
+      if (expression) {
+        const where = location(line.peek());
+        const value = this.parseExpression(line, event);
+        line.finish();
+        body.push({ ...where, kind: 'put', value });
+      } else {
+        const start = line.take();
+        body.push(this.parseStatement(line, start, event, 0));
+      }
+    }
+    if (!body.length) fail('syntax', START, 'Enter a command or expression.');
+    checkPlayDonePosition(body);
+    this.handlers.push({ ...START, kind: event, body });
+    return { program: this.parse(), slots: this.locals };
+  }
+
   private readerEvents(readers: Set<StateReader>, flag: ReaderFlag) {
     // Resolve local names after the last declaration, including overrides declared
     // below their caller. Imported functions already carry their own lexical reads.
@@ -2994,6 +3054,17 @@ class Parser {
     const where = location(start);
     const pending = this.pendingEmpty;
     this.pendingEmpty = undefined;
+    if (
+      this.studio &&
+      line.peek().kind === 'end' &&
+      studioVariableCommands.some((name) => name === start.text)
+    ) {
+      // Capture lexical slots here. The runtime's map can still contain
+      // values from a closed branch or iteration.
+      return start.text === 'showGlobals'
+        ? { ...where, kind: 'showGlobals' }
+        : { ...where, kind: 'showLocals', locals: [...this.locals] };
+    }
     if (this.studio && (start.text === 'pass' || start.text === 'stopEvent')) {
       if (
         this.currentFunction ||
@@ -7024,12 +7095,7 @@ export function isStudioRandomSeed(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
 }
 
-export function runBehavior(
-  program: BehaviorProgram,
-  bindings: BehaviorBindings,
-  event: BehaviorEvent,
-  options: BehaviorRunOptions = {},
-): Result<{
+interface BehaviorRunResult {
   actions: BehaviorAction[];
   nextRandomSeed?: number;
   nextFloatPrecision?: number;
@@ -7041,7 +7107,119 @@ export function runBehavior(
   globals?: BehaviorInstanceState;
   listenerSpriteIds?: readonly string[];
   propagation?: StudioMessagePropagation;
-}> {
+}
+
+export function runBehavior(
+  program: BehaviorProgram,
+  bindings: BehaviorBindings,
+  event: BehaviorEvent,
+  options: BehaviorRunOptions = {},
+): Result<BehaviorRunResult> {
+  return executeBehavior(program, bindings, event, options);
+}
+
+function messageVariables(
+  variables: readonly ({ name: string } & ValueResult)[],
+): StudioMessageVariable[] {
+  if (!Array.isArray(variables)) fail('binding', START, 'Invalid Message variables.');
+  if (variables.length > BEHAVIOR_LIMITS.globals)
+    fail('limit', START, `Message supports at most ${BEHAVIOR_LIMITS.globals} variables.`);
+  const checked: StudioMessageVariable[] = [];
+  for (let i = 0; i < variables.length; i++) {
+    const entry = Object.getOwnPropertyDescriptor(variables, i)?.value;
+    if (!entry || typeof entry !== 'object') fail('binding', START, 'Invalid Message variable.');
+    const name = Object.getOwnPropertyDescriptor(entry, 'name')?.value;
+    const tag = Object.getOwnPropertyDescriptor(entry, 'type')?.value;
+    const value = Object.getOwnPropertyDescriptor(entry, 'value')?.value;
+    const type = tag === 'void' ? 'void' : studioValueTypes.find((candidate) => candidate === tag);
+    if (
+      !validStudioSymbol(name) ||
+      !type ||
+      (isCollectionType(type) ? !validCollection(type, value) : !validLingoValue({ type, value }))
+    )
+      fail('binding', START, 'Invalid Message variable.');
+    checked.push({ name, type, value });
+  }
+  const serialized = JSON.stringify(checked);
+  if (
+    serialized.length > STUDIO_CONTINUATION_LOCAL_BYTES ||
+    new TextEncoder().encode(serialized).length > STUDIO_CONTINUATION_LOCAL_BYTES
+  )
+    fail('limit', START, 'Message variables exceed 64 KiB.');
+  return checked;
+}
+
+/** Run just this submission. The caller keeps the returned variables only on success. */
+export function runStudioMessageCommand(
+  command: string,
+  variables: readonly StudioMessageVariable[] = [],
+  options: BehaviorRunOptions = {},
+  event: BehaviorStudioEvent = {
+    kind: 'movieStarted',
+    sceneId: '',
+    frame: 0,
+    tick: 0,
+    arrivalOrdinal: 1,
+  },
+): Result<BehaviorRunResult & { variables: StudioMessageVariable[]; clearedGlobals?: true }> {
+  try {
+    if (options.continuation) fail('context', START, 'Message cannot resume a running handler.');
+    if (command.length > BEHAVIOR_LIMITS.sourceLength)
+      fail('limit', START, 'Behavior source is too long.');
+    const lines = command.split(behaviorLineBreak);
+    if (lines.length > BEHAVIOR_LIMITS.lines)
+      fail('limit', { line: BEHAVIOR_LIMITS.lines + 1, column: 1 }, 'Behavior has too many lines.');
+    const end = { line: lines.length, column: lines.at(-1)!.length + 1 };
+    const checked = messageVariables(variables);
+    const parse = (expression: boolean) =>
+      new Parser(lines, end, studioBehaviorLanguageContract()).message(
+        event.kind,
+        checked,
+        options.globalDeclarations ?? [],
+        expression,
+      );
+    let compiled;
+    try {
+      compiled = parse(false);
+    } catch (error) {
+      // Only a single expression is shorthand for put. Never retry execution
+      // or reinterpret an invalid multi-line script one line at a time.
+      if (!(error instanceof LanguageError) || behaviorLineBreak.test(command.trim())) throw error;
+      try {
+        compiled = parse(true);
+      } catch (expressionError) {
+        if (!(expressionError instanceof LanguageError)) throw expressionError;
+        throw expressionError.diagnostic.column > error.diagnostic.column ? expressionError : error;
+      }
+    }
+    const scope: MessageScope = {
+      slots: compiled.slots,
+      values: new Map(checked.map(({ type, value }, slot) => [slot, { type, value }])),
+    };
+    const result = executeBehavior(compiled.program, {}, event, options, scope);
+    if (!result.ok) return result;
+    const next = [];
+    for (const [name, slot] of scope.slots) {
+      if (scope.values.has(slot.slot))
+        next.push({ name, ...localResult(scope.values, slot, START) });
+    }
+    return {
+      ...result,
+      variables: messageVariables(next),
+      ...(scope.clearedGlobals && { clearedGlobals: true as const }),
+    };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+function executeBehavior(
+  program: BehaviorProgram,
+  bindings: BehaviorBindings,
+  event: BehaviorEvent,
+  options: BehaviorRunOptions,
+  messageScope?: MessageScope,
+): Result<BehaviorRunResult> {
   const contract = runtimeContract(program.version);
   if (!contract) return unsupportedVersion(program.version);
   const {
@@ -7051,7 +7229,7 @@ export function runBehavior(
     delayedSpriteSendTicks = 0,
     studioOpacityPercent = 0,
   } = contract;
-  const handler = findHandler(program, event);
+  const handler = messageScope ? program.handlers[0] : findHandler(program, event);
   let stagedState: Record<string, StudioValue> | undefined;
   if (propertiesAvailable(contract, event.kind) && program.properties?.length) {
     const copied = copyInstanceState(
@@ -7161,18 +7339,21 @@ export function runBehavior(
       ...(sourceId && { sourceId }),
     });
   }
-  function put(where: BehaviorLocation, expression: Expression) {
-    // Evaluate even when output is full. A nested call can print, change
-    // tracing or fail, and those effects must occur before the outer put.
-    const result = observe(expression);
+  function canDisplayValue() {
     if (
       puts.count === STUDIO_OUTPUT_LIMITS.entries ||
       puts.length === STUDIO_OUTPUT_LIMITS.totalLength
     ) {
       outputTruncated = true;
-      return;
+      return false;
     }
-    show(where, display(result));
+    return true;
+  }
+  function put(where: BehaviorLocation, expression: Expression) {
+    // Evaluate even when output is full. A nested call can print, change
+    // tracing or fail, and those effects must occur before the outer put.
+    const result = observe(expression);
+    if (canDisplayValue()) show(where, display(result));
   }
 
   // Stage draws in the handler like globals. Failed evaluations never advance
@@ -7313,7 +7494,9 @@ export function runBehavior(
   const messageArgs =
     'message' in event ? (event.args ?? (event.payload ? [event.payload] : [])) : [];
   const fields = eventFields(event, messageArgs);
-  let locals = new Map<number, StudioValue | ValueResult>(options.continuation?.locals);
+  let locals =
+    messageScope?.values ??
+    new Map<number, StudioValue | ValueResult>(options.continuation?.locals);
   const depth = options.depth ?? 0;
   let instructions = options.continuation?.instructions ?? 0;
   let calls = options.continuation?.calls ?? 0;
@@ -7327,14 +7510,10 @@ export function runBehavior(
     if (expression.kind === 'empty') return expression.type.startsWith('list') ? [] : {};
     if (expression.kind === 'literal') return expression.value;
     if (expression.kind === 'local') {
-      const stored = locals.get(expression.slot)!;
-      if (expression.type === 'dynamic') {
-        const result = stored as ValueResult;
-        if (result.type === 'void')
-          fail('type', expression, 'Expected a value. Check voidP before using VOID.');
-        return result.value;
-      }
-      return stored as StudioValue;
+      const result = localResult(locals, expression, expression);
+      if (result.type === 'void')
+        fail('type', expression, 'Expected a value. Check voidP before using VOID.');
+      return result.value;
     }
     if (expression.kind === 'property') return stagedState![instancePrefix + expression.name];
     if (expression.kind === 'global') return stagedGlobals![expression.name];
@@ -8143,8 +8322,7 @@ export function runBehavior(
   const noValue: ValueResult = { type: 'void', value: 'VOID' };
 
   function observe(expression: Expression): ValueResult {
-    if (expression.kind === 'local' && expression.type === 'dynamic')
-      return locals.get(expression.slot) as ValueResult;
+    if (expression.kind === 'local') return localResult(locals, expression, expression);
     if (expression.kind === 'computed') return compute(expression);
     if (expression.kind === 'arithmetic') return arithmetic(expression);
     return { type: expression.type, value: evaluate(expression) };
@@ -8152,6 +8330,30 @@ export function runBehavior(
 
   function display(result: ValueResult) {
     return studioValueText(result.value, result.type, currentPrecision);
+  }
+
+  function showVariables(statement: Extract<Statement, { kind: 'showGlobals' | 'showLocals' }>) {
+    function showVariable(name: string, result: ValueResult) {
+      if (!canDisplayValue()) return false;
+      step(statement);
+      show(statement, name + ' = ' + display(result));
+      return true;
+    }
+    if (statement.kind === 'showGlobals') {
+      for (const { name, type } of declarations) {
+        if (!showVariable(name, { type, value: stagedGlobals![name] })) return;
+      }
+      if (messageScope) {
+        for (const [name, slot] of messageScope.slots) {
+          if (locals.has(slot.slot) && !showVariable(name, localResult(locals, slot, statement)))
+            return;
+        }
+      }
+    } else if (!messageScope) {
+      for (const [name, slot] of statement.locals) {
+        if (!showVariable(name, localResult(locals, slot, statement))) return;
+      }
+    }
   }
 
   function chunkRange(expression: Extract<ComputedExpression, { op: 'chunk' }>): ChunkRange {
@@ -8620,6 +8822,10 @@ export function runBehavior(
         put(statement, statement.value);
         continue;
       }
+      if (statement.kind === 'showGlobals' || statement.kind === 'showLocals') {
+        showVariables(statement);
+        continue;
+      }
       if (statement.kind === 'return') return evaluate(statement.value);
       if (statement.kind === 'stopEvent') {
         propagation = 'stopEvent';
@@ -8649,12 +8855,16 @@ export function runBehavior(
         continue;
       }
       if (statement.kind === 'writeGlobal') {
+        if (messageScope) fail('context', statement, 'Movie globals are read-only in Message.');
         const value = evaluate(statement.value);
         stagedGlobals![statement.name] = value;
         continue;
       }
       if (statement.kind === 'clearGlobals') {
-        if (stagedGlobals) stagedGlobals = createBehaviorGlobalState(declarations);
+        if (messageScope) {
+          messageScope.values.clear();
+          messageScope.clearedGlobals = true;
+        } else if (stagedGlobals) stagedGlobals = createBehaviorGlobalState(declarations);
         continue;
       }
       if (statement.kind === 'invoke') {
@@ -9555,6 +9765,8 @@ export function runBehavior(
               : recipients.some((id) => listeners(where).includes(id));
             if (result.kind === 'local') locals.set(result.slot, heard);
             else if (result.kind === 'property') stagedState![result.name] = heard;
+            else if (messageScope)
+              fail('context', statement, 'Movie globals are read-only in Message.');
             else stagedGlobals![result.name] = heard;
           }
           break;

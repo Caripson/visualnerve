@@ -47,13 +47,24 @@ test('opens a reviewed HTML Player from a local file and plays it offline', asyn
     id: randomUUID(),
     name: 'Local departure',
     version: 4,
-    source: `on spriteEntered
+    source: `global lastGate as number = 0
+
+function ticket(gate as number) as text
+  local amount as decimal = float(gate) * 2.5
+  showLocals
+  return string(amount)
+end function
+
+on spriteEntered
   startTimer
   if float(the timer) / 60 == 0.0 then
     set the randomSeed to 0
     local gate as number = random(6) + sqrt(3)
     the floatPrecision = 2
-    local fare as text = string(float(gate) * 2.5)
+    lastGate = gate
+    local fare as text = ticket(gate)
+    showGlobals
+    showLocals
     set fieldText of sprite to concat(concat("Departure ", the long time), concat(concat(" Gate ", string(gate)), concat(" Fare ", fare)))
   end if
 end`,
@@ -136,6 +147,9 @@ end`,
     const departure = stage.getByRole('textbox', { name: 'Departure time' });
     await expect(departure).toHaveValue(/^Departure .*\d.* Gate 3 Fare 7\.50$/);
     const firstTrip = await departure.inputValue();
+    await expect(player.getByRole('log', { name: 'Message output' })).toHaveCount(0);
+    await expect(player.getByRole('textbox', { name: 'Message command' })).toHaveCount(0);
+    await expect(stage.getByText('lastGate = 3')).toHaveCount(0);
     await button(stage, 'Board').click();
     await expect(player.getByText('Live frame 10', { exact: true })).toBeVisible();
     await button(player, 'Reset').click();

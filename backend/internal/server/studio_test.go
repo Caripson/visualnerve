@@ -519,6 +519,17 @@ func TestStudioListCommandsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioShowVariablesMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioShowVariables", "showLocals", "showGlobals", "name = value",
+		"shares the put budget in result.output", "A trial inspects its own variables",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing variable inspection guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioScriptTraceMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioScriptTrace", "the trace = TRUE", `the traceLogFile = "Run.txt"`,

@@ -1140,6 +1140,21 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     return update.state;
   };
 
+  it('sends the clock origin once to Message, outside the public run state and saved capture', () => {
+    const config = capture();
+    const before = structuredClone(config);
+    const epochMs = Date.UTC(2026, 1, 1, 10, 35);
+    vi.setSystemTime(epochMs);
+    send({ kind: 'studio-start', capture: config });
+    const first = messages.find((message) => message.kind === 'studio-state');
+    expect(first).toMatchObject({ openingClock: { epochMs } });
+    expect(state()).not.toHaveProperty('openingClock');
+    send({ kind: 'studio-play' });
+    send({ kind: 'studio-pause' });
+    expect(messages.filter((message) => 'openingClock' in message)).toEqual([first]);
+    expect(config).toEqual(before);
+  });
+
   it('finishes a sliced loop opening while paused and can replay it', async () => {
     const config = capture([], 0);
     config.model = createBasicModel({ particles: 1600, processingSeconds: 0.01 });

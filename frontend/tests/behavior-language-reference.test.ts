@@ -24,6 +24,7 @@ import {
   defaultStudioBehaviorTrialEvent,
   evaluateStudioBehaviorTrial,
 } from '../src/studio/behavior-diagnostics';
+import { createMessageConsole } from '../src/studio/message-console';
 import { RuntimeBitmaps } from '../src/studio/runtime-bitmaps';
 import { RuntimeVectors } from '../src/studio/runtime-vectors';
 import { headlineSource } from '../src/studio/headline-example';
@@ -42,6 +43,11 @@ const reference = readFileSync(
 
 const examples = Array.from(
   reference.matchAll(/<!-- vn-script: ([a-z-]+) v(\d+) -->\n```text\n([\s\S]*?)\n```/g),
+  ([, id, version, source]) => ({ id, version: Number(version), source }),
+);
+
+const consoleExamples = Array.from(
+  reference.matchAll(/<!-- vn-console: ([a-z-]+) v(\d+) -->\n```text\n([\s\S]*?)\n```/g),
   ([, id, version, source]) => ({ id, version: Number(version), source }),
 );
 
@@ -123,6 +129,7 @@ const exampleVersions = {
   'tracked-id': 4,
   'count-calls-id': 4,
   'print-frame': 4,
+  'show-variables': 4,
   'trace-loads': 4,
   'trace-visits': 4,
   'measure-second': 4,
@@ -182,6 +189,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'movie-id' ||
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
+              id === 'show-variables' ||
               id === 'trace-loads' ||
               id === 'measure-second' ||
               id === 'read-stop' ||
@@ -905,6 +913,18 @@ describe('published Visual Nerve Script reference', () => {
     });
   });
 
+  it('prints only the variables visible in the documented function, handler and movie', () => {
+    const event = defaultStudioBehaviorTrialEvent('movieStarted');
+    const result = execute('show-variables', {}, event);
+    expect(result.actions).toEqual([]);
+    expect(result.output).toEqual([
+      { line: 5, column: 3, functionName: 'points', text: 'visit = 3' },
+      { line: 5, column: 3, functionName: 'points', text: 'answer = 15' },
+      { line: 11, column: 3, text: 'total = 20' },
+      { line: 12, column: 3, text: 'score = 5' },
+    ]);
+  });
+
   it('traces the function and handler in order on all three visits to the opening frame', () => {
     const opening = execute('trace-loads', {}, defaultStudioBehaviorTrialEvent('movieStarted'));
     const traceSettings = { trace: false, traceLoad: 2, traceLogFile: '' } as const;
@@ -1186,7 +1206,21 @@ describe('published Visual Nerve Script reference', () => {
     expect(examples.map(({ id, version }) => [id, version])).toEqual(
       Object.entries(exampleVersions),
     );
-    expect(reference.match(/^```text$/gm)).toHaveLength(examples.length);
+    expect(reference.match(/^```text$/gm)).toHaveLength(examples.length + consoleExamples.length);
+  });
+
+  it('runs the published Message block and its follow-up expression in one console session', () => {
+    expect(consoleExamples).toMatchObject([{ id: 'laps', version: 4 }]);
+    const session = createMessageConsole();
+    expect(session.execute(consoleExamples[0].source)).toMatchObject({
+      ok: true,
+      variables: ['laps', 'distance'],
+      output: [{ text: '7' }],
+    });
+    expect(session.execute('(3 - laps) * distance')).toMatchObject({
+      ok: true,
+      output: [{ text: '3.5' }],
+    });
   });
 
   it.each(examples)('compiles $id with language version $version', ({ id, source, version }) => {

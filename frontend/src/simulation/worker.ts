@@ -17,6 +17,7 @@ import {
   type SimulationSpeed,
   type ExecutionOptions,
 } from './protocol';
+import { captureStudioClock, type StudioClock } from '../studio/clock';
 import { StudioWorkerRun } from './studio-worker';
 import { isStudioPointerSample } from './studio-input-limits';
 import { StudioReplayHistory } from './studio-replay';
@@ -112,7 +113,7 @@ function tick() {
   }
 }
 
-function publishStudio(run: StudioWorkerRun, periodic = false) {
+function publishStudio(run: StudioWorkerRun, periodic = false, openingClock?: StudioClock) {
   if (!run.canPublish) return;
   const state = run.state();
   const pauseReady = studioProjectionRequests.pause !== undefined && state.status !== 'running';
@@ -128,6 +129,7 @@ function publishStudio(run: StudioWorkerRun, periodic = false) {
     kind: 'studio-state',
     state,
     resetRevision: studioResetRevision,
+    ...(openingClock && { openingClock }),
     ...(periodic && !pauseReady && !previewReady ? { periodic: true } : {}),
   });
   if (pauseReady) settleStudioProjection('pause');
@@ -289,8 +291,10 @@ function handleStudioCommand(
     return;
   }
   let inputResult: StudioInputResult | undefined;
+  let openingClock: StudioClock | undefined;
   if (command.kind === 'studio-start') {
-    const run = new StudioWorkerRun(command.capture, physicsRuntime);
+    openingClock = captureStudioClock();
+    const run = new StudioWorkerRun(command.capture, physicsRuntime, openingClock);
     settleStudioProjection('pause', 'A new Studio run interrupted this pause.');
     settleStudioProjection('preview', 'A new Studio run replaced this preview.');
     const execution = command.capture.options;
@@ -488,7 +492,7 @@ function handleStudioCommand(
     ((command.intent.kind === 'stage-panorama' && command.intent.action !== 'click') ||
       command.intent.kind === 'stage-field-scroll' ||
       (command.intent.kind === 'stage-pointer' && isStudioPointerSample(command.intent.phase)));
-  if (!sampling) publishStudio(studio);
+  if (!sampling) publishStudio(studio, false, openingClock);
   if (inputResult) post(inputResult);
   if (studio.running && timer === undefined) timer = setTimeout(tick, 0);
 }

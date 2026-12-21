@@ -333,8 +333,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioScriptTraceSettings"].(object)["description"] = "Movie-wide script tracing settings. Defaults are false, zero and an empty log name. Run state reports current settings. A trace row records the settings at handler entry. In a trial, provide traceSettings to override that entry state. The result can include the entry settings and nextTraceSettings after execution."
 	schemas["StudioBehaviorTrialOutput"] = strictObject([]string{"line", "column", "text"}, object{
 		"line": ordinal, "column": ordinal,
-		"text":         object{"type": "string", "maxLength": 1024, "description": "Displayed put value or traced source statement, up to 1,024 UTF-16 code units."},
-		"category":     object{"type": "string", "enum": []string{"statement"}, "description": "A statement appears before it executes. Omitted for a put value."},
+		"text":         object{"type": "string", "maxLength": 1024, "description": "Displayed value from put, showGlobals or showLocals, or a traced source statement. Up to 1,024 UTF-16 code units."},
+		"category":     object{"type": "string", "enum": []string{"statement"}, "description": "A statement appears before it executes. Omitted for printed values, including showGlobals and showLocals rows."},
 		"logFile":      logName(1),
 		"functionName": behaviorText(200),
 		"sourceId":     object{"type": "string", "maxLength": 200, "description": "Source module ID for a statement inside imported code."},
@@ -677,7 +677,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"propagation": behaviorChoice("pass", "stopEvent"),
 		"output": object{
 			"type": "array", "minItems": 1, "maxItems": 64, "items": ref("StudioBehaviorTrialOutput"),
-			"description": "Trial output in execution order. Each category has its own limit of 32 entries and 4,096 UTF-16 code units, for up to 32 put values and 32 statement traces. Absent when the handler produced no output. Excludes load records and live logs.",
+			"description": "Trial output in execution order. Each category has its own limit of 32 entries and 4,096 UTF-16 code units, for up to 32 printed values shared by put, showGlobals and showLocals, plus 32 statement traces. Absent when the handler produced no output. Excludes load records and live logs.",
 		},
 		"outputTruncated": object{"type": "boolean", "enum": []bool{true}, "description": "Present when a value was clipped or an output entry was omitted."},
 		"initialGlobals":  ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),

@@ -42054,7 +42054,7 @@
             "type": "boolean"
           },
           "studioMessageOutput": {
-            "description": "Studio v4 event handlers can use put expression. A successful behavior trial can return its own output. Bridge run snapshots omit local Message history.",
+            "description": "Studio v4 handlers and functions can use put expression. A successful behavior trial can return its own output. Bridge run snapshots omit local Message history.",
             "type": "boolean"
           },
           "studioMessagePayloads": {
@@ -42167,6 +42167,10 @@
           },
           "studioSharedScripts": {
             "description": "Studio v4 accepts reusable module and parent definitions. Save dependencies first. Only event scripts can be attached or tried. Every reachable saved source requires local approval before playback.",
+            "type": "boolean"
+          },
+          "studioShowVariables": {
+            "description": "Studio v4 showGlobals prints the globals in the current evaluation. showLocals prints the current function arguments and visible locals. Each name = value line uses the put output budget. A trial returns its own output only.",
             "type": "boolean"
           },
           "studioSoundMix": {
@@ -49437,7 +49441,7 @@
         "additionalProperties": false,
         "properties": {
           "category": {
-            "description": "A statement appears before it executes. Omitted for a put value.",
+            "description": "A statement appears before it executes. Omitted for printed values, including showGlobals and showLocals rows.",
             "enum": [
               "statement"
             ],
@@ -49470,7 +49474,7 @@
             "type": "string"
           },
           "text": {
-            "description": "Displayed put value or traced source statement, up to 1,024 UTF-16 code units.",
+            "description": "Displayed value from put, showGlobals or showLocals, or a traced source statement. Up to 1,024 UTF-16 code units.",
             "maxLength": 1024,
             "type": "string"
           }
@@ -49748,7 +49752,7 @@
             "type": "boolean"
           },
           "output": {
-            "description": "Trial output in execution order. Each category has its own limit of 32 entries and 4,096 UTF-16 code units, for up to 32 put values and 32 statement traces. Absent when the handler produced no output. Excludes load records and live logs.",
+            "description": "Trial output in execution order. Each category has its own limit of 32 entries and 4,096 UTF-16 code units, for up to 32 printed values shared by put, showGlobals and showLocals, plus 32 statement traces. Absent when the handler produced no output. Excludes load records and live logs.",
             "items": {
               "$ref": "#/components/schemas/StudioBehaviorTrialOutput"
             },

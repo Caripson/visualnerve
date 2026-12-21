@@ -2520,6 +2520,40 @@ end
 
 You can use `put` in a movie, scene, Cast, sprite or frame handler and inside a function. **Message** shows the script, event, frame, visit, tick and source location. For a function call, it also shows the function name and the source module when available. To [edit text](#read-and-edit-text-chunks), add a destination after `into`, `before` or `after`. The function `put(map, key, value)` returns a new map.
 
+### Inspect globals and locals
+
+If a calculation looks wrong, put `showLocals` inside the function and again in the handler that calls it. Add `showGlobals` to see the values shared across the movie. Each command goes on its own line.
+
+Try this Studio v4 movie script in a new movie. Review and allow the script, open **Window → Message** and press **Play**.
+
+<!-- vn-script: show-variables v4 -->
+```text
+global score as number = 5
+
+function points(visit as number) as number
+  local answer as number = visit * 5
+  showLocals
+  return answer
+end function
+
+on startMovie
+  local total as number = score + points(3)
+  showLocals
+  showGlobals
+end
+```
+
+| Message | Where the value came from |
+| --- | --- |
+| `visit = 3` | The argument passed to `points` |
+| `answer = 15` | The function’s local calculation |
+| `total = 20` | The handler’s local sum after the function returned |
+| `score = 5` | The shared score, which the calculation left unchanged |
+
+Inside a function, `showLocals` lists the arguments first and then the visible local variables in declaration order. After the function returns, the handler sees only its own locals. To inspect an event field, attachment parameter or instance property, use `put` with its name, for example `put event.frame`.
+
+During playback, `showGlobals` includes globals declared by other active scripts. An empty scope prints no lines. Each variable uses one **Put** row and counts toward the same output limit as `put`.
+
 ### Trace three visits to one frame
 
 Use this example to see why a line runs more than once. Start with a Studio movie that has at least two frames. Place a Cast member named **Title** at frame 0. Leave frame 0 free of wait cues. Add a **Wait for signal** cue at frame 1 so the movie pauses there.
@@ -2580,9 +2614,29 @@ In **Message**, select **Run.txt** under **Trace log** and click **Save trace lo
 
 `the traceLogFile` gives new rows a label. A script cannot choose a disk location or start a download. Use a name of up to 128 UTF-16 code units without control characters such as tabs or line breaks. Assign `EMPTY` to stop labeling new entries. The earlier ones stay available until cleared or removed. Review the log before sharing it because it can contain script source and text entered by viewers.
 
-The window keeps the latest 128 entries. **Clear messages** clears the view. A new run or reset starts a new log. Each handler, including all its function calls, can print 32 values and trace 32 statements. Each group allows 1,024 UTF-16 code units per entry and 4,096 in total. A notice identifies shortened output or removed entries. A failed evaluation publishes no partial output.
+The window keeps the latest 128 entries. **Clear messages** clears the view. A new run or reset starts a new log. Each handler, including all its function calls, can print 32 values and trace 32 statements. The 32 printed values include lines from `showLocals` and `showGlobals`. Each group allows 1,024 UTF-16 code units per entry and 4,096 in total. A notice identifies shortened output or removed entries. A failed evaluation publishes no partial output.
 
 Open **Window → Behavior diagnostics → Trace** to inspect the event behind a visit. Choose **Use event in trial**, then expand **Trace settings at handler entry** to change tracing for that trial. **Handler trial** displays its own output separately and omits Cast loads. The standalone Player keeps the same trace settings and entries internally. Viewers never see the Message window.
+
+### Try a command in Message
+
+Open **Window → Message → Console**. Enter `2 + 3` and press **Enter** to see `5`. For a calculation that uses several lines, type **Shift+Enter** between lines or paste this block. Press **Enter** or choose **Run command**.
+
+<!-- vn-console: laps v4 -->
+```text
+laps = 2
+distance = float(7) / 2
+put laps * distance
+```
+
+Try `(3 - laps) * distance` as a separate command. One lap remains, so the result is 3.5. A single expression prints its value automatically. Use `put` to print from a longer block. Type the body of a Studio v4 movie handler here. Use **Code** to define a handler, function or import.
+
+- **Inspect a movie.** Pause playback. Enter `showGlobals` to see the movie's globals followed by your console variables. Enter `the frame`, `event.arrivalOrdinal` or `the time` to check the current frame, visit and movie clock. A movie global is read-only and takes precedence over a console variable with the same name until the run closes. Use [`showLocals` in a script](#inspect-globals-and-locals) to inspect a function or handler while it executes.
+- **Test a change.** Try `the floatPrecision = 1`, then `put distance`. Settings and assignments made here stay in the local console. Stage and Score actions appear as **Preview only**. Switch to **Run log** to see the movie's own output or download a trace. Console entries stay out of those files and replay.
+- **Edit a command.** Press **↑** or **↓** in a single-line prompt to recall one-line commands. Click a command in the history to edit a block. After an error, the prompt keeps your text and points to the reported line and column. The command leaves earlier variables and settings intact.
+- **Start over.** **Clear console history** keeps your variables. `clearGlobals` clears the console variables. **Reset console** clears the variables, preferences, draft and history. Starting or stopping playback preserves this session. Switching documents starts a fresh one.
+
+The console retains up to 50 submissions in memory. A command can contain up to 4,096 UTF-16 code units. The 16 console variables share 64 KiB of serialized storage. The console runs locally in the editor. Its history stays out of saved projects, Player downloads and the REST and MCP interfaces.
 
 ### Measure a second in a movie script
 

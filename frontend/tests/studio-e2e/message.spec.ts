@@ -279,3 +279,99 @@ end`,
   await expect(message.getByText(/^Last run · /)).toBeVisible();
   await expect(button(message, 'Save trace log')).toBeEnabled();
 });
+
+test('Message evaluates a local command against paused movie globals and keeps playback intact', async ({
+  page,
+}) => {
+  const { graph, studio } = interactiveExample('Console example', 'Opening', {
+    widthPx: 420,
+    heightPx: 240,
+    background: '#ffffff',
+  });
+  const movie = {
+    id: randomUUID(),
+    name: 'Scoreboard',
+    version: 4,
+    source: `global points as number = 0
+function score(n as number) as number
+  local bonus as number = n + 4
+  showLocals
+  return bonus
+end function
+on startMovie
+  points = score(7)
+  showGlobals
+  put the time
+end`,
+  };
+  graph.diagram.settings.behaviors = { definitions: [movie], bindings: [] };
+  studio.movieBehaviors = [
+    { id: randomUUID(), definitionId: movie.id, enabled: true, parameters: {} },
+  ];
+  graph.diagram.settings.studio = studio;
+  const { controls, message } = await openMessageExample(page, graph, [movie]);
+  await windowMenu(page).click();
+  await button(page, 'Open Message').click();
+  const prompt = message.getByRole('textbox', { name: 'Message command' });
+  const consoleLog = message.getByRole('log', { name: 'Console output' });
+  const runLog = message.getByRole('log', { name: 'Message output' });
+  const values = consoleLog.locator('pre');
+  const submit = async (code: string, key = 'Enter') => {
+    await prompt.fill(code);
+    await prompt.press(key);
+  };
+  await submit('points = 99');
+  await prompt.fill('total = 1');
+  await prompt.press('End');
+  await prompt.press('Shift+Enter');
+  await prompt.pressSequentially('put total + 2');
+  await prompt.press('Control+Enter');
+  await expect(values).toHaveText(['3']);
+  await prompt.fill('put total');
+  await prompt.press('F4');
+  await expect(message).toBeHidden();
+  await page.keyboard.press('F4');
+  await expect(prompt).toBeFocused();
+  await expect(prompt).toHaveValue('put total');
+  await prompt.press('ArrowUp');
+  await expect(prompt).toHaveValue('points = 99');
+  await prompt.press('ArrowDown');
+  await expect(prompt).toHaveValue('put total');
+  await prompt.press('Enter');
+  await expect(values).toHaveText(['3', '1']);
+  await button(controls, 'Play').click();
+  await expect(controls.getByText('Waiting for finish', { exact: true })).toBeVisible();
+  await button(controls, 'Pause').click();
+  await button(message, 'Run log').click();
+  await expect(runLog.locator('pre')).toHaveCount(4);
+  const rows = await runLog.locator('pre').allTextContents();
+  expect(rows.slice(0, 3)).toEqual(['n = 7', 'bonus = 11', 'points = 11']);
+  await button(message, 'Console').click();
+  await submit('showGlobals\nput the time\nput the frame');
+  await expect(values).toHaveText(['3', '1', 'points = 11', 'total = 1', rows[3], '0']);
+  await submit('points = 22');
+  await expect(consoleLog).toContainText('read-only');
+  await submit('total = points\nput 1 / 0');
+  await expect(consoleLog).toContainText('Line 2:9');
+  await expect(prompt).toHaveValue('total = points\nput 1 / 0');
+  await submit('points + total');
+  await expect(values.last()).toHaveText('12');
+  await button(message, 'Clear console history').click();
+  await submit('showGlobals');
+  await expect(values).toHaveText(['points = 11', 'total = 1']);
+  await submit('draw ellipse "Test" at 0, 0 size 40, 40 color "#222222"');
+  await expect(consoleLog).toContainText('Preview only');
+  await button(message, 'Run log').click();
+  await expect(runLog.locator('pre')).toHaveText(rows);
+  await button(controls, 'Verify replay').click();
+  await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  await expect(runLog.locator('pre')).toHaveText(rows);
+  await button(controls, 'Stop run').click();
+  await button(message, 'Console').click();
+  await submit('points');
+  await expect(values.last()).toHaveText('99');
+  await button(message, 'Reset console').click();
+  await submit('showGlobals');
+  await expect(values).toHaveCount(0);
+  await expect(consoleLog).toContainText('OK');
+});
