@@ -575,6 +575,12 @@ When `capabilities.studioLingoClock` is true, Studio v4 trials accept `clock` an
 
 `capabilities.studioNumericConversions` enables `float()`, `integer()`, `floatP()`, `integerP()` and `string()` in Studio v4. Division accepts mixed integer and decimal operands and returns a decimal.
 
+With `capabilities.studioMath`, Studio v4 also accepts mixed numeric addition, subtraction and multiplication, integer `mod`, `PI` and [math functions](docs/BEHAVIOR_LANGUAGE_CONTRACT.md#studio-math).
+
+With `capabilities.studioRandom`, each run starts a shared script sequence from the low 32 bits of its seed. Once observed, `state.behaviors.randomSeed` reports the latest committed state. A trace row and a successful trial's `result.randomSeed` record the state at handler entry when used. Drawing or setting the seed also returns `result.nextRandomSeed`. An explicit assignment proposes a `setRandomSeed` effect with `seed`, `line` and `column`. A draw alone adds no effect.
+
+The optional trial field `randomSeed` accepts integers from 0 through 4,294,967,295. Omitting it reuses the captured entry state or defaults to 1. Trials leave the live sequence unchanged. [Repeat a random draw](docs/STUDIO_DEV_MCP.md#repeat-a-random-draw)
+
 When `capabilities.scoreTransport` is true, send the following commands to `POST /diagrams/{diagramId}/studio/runs/{runId}/controls` with **Read + write**.
 
 | Command | Effect |

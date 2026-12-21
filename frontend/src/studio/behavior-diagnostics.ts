@@ -20,6 +20,7 @@ import {
   isStudioKeyData,
   isStudioKeyboardState,
   isStudioInputState,
+  isStudioRandomSeed,
   isStudioItemDelimiter,
   isStudioFieldState,
   type StudioFieldState,
@@ -121,6 +122,7 @@ export interface StudioBehaviorTrialInput {
   itemDelimiter?: unknown;
   clock?: unknown;
   timerStartTick?: unknown;
+  randomSeed?: unknown;
   frameTempo?: unknown;
   authoredFrameTempo?: unknown;
   timers?: unknown;
@@ -152,6 +154,7 @@ export interface StudioBehaviorTrialSeed {
   itemDelimiter?: string;
   clock?: StudioClock;
   timerStartTick?: number;
+  randomSeed?: number;
   frameTempo?: number;
   authoredFrameTempo?: number;
   timers?: readonly StudioTimerSnapshot[];
@@ -202,6 +205,7 @@ export function studioBehaviorTraceTrialSeed(
     }),
     ...(row.itemDelimiter !== undefined && { itemDelimiter: row.itemDelimiter }),
     ...(row.clock && { clock: row.clock }),
+    ...(row.randomSeed !== undefined && { randomSeed: row.randomSeed }),
     ...(row.timerStartTick !== undefined && { timerStartTick: row.timerStartTick }),
     ...(row.frameTempo !== undefined && {
       frameTempo: row.frameTempo,
@@ -235,6 +239,8 @@ export type StudioBehaviorTrialResult =
       itemDelimiter?: string;
       clock?: StudioClock;
       timerStartTick?: number;
+      randomSeed?: number;
+      nextRandomSeed?: number;
       frameTempo?: number;
       authoredFrameTempo?: number;
       timers?: readonly StudioTimerSnapshot[];
@@ -1116,6 +1122,7 @@ export function evaluateStudioBehaviorTrial(
   let clock: StudioClock | undefined;
   let readClock: StudioClockReader | undefined;
   let timerStartTick: number | undefined;
+  let randomSeed: number | undefined;
   let frameTempo: number | undefined;
   let authoredFrameTempo: number | undefined;
   function trialTempo(field: 'frameTempo' | 'authoredFrameTempo') {
@@ -1139,6 +1146,14 @@ export function evaluateStudioBehaviorTrial(
       !!(program.usesInputState || child?.usesPointer || child?.usesKeyActivity),
     );
     timers = readTimers(input.timers);
+    if (input.randomSeed !== undefined) {
+      if (!isStudioRandomSeed(input.randomSeed))
+        throw new TrialInputError(
+          'randomSeed',
+          'Use a whole random seed from 0 through 4294967295.',
+        );
+      randomSeed = input.randomSeed;
+    }
     if (input.clock !== undefined) {
       if (!isStudioClock(input.clock, event.tick))
         throw new TrialInputError(
@@ -1290,6 +1305,10 @@ export function evaluateStudioBehaviorTrial(
       clock ??= captureStudioClock();
       readClock ??= studioClockReader(clock);
       return readClock(tick, kind, format);
+    },
+    randomSeed,
+    onReadRandomSeed: (seed) => {
+      randomSeed = seed;
     },
     timerStartTick,
     onReadTimer: () => {
@@ -1445,6 +1464,8 @@ export function evaluateStudioBehaviorTrial(
     ...(itemDelimiter !== undefined && { itemDelimiter }),
     ...(clock && { clock }),
     ...(timerStartTick !== undefined && { timerStartTick }),
+    ...(randomSeed !== undefined && { randomSeed }),
+    ...(result.nextRandomSeed !== undefined && { nextRandomSeed: result.nextRandomSeed }),
     ...(frameTempo !== undefined && { frameTempo }),
     ...(authoredFrameTempo !== undefined && { authoredFrameTempo }),
     ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),

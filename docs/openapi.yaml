@@ -42005,6 +42005,10 @@
             "description": "VNS 4 reads the frame, the milliseconds, the ticks, the timer and local date and time. Use startTimer to reset the elapsed timer.",
             "type": "boolean"
           },
+          "studioMath": {
+            "description": "VNS 4 supports arithmetic with numbers and decimals, integer mod, PI, sqrt, power, sin, cos, tan, atan, exp and log.",
+            "type": "boolean"
+          },
           "studioMediaCueReads": {
             "description": "WAV import reads embedded cue points. In VNS 4, cuePointCount, cuePointNames and cuePointTimes read Cast cues by unique literal member name. Lists return up to 64 values starting at an optional one-based index. mostRecentCuePoint and isPastCuePoint read a sound channel or video sprite at handler entry. Captured trials reuse trace samples.",
             "type": "boolean"
@@ -42095,6 +42099,10 @@
           },
           "studioPrimaryScripts": {
             "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback.",
+            "type": "boolean"
+          },
+          "studioRandom": {
+            "description": "VNS 4 handlers share a replayable script random stream. Read or set the randomSeed and use random(limit) to draw a whole number from 1 through limit.",
             "type": "boolean"
           },
           "studioRichPaste": {
@@ -43516,6 +43524,12 @@
             "minItems": 1,
             "type": "array"
           },
+          "randomSeed": {
+            "description": "Current movie-wide script random seed, included once used. The script stream starts from the run seed and advances independently of simulation draws.",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
           "runtimeBitmaps": {
             "description": "Temporary named RGBA bitmaps, omitted when empty. The run allows 65,536 pixels in total and 262,144 pixel operations per tick. Reset clears them. Replay rebuilds them from source and inputs.",
             "items": {
@@ -43848,6 +43862,12 @@
                     "stopEvent"
                   ],
                   "type": "string"
+                },
+                "randomSeed": {
+                  "description": "Script random seed at handler entry. Captured trials use it to repeat the same draws.",
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "resumedFromLine": {
                   "description": "Source line of the play marker call that suspended this handler. Its event preserves the calling frame and uses the tick and arrival ordinal of the return.",
@@ -45692,6 +45712,40 @@
               "kind",
               "line",
               "column"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setRandomSeed"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "seed": {
+                "description": "New seed for the movie-wide script random stream.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "seed"
             ],
             "type": "object"
           },
@@ -49187,6 +49241,12 @@
             },
             "type": "object"
           },
+          "randomSeed": {
+            "description": "Script random seed at handler entry for this trial. Omit to use the captured seed or 1 if none was recorded. Zero is a valid seed.",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
           "source": {
             "oneOf": [
               {
@@ -49502,6 +49562,12 @@
           "listenerSpriteIds": {
             "$ref": "#/components/schemas/StudioMessageListeners"
           },
+          "nextRandomSeed": {
+            "description": "Final script random seed when the handler draws a random number or sets the seed. Pass this as randomSeed to continue the stream in another trial.",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
           "ok": {
             "enum": [
               true
@@ -49549,6 +49615,12 @@
           },
           "properties": {
             "$ref": "#/components/schemas/StudioBehaviorProperties"
+          },
+          "randomSeed": {
+            "description": "Script random seed at handler entry. Use this seed to repeat the trial.",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
           },
           "spriteGeometry": {
             "$ref": "#/components/schemas/StudioSpriteGeometrySamples"

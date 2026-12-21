@@ -1393,6 +1393,7 @@ export class StudioWorkerRun {
       () => this.score.nextFrameTick(),
       (id, tick, base) => this.score.videoSourceTick(id, tick, base),
       this.clock,
+      this.capture.options.seed >>> 0,
     );
   }
 

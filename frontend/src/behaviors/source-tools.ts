@@ -15,6 +15,8 @@ import {
   studioStateReaders,
   studioClockModifiers,
   studioClockProperties,
+  studioMathProperties,
+  studioNumericSuffixes,
   studioMediaReaders,
   isStudioCastCueReader,
   studioTimerReaders,
@@ -37,7 +39,12 @@ import {
 } from './language-contract';
 import { selectionAttributes } from './field-text';
 import type { BehaviorLocation, BehaviorStudioScope } from './language';
-import { behaviorLineBreak, scanBehaviorLine, type BehaviorSourceToken } from './source-lexer';
+import {
+  behaviorLineBreak,
+  scanBehaviorLine,
+  splitStudioNumericSuffixes,
+  type BehaviorSourceToken,
+} from './source-lexer';
 import {
   studioScriptKind,
   studioScriptReferences,
@@ -113,6 +120,8 @@ function sourceActions(contract: SourceContract) {
     for (const syntax of ['go the frame', 'go to the frame']) actions.push({ ...frame, syntax });
   const play = contract.actions.playScore;
   if (play) actions.push({ ...play, syntax: 'resume score' });
+  const seed = contract.actions.setRandomSeed;
+  if (seed) actions.push({ ...seed, syntax: 'the randomSeed = seed' });
   return actions;
 }
 
@@ -170,7 +179,7 @@ function highlightAction(
       continue;
     }
     index = afterTerm(tokens, index);
-    while (tokens[index] && arithmeticOperators.includes(tokens[index].text)) {
+    while (isArithmeticOperator(tokens[index])) {
       if (!tokens[++index]) return;
       index = afterTerm(tokens, index);
     }
@@ -192,7 +201,7 @@ function highlightTimer(tokens: BehaviorSourceToken[], commandWords: Set<Behavio
   }
   if (!tokens[index]) return;
   index = afterTerm(tokens, index);
-  while (tokens[index] && arithmeticOperators.includes(tokens[index].text)) {
+  while (isArithmeticOperator(tokens[index])) {
     if (!tokens[++index]) return;
     index = afterTerm(tokens, index);
   }
@@ -237,8 +246,9 @@ const propertyHints = new Map([
   ['the milliseconds', 'Playback time in milliseconds (number)'],
   ['the ticks', 'Playback time in 1/60 seconds (number)'],
   ['the timer', 'Time since startTimer in 1/60 seconds (number)'],
+  ['the randomSeed', 'Current random seed (number)'],
 ]);
-for (const [name, type] of Object.entries(studioClockProperties)) {
+for (const [name, type] of Object.entries({ ...studioClockProperties, ...studioMathProperties })) {
   studioProperties.set(`the ${name}`, type);
   if (name === 'time' || name === 'date')
     for (const modifier of Object.keys(studioClockModifiers))
@@ -247,27 +257,116 @@ for (const [name, type] of Object.entries(studioClockProperties)) {
 
 // Keep multi-word reads together when matching command arguments. At the
 // cursor, return the part already typed so we only insert the missing words.
-function groupStudioProperties(tokens: BehaviorSourceToken[], keywords?: Set<BehaviorSourceToken>) {
+function groupStudioProperties(
+  tokens: BehaviorSourceToken[],
+  keywords?: Set<BehaviorSourceToken>,
+  functions?: Set<BehaviorSourceToken>,
+) {
   const first = tokens[0]?.text;
   if (['parameter', 'property', 'global', 'function'].includes(first)) return '';
   for (let i = 1; i < tokens.length; i++) {
     const token = tokens[i];
     if (token.text !== 'the') continue;
     if (first === 'go' && (i === 1 || (i === 2 && tokens[1].text === 'to'))) continue;
-    if (first === 'local' && i === 1) continue;
+    if ((first === 'local' || first === 'set') && i === 1) continue;
     const modifier = tokens[i + 1]?.text;
-    const length = modifier && Object.hasOwn(studioClockModifiers, modifier) ? 3 : 2;
+    const length = modifier === 'sqrt' || Object.hasOwn(studioClockModifiers, modifier) ? 3 : 2;
     const property = tokens.slice(i, i + length);
     const name = property.map(({ text }) => text).join(' ');
     if (!keywords && property.length < length) {
       tokens.splice(i);
       return name + ' ';
     }
-    if (!studioProperties.has(name)) continue;
-    for (const word of property) keywords?.add(word);
+    if (!studioProperties.has(name) && name !== 'the sqrt of') continue;
+    for (const word of property) {
+      if (word.text === 'sqrt') functions?.add(word);
+      else keywords?.add(word);
+    }
     tokens.splice(i, length, { ...token, text: name });
   }
   return '';
+}
+
+const numericSuffixes = new Set<string>(studioNumericSuffixes);
+
+function isModPosition(tokens: BehaviorSourceToken[], index: number, scope: Scope) {
+  const previous = tokens[index - 1];
+  if (index < 2 || !previous) return false;
+  const first = tokens[0].text;
+  // A second physics coordinate may be a variable or a function named mod.
+  if (
+    index > 2 &&
+    (first === 'apply' || (first === 'set' && tokens[1].text === 'velocity')) &&
+    (hasVariable(scope, 'mod') || (tokens[index + 1]?.text === '(' && scope.functions.has('mod')))
+  ) {
+    let end = afterTerm(tokens, 2);
+    while (end >= 0 && end < index && isArithmeticOperator(tokens[end]))
+      end = afterTerm(tokens, end + 1);
+    if (end === index) return false;
+  }
+  return (
+    previous.kind === 'number' ||
+    previous.text === ')' ||
+    (previous.kind === 'word' &&
+      (previous.text === 'PI' ||
+        previous.text.startsWith('event.') ||
+        studioProperties.has(previous.text) ||
+        hasVariable(scope, previous.text)))
+  );
+}
+
+// The shorthand forms always use the builtin, even when the script declares
+// a function with the same name. Preserve the original tokens for display.
+function studioMathTerms(
+  tokens: BehaviorSourceToken[],
+  scope: Scope,
+  keywords?: Set<BehaviorSourceToken>,
+  functions?: Set<BehaviorSourceToken>,
+) {
+  const first = tokens[0]?.text;
+  if (['function', 'parameter', 'property', 'global', 'use', 'instance', 'parent'].includes(first))
+    return;
+  for (let i = 1; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (
+      token.text === 'PI' &&
+      !(first === 'local' && i === 1) &&
+      !hasVariable(scope, 'PI') &&
+      tokens[i + 1]?.text !== '('
+    )
+      keywords?.add(token);
+    if (token.text === 'mod' && isModPosition(tokens, i, scope)) {
+      keywords?.add(token);
+      tokens[i] = { ...token, kind: 'symbol' };
+    }
+    // sqrt preserves its operand's numeric type.
+    if (token.text === 'the sqrt of' && tokens[i + 1]) {
+      tokens.splice(i--, 1);
+      continue;
+    }
+    if (token.text !== '.' || !numericSuffixes.has(tokens[i + 1]?.text)) continue;
+    const suffix = tokens[i + 1];
+    functions?.add(suffix);
+    const name = { ...suffix, text: '.' + suffix.text };
+    let start = i - 1;
+    if (tokens[start].text === ')') {
+      let depth = 1;
+      while (start > 0 && depth) {
+        const part = tokens[--start].text;
+        if (part === ')') depth++;
+        if (part === '(') depth--;
+      }
+      if (depth) continue;
+      if (start > 1 && signatures(scope, tokens[start - 1].text).length) start--;
+    }
+    const receiver = tokens.slice(start, i);
+    if (tokens[start].text !== '(') {
+      receiver.unshift({ ...token, text: '(' });
+      receiver.push({ ...token, text: ')' });
+    }
+    tokens.splice(start, i + 2 - start, name, ...receiver);
+    i = start + receiver.length;
+  }
 }
 
 // These names were legal before Studio gained logical expressions. An infix
@@ -325,10 +424,16 @@ export function highlightBehaviorSource(source: string, version: number) {
   const actions = sourceActions(contract);
   const studio = version === BEHAVIOR_STUDIO_VERSION;
   const logicalScope =
-    studio && /\b(?:not|or|the)\b/u.test(source) ? readScope([], contract, []) : undefined;
+    studio && /\b(?:not|or|the|PI|mod)\b|\./u.test(source)
+      ? readScope([], contract, [])
+      : undefined;
   let event: BehaviorLanguageEventKind | undefined;
   return source.split(behaviorLineBreak).map((line) => {
-    const tokens = [...scanBehaviorLine(line, studio)];
+    const raw = [...scanBehaviorLine(line, studio)];
+    const tokens =
+      logicalScope && line.includes('.')
+        ? raw.flatMap((token) => splitStudioNumericSuffixes(token, line))
+        : raw;
     const content = tokens.filter(({ kind }) => kind !== 'space' && kind !== 'comment');
     const [head, second] = content;
     const opening = head?.text === 'on' || (studio && startsAlias(head?.text, second?.text));
@@ -338,11 +443,14 @@ export function highlightBehaviorSource(source: string, version: number) {
     const commandWords = logicalScope
       ? logicalWords(content, logicalScope)
       : new Set<BehaviorSourceToken>();
-    if (logicalScope && !hasVariable(logicalScope, 'the'))
-      groupStudioProperties(content, commandWords);
-    if (logicalScope) readScope([line], contract, [], logicalScope);
     const typeWords = new Set<BehaviorSourceToken>();
     const functionNames = new Set<BehaviorSourceToken>();
+    if (logicalScope) {
+      if (!hasVariable(logicalScope, 'the'))
+        groupStudioProperties(content, commandWords, functionNames);
+      studioMathTerms(content, logicalScope, commandWords, functionNames);
+      readScope([line], contract, [], logicalScope);
+    }
     if (studio) {
       if (opening || closing) commandWords.add(head);
       if (
@@ -782,6 +890,7 @@ const spriteReaders = {
 };
 
 function signatures(scope: Scope, name: string) {
+  if (name.startsWith('.')) return studioBuiltinSignatures(name.slice(1));
   const declared = scope.functions.get(name);
   if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
   if (scope.event && name === 'spriteDirectToStage')
@@ -835,8 +944,10 @@ function termType(
   for (let i = end - 1; i > 0; i--) {
     if (tokens[i].text === ')') depth++;
     if (tokens[i].text !== '(' || --depth) continue;
-    const overloads = signatures(scope, tokens[i - 1].text);
+    const overloads =
+      i === 1 && tokens[0].text === 'put' ? [] : signatures(scope, tokens[i - 1].text);
     const firstType = tokens[i + 1] && operandType(tokens[i + 1]);
+    if (!overloads.length) return firstType;
     const results = overloads
       .filter(({ args }) => overloads.length === 1 || !firstType || args[0] === firstType)
       .map(({ result }) => result);
@@ -879,6 +990,7 @@ function argumentTypes(
       types,
       index: previous.length,
       builtin,
+      randomLimit: builtin && name === 'random',
       castMember:
         builtin && !previous.length && (isStudioCastCueReader(name) || name === 'directToStage'),
       directSpriteTarget: builtin && !previous.length && name === 'spriteDirectToStage',
@@ -1001,7 +1113,10 @@ interface SyntaxValue {
   identifier?: boolean;
 }
 
-const arithmeticOperators = ['+', '-', '*', '/', '%'];
+const arithmeticOperators = ['+', '-', '*', '/', '%', 'mod'];
+function isArithmeticOperator(token: BehaviorSourceToken | undefined) {
+  return token?.kind === 'symbol' && arithmeticOperators.includes(token.text);
+}
 const pointerValues = new Map<string, readonly string[]>([
   ['event.phase', studioPointerPhases],
   ['event.pointerType', studioPointerTypes],
@@ -1067,8 +1182,7 @@ function completePattern(
       while (
         extended &&
         (part.type === 'number' || part.type === 'point') &&
-        tokens[index]?.kind === 'symbol' &&
-        arithmeticOperators.includes(tokens[index].text)
+        isArithmeticOperator(tokens[index])
       ) {
         index += 1;
         if (!tokens[index]) return operands(part.type);
@@ -1128,7 +1242,7 @@ function spriteSendChoices(
       if (!tokens[index]) return contract.parameterTypes.flatMap(operands);
       index = afterTerm(tokens, index);
       if (index < 0) return;
-      while (tokens[index] && arithmeticOperators.includes(tokens[index].text)) {
+      while (isArithmeticOperator(tokens[index])) {
         if (!tokens[++index]) return;
         index = afterTerm(tokens, index);
         if (index < 0) return;
@@ -1142,7 +1256,7 @@ function spriteSendChoices(
   }
   const last = tokens.at(-1)!.text;
   // Let the normal expression completer handle a nested argument or an unfinished delay.
-  if (last === '(' || last === ',' || arithmeticOperators.includes(last)) return;
+  if (last === '(' || last === ',' || isArithmeticOperator(tokens.at(-1))) return;
   const pattern: (string | SyntaxValue)[] = [];
   if (tokens[index].text === 'after') pattern.push('after', { type: 'number' }, 'ticks');
   pattern.push('into', {
@@ -1355,6 +1469,7 @@ function candidateList(
   const operandType = (token: BehaviorSourceToken): SourceType | undefined =>
     variables.get(token.text) ??
     (Object.hasOwn(eventFields, token.text) ? eventFields[token.text] : undefined) ??
+    (studio && token.text === 'PI' ? 'decimal' : undefined) ??
     studioProperties.get(token.text) ??
     (token.kind === 'number'
       ? token.text.includes('.')
@@ -1416,6 +1531,14 @@ function candidateList(
       .filter(([, value]) => !type || value === type)
       .map(([name, value]) => choice(name, value)),
     ...(type ? literals(type) : contract.parameterTypes.flatMap(literals)),
+    ...(offerStateReaders && (!type || type === 'decimal') && !variables.has('PI')
+      ? [choice('PI', 'Circle constant (decimal)')]
+      : []),
+    ...(offerStateReaders &&
+    !hasVariable(scope, 'the') &&
+    (!type || type === 'number' || type === 'decimal')
+      ? [choice('the sqrt of', 'Square root with the same numeric type')]
+      : []),
     ...(offerStateReaders && !hasVariable(scope, 'the')
       ? [...studioProperties]
           .filter(([, value]) => !type || type === value)
@@ -1507,6 +1630,20 @@ function candidateList(
     ];
   }
 
+  if (studio && last === '.') {
+    const type = termType(tokens, tokens.length - 2, scope, operandType);
+    return studioNumericSuffixes.flatMap((name) => {
+      const signature = studioBuiltinSignatures(name).find(({ args }) => !type || args[0] === type);
+      return signature ? [choice(name, `Returns ${signature.result}`)] : [];
+    });
+  }
+  if (studio && last === 'the sqrt of') return [...operands('number'), ...operands('decimal')];
+  const mod =
+    studio &&
+    isModPosition(tokens, tokens.length, scope) &&
+    termType(tokens, tokens.length - 1, scope, operandType) === 'number'
+      ? [choice('mod', 'Integer remainder')]
+      : [];
   if (studio && currentEvent && first === 'send') {
     const suggestions = spriteSendChoices(tokens, scope, contract, operands, assignable);
     if (suggestions) return suggestions;
@@ -1546,6 +1683,14 @@ function candidateList(
   const predicate = studio
     ? studioPredicate(tokens, predicateStart, scope, contract, operandType)
     : undefined;
+  if (
+    !predicate &&
+    mod.length &&
+    (first === 'return' ||
+      (first === 'local' && tokens[4]?.text === '=') ||
+      (first === 'set' && third === 'to' && assignable.has(second)))
+  )
+    return mod;
   if (predicate && predicate.start === tokens.length) {
     return [
       ...(!hasVariable(scope, 'not') ? [choice('not', 'Negate the following condition')] : []),
@@ -1630,6 +1775,7 @@ function candidateList(
       .flatMap(operands)
       .map((item) => {
         if (item.label !== '0') return item;
+        if (args.randomLimit) return choice('6', 'Random integer from 1 through 6');
         if (args.characterIndex) return choice('1', 'First character');
         if (args.visualLine) return choice('1', 'First visual line');
         return args.oneBased ? choice('1', 'First argument') : item;
@@ -1637,33 +1783,22 @@ function candidateList(
       .filter(({ label }) => !args.builtin || (label !== '[]' && label !== '{}'));
   }
   const beforeOperator = tokens.at(-2);
-  if (studio && last && beforeOperator && arithmeticOperators.includes(last)) {
+  if (studio && last && beforeOperator && isArithmeticOperator(tokens.at(-1))) {
     const leftType = termType(tokens, tokens.length - 2, scope, operandType);
-    const adjustment =
-      first === 'puppetTempo' ||
-      (first === 'fade' &&
-        second === 'sound' &&
-        tokens.some(({ text }) => text === 'to') &&
-        !tokens.some(({ text }) => text === 'over')) ||
-      (first === 'set' &&
-        third === 'of' &&
-        (second === 'movieRate' ||
-          second === 'volume' ||
-          second === 'tilt' ||
-          second === 'fieldOfView' ||
-          (second === 'pan' && tokens[3]?.text === 'sprite')) &&
-        tokens.some(({ text }) => text === 'to'));
-    if ((adjustment || last === '/') && (leftType === 'decimal' || leftType === 'number'))
-      return [...operands('number'), ...operands('decimal')];
-    if (leftType === 'decimal') return last === '+' ? [] : operands('decimal');
+    if (last === 'mod') return leftType && leftType !== 'number' ? [] : operands('number');
+    if (last === '%' && (leftType === 'number' || leftType === 'decimal'))
+      return operands(leftType);
     if (leftType && isGeometryType(leftType))
       return (['number', 'point'] as const)
         .filter((right) => geometryOperationType(leftType, last, right))
         .flatMap(operands);
-    if (leftType && leftType !== 'number') return [];
-    if (leftType && geometryOperationType(leftType, last, 'point'))
-      return [...operands('number'), ...operands('point')];
-    return operands('number');
+    if (leftType && leftType !== 'number' && leftType !== 'decimal') return [];
+    if (first === 'fade' && tokens.some(({ text }) => text === 'over')) return operands('number');
+    return [
+      ...operands('number'),
+      ...operands('decimal'),
+      ...(leftType && geometryOperationType(leftType, last, 'point') ? operands('point') : []),
+    ];
   }
   if (first === 'return' && fn && !second) return operands(fn.result);
 
@@ -2020,7 +2155,7 @@ function candidateList(
     if (!last) return operands();
     const leftType = predicate?.type ?? operandType(condition[0]);
     if (leftType && isCollectionType(leftType)) return [];
-    if (last.text === '+' && extended) return leftType === 'decimal' ? [] : operands('number');
+    if (last.text === '+' && extended) return operands('number');
     const comparison = predicate
       ? (predicate.comparison ?? -1) - predicate.start
       : condition.findIndex(({ text }) =>
@@ -2065,6 +2200,7 @@ function candidateList(
       : [choice('then'), choice('and')];
     if (comparison > 0) return continuations;
     return [
+      ...mod,
       ...contract.comparisons
         .filter(
           (operator) =>
@@ -2109,15 +2245,35 @@ export function behaviorCompletions(
     atCursor?.kind === 'word'
       ? atCursor
       : lineTokens.find(({ kind, column }) => kind === 'word' && column - 1 === before.length);
-  const start = fragment ? fragment.column - 1 : before.length;
-  const prefix = before.slice(start);
+  let start = fragment ? fragment.column - 1 : before.length;
+  let prefix = before.slice(start);
   const end = fragment ? start + fragment.text.length : before.length;
-  const tokens = words(before.slice(0, start), allowDecimals);
   const scope = readScope(previous, contract, definitions);
+  const raw = words(before.slice(0, start), allowDecimals);
+  const tokens = allowDecimals
+    ? raw.flatMap((token) => splitStudioNumericSuffixes(token, line))
+    : raw;
+  const dot = prefix.lastIndexOf('.');
+  if (allowDecimals && fragment && dot > 0 && line[end] !== '(') {
+    const base = splitStudioNumericSuffixes({ ...fragment, text: prefix.slice(0, dot) }, line);
+    const name = base[0].text;
+    const fields = scope.event && contract.events[scope.event]?.fields;
+    if (
+      name === 'PI' ||
+      hasVariable(scope, name) ||
+      (fields && Object.hasOwn(fields, name)) ||
+      (tokens.at(-1)?.text === 'the' && studioProperties.has('the ' + name))
+    ) {
+      tokens.push(...base, { kind: 'symbol', text: '.', column: fragment.column + dot });
+      start += dot + 1;
+      prefix = prefix.slice(dot + 1);
+    }
+  }
   const propertyPrefix =
     version === BEHAVIOR_STUDIO_VERSION && !hasVariable(scope, 'the')
       ? groupStudioProperties(tokens)
       : '';
+  if (allowDecimals) studioMathTerms(tokens, scope);
   const existing = new Set<string>();
   const hasArguments = line[end] === '(';
   return candidateList(
@@ -2153,7 +2309,7 @@ export function behaviorCompletions(
     .filter(({ label }) => {
       if (
         !label.toLowerCase().startsWith(prefix.toLowerCase()) ||
-        label === fragment?.text ||
+        label === line.slice(start, end) ||
         existing.has(label)
       )
         return false;

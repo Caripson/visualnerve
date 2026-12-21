@@ -328,15 +328,27 @@ end`);
     }
   });
 
-  it('preserves integer types for addition, loop bounds and time', () => {
+  it('promotes mixed sums for controls and forces but keeps integer-only actions strict', () => {
     const other = 'c0bf4708-5cc1-44ed-abff-193068dc6cfe';
+    const mixed = program(`parameter amount as decimal = 1.5
+on spriteEntered
+  set control "${other}" to amount + 1
+  apply force amount + 1 1 to body "body"
+end`);
+    expect(runBehavior(mixed, {}, sprite)).toMatchObject({
+      ok: true,
+      actions: [
+        { kind: 'setExploreControl', value: 2.5 },
+        { kind: 'physics', command: { x: 2.5, y: 1 } },
+      ],
+    });
     for (const body of [
-      `set control "${other}" to amount + 1`,
+      'repeat amount + 1\n  end repeat',
       'repeat amount\n  end repeat',
       'set opacity of sprite to amount',
       'highlight sprite with "#FF0000" for amount ticks',
       'send "update" to sprite recipient after amount ticks',
-      'apply force amount + 1 1 to body "body"',
+      'set opacity of sprite to amount + 1',
     ]) {
       const source = `parameter amount as decimal = 1.5
 parameter recipient as text

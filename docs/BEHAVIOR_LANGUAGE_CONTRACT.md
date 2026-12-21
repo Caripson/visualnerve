@@ -40,7 +40,7 @@ The host validates the value against the control captured by the run, then queue
 
 Bind the saved UUID to a text parameter for a reusable attachment. The **Explore control** picker in the Behavior editor saves the selected control's ID in that attachment. Copies and imports that assign new Explore control IDs update the matching attachment values, including a target supplied by the parameter's default. Studio preserves the exact source text. An attached Behavior with a known control target prevents removal of that control until the reference is updated or detached.
 
-Studio v4 accepts signed decimal literals with digits on both sides of the point, such as `-0.25` and `2.0`. Use `parameter rate as decimal = 1800.5` for a per-attachment override or `local rate as decimal = 1800.5` inside a handler. Decimal parameters accept finite JSON numbers and can be compared with other decimals. Addition, timing, repeat counts and numeric instance properties use the integer type `number`. The Studio bridge reports `capabilities.decimalExploreValues`. [Save an attachment](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+Studio v4 accepts signed decimal literals with digits on both sides of the point, such as `-0.25` and `2.0`. Use `parameter rate as decimal = 1800.5` for a per-attachment override or `local rate as decimal = 1800.5` inside a handler. Decimal parameters accept finite JSON numbers and can be compared with other decimals. Timer periods and repeat counts use the integer type `number`. The Studio bridge reports `capabilities.decimalExploreValues`. [Save an attachment](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 ## Studio version 4 functions and collections
 
@@ -63,7 +63,29 @@ Studio v4 accepts the function spellings in the *Director MX Lingo Dictionary* (
 
 Numeric text allows surrounding whitespace, an optional sign, a decimal point and an optional base-ten exponent. The entire trimmed input must be numeric. Empty text, trailing units and non-finite results produce a type diagnostic. Conversion beyond the safe integer range produces a limit diagnostic. Studio has no `VOID` result. A failed conversion discards the handler's pending output and changes.
 
-Numeric `/` accepts any pair of `number` and `decimal` operands and always returns `decimal`. Both `7 / 2` and `float(7) / 2` yield `3.5`. Classic Lingo produced an integer quotient for two integers (p. 49). Division by zero fails. Other arithmetic retains its existing operand rules, including integer addition, mixed playback adjustments and [point arithmetic](#points-and-rectangles).
+Numeric `/` accepts any pair of `number` and `decimal` operands and always returns `decimal`. Both `7 / 2` and `float(7) / 2` yield `3.5`. Classic Lingo produced an integer quotient for two integers (p. 49). Division by zero fails. The `put` and `string` representations retain Studio's existing formatting. Studio does not implement `the floatPrecision`.
+
+### Studio math
+
+With `capabilities.studioMath`, numeric `+`, `-` and `*` return a safe integer for two `number` operands and a finite `decimal` if either or both operands are decimal. The result type applies even when the value is whole. These rules leave [point arithmetic](#points-and-rectangles) unchanged. Multiplication, division, `%` and `mod` bind before addition and subtraction. Operators at each level evaluate left to right.
+
+The remainder operator `%` accepts two integers or two decimals, retaining the existing allowance for mixed values in playback adjustments. The word `mod` takes two integers only. A nonzero remainder has the sign of the dividend, so `7 mod 4` is `3` and `-7 mod 4` is `-3`. Both operators reject a zero divisor.
+
+| Expression | Result type | Rule |
+| --- | --- | --- |
+| `PI` | `decimal` | The constant π. |
+| `abs(x)`, `sqrt(x)` | Type of `x` | Absolute value or square root. Integer roots round to the nearest integer. Negative inputs to `sqrt` give zero of the input type. |
+| `power(base, exponent)` | `decimal` | Accept any pair of numeric types. A negative base requires a whole exponent. Zero cannot have a negative exponent. `power(0, 0)` returns `1`. |
+| `sin(x)`, `cos(x)`, `tan(x)`, `atan(x)` | `decimal` | Use radians for angles. `atan` returns the angle for a tangent. |
+| `log(x)`, `exp(x)` | `decimal` | Natural logarithm for positive inputs and e raised to the given power. |
+
+Each unary function in the table takes a `number` or `decimal`. A domain error or non-finite result fails the handler. `the sqrt of value` reads one operand, so use parentheses for a compound expression. The [numeric suffixes](../hugo/content/help/visual-nerve-script.md#draw-a-dot-on-a-circle) call built-ins directly, as in `(x * x + y * y).sqrt`, `x.float` and `event.frame.integerP`. An existing function of the same name still takes precedence in an ordinary call such as `sqrt(x)`.
+
+### Studio random numbers
+
+With `capabilities.studioRandom`, `random(limit)` consumes the run's shared Studio sequence and returns a `number` from 1 through the positive safe integer limit, inclusive. `the randomSeed` reads its current unsigned 32-bit state. The initial state is the low 32 bits of the captured run seed. Each draw advances the state. Saving the state and restoring it before repeating the same calls reproduces the draws.
+
+Every Studio event handler accepts `the randomSeed = 42` and the registry form `set the randomSeed to seed`. Both require an integer from 0 through 4,294,967,295. The new state is visible immediately in the handler. A failed evaluation discards pending changes. `sample(seed, limit)` remains independent of this sequence and of the simulator's stream. [Save and repeat a roll](../hugo/content/help/visual-nerve-script.md#repeat-a-die-roll)
 
 ## Studio version 4 boolean expressions
 
@@ -924,6 +946,6 @@ The production language reference follows conformance. [CAR-185](https://linear.
 
 ## Extension seam
 
-The registry identifies each action by stable name and describes its syntax, supported events and typed arguments in a language version. Host adapters enforce target eligibility. Future product actions should declare which target kinds they accept, required permissions and scope, how they are undone or cancelled, trace metadata and applicable budgets. Use that schema for validation, editor assistance and documentation. Parameter labels, descriptions and editor ranges can be offered as library metadata. Define their validation effect before using them as language constraints. Trusted adapters send proposals to the existing model commands or job system. The interpreter has no arbitrary host calls, filesystem, network, wall clock or random source. Any future stochastic host data must come from the captured seeded simulation.
+The registry identifies each action by stable name and describes its syntax, supported events and typed arguments in a language version. Host adapters enforce target eligibility. Future product actions should declare which target kinds they accept, required permissions and scope, how they are undone or cancelled, trace metadata and applicable budgets. Use that schema for validation, editor assistance and documentation. Parameter labels, descriptions and editor ranges can be offered as library metadata. Define their validation effect before using them as language constraints. Trusted adapters send proposals to the existing model commands or job system. The interpreter has no arbitrary host calls, filesystem or network access. Studio time and [random numbers](#studio-random-numbers) use captured run inputs for replay.
 
 Keep budgets deterministic and charge the work before effects are applied. Preserve the behavior of stored version 1 and 2 definitions when adding a later contract. Version 3 exercises the registry seam for node, drawing, diagram settings and video actions. Asynchronous media jobs use their existing permissions, cancellation and separate lifetime. [Complete-language conformance](https://linear.app/caripson/issue/CAR-184/sprak-6-verifiera-komplett-sprak-och-las-forsta-produktionskontraktet) · [Scripted diagrams and video](https://linear.app/caripson/issue/CAR-198/visual-nerve-script-skriptstyrda-diagram-och-video)

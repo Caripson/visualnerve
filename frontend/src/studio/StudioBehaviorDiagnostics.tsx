@@ -659,6 +659,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
           {result.outputTruncated && <p>Output shortened for this handler.</p>}
         </>
       )}
+      {result.nextRandomSeed !== undefined && <p>Next random seed · {result.nextRandomSeed}</p>}
       {result.effects.length > 0 ? (
         <ol aria-label="Proposed effects">
           {result.effects.map(({ kind, ...effect }, index) => (
@@ -710,6 +711,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               fields: result.fields,
               editShortCutsEnabled: result.editShortCutsEnabled,
               itemDelimiter: result.itemDelimiter,
+              randomSeed: result.randomSeed,
               clock: result.clock,
               timerStartTick: result.timerStartTick,
               frameTempo: result.frameTempo,
@@ -768,6 +770,7 @@ function HandlerTrial({
     frameTempo?: string;
     authoredFrameTempo?: string;
   }>({});
+  const [randomSeedEdit, setRandomSeedEdit] = useState<string>();
   const [delimiterEdit, setDelimiterEdit] = useState<string>();
   const [clipboardEdit, setClipboardEdit] = useState<boolean>();
   const [timerEdits, setTimerEdits] = useState<StudioTimerSnapshot[]>();
@@ -918,6 +921,10 @@ function HandlerTrial({
   const keyboard = fromCapture?.event.kind === kind ? fromCapture?.keyboard : undefined;
   const capturedFields = fromCapture?.event.kind === kind ? fromCapture?.fields : undefined;
   const capturedTiming = fromCapture?.event.kind === kind ? fromCapture : undefined;
+  const randomSeed =
+    kind && (program?.usesRandom || capturedTiming?.randomSeed !== undefined)
+      ? (randomSeedEdit ?? String(capturedTiming?.randomSeed ?? 1))
+      : undefined;
   const tempoFields =
     kind && (program?.usesFrameTempo || capturedTiming?.frameTempo !== undefined)
       ? [
@@ -1034,6 +1041,7 @@ function HandlerTrial({
     setInputEdits({});
     setFieldEdits(undefined);
     setClipboardEdit(undefined);
+    setRandomSeedEdit(undefined);
     setDelimiterEdit(undefined);
     setTempoEdits({});
     setTimerEdits(undefined);
@@ -1079,6 +1087,7 @@ function HandlerTrial({
             fields,
             editShortCutsEnabled,
             itemDelimiter,
+            randomSeed: randomSeed === undefined ? undefined : trialValue(randomSeed, 'number'),
             clock: capturedTiming?.clock,
             timerStartTick: capturedTiming?.timerStartTick,
             ...Object.fromEntries(
@@ -1207,6 +1216,7 @@ function HandlerTrial({
               setInputEdits({});
               setFieldEdits(undefined);
               setClipboardEdit(undefined);
+              setRandomSeedEdit(undefined);
               setDelimiterEdit(undefined);
               setTempoEdits({});
               setTimerEdits(undefined);
@@ -1345,6 +1355,17 @@ function HandlerTrial({
           }}
         />
       ))}
+      {randomSeed !== undefined && (
+        <ValueField
+          label="Random seed at handler entry"
+          type="number"
+          value={randomSeed}
+          onChange={(value) => {
+            setRandomSeedEdit(value);
+            setResult(undefined);
+          }}
+        />
+      )}
       {itemDelimiter !== undefined && (
         <ValueField
           label="Item delimiter at handler entry"
@@ -2023,6 +2044,9 @@ export function StudioBehaviorDiagnostics({
                         <InputTraceDetails inputState={row.inputState} tick={event.tick} />
                       )}
                       {row.fields && <FieldTraceDetails fields={row.fields} />}
+                      {row.randomSeed !== undefined && (
+                        <p>Random seed at handler entry · {row.randomSeed}</p>
+                      )}
                       {row.clock && (
                         <p>
                           Playback origin · {new Date(row.clock.epochMs).toISOString()} ·{' '}

@@ -129,7 +129,9 @@ const valueTypes: StudioValueType[] = [
   'rect',
   ...collections.flatMap(({ list, map }) => [list, map]),
 ];
-const numericInputs = ['number', 'decimal', 'text'] as const;
+const numericTypes = ['number', 'decimal'] as const;
+const numericInputs = [...numericTypes, 'text'] as const;
+const decimalMath = numericTypes.map((type) => signature('decimal', type));
 const signatures = {
   ...originalSignatures,
   float: numericInputs.map((type) => signature('decimal', type)),
@@ -137,6 +139,17 @@ const signatures = {
   floatP: valueTypes.map((type) => signature('boolean', type)),
   integerP: valueTypes.map((type) => signature('boolean', type)),
   string: valueTypes.map((type) => signature('text', type)),
+  sqrt: numericTypes.map((type) => signature(type, type)),
+  power: numericTypes.flatMap((base) =>
+    numericTypes.map((exponent) => signature('decimal', base, exponent)),
+  ),
+  sin: decimalMath,
+  cos: decimalMath,
+  tan: decimalMath,
+  atan: decimalMath,
+  log: decimalMath,
+  exp: decimalMath,
+  random: [signature('number', 'number')],
   point: [signature('point', 'number', 'number')],
   rect: [
     signature('rect', 'number', 'number', 'number', 'number'),
@@ -192,6 +205,7 @@ export function runStudioBuiltin(
   args: readonly StudioValue[],
   step: () => void,
   firstArgType?: string,
+  random?: (limit: number) => number,
 ): StudioValue {
   if (!isBuiltin(name)) throw new TypeError(`Unknown function "${name}".`);
   // The runtime representation alone cannot distinguish 7.0 from 7, or a point from a map.
@@ -202,9 +216,11 @@ export function runStudioBuiltin(
       signature.args.every((type, i) => validValue(type, args[i])),
   );
   if (!match) throw new TypeError(`Invalid argument values for ${name}.`);
-  const result = evaluate(name, args, step, match.args[0]);
+  const result = evaluate(name, args, step, match.args[0], random);
   if (!validValue(match.result, result)) {
     if (match.result === 'number') throw new RangeError(`${name} exceeded the safe integer range.`);
+    if (match.result === 'decimal')
+      throw new RangeError(`${name} exceeded the finite decimal range.`);
     throw new RangeError(
       `${name} exceeded the limit of ${STUDIO_COLLECTION_LIMIT} entries or ${BEHAVIOR_LIMITS.sourceLength} text characters.`,
     );
@@ -225,6 +241,7 @@ function evaluate(
   [first, second, third, fourth]: readonly StudioValue[],
   step: () => void,
   firstArgType: StudioValueType,
+  random?: (limit: number) => number,
 ): StudioValue {
   // Charge for copied elements, independent of the JS engine's sort algorithm.
   if (
@@ -336,6 +353,41 @@ function evaluate(
       return Math.abs(first as number);
     case 'round':
       return Math.round(first as number);
+    case 'sqrt': {
+      const value = Math.max(0, first as number);
+      const root = Math.sqrt(value);
+      if (firstArgType === 'decimal') return root;
+      // An integer just below the midpoint can have a floating root ending in .5.
+      const lower = Math.floor(root);
+      return value - lower * lower > lower ? lower + 1 : lower;
+    }
+    case 'power': {
+      const base = first as number;
+      const exponent = second as number;
+      if (base === 0 && exponent < 0)
+        throw new TypeError('power cannot raise zero to a negative exponent.');
+      if (base < 0 && !Number.isInteger(exponent))
+        throw new TypeError('power requires a whole exponent for a negative base.');
+      return Math.pow(base, exponent);
+    }
+    case 'log':
+      if ((first as number) <= 0) throw new TypeError('log requires a positive number.');
+      return Math.log(first as number);
+    case 'sin':
+    case 'cos':
+    case 'tan':
+    case 'atan':
+    case 'exp':
+      return Math[name](first as number);
+    case 'random': {
+      const limit = first as number;
+      if (limit < 1) throw new RangeError('The random limit must be positive.');
+      if (!random) throw new TypeError('random requires a random number source.');
+      const draw = random(limit);
+      if (!Number.isSafeInteger(draw) || draw < 1 || draw > limit)
+        throw new RangeError('random returned a value outside the requested range.');
+      return draw;
+    }
     case 'sample': {
       const limit = second as number;
       if (limit < 1) throw new RangeError('The sample limit must be positive.');

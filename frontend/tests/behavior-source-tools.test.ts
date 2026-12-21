@@ -140,7 +140,15 @@ on frameEntered
       'false',
     ]);
     expect(suggestions(source + '  if decimal > ', 4)).toEqual(['decimal', '0.5']);
-    expect(suggestions(source + '  set control target to decimal + ', 4)).toEqual([]);
+    for (const operator of ['+', '-', '*', '/']) {
+      const options = suggestions(source + '  set control target to decimal ' + operator + ' ', 4);
+      expect(options).toEqual(expect.arrayContaining(['event.frame', 'decimal', '0.5']));
+      expect(options).not.toContain('true');
+    }
+    expect(suggestions(source + '  set control target to decimal % ', 4)).toEqual([
+      'decimal',
+      '0.5',
+    ]);
     const lines = highlightBehaviorSource(source + '  set control target to 0.5', 4);
     expect(lines[1]).toContainEqual({ kind: 'word', text: 'decimal' });
     expect(lines[1]).toContainEqual({ kind: 'type', text: 'decimal' });
@@ -432,7 +440,7 @@ on spriteActivated
   it('completes Studio clock reads by type and keeps each read together in commands', () => {
     const body = 'on startMovie\n  ';
     const choices = (command: string) => suggestions(body + command, 4);
-    const numbers = ['frame', 'milliseconds', 'ticks', 'timer'];
+    const numbers = ['frame', 'milliseconds', 'randomSeed', 'sqrt of', 'ticks', 'timer'];
     const formats = ['short', 'long', 'abbreviated', 'abbrev', 'abbr'];
     const dates = ['date', 'time', ...formats.flatMap((form) => [form + ' date', form + ' time'])];
     expect(choices('put ')).toEqual(
@@ -440,7 +448,7 @@ on spriteActivated
     );
     expect(choices('local n as number = the ').sort()).toEqual(numbers);
     expect(choices('local t as text = the ').sort()).toEqual(dates.sort());
-    expect(choices('local fps as decimal = the ')).toEqual(['frameTempo']);
+    expect(choices('local fps as decimal = the ').sort()).toEqual(['frameTempo', 'sqrt of']);
     for (const form of formats) {
       expect(choices('put the ' + form + ' ').sort()).toEqual(['date', 'time']);
       expect(choices('put the ' + form + ' d')).toEqual(['date']);
@@ -503,10 +511,136 @@ on spriteActivated
     expect(suggestions(body + 'put float(the ', 4)).toContain('ticks');
     expect(suggestions(body + 'put float(7) / the ', 4)).toContain('ticks');
     expect(suggestions(body + 'put 7 / flo', 4)).toEqual(['float()']);
-    expect(suggestions(body + 'put 7 * flo', 4)).toEqual([]);
+    expect(suggestions(body + 'put 7 * flo', 4)).toEqual(['float()']);
+    expect(suggestions(body + 'put 7 % flo', 4)).toEqual([]);
     const shadowed = 'function float(n as number) as text\n  return "value"\nend function\n' + body;
     expect(suggestions(shadowed + 'local textValue as text = flo', 4)).toEqual(['float()']);
     expect(suggestions(shadowed + 'local n as decimal = flo', 4)).toEqual([]);
+  });
+
+  it('distinguishes Studio math functions, PI and integer mod from user identifiers', () => {
+    const body = 'on startMovie\n  ';
+    const choices = (expression: string) => suggestions(body + expression, 4);
+    for (const name of ['sqrt', 'power', 'sin', 'cos', 'tan', 'atan', 'exp', 'log']) {
+      expect(choices('local n as decimal = ' + name)).toContain(name + '()');
+      expect(highlightBehaviorSource(body + 'put ' + name + '(3)', 4)[1]).toContainEqual({
+        kind: 'function',
+        text: name,
+      });
+    }
+    expect(choices('put power(2, P')).toContain('PI');
+    expect(choices('put random(P')).not.toContain('PI');
+    expect(choices('put random(')).toContain('6');
+    expect(choices('put random(')).not.toContain('0');
+    expect(choices('if 7 ')).toContain('mod');
+    expect(choices('if 7.5 ')).not.toContain('mod');
+    expect(choices('put random(6) m')).toEqual(['mod']);
+    expect(choices('put 7 mod ')).toContain('event.frame');
+    expect(choices('put 7 mod ')).not.toContain('PI');
+    expect(choices('put 7.5 mod ')).toEqual([]);
+    expect(choices('put 7 mod flo')).toEqual([]);
+    expect(choices('apply force 7 mod 2 3 ')).toEqual(['to']);
+    const lines = highlightBehaviorSource(body + 'put PI + random(6) mod 2', 4);
+    for (const text of ['PI', 'mod']) expect(lines[1]).toContainEqual({ kind: 'keyword', text });
+    const scoped = 'parameter PI as text\nparameter mod as number\non frameEntered\n  ';
+    expect(suggestions(scoped + 'local n as decimal = P', 4)).not.toContain('PI');
+    expect(suggestions(scoped + 'local t as text = P', 4)).toContain('PI');
+    const shadowed = highlightBehaviorSource(
+      scoped + 'put PI\n  apply force 1 mod to body id\n  put mod mod 2',
+      4,
+    );
+    expect(shadowed[3]).toContainEqual({ kind: 'word', text: 'PI' });
+    expect(shadowed[4]).toContainEqual({ kind: 'word', text: 'mod' });
+    expect(shadowed[5].filter(({ text }) => text === 'mod')).toEqual([
+      { kind: 'word', text: 'mod' },
+      { kind: 'keyword', text: 'mod' },
+    ]);
+    expect(suggestions(scoped + 'apply force 1 mod ', 4)).toEqual(['to']);
+    for (const version of [1, 2, 3]) {
+      const prefix = 'on queueChanged\n  ';
+      for (const expression of ['if PI', 'if sq', 'if random', 'if 7 m', 'the ', 'set the '])
+        expect(suggestions(prefix + expression, version)).toEqual([]);
+      expect(highlightBehaviorSource(prefix + 'if PI mod 2', version)[1]).toContainEqual({
+        kind: 'word',
+        text: 'mod',
+      });
+    }
+  });
+
+  it('keeps a function named mod as the second physics coordinate', () => {
+    const body = `function mod(n as number) as number
+  return n + 4
+end function
+on frameEntered
+  `;
+    const choices = (expression: string) => suggestions(body + expression, 4);
+    expect(choices('apply force 1 mo')).toContain('mod()');
+    expect(choices('apply force 1 mod(2) ')).toEqual(['to']);
+    expect(choices('apply force 1 + 2 mod(2) ')).toEqual(['to']);
+    expect(choices('apply force 1 7 mod (2) ')).toEqual(['to']);
+    expect(choices('set velocity 1 mod(2) ')).toEqual(['of', 'angular']);
+    const lines = highlightBehaviorSource(
+      body + 'apply force 1 mod(2) to body "body"\n  put 7 mod (2)',
+      4,
+    );
+    expect(lines[4]).toContainEqual({ kind: 'function', text: 'mod' });
+    expect(lines[5]).toContainEqual({ kind: 'keyword', text: 'mod' });
+  });
+
+  it('suggests both seed writes in handlers and only reads the seed in expressions', () => {
+    const body = 'on startMovie\n  ';
+    const choices = (expression: string) => suggestions(body + expression, 4);
+    expect(choices('the ')).toEqual(['randomSeed']);
+    expect(choices('set the ')).toEqual(['randomSeed']);
+    expect(choices('the randomSeed ')).toEqual(['=']);
+    expect(choices('set the randomSeed ')).toEqual(['to']);
+    for (const form of ['the randomSeed = ', 'set the randomSeed to ']) {
+      expect(choices(form + 'ran')).toEqual(['random()']);
+      expect(choices(form + 'P')).not.toContain('PI');
+      expect(highlightBehaviorSource(body + form + '7', 4)[1]).toContainEqual({
+        kind: 'keyword',
+        text: 'randomSeed',
+      });
+    }
+    expect(choices('put the r')).toEqual(['randomSeed']);
+    expect(choices('put ran')).toEqual(['random()']);
+    expect(suggestions('function f() as number\n  the ', 4)).toEqual([]);
+  });
+
+  it('completes numeric suffixes and the sqrt of without taking over qualified names', () => {
+    const body =
+      'function sqrt(n as number) as text\n  return "custom"\nend function\nparameter x as number\non frameEntered\n  ';
+    const choices = (expression: string) => suggestions(body + expression, 4);
+    expect(choices('local n as decimal = sq')).toEqual([]);
+    expect(choices('local n as text = sq')).toEqual(['sqrt()']);
+    expect(choices('put the sq')).toEqual(['sqrt of']);
+    expect(choices('put the sqrt ')).toEqual(['of']);
+    expect(choices('put the sqrt of ')).toEqual(expect.arrayContaining(['x', 'PI']));
+    expect(choices('put the sqrt of ')).not.toContain('true');
+    expect(choices('put (x + 1).sq')).toEqual(['sqrt']);
+    expect(choices('put "hello".sq')).toEqual([]);
+    expect(choices('put x.int')).toEqual(['integer', 'integerP']);
+    expect(choices('put event.frame.flo')).toEqual(['float', 'floatP']);
+    expect(choices('put event.frame.float.sq')).toEqual(['sqrt']);
+    expect(choices('put the frame.flo')).toEqual(['float', 'floatP']);
+    expect(choices('if event.frame.float.integerP ')).toContain('then');
+    expect(choices('if sin(PI).floatP ')).toContain('then');
+    expect(choices('if (x).integerP ')).toContain('then');
+    expect(choices('if x.sqrt ')).toContain('>');
+    const text = body + 'put event.frame.sqrr';
+    const [option] = behaviorCompletions(text, 4, text.length - 2);
+    expect(text.slice(0, option.from) + option.label + text.slice(option.to)).toBe(
+      body + 'put event.frame.sqrt',
+    );
+    const lines = highlightBehaviorSource(
+      body +
+        'put the sqrt of x\n  put (x + 2).sqrt\n  put event.frame.float.sqrt\n  put math.sqrt(x)',
+      4,
+    );
+    for (const line of lines.slice(5, 8))
+      expect(line).toContainEqual({ kind: 'function', text: 'sqrt' });
+    expect(lines[7]).toContainEqual({ kind: 'field', text: 'event.frame' });
+    expect(lines[8]).toContainEqual({ kind: 'function', text: 'math.sqrt' });
   });
 
   it('offers play marker within blocks, play done at exits and only required text marker parameters', () => {

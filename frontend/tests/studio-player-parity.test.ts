@@ -9,6 +9,8 @@ import { studioBehaviorTrialCommand } from '../src/storage/studio-behavior-trial
 import { studioBehaviorBindingLimit } from '../src/studio/behavior-runtime';
 import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioExploreExample } from '../src/studio/explore-examples';
+import { interactiveExample } from '../src/studio/interactive-example';
+import { lingoNumberCases } from './fixtures/studio/lingo-numbers';
 import { studioPhysicsLimits } from '../src/studio/physics-definition';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
@@ -200,6 +202,49 @@ function verifyMessageReplay(history: StudioReplayHistory, run: StudioWorkerRun)
   expect(verified).toBe(true);
   expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
 }
+
+it.each(lingoNumberCases)(
+  'plays the same $title in Studio and the reopened Player',
+  async ({ rows }) => {
+    const { graph, studio } = interactiveExample('Numbers', 'First', {
+      widthPx: 320,
+      heightPx: 240,
+      background: '#ffffff',
+    });
+    const id = crypto.randomUUID();
+    const lines = rows.map(([, source, text]) => '  ' + (text === null ? '' : 'put ') + source);
+    graph.diagram.settings.behaviors = {
+      definitions: [
+        { id, name: 'Examples', version: 4, source: ['on startMovie', ...lines, 'end'].join('\n') },
+      ],
+      bindings: [],
+    };
+    studio.movieBehaviors = [
+      { id: crypto.randomUUID(), definitionId: id, enabled: true, parameters: {} },
+    ];
+    graph.diagram.settings.studio = studio;
+    const { editor, player } = await comparableRuns(
+      graph,
+      { seed: 42, durationSeconds: 5 },
+      studio.scenes[0].id,
+    );
+    for (const [label, run] of Object.entries({ editor, player })) {
+      try {
+        run.play();
+        const state = through(run, 0);
+        expect(state.behaviorFault).toBeUndefined();
+        const output = state.behaviors?.output ?? [];
+        expect(output).toHaveLength(rows.filter(([, , text]) => text !== null).length);
+        rows.forEach(([page, source, text], i) => {
+          const printed = output.find((row) => row.line === i + 2);
+          expect(printed?.text, `${label}, p. ${page}, ${source}`).toBe(text ?? undefined);
+        });
+      } finally {
+        run.dispose();
+      }
+    }
+  },
+);
 
 it('retains the second group recipient and delivers its delayed payload in the reopened Player', async () => {
   const { graph } = JSON.parse(quizFixture) as StudioEnvelope;

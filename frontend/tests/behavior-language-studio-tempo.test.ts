@@ -146,7 +146,7 @@ it('validates decimal and integer limits and publishes no partial actions on fai
     'resume marker',
     'hold score 1',
     'play score 2',
-    'puppetTempo 10\nlocal x as decimal = 1.5 + 2',
+    'puppetTempo 10\nlocal x as number = 1.5 + 2',
   ])
     expect(compileStudioBehavior(`on frameEntered\n${source}\nend`).ok, source).toBe(false);
   for (const frameTempo of [Infinity, NaN, 0, 3001])

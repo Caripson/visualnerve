@@ -40,7 +40,7 @@ Version 4 has `text`, `number`, `decimal` and `boolean` parameters. A Stage, bod
 
 Write one declaration, handler delimiter or statement per line. Indentation helps readability. The parser accepts LF, CRLF and CR line breaks. Blank lines are ignored. A `#` outside a quoted string starts a comment that runs through the end of the line.
 
-Names and keywords are case-sensitive. Identifiers start with a Unicode letter or underscore and can continue with Unicode letters, numbers or underscores. Dots qualify event fields and calls through a Studio script alias. A parameter, property or local name cannot use the language's reserved words. Version 1 reserves the type names, plus `parameter`, `as`, `on`, `end`, `if`, `then`, `and`, `rename`, `to`, `send`, `open`, `reserve`, `slot`, `using`, `true`, `false`, `event` and `queue`. Version 2 also reserves `local`, `else`, `set`, `property`, `repeat` and `after`. Version 3 adds `run`, `diagram`, `create`, `named`, `at`, `connect`, `draw`, `line`, `rectangle`, `from`, `color`, `width`, `export` and `video`.
+Names and keywords are case-sensitive. Identifiers start with a Unicode letter or underscore and can continue with Unicode letters, numbers or underscores. Dots qualify event fields, calls through a Studio script alias and [numeric operations](#draw-a-dot-on-a-circle). A parameter, property or local name cannot use the language's reserved words. Version 1 reserves the type names, plus `parameter`, `as`, `on`, `end`, `if`, `then`, `and`, `rename`, `to`, `send`, `open`, `reserve`, `slot`, `using`, `true`, `false`, `event` and `queue`. Version 2 also reserves `local`, `else`, `set`, `property`, `repeat` and `after`. Version 3 adds `run`, `diagram`, `create`, `named`, `at`, `connect`, `draw`, `line`, `rectangle`, `from`, `color`, `width`, `export` and `video`.
 
 ## Types, literals and parameters
 
@@ -329,6 +329,7 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set scrollTop of target to amount` | All Studio handlers | Set the vertical offset of a field in pixels. Zero shows the top. |
 | `set fieldFocus to target` | All Studio handlers | Focus an active editable sprite by ID. Use `"score"` to release it or `"disabled"` to suspend field entry. |
 | `set editShortCutsEnabled to enabled` | All Studio handlers | Allow or block cut, copy and paste in all Stage fields during this run. |
+| `set the randomSeed to seed` | All Studio handlers | Set the state for upcoming `random` calls. You can also write `the randomSeed = 42`. [Repeat a die roll](#repeat-a-die-roll). |
 | `startTimer` | All Studio handlers | Reset the elapsed timer and the four input clocks. [Measure a second](#measure-a-second-in-a-movie-script). |
 | `set itemDelimiter to delimiter` | All Studio handlers | Choose one character to separate field items for this run. |
 | `select mouseChar` | All Studio handlers | Select the character under the pointer, including both halves of a surrogate pair. |
@@ -2171,9 +2172,9 @@ Use a `list of` or `map of` one element type, chosen from `number`, `decimal`, `
 | Keep a list | `append(items, value)` adds one entry. `sorted(items)` orders ascending. `at(items, 1)` reads the first entry. Check `count(items)` before indexing. |
 | Look up a value | `put(table, key, value)` adds or replaces an entry. Use `has(table, key)` before `get(table, key)`. `keys(table)` returns a sorted list of keys. `count(table)` counts entries. |
 | Format text | `concat(a, b)`, `lower(text)`, `upper(text)` and `asText(value)` return text. `count(text)` counts UTF-16 code units. Text sorts by UTF-16 code unit. |
-| Calculate | Use `min(a, b)`, `max(a, b)`, `abs(value)` and `round(decimal)`. Parentheses group expressions. Multiplication, division and remainder (`*`, `/`, `%`) come before `+` and `-`, then comparisons, `not` and finally `and` and `or` at the same level. Use matching numeric types for subtraction, multiplication and remainder. Addition takes integers. Numeric division accepts any combination of integers and decimals and returns a decimal. |
+| Calculate | Use `min(a, b)`, `max(a, b)`, `abs(value)` and `round(decimal)`. Try `sqrt(value)`, `power(base, exponent)`, `sin(angle)` and `cos(angle)` to [draw a dot on a circle](#draw-a-dot-on-a-circle). |
 | Convert and test values | Use `float(value)`, `integer(value)` and `string(value)` to convert a value. Test its type with `floatP(value)` or `integerP(value)`. [Try these in a movie script](#measure-a-second-in-a-movie-script). |
-| Repeat a draw | `sample(seed, limit)` uses two integers and returns a value from 1 through the positive limit. Reusing the same seed and limit gives the same draw. Vary the seed to change the draw. |
+| Draw a random number | `random(limit)` advances a shared sequence. `sample(seed, limit)` gives the same draw for the same two integers and leaves that sequence alone. [Repeat a die roll](#repeat-a-die-roll). |
 
 Studio allows up to 64 entries and 16,384 UTF-16 code units of keys and text per collection. A function accepts up to 16 arguments. Expressions can nest 16 levels deep. A handler can make 32 calls including built-ins, with at most eight active user functions. Each `repeat` accepts 0–32 iterations. Statements, conditions, iterations, arithmetic operations, calls and entries copied by collection operations share the 128-instruction handler budget. A missing key, invalid position, division by zero or exceeded limit stops the handler and discards its pending effects and property changes.
 
@@ -2374,6 +2375,78 @@ In classic Director, `7 / 2` gave the integer `3`. Studio v4 returns the decimal
 | `string(value)` | The text you would see with `put`. This also works for points, rectangles, lists and maps. |
 
 Use a decimal point in numeric text. Leading and trailing spaces, a sign and an exponent are allowed. Empty text, trailing units such as `"7 kg"` and values outside the supported range cause a diagnostic and discard that handler's pending output and changes. Studio has no `VOID` value.
+
+### Draw a dot on a circle
+
+Attach this Studio v4 script to frame 7 in **Score**. Open **Window → Message**, review and allow the script, then press **Play**. The script draws a blue dot 40 pixels above the center point (100, 100).
+
+<!-- vn-script: circle-dot v4 -->
+```text
+on frameEntered
+  local turn as number = event.frame mod 4
+  local angle as decimal = turn.float * PI / 2
+  local dx as number = integer(40 * cos(angle))
+  local dy as number = integer(40 * sin(angle))
+  draw ellipse "dot" at 94 + dx, 94 + dy size 12, 12 color "#2279bc"
+  put event.frame.integerP
+  put turn
+  put (power(dx, 2) + power(dy, 2)).sqrt
+end
+```
+
+**Message** shows `true`, `3` and `40`. The frame is an integer, `7 mod 4` gives three quarter turns and the square root gives the distance from the center. Try attaching the same script to frames 4, 5 and 6. The dot moves clockwise from right to bottom to left, then reaches the top at frame 7. The drawing command places the top left of a 12-pixel box, so the script subtracts the dot's 6-pixel radius from 100.
+
+Use `PI` for π. One full turn is `2 * PI` radians. For a square root, write `sqrt(x)`, `the sqrt of x` or `x.sqrt`. Put parentheses around a calculation before the dot, as in `(x * x + y * y).sqrt`. The dot calls the built-in directly, even if your script defines a function with the same name.
+
+<!-- vn-registry: studio-numeric-suffixes -->
+| Short form | What it does |
+| --- | --- |
+| `x.abs` | Return the absolute value with the same numeric type. |
+| `x.atan` | Return the angle in radians whose tangent is `x`. |
+| `x.cos` | Take the cosine of an angle in radians. |
+| `x.exp` | Raise e to the power `x`. Use `power(base, exponent)` for a different base. |
+| `x.float` | Convert to a decimal. |
+| `x.floatP` | Check for a decimal. |
+| `x.integer` | Round to the nearest integer, with ties away from zero. |
+| `x.integerP` | Check for an integer. |
+| `x.log` | Take the natural logarithm of a positive value. |
+| `x.sin` | Take the sine of an angle in radians. |
+| `x.sqrt` | Round the root for an integer, as in `sqrt(3)` → `2`. Use `sqrt(3.0)` for a decimal root around 1.732. A negative input gives zero of the same type. |
+| `x.string` | Return the text shown by `put`. |
+| `x.tan` | Take the tangent of an angle in radians. |
+
+`power`, the trigonometric functions, `log` and `exp` accept integers and decimals and return decimals. For a negative base use a whole exponent. Zero raised to a negative exponent and results outside the finite range cause a diagnostic. Studio preserves its usual number formatting, so a decimal result of `40.0` prints as `40`. The Director setting `the floatPrecision` is unavailable.
+
+Studio evaluates these operators from the top row down. Use parentheses to change the order.
+
+<!-- vn-registry: studio-precedence -->
+| Operators | Studio v4 rules |
+| --- | --- |
+| `*`, `/`, `%`, `mod` | Multiplication, division and remainder. Numeric division always returns a decimal. Use `%` for two integers or two decimals. `mod` takes integers only. The remainder follows the sign of the first value, so `-7 mod 4` gives `-3`. Division and remainder require a nonzero divisor. |
+| `+`, `-` | Addition and subtraction. As with multiplication, two integers give an integer. One or two decimal operands give a decimal. |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` | Compare values of matching types. |
+| `not` | Reverse a boolean or comparison. |
+| `and`, `or` | Combine [boolean expressions](#boolean-expressions-in-studio) from left to right. |
+
+### Repeat a die roll
+
+Attach this Studio v4 script to the movie. Review and allow it, open **Window → Message** and press **Play**. The script rolls a die twice and repeats the second roll from a saved point.
+
+<!-- vn-script: repeat-roll v4 -->
+```text
+on startMovie
+  the randomSeed = 42
+  put random(6)
+  local saved as number = the randomSeed
+  put random(6)
+  set the randomSeed to saved
+  put random(6)
+end
+```
+
+Each line shows an integer from 1 through 6. The last two lines match because restoring `saved` makes the next call repeat the second roll. Consecutive rolls can also match by chance.
+
+`random(limit)` accepts a positive integer up to 9,007,199,254,740,991 and includes both 1 and the limit. Each call advances `the randomSeed`, the current state shared by Studio scripts in the run. The state starts with the low 32 bits of the run seed. Both assignment forms work in any Studio event handler and accept integers from 0 through 4,294,967,295. For an independent draw with a fixed seed, use `sample(42, 6)`.
 
 ## Studio diagnostics and recovery
 

@@ -50,7 +50,9 @@ test('opens a reviewed HTML Player from a local file and plays it offline', asyn
     source: `on spriteEntered
   startTimer
   if float(the timer) / 60 == 0.0 then
-    set fieldText of sprite to concat("Departure ", the long time)
+    set the randomSeed to 0
+    local gate as number = random(6) + sqrt(3)
+    set fieldText of sprite to concat(concat("Departure ", the long time), concat(" Gate ", string(gate)))
   end if
 end`,
   };
@@ -129,13 +131,15 @@ end`,
     await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
     const stage = player.getByRole('region', { name: 'Stage', exact: true });
     await expect(stage.getByRole('region', { name: 'Stage Explore readout' })).toHaveCount(0);
-    await expect(stage.getByRole('textbox', { name: 'Departure time' })).toHaveValue(
-      /^Departure .*\d/,
-    );
+    const departure = stage.getByRole('textbox', { name: 'Departure time' });
+    await expect(departure).toHaveValue(/^Departure .*\d.* Gate 3$/);
+    const firstTrip = await departure.inputValue();
     await button(stage, 'Board').click();
     await expect(player.getByText('Live frame 10', { exact: true })).toBeVisible();
     await button(player, 'Reset').click();
     await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await play.click();
+    await expect(departure).toHaveValue(firstTrip);
     expect(requests).toEqual([]);
     expect(downloads).toEqual([file.suggestedFilename()]);
   } finally {

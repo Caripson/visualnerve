@@ -6367,6 +6367,7 @@ test('REST and MCP share Cast membership, message delivery and captured propagat
   const { castId } = project.sprites.find(({ id }) => id === spriteId)!;
   fixture.definition.source = `parameter recipient as text
 on spriteActivated
+  put random(6)
   send "skip" to sprite recipient
   send "show" to sprite recipient with 47, "ok" after 10 ticks
 end
@@ -6391,6 +6392,8 @@ end`;
     expect(initial.capabilities.studioMessageOutput).toBe(true);
     expect(initial.capabilities.studioLingoClock).toBe(true);
     expect(initial.capabilities.studioNumericConversions).toBe(true);
+    expect(initial.capabilities.studioMath).toBe(true);
+    expect(initial.capabilities.studioRandom).toBe(true);
     const definition = {
       id: randomUUID(),
       name: 'Member receiver',
@@ -6401,6 +6404,11 @@ end`;
     put the long time
     put the timer
     put float(7) / 2
+    put sqrt(3)
+    local original as number = the randomSeed
+    put random(6)
+    set the randomSeed to original
+    put random(6)
     set opacity of sprite to numberArgument(1)
     pass
   end if
@@ -6438,7 +6446,7 @@ end`,
     const started = await rest<Run>(
       path + '/runs',
       'POST',
-      { baseVersion: doc.baseVersion, durationSeconds: 20 },
+      { baseVersion: doc.baseVersion, durationSeconds: 20, seed: 42 },
       201,
     );
     const run = path + '/runs/' + started.id;
@@ -6453,10 +6461,18 @@ end`,
     const paused = await mcp<Run>(run);
     const trace = paused.state!.behaviors!.trace;
     expect(paused.state!.behaviors).not.toHaveProperty('output');
+    // The sender used the first roll. The Cast handler repeats the second by restoring its entry seed.
+    const entrySeed = 2_469_239_359;
+    const afterRoll = 2_119_769_092;
+    expect(paused.state!.behaviors!.randomSeed).toBe(afterRoll);
     expect(trace.filter((row) => row.message?.outcome === 'handled')).toMatchObject([
       { event: { kind: 'spriteMessage', message: 'skip' }, propagation: 'stopEvent' },
       { event: { kind: 'spriteMessage', message: 'show' } },
-      { event: { kind: 'castMessage', message: 'show', castId, spriteId }, propagation: 'pass' },
+      {
+        event: { kind: 'castMessage', message: 'show', castId, spriteId },
+        propagation: 'pass',
+        randomSeed: entrySeed,
+      },
     ]);
     const source = {
       kind: 'captured',
@@ -6480,13 +6496,21 @@ end`,
           timeZone: expect.any(String),
         },
         timerStartTick: 0,
+        randomSeed: entrySeed,
+        nextRandomSeed: afterRoll,
         output: [
           { text: 'ok', line: 3, column: 5 },
           { text: expect.any(String) },
           { text: expect.any(String) },
           { text: '3.5' },
+          { text: '2' },
+          { text: '3' },
+          { text: '3' },
         ],
-        effects: [{ kind: 'setSpriteOpacity', percent: 47 }],
+        effects: [
+          { kind: 'setRandomSeed', seed: entrySeed },
+          { kind: 'setSpriteOpacity', percent: 47 },
+        ],
       },
     });
     await window.click();
@@ -6496,6 +6520,7 @@ end`,
       source,
       clock: { epochMs: 1798757999000, locale: 'sv-SE', timeZone: 'Europe/Stockholm' },
       timerStartTick: trace[source.traceIndex].event.tick,
+      randomSeed: 0,
     };
     const repeated = await rest(path + '/behavior-trials', 'POST', override);
     expect(await mcp(path + '/behavior-trials', 'POST', override)).toEqual(repeated);
@@ -6504,9 +6529,24 @@ end`,
         ok: true,
         clock: override.clock,
         timerStartTick: override.timerStartTick,
-        output: [{ text: 'ok' }, { text: expect.any(String) }, { text: '0' }, { text: '3.5' }],
+        randomSeed: 0,
+        nextRandomSeed: 2_469_239_317,
+        output: [
+          { text: 'ok' },
+          { text: expect.any(String) },
+          { text: '0' },
+          { text: '3.5' },
+          { text: '2' },
+          { text: '1' },
+          { text: '1' },
+        ],
+        effects: [
+          { kind: 'setRandomSeed', seed: 0 },
+          { kind: 'setSpriteOpacity', percent: 47 },
+        ],
       },
     });
+    expect((await rest<Run>(run)).state!.behaviors!.randomSeed).toBe(afterRoll);
     const row = panel.locator('[data-event="castMessage"][data-message-outcome="handled"]');
     await expect(row).toContainText('Propagation · pass');
     await row.getByRole('button', { name: 'Use event in trial' }).click();

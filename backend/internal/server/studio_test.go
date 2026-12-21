@@ -566,6 +566,8 @@ func TestStudioPointerNavigationMCPGuide(t *testing.T) {
 		"capabilities.studioScoreTransport", "state.score.scriptTempoFps", "frameTempo()", "step score forward", "puppetTempo 0", "authoredFrameTempo",
 		"capabilities.studioLingoClock", "the milliseconds", "the ticks", "startTimer", "resetElapsedTimer", "state.behaviors.timerStartTick", "put the long time", "epochMs at tick zero, locale and timeZone",
 		"capabilities.studioNumericConversions", "float(value)", "integer(value)", "floatP(value)", "integerP(value)", "string(value)",
+		"capabilities.studioMath", "7 mod 4", "sqrt(3)", "sqrt(3.0)", "sin(PI / 2)", "power(2, 3)", "exp(1)", "log(2.0)",
+		"capabilities.studioRandom", "random(limit)", "the randomSeed = 42", "set the randomSeed to 42", "state.behaviors.randomSeed", "nextRandomSeed", "setRandomSeed",
 		"capabilities.studioFrameNavigation", "go the frame", "go loop", "gotoScoreFrame", "loopScoreMarker",
 		"on castPointer", "go to marker target", `event.phase == "up"`, "upOutside",
 	} {

@@ -1616,6 +1616,24 @@ Read `result.output` separately from `result.effects`. A trial returns only valu
 
 A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
+### Repeat a random draw
+
+Check `capabilities.studioRandom` and try this Studio v4 movie handler.
+
+```text
+on startMovie
+  put the randomSeed
+  put random(6)
+  put the randomSeed
+end
+```
+
+Set `randomSeed` to `42` alongside `source` and `event` in the trial request. The three entries in `result.output` print `42`, `4` and `2469239359`. The response records `result.randomSeed` as 42 and `result.nextRandomSeed` as 2469239359. Pass that last value as `randomSeed` in the next trial to roll a 3. Supplying 42 again repeats the first roll. The sequence is specific to Studio and Player. Director can produce different draws for the same seed.
+
+A captured trial uses the trace row's entry seed when available. Without a recorded value or override, the trial starts at 1. Set `randomSeed` to `0` to start at zero. The first two rolls from zero are 1 and 4.
+
+Inside the handler, `the randomSeed = 42` and `set the randomSeed to 42` both rewind the sequence and propose a `setRandomSeed` effect. The seed must be an integer from 0 through 4,294,967,295. Running a trial leaves the live movie untouched.
+
 ### Replay a clock reading
 
 Check `capabilities.studioLingoClock`. Use a saved Studio v4 movie handler with `put the long time`, `put the date`, `put the ticks`, `put the timer`, `startTimer` and `put the timer` on separate lines. For a repeatable midnight crossing, include these fields alongside the saved source selector in the trial request.

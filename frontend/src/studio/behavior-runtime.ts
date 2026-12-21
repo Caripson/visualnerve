@@ -531,6 +531,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   resumedFromLine?: number;
   clock?: StudioClock;
   timerStartTick?: number;
+  randomSeed?: number;
   frameTempo?: number;
   authoredFrameTempo?: number;
   instanceId: string;
@@ -653,6 +654,7 @@ export interface StudioBehaviorSnapshot {
   editShortCutsEnabled?: boolean;
   itemDelimiter?: string;
   timerStartTick?: number;
+  randomSeed?: number;
   trace: StudioBehaviorTrace[];
 }
 
@@ -753,6 +755,7 @@ export class StudioBehaviorRuntime {
   editShortCutsEnabled = true;
   private itemDelimiter = ',';
   private timerStartTick = 0;
+  private randomSeed?: number;
   private readClock?: StudioClockReader;
   private hitTextRevision?: number;
   readonly fields: StudioFields;
@@ -838,6 +841,7 @@ export class StudioBehaviorRuntime {
     private readonly readNextBoundary?: () => number | undefined,
     private readonly videoSourceTick?: (spanId: string, tick: number, base: number) => number,
     private clock?: StudioClock,
+    private readonly initialRandomSeed = 1,
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     for (const scene of project.scenes) this.sceneLengths.set(scene.id, scene.frameCount);
@@ -1325,6 +1329,7 @@ export class StudioBehaviorRuntime {
       editShortCutsEnabled: this.editShortCutsEnabled,
       itemDelimiter: this.itemDelimiter,
       ...(this.timerStartTick > 0 && { timerStartTick: this.timerStartTick }),
+      ...(this.randomSeed !== undefined && { randomSeed: this.randomSeed }),
       ...(this.keyboard && {
         keyTargets: this.currentKeyTargets(opening),
         keyboard: structuredClone(this.keyboard),
@@ -3053,6 +3058,7 @@ export class StudioBehaviorRuntime {
       let itemDelimiter: string | undefined;
       let clock: StudioClock | undefined;
       let timerStartTick: number | undefined;
+      let randomSeed: number | undefined;
       let tempoSample: TempoSample | undefined;
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
       let spriteHits: StudioBehaviorTrace['spriteHits'];
@@ -3100,6 +3106,7 @@ export class StudioBehaviorRuntime {
           ...(itemDelimiter !== undefined && { itemDelimiter }),
           ...(clock && { clock }),
           ...(timerStartTick !== undefined && { timerStartTick }),
+          ...(randomSeed !== undefined && { randomSeed }),
           ...tempoSample,
           ...(fields && { fields }),
           event,
@@ -3142,6 +3149,10 @@ export class StudioBehaviorRuntime {
           clock = this.clock ??= captureStudioClock();
           this.readClock ??= studioClockReader(clock);
           return this.readClock(tick, kind, format);
+        },
+        randomSeed: this.randomSeed ?? this.initialRandomSeed,
+        onReadRandomSeed: (seed) => {
+          randomSeed = seed;
         },
         timerStartTick: this.timerStartTick,
         onReadTimer: () => {
@@ -3328,7 +3339,9 @@ export class StudioBehaviorRuntime {
           !!this.liveSpanIds &&
           this.activeSpans.get(event.spriteId) !== event.spanId);
       for (const effect of evaluation.actions) {
-        if (effect.kind === 'resetElapsedTimer') {
+        if (effect.kind === 'setRandomSeed') {
+          record('applied', effect, `Set the random seed to ${effect.seed}.`);
+        } else if (effect.kind === 'resetElapsedTimer') {
           this.timerStartTick = event.tick;
           record('applied', effect, 'Reset the elapsed timer.');
         } else if (effect.kind === 'setItemDelimiter') {
@@ -3929,6 +3942,7 @@ export class StudioBehaviorRuntime {
       if (appliedVectors) vectors?.commit();
       appliedPixels = undefined;
       appliedVectors = 0;
+      if (randomSeed !== undefined) this.randomSeed = evaluation.nextRandomSeed ?? randomSeed;
       if (evaluation.state) entry.state = evaluation.state;
       if (this.globalDeclarations.length && evaluation.globals) this.globals = evaluation.globals;
       if (vectorModes)

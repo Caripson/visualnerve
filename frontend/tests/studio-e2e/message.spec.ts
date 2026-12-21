@@ -27,6 +27,12 @@ test('shows put output from movie and frame scripts in Message after playback st
   put floatP(float(7))
   put integer(-2.5)
   put the timer
+  put (7).float + 0.5
+  put sin(PI / 2)
+  put 7 mod 4
+  put floatP(sqrt(3.0))
+  the randomSeed = 42
+  put random(6)
   put the long date
   put the long time
 end`,
@@ -39,6 +45,7 @@ end`,
   put event.frame
   put concat("Score ", string(the frame))
   put "Välkommen"
+  put the randomSeed
 end`,
   };
   const definitions = [movie, frame];
@@ -98,8 +105,8 @@ end`,
 
   const log = message.getByRole('log', { name: 'Message output', exact: true });
   const values = log.locator('pre');
-  const greeting = ['10', 'Score 10', 'Välkommen'];
-  const opening = ['Hej', '3.5', 'true', '-3', '0'];
+  const greeting = ['10', 'Score 10', 'Välkommen', '2469239359'];
+  const opening = ['Hej', '3.5', 'true', '-3', '0', '7.5', '1', '3', 'true', '4'];
   await expect(values).toHaveCount(opening.length + 2 + greeting.length);
   const clock = (await values.allTextContents()).slice(opening.length, opening.length + 2);
   expect(openings).toContainEqual(clock);

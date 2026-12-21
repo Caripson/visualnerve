@@ -104,6 +104,10 @@ func studioTimerStartTick() object {
 	return object{"type": "integer", "minimum": 0, "maximum": 9_007_199_254_740_991, "description": "Studio tick of the latest startTimer reset. Defaults to zero. A trial uses the value at handler entry, which cannot exceed event.tick."}
 }
 
+func studioRandomSeed(description string) object {
+	return object{"type": "integer", "minimum": 0, "maximum": 4_294_967_295, "description": description}
+}
+
 func studioPuppetTempo() object {
 	return object{"type": "number", "minimum": 0, "maximum": 3000, "not": object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 1, "exclusiveMaximum": true}, "description": "Use 1 to 3000 frames per second. Zero returns to the saved Score lane."}
 }
@@ -410,6 +414,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"frameTempo":           studioFrameTempo("Live tempo at handler entry. Defaults to the captured rate or 30 fps."),
 		"clock":                ref("StudioClock"),
 		"timerStartTick":       studioTimerStartTick(),
+		"randomSeed":           studioRandomSeed("Script random seed at handler entry for this trial. Omit to use the captured seed or 1 if none was recorded. Zero is a valid seed."),
 		"authoredFrameTempo":   studioFrameTempo("Saved tempo to restore on puppetTempo 0. Defaults to the captured rate or 30 fps."),
 		"itemDelimiter":        studioItemDelimiter("Override the delimiter at handler entry for this trial. Omit to use the recorded value or a comma."),
 		"event":                ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
@@ -577,6 +582,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("playScoreMarker", []string{"markerId"}, object{"markerId": id}),
 		effect("playDone", nil, object{}),
 		effect("resetElapsedTimer", nil, object{}),
+		effect("setRandomSeed", []string{"seed"}, object{"seed": studioRandomSeed("New seed for the movie-wide script random stream.")}),
 		withTimerTarget(effect("startTimer", []string{"name", "periodMs", "repeating", "persistent"}, object{"name": timerText(), "periodMs": ref("StudioTimerPeriod"), "repeating": boolean, "persistent": boolean})),
 		effect("setTimerHandler", []string{"name", "handler"}, object{"name": timerText(), "handler": timerText()}),
 		effect("setTimerPeriod", []string{"name", "periodMs"}, object{"name": timerText(), "periodMs": ref("StudioTimerPeriod")}),
@@ -639,6 +645,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"frameTempo":           studioFrameTempo("Live frames per second at handler entry."),
 		"clock":                ref("StudioClock"),
 		"timerStartTick":       studioTimerStartTick(),
+		"randomSeed":           studioRandomSeed("Script random seed at handler entry. Use this seed to repeat the trial."),
+		"nextRandomSeed":       studioRandomSeed("Final script random seed when the handler draws a random number or sets the seed. Pass this as randomSeed to continue the stream in another trial."),
 		"authoredFrameTempo":   studioFrameTempo("Saved frames per second at handler entry."),
 		"spriteGeometry":       ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 		"inputState":  ref("StudioInputState"),

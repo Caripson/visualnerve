@@ -22,6 +22,8 @@ import {
   isStudioSpriteHitReader,
   studioClockModifiers,
   studioClockProperties,
+  studioMathProperties,
+  studioNumericSuffixes,
   studioStateReaders,
   studioMediaReaders,
   studioMediaTrackReaders,
@@ -110,7 +112,7 @@ import {
   type StudioRunStyle,
   type StudioTextRun,
 } from './text-runs';
-import { behaviorLineBreak, scanBehaviorLine } from './source-lexer';
+import { behaviorLineBreak, scanBehaviorLine, splitStudioNumericSuffixes } from './source-lexer';
 import type { StudioScriptKind, StudioScriptSource } from './studio-scripts';
 import {
   geometryOperation,
@@ -132,6 +134,7 @@ import {
   type StudioValue,
   type StudioValueType,
 } from './studio-values';
+import { SeededRandom } from '../simulation/random';
 import type { StudioClockFormat, StudioClockReader } from '../studio/clock';
 import { studioScoreTicksPerSecond } from '../studio/score-tempo';
 import type { StudioPhysicsCommand } from '../studio/physics-definition';
@@ -888,6 +891,7 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'scrollByLine' | 'scrollByPage' | 'setScrollTop'; spriteId: string; amount: number }
     | { kind: 'setFieldFocus'; targetId: string }
     | { kind: 'setEditShortCutsEnabled'; enabled: boolean }
+    | { kind: 'setRandomSeed'; seed: number }
     | { kind: 'resetElapsedTimer' }
     | { kind: 'setItemDelimiter'; delimiter: string }
     | { kind: 'setSpriteEditable'; spriteId: string; editable: boolean }
@@ -984,6 +988,8 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   onReadEditShortCutsEnabled?: () => void;
   itemDelimiter?: string;
   onReadItemDelimiter?: () => void;
+  randomSeed?: number;
+  onReadRandomSeed?: (seed: number) => void;
   clock?: StudioClockReader;
   timerStartTick?: number;
   onReadTimer?: () => void;
@@ -1199,6 +1205,7 @@ type Statement = BehaviorLocation &
       }
     | { kind: 'setFieldFocus'; target: Expression }
     | { kind: 'setEditShortCutsEnabled'; enabled: Expression }
+    | { kind: 'setRandomSeed'; seed: Expression }
     | { kind: 'resetElapsedTimer' }
     | { kind: 'setItemDelimiter'; delimiter: Expression }
     | { kind: 'selectMouse'; chunk: StudioMouseChunk }
@@ -1355,6 +1362,7 @@ export interface BehaviorProgram {
   readonly directToStageMembers?: readonly StudioDirectToStageMember[];
   readonly usesMediaCues?: true;
   readonly mediaCueMembers?: readonly StudioMediaCueMember[];
+  readonly usesRandom?: true;
   readonly usesFrameTempo?: true;
   readonly usesInputState?: true;
   readonly usesPointer?: true;
@@ -1493,7 +1501,10 @@ function tokenize(
     if (kind === 'space') continue;
     if (kind === 'invalid' || (!extended && text === '+'))
       fail('syntax', { line: lineNumber, column }, 'Unexpected character or unclosed string.');
-    tokens.push({ kind, text, line: lineNumber, column });
+    if (allowDecimals && kind === 'word' && text.includes('.')) {
+      for (const part of splitStudioNumericSuffixes({ kind, text, column }, line))
+        tokens.push({ ...part, kind: part.kind as 'word' | 'symbol', line: lineNumber });
+    } else tokens.push({ kind, text, line: lineNumber, column });
   }
   tokens.push({ kind: 'end', text: '', line: lineNumber, column: line.length + 1 });
   return tokens;
@@ -1930,7 +1941,9 @@ function studioBindingId(value: BehaviorValue, where: BehaviorLocation, message:
   return value;
 }
 
-function literal(token: Token): Operand | undefined {
+function literal(token: Token, allowPI = false): Operand | undefined {
+  if (allowPI && token.kind === 'word' && token.text === 'PI')
+    return { ...location(token), kind: 'literal', type: 'decimal', value: Math.PI };
   if (token.kind === 'string')
     return { ...location(token), kind: 'literal', type: 'text', value: stringValue(token) };
   if (token.kind === 'number') {
@@ -2030,6 +2043,7 @@ class Parser {
   private readonly directToStageMembers: StudioDirectToStageMember[] = [];
   private usesMediaCues = false;
   private readonly mediaCueMembers: StudioMediaCueMember[] = [];
+  private usesRandom = false;
   private usesFrameTempo = false;
   private parsingAdjustment = false;
   private readonly keyboardReaders = new Set<StateReader>();
@@ -2243,6 +2257,9 @@ class Parser {
         directToStageMembers: this.directToStageMembers,
       }),
       ...(this.mediaCueMembers.length && { mediaCueMembers: this.mediaCueMembers }),
+      ...((this.usesRandom || imports.some(({ program }) => program.usesRandom)) && {
+        usesRandom: true as const,
+      }),
       ...((this.usesFrameTempo || imports.some(({ program }) => program.usesFrameTempo)) && {
         usesFrameTempo: true as const,
       }),
@@ -2308,7 +2325,7 @@ class Parser {
             continue;
           }
           const value = line.take();
-          const entry = literal(value);
+          const entry = literal(value, this.studio);
           if (entry?.kind !== 'literal' || entry.type !== property.type)
             fail('type', value, 'Expected a matching scalar literal for this parent property.');
           properties.set(key.text, { ...property, initialValue: entry.value });
@@ -2365,7 +2382,7 @@ class Parser {
       if (type === 'node' || type === 'resource') {
         fail('type', value, `Choose a ${type} in each instance's parameters.`);
       }
-      const expression = literal(value);
+      const expression = literal(value, this.studio);
       if (expression?.kind !== 'literal' || expression.type !== type) {
         fail('type', value, `Expected a ${type} literal for the default value.`);
       }
@@ -2500,7 +2517,7 @@ class Parser {
       return;
     }
     const initial = line.take();
-    const expression = literal(initial);
+    const expression = literal(initial, this.studio);
     if (expression?.kind !== 'literal' || expression.type !== type)
       fail('type', initial, `Expected a ${type} literal for the initial value.`);
     line.finish();
@@ -2750,6 +2767,21 @@ class Parser {
     if (this.studio) {
       const verb = start.text,
         noun = line.peek().text;
+      if (
+        (verb === 'the' && noun === 'randomSeed') ||
+        (verb === 'set' && noun === 'the' && line.peek(1).text === 'randomSeed')
+      ) {
+        this.usesRandom = true;
+        const args = this.actionArguments('setRandomSeed', event, start);
+        if (verb === 'set') line.take();
+        line.take();
+        line.expect(verb === 'set' ? 'to' : '=');
+        const seed = this.parseExpression(line, event, args.seed);
+        if (seed.kind === 'literal')
+          integerInRange(seed.value, 0xffffffff, seed, 'The random seed');
+        line.finish();
+        return { ...where, kind: 'setRandomSeed', seed };
+      }
       if (verb === 'startTimer') {
         this.actionArguments('resetElapsedTimer', event, start);
         line.finish();
@@ -4530,12 +4562,16 @@ class Parser {
     );
   }
 
+  private startsNamedOperand(line: SourceLine, name: string): boolean {
+    return (
+      this.hasVariable(name) ||
+      (line.peek(1).text === '(' && (this.functions.has(name) || !!findMethod(this.base, name)))
+    );
+  }
+
   private prefixNot(line: SourceLine): boolean {
     // Older Studio movies may have a variable or a function named not.
-    if (line.peek().text !== 'not' || this.hasVariable('not')) return false;
-    if (line.peek(1).text === '(' && (this.functions.has('not') || findMethod(this.base, 'not')))
-      return false;
-    return true;
+    return line.peek().text === 'not' && !this.startsNamedOperand(line, 'not');
   }
 
   private parseStudioExpression(
@@ -4629,10 +4665,21 @@ class Parser {
     const operations: { operator: ArithmeticOperator; operand: Expression }[] = [];
     let type = first.type;
     const operators = this.contract.precedence[product ? 0 : 1];
-    const takeOperator = () => line.takeOperator(operators, !product && !followedByCoordinate);
+    const takeOperator = () => {
+      // A saved command can use a variable or function called "mod" as its second coordinate.
+      if (
+        followedByCoordinate &&
+        line.peek().text === 'mod' &&
+        this.startsNamedOperand(line, 'mod')
+      )
+        return;
+      return line.takeOperator(operators, !product && !followedByCoordinate);
+    };
     for (let token = takeOperator(); token; token = takeOperator()) {
-      const operator = token.text as ArithmeticOperator;
+      const operator = (token.text === 'mod' ? '%' : token.text) as ArithmeticOperator;
       const operand = next();
+      if (token.text === 'mod' && (type !== 'number' || operand.type !== 'number'))
+        fail('type', token, 'mod requires two integers.');
       if (isGeometryType(type) || isGeometryType(operand.type)) {
         const result = geometryOperationType(type, operator, operand.type);
         if (!result)
@@ -4641,20 +4688,14 @@ class Parser {
         operations.push({ operator, operand });
         continue;
       }
-      // Division always produces a decimal. Playback settings also allow mixed increments.
       if (
-        (this.parsingAdjustment || operator === '/') &&
-        (type === 'number' || type === 'decimal') &&
-        (operand.type === 'number' || operand.type === 'decimal')
-      ) {
-        if (operand.type === 'decimal') type = 'decimal';
-      } else {
-        if ((type !== 'number' && type !== 'decimal') || type !== operand.type)
-          fail('type', token, 'Arithmetic requires matching numeric types.');
-        if (operator === '+' && type !== 'number')
-          fail('type', first, 'Addition requires number values.');
-      }
-      if (operator === '/') type = 'decimal';
+        (type !== 'number' && type !== 'decimal') ||
+        (operand.type !== 'number' && operand.type !== 'decimal')
+      )
+        fail('type', token, 'Arithmetic requires numeric values.');
+      if (operator === '%' && !this.parsingAdjustment && type !== operand.type)
+        fail('type', token, 'Remainders require matching numeric types.');
+      if (operator === '/' || operand.type === 'decimal') type = 'decimal';
       operations.push({ operator, operand });
     }
     if (!operations.length) return first;
@@ -4681,7 +4722,43 @@ class Parser {
     };
   }
 
+  private numericCall(token: Token, argument: Expression): Expression {
+    try {
+      const type = studioBuiltinType(token.text, [argument.type as StudioValueType]);
+      if (!type) fail('syntax', token, 'Unknown numeric function.');
+      return {
+        ...location(token),
+        kind: 'call',
+        builtin: true,
+        name: token.text,
+        type,
+        args: [argument],
+      };
+    } catch (error) {
+      valueFailure(error, token);
+    }
+  }
+
   private parsePrimary(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    depth: number,
+    expected?: ExpressionType,
+    followedByCoordinate = false,
+  ): Expression {
+    let value = this.parseAtom(line, event, depth, expected, followedByCoordinate);
+    while (line.accept('.')) {
+      const suffix = line.take();
+      if (suffix.kind !== 'word' || !studioNumericSuffixes.some((name) => name === suffix.text))
+        fail('syntax', suffix, 'Expected a numeric conversion or math function after the dot.');
+      if (++depth > STUDIO_FUNCTION_LIMITS.expressionDepth)
+        fail('limit', suffix, 'Expressions are nested too deeply.');
+      value = this.numericCall(suffix, value);
+    }
+    return value;
+  }
+
+  private parseAtom(
     line: SourceLine,
     event: BehaviorEvent['kind'],
     depth: number,
@@ -4700,6 +4777,21 @@ class Parser {
           : undefined;
       const property = modifier ? line.peek(2) : first;
       const call = { ...location(token), kind: 'call', builtin: true } as const;
+      if (first.kind === 'word' && first.text === 'sqrt' && line.peek(2).text === 'of') {
+        line.take();
+        line.take();
+        line.take();
+        return this.numericCall(
+          first,
+          this.parsePrimary(line, event, depth + 1, undefined, followedByCoordinate),
+        );
+      }
+      if (first.kind === 'word' && first.text === 'randomSeed') {
+        this.usesRandom = true;
+        line.take();
+        line.take();
+        return { ...call, name: first.text, type: studioMathProperties.randomSeed, args: [] };
+      }
       if (first.kind === 'word' && first.text === 'frameTempo') {
         line.take();
         line.take();
@@ -5036,6 +5128,7 @@ class Parser {
     let type = definition?.result;
     if (!type) {
       try {
+        if (token.text === 'random') this.usesRandom = true;
         type = studioBuiltinType(
           token.text,
           args.map((arg) => arg.type as StudioValueType),
@@ -5060,7 +5153,7 @@ class Parser {
 
   private parseOperand(line: SourceLine, event: BehaviorEvent['kind']): Operand {
     const token = line.take();
-    let expression = literal(token);
+    let expression = literal(token, this.studio && token.text === 'PI' && !this.hasVariable('PI'));
     if (!expression) {
       const name = token.text;
       const global = this.globals.get(name);
@@ -5725,6 +5818,10 @@ function savedLocals(
   return JSON.parse(serialized) as [number, StudioValue][];
 }
 
+export function isStudioRandomSeed(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+}
+
 export function runBehavior(
   program: BehaviorProgram,
   bindings: BehaviorBindings,
@@ -5732,6 +5829,7 @@ export function runBehavior(
   options: BehaviorRunOptions = {},
 ): Result<{
   actions: BehaviorAction[];
+  nextRandomSeed?: number;
   output?: readonly BehaviorOutput[];
   outputTruncated?: true;
   continuation?: BehaviorContinuation;
@@ -5824,10 +5922,30 @@ export function runBehavior(
     (output ??= []).push({ ...location(where), text });
   }
 
+  // Stage draws in the handler like globals. Failed evaluations never advance
+  // a live stream, and a short-circuited expression does not capture a sample.
+  let randomStream: SeededRandom | undefined;
+  let observedSeed = false;
+  function currentSeed(): number {
+    if (!observedSeed) {
+      options.onReadRandomSeed?.(options.randomSeed ?? 1);
+      observedSeed = true;
+    }
+    return randomStream?.seed ?? options.randomSeed ?? 1;
+  }
+  function drawRandom(limit: number) {
+    randomStream ??= new SeededRandom(currentSeed(), 'studio.random');
+    let fraction = randomStream.next();
+    // A single draw has 32 bits. Larger safe-integer limits need 21 more.
+    if (limit > 2 ** 32) fraction += Math.floor(randomStream.next() * 2 ** 21) / 2 ** 53;
+    return 1 + Math.floor(fraction * limit);
+  }
+
   function success(actions: BehaviorAction[]) {
     return {
       ok: true as const,
       actions,
+      ...(randomStream && { nextRandomSeed: randomStream.seed }),
       ...(output && { output }),
       ...(outputTruncated && { outputTruncated: true as const }),
       ...(continuation && { continuation }),
@@ -5838,6 +5956,15 @@ export function runBehavior(
     };
   }
   if (!handler) return success([]);
+  if (options.randomSeed !== undefined && !isStudioRandomSeed(options.randomSeed))
+    return {
+      ok: false,
+      error: {
+        ...location(handler),
+        code: 'type',
+        message: 'Use a random seed from 0 through 4294967295.',
+      },
+    };
   if (isStudioKeyEvent(event.kind) && !isStudioKeyData(event))
     return {
       ok: false,
@@ -6573,6 +6700,7 @@ export function runBehavior(
     if (expression.builtin && expression.name === 'directToStage')
       return directMode(read(expression.args[0]) as string, expression);
     if (expression.builtin && expression.name === 'itemDelimiter') return currentDelimiter();
+    if (expression.builtin && expression.name === 'randomSeed') return currentSeed();
     if (expression.clock) {
       if (!('tick' in event)) fail('context', expression, 'Clock properties need a Studio event.');
       const ticksPerSixtieth = studioScoreTicksPerSecond / 60;
@@ -6665,6 +6793,7 @@ export function runBehavior(
           args,
           () => step(expression),
           expression.args[0]?.type,
+          drawRandom,
         );
       } catch (error) {
         valueFailure(error, expression);
@@ -7439,6 +7568,18 @@ export function runBehavior(
             fail('type', statement.enabled, 'Field clipboard commands require a boolean.');
           editShortCutsEnabled = enabled;
           actions.push({ ...where, kind: statement.kind, enabled });
+          break;
+        }
+        case 'setRandomSeed': {
+          const seed = integerInRange(
+            read(statement.seed),
+            0xffffffff,
+            statement.seed,
+            'The random seed',
+          );
+          currentSeed();
+          randomStream = new SeededRandom(seed, 'studio.random');
+          actions.push({ ...where, kind: statement.kind, seed });
           break;
         }
         case 'resetElapsedTimer': {

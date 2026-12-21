@@ -177,16 +177,27 @@ end function
   });
 });
 
-it('supports mixed numeric division without extending the other arithmetic operators', () => {
+it('promotes mixed arithmetic to decimal and rejects invalid division and remainders', () => {
   const code = compile(`put float(the ticks) / 60
   put the milliseconds / 1000.0
   put floatP(the timer / 60.0)
-  put 30 / float(2) / 2`);
+  put 30 / float(2) / 2
+  put 3 + 2.0
+  put 3.0 - 2
+  put 3 * 2.0
+  put floatP(1.0 + 2.0)`);
   expect(runBehavior(code, {}, frame)).toMatchObject({
     ok: true,
-    output: output(1, 1, 'true', 7.5),
+    output: output(1, 1, 'true', 7.5, 5, 1, 6, 'true'),
   });
-  for (const expression of ['3 + 2.0', '3.0 - 2', '3 * 2.0', '3.0 % 2', '3 / true', 'the date / 2'])
+  for (const expression of [
+    '3 + false',
+    '3.0 - true',
+    '3 * "2"',
+    '3.0 % 2',
+    '3 / true',
+    'the date / 2',
+  ])
     expect(
       compileStudioBehavior(`on frameEntered\n  put ${expression}\nend`),
       expression,

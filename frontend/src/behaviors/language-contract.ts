@@ -151,6 +151,22 @@ export const studioInputReaders = {
   lastKeyTicks: { args: [], result: 'number' },
   lastEventTicks: { args: [], result: 'number' },
 } as const;
+export const studioMathProperties = { randomSeed: 'number' } as const;
+export const studioNumericSuffixes = [
+  'abs',
+  'atan',
+  'cos',
+  'exp',
+  'float',
+  'floatP',
+  'integer',
+  'integerP',
+  'log',
+  'sin',
+  'sqrt',
+  'string',
+  'tan',
+] as const;
 export const studioClockProperties = {
   frame: 'number',
   ticks: 'number',
@@ -495,6 +511,7 @@ export type BehaviorActionKind =
   | 'setScrollTop'
   | 'setFieldFocus'
   | 'setEditShortCutsEnabled'
+  | 'setRandomSeed'
   | 'resetElapsedTimer'
   | 'setItemDelimiter'
   | keyof typeof studioMouseSelections
@@ -650,6 +667,7 @@ interface ActionArguments {
   setScrollTop: ActionArguments['scrollByLine'];
   setFieldFocus: 'target';
   setEditShortCutsEnabled: 'enabled';
+  setRandomSeed: 'seed';
   resetElapsedTimer: never;
   setItemDelimiter: 'delimiter';
   setSpriteEditable: 'enabled';
@@ -1252,7 +1270,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
   parameterTypes: ['text', 'number', 'decimal', 'boolean'],
   keywords: new Set([...developmentContract.keywords, 'signal']),
   comparisons,
-  precedence: [['*', '/', '%'], ['+', '-'], comparisons, ['not'], ['and', 'or']],
+  precedence: [['*', '/', '%', 'mod'], ['+', '-'], comparisons, ['not'], ['and', 'or']],
   events: {
     spriteEntered: {
       context: 'studio-sprite',
@@ -1647,6 +1665,12 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { enabled: 'boolean' },
       unavailable: 'Field clipboard commands are only available during a Studio event.',
+    },
+    setRandomSeed: {
+      syntax: 'set the randomSeed to seed',
+      events: studioEvents,
+      arguments: { seed: 'number' },
+      unavailable: 'The random seed can only be set in a Studio event.',
     },
     resetElapsedTimer: {
       syntax: 'startTimer',

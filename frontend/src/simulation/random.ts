@@ -9,8 +9,14 @@ export function hashString(value: string): number {
 }
 export class SeededRandom {
   private value: number;
+  private readonly streamMask: number;
   constructor(seed: number, key = '') {
-    this.value = (seed ^ hashString(key)) >>> 0;
+    this.streamMask = hashString(key);
+    this.value = (seed ^ this.streamMask) >>> 0;
+  }
+  /** Restoring this seed with the same stream key resumes at the next draw. */
+  get seed() {
+    return (this.value ^ this.streamMask) >>> 0;
   }
   next() {
     this.value = (this.value + 0x6d2b79f5) >>> 0;

@@ -16,6 +16,7 @@ import {
 import {
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
+  studioNumericSuffixes,
 } from '../src/behaviors/language-contract';
 import { isWorkflowAction, planWorkflow } from '../src/behaviors/workflow-host';
 import {
@@ -116,6 +117,8 @@ const exampleVersions = {
   'count-calls-id': 4,
   'print-frame': 4,
   'measure-second': 4,
+  'circle-dot': 4,
+  'repeat-roll': 4,
   'rename-card': 1,
   'queue-threshold': 1,
   'open-reserve': 1,
@@ -135,7 +138,11 @@ function compileExample(id: keyof typeof exampleVersions) {
 }
 
 function compileReferenceSource({ source, version, id }: (typeof examples)[number]) {
-  if (['open-glossary', 'wait-for-click', 'repeat-animation', 'print-frame'].includes(id))
+  if (
+    ['open-glossary', 'wait-for-click', 'repeat-animation', 'print-frame', 'circle-dot'].includes(
+      id,
+    )
+  )
     return compileStudioBehavior(source, version, 'frame', examples);
   const scope =
     id === 'member-forward' || id === 'turn-badge' || id === 'turn-card'
@@ -157,6 +164,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
               id === 'measure-second' ||
+              id === 'repeat-roll' ||
               id === 'switch-clock' ||
               id === 'watch-clock' ||
               id === 'child-clock' ||
@@ -881,6 +889,38 @@ describe('published Visual Nerve Script reference', () => {
     );
     expect(reading.output?.map(({ text }) => text)).toEqual(['60', '1000', '60', '0']);
     expect(reading.actions).toMatchObject([{ kind: 'resetElapsedTimer' }]);
+  });
+
+  it('draws the published dot clockwise at a constant radius on frames 4 through 7', () => {
+    const event = defaultStudioBehaviorTrialEvent('frameEntered');
+    for (const [frame, x, y] of [
+      [4, 134, 94],
+      [5, 94, 134],
+      [6, 54, 94],
+      [7, 94, 54],
+    ]) {
+      const { actions, output } = execute('circle-dot', {}, { ...event, frame });
+      expect(actions).toMatchObject([
+        { kind: 'drawEllipse', name: 'dot', x, y, width: 12, height: 12, color: '#2279bc' },
+      ]);
+      expect(output?.map(({ text }) => text)).toEqual(['true', String(frame % 4), '40']);
+    }
+  });
+
+  it('repeats the second roll from a saved state regardless of the incoming run seed', () => {
+    const event = defaultStudioBehaviorTrialEvent('movieStarted');
+    const roll = (randomSeed: number) => execute('repeat-roll', {}, event, { randomSeed });
+    const { actions, output, nextRandomSeed } = roll(0);
+    expect(actions).toMatchObject([
+      { kind: 'setRandomSeed', seed: 42 },
+      { kind: 'setRandomSeed', seed: expect.any(Number) },
+    ]);
+    expect(actions[1]).not.toMatchObject({ seed: 42 });
+    const rolls = output?.map(({ text }) => text) ?? [];
+    expect(rolls).toHaveLength(3);
+    for (const value of rolls) expect(value).toMatch(/^[1-6]$/);
+    expect(rolls[2]).toBe(rolls[1]);
+    expect(roll(1234)).toMatchObject({ actions, output, nextRandomSeed });
   });
 
   it('identifies each published example and its language version', () => {
@@ -1647,6 +1687,15 @@ describe('published Visual Nerve Script reference', () => {
           ? 'All Studio handlers'
           : allowed.map(inlineCode).join(', '),
       ]),
+    );
+  });
+
+  it('lists Studio operators in precedence order and each numeric suffix', () => {
+    expect(referenceRows('studio-precedence').map(([operators]) => operators)).toEqual(
+      studioBehaviorLanguageContract().precedence.map((level) => level.map(inlineCode).join(', ')),
+    );
+    expect(referenceRows('studio-numeric-suffixes').map(([form]) => form)).toEqual(
+      studioNumericSuffixes.map((suffix) => inlineCode(`x.${suffix}`)),
     );
   });
 
