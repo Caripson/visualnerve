@@ -1277,6 +1277,7 @@ type StudioAuthoringCapabilities struct {
 	StudioBitmapConversion          *bool     `json:"studioBitmapConversion,omitempty"`
 	StudioBooleanExpressions        *bool     `json:"studioBooleanExpressions,omitempty"`
 	StudioCastFrames                *bool     `json:"studioCastFrames,omitempty"`
+	StudioDecimalState              *bool     `json:"studioDecimalState,omitempty"`
 	StudioDirectToStage             *bool     `json:"studioDirectToStage,omitempty"`
 	StudioDrawings                  *bool     `json:"studioDrawings,omitempty"`
 	StudioEditShortCuts             *bool     `json:"studioEditShortCuts,omitempty"`
@@ -1348,6 +1349,7 @@ type StudioAuthoringCapabilities struct {
 	StudioTextRuns                  *bool     `json:"studioTextRuns,omitempty"`
 	StudioTimerObjects              *bool     `json:"studioTimerObjects,omitempty"`
 	StudioTimers                    *bool     `json:"studioTimers,omitempty"`
+	StudioValueExpressions          *bool     `json:"studioValueExpressions,omitempty"`
 	StudioVectorDirectToStage       *bool     `json:"studioVectorDirectToStage,omitempty"`
 	StudioVectorShapes              *bool     `json:"studioVectorShapes,omitempty"`
 	StudioVideoTracks               *bool     `json:"studioVideoTracks,omitempty"`
@@ -1438,7 +1440,7 @@ type StudioBehaviorMessageTrace struct {
 
 type StudioBehaviorProperties map[string]StudioBehaviorPropertyValue
 
-// StudioBehaviorPropertyValue. A Studio property or global. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.
+// StudioBehaviorPropertyValue. A Studio property or global. Both number and decimal declarations serialize as JSON numbers. The script declaration determines their type, even for whole-valued decimals. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.
 type StudioBehaviorPropertyValue struct {
 	Value StudioBehaviorPropertyValueVariant
 }

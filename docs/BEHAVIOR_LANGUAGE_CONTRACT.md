@@ -61,9 +61,21 @@ Studio v4 accepts the function spellings in the *Director MX Lingo Dictionary* (
 | `floatP(value)`, `integerP(value)` | `boolean` | Test the expression's declared or inferred type against `decimal` or `number`, respectively. `floatP(7.0)` is true even when the host stores the value as 7. Both predicates return false for text. |
 | `string(value)` | `text` | Use the same representation as `put` for scalar values, points, rectangles, lists and maps. Collection formatting charges one instruction per entry. |
 
-Numeric text allows surrounding whitespace, an optional sign, a decimal point and an optional base-ten exponent. The entire trimmed input must be numeric. Empty text, trailing units and non-finite results produce a type diagnostic. Conversion beyond the safe integer range produces a limit diagnostic. Studio has no `VOID` result. A failed conversion discards the handler's pending output and changes.
+Numeric text allows surrounding whitespace, an optional sign, a decimal point and an optional base-ten exponent. The entire trimmed input must be numeric. Empty text, trailing units and non-finite results produce a type diagnostic. Conversion beyond the safe integer range produces a limit diagnostic. A failed direct conversion discards the handler's pending output and changes. To handle invalid expression text in a script, use [`value` and `voidP`](#studio-expressions-in-text).
 
 Numeric `/` accepts any pair of `number` and `decimal` operands and always returns `decimal`. Both `7 / 2` and `float(7) / 2` yield `3.5`. Classic Lingo produced an integer quotient for two integers (p. 49). Division by zero fails.
+
+### Studio expressions in text
+
+With `capabilities.studioValueExpressions`, `value(text)` parses and evaluates one complete, single-line v4 expression in the caller's current scope. It can read visible variables, available event fields and Studio clocks, and call built-in numeric, text, collection and geometry functions. Statements, user-defined calls, host operations and nested `value` calls inside the text are unavailable. For example, a sprite script can read a field and pass its contents to `value` with `value(fieldText(formula))`. The outer script performs the field read. [Stage example](../hugo/content/help/visual-nerve-script.md#calculate-a-result-from-a-field)
+
+The result keeps its runtime type. A typed assignment requires a matching value. Invalid expression text returns `VOID`, which prints as `VOID`. Test with `voidP(result)` or compare with `VOID`. The string `"VOID"` is ordinary text. The *Director MX Lingo Dictionary* (p. 705) describes a parser that could use a valid prefix. Studio rejects trailing input, so `value("7 trailing")` gives `VOID`. Exhausted budgets and unavailable host observations still produce diagnostics at the call.
+
+Across one handler, `value` accepts up to 16,384 UTF-16 code units in total. Each call consumes a call slot and parsing costs one instruction per group of up to four tokens, rounded up per expression. The usual instruction, call, nesting, text and collection limits also apply to evaluation.
+
+The operators `&` and `&&` join displayed values from left to right, after arithmetic and before comparisons. Only `&&` inserts a space. The text constants are `QUOTE` (double quote), `EMPTY` (empty text), `SPACE` (one space), `TAB` (horizontal tab) and `RETURN` (LF). `TRUE` and `FALSE` are boolean literals. `length(text)` counts UTF-16 code units. `stringP` tests for text and `listP` accepts lists, maps, points and rectangles. Both return false for `VOID`.
+
+Expressions in source and in `value` support nonempty list literals such as `[1, 2, 3]`. Each list contains up to 64 scalars of one type (`number`, `decimal`, `text` or `boolean`). An empty `[]` needs a declared list type. [Runnable movie script](../hugo/content/help/visual-nerve-script.md#evaluate-an-expression-in-text)
 
 ### Studio decimal display
 
@@ -119,7 +131,9 @@ Event handlers can also issue `call "bump", left, 1` or `callAncestor "bump", [l
 
 ### Globals and diagnostics
 
-A declaration such as `global hits as number = 0` is local to the source for name resolution and shared by name across the enabled scripts in one run. Handlers and parent methods can read and write globals declared in their own source. Each declaration requires a `text`, `number` or `boolean` literal, a `point` or `rect` with literal coordinates, or the empty initializer for a typed list or map. The compiler checks the imported declarations together. The host checks the full run before dispatch. All same-name declarations must match in type and initial value. A run allows 16 distinct names, separate from the per-attachment property budget.
+A declaration such as `global hits as number = 0` is local to the source for name resolution and shared by name across the enabled scripts in one run. Handlers and parent methods can read and write globals declared in their own source. Each declaration requires a `text`, `number`, `decimal` or `boolean` literal, a `point` or `rect` with literal coordinates, or the empty initializer for a typed list or map. The compiler checks the imported declarations together. The host checks the full run before dispatch. All same-name declarations must match in type and initial value. A run allows 16 distinct names, separate from the per-attachment property budget.
+
+With `capabilities.studioDecimalState`, v4 scripts including parents can store a finite decimal in a property or global. For example, `property distance as decimal = 0.0` keeps each instance's distance and `global speed as decimal = 1.5` shares a speed across the run. Use a decimal literal even for an initial whole value.
 
 Each handler sees the preceding successful handlers' writes. The host commits staged globals and instance state after accepting the handler's effects. A fresh run, Reset or the `clearGlobals` statement restores every declared global to its initial value. Only handlers and parent methods can execute `clearGlobals`. It leaves instance properties untouched. **Behavior diagnostics → Globals** inspects live or last-run values. **Handler trial** initializes the selected source's globals and its dependencies afresh, then reports initial and resulting values without updating the run.
 
@@ -821,7 +835,7 @@ end
 Source is case-sensitive and line-based. LF, CRLF and CR delimit lines. The parser ignores blank lines and `#` comments. Parameter names start with a Unicode letter or underscore and continue with letters, numbers or underscores. Reserved names and dots are excluded from parameter names. Double-quoted strings use JSON escapes. `number` is a signed safe integer, and `boolean` uses `true` or `false`.
 
 - Declare parameters with `parameter NAME as TYPE` and an optional `= LITERAL` before the handlers. A definition needs at least one handler. Names within the parameter declarations and event handlers must be unique in their respective scopes.
-- The types are `text`, `number`, `boolean`, `node` and `resource`. The host resolves node and resource parameters from stable IDs supplied per binding. Only text, number and boolean have source defaults. Missing, unavailable or wrongly typed values yield binding diagnostics at the declaration. Undeclared entries in a binding do not become variables.
+- Versions 1–3 accept `text`, `number`, `boolean`, `node` and `resource`. The host resolves node and resource parameters from stable IDs supplied per binding. Text, number and boolean accept source defaults. Studio v4 accepts those three scalar types and `decimal`, all with optional defaults. Missing, unavailable or wrongly typed values yield binding diagnostics at the declaration. Undeclared entries in a binding do not become variables.
 - Handlers use `on EVENT` and `end`. Conditions use `if CONDITION then` and `end if`. A condition is a boolean value or a comparison. Equality and inequality require matching types and compare without coercion. `<`, `<=`, `>` and `>=` require numbers. Studio also accepts two decimals. In versions 1–3 a comparison binds before `and`. The interpreter evaluates conjuncts left to right and skips the rest after a false result. Studio adds [boolean expressions](#studio-version-4-boolean-expressions). Statements and their conditions read declared parameters, literals and the current handler's fields.
 
 ## Version 1 events and actions

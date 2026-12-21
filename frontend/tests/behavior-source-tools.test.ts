@@ -138,6 +138,8 @@ on frameEntered
       '0.5',
       'true',
       'false',
+      'TRUE',
+      'FALSE',
     ]);
     expect(suggestions(source + '  if decimal > ', 4)).toEqual(['decimal', '0.5']);
     for (const operator of ['+', '-', '*', '/']) {
@@ -154,6 +156,32 @@ on frameEntered
     expect(lines[1]).toContainEqual({ kind: 'type', text: 'decimal' });
     expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'control' });
     expect(lines[3]).toContainEqual({ kind: 'number', text: '0.5' });
+  });
+
+  it('offers typed decimal properties and globals with literal defaults only in Studio', () => {
+    for (const kind of ['property', 'global']) {
+      const declaration = kind + ' amount as ';
+      expect(suggestions(declaration, 4)).toContain('decimal');
+      expect(suggestions(declaration + 'decimal = ', 4)).toEqual(['0.5', 'PI']);
+      for (const version of [1, 2, 3]) {
+        expect(suggestions(declaration, version)).not.toContain('decimal');
+        expect(suggestions(declaration + 'decimal = ', version)).toEqual([]);
+      }
+    }
+    const body =
+      'property balance as decimal = -1.25\nglobal rate as decimal = PI\non startMovie\n  ';
+    const choices = (expression: string) => suggestions(body + expression, 4);
+    expect(choices('set bal')).toEqual(['balance']);
+    expect(choices('set rate to bal')).toEqual(['balance']);
+    expect(choices('set balance to ')).toEqual(expect.arrayContaining(['rate', '0.5']));
+    expect(choices('set balance to ')).not.toContain('event.frame');
+    expect(choices('local n as decimal = ra')).toContain('rate');
+    expect(choices('local n as number = ba')).not.toContain('balance');
+    const [property, global] = highlightBehaviorSource(body, 4);
+    for (const line of [property, global])
+      expect(line).toContainEqual({ kind: 'type', text: 'decimal' });
+    expect(property).toContainEqual({ kind: 'number', text: '-1.25' });
+    expect(global).toContainEqual({ kind: 'keyword', text: 'PI' });
   });
 
   it('follows VNS4 boolean groups, comparisons and logical operators at the current depth', () => {
@@ -524,6 +552,150 @@ on spriteActivated
     const shadowed = 'function float(n as number) as text\n  return "value"\nend function\n' + body;
     expect(suggestions(shadowed + 'local textValue as text = flo', 4)).toEqual(['float()']);
     expect(suggestions(shadowed + 'local n as decimal = flo', 4)).toEqual([]);
+  });
+
+  it('offers value across Studio result types and restricts its argument to text', () => {
+    const body =
+      'parameter formula as text\nproperty items as list of number = []\non startMovie\n  ';
+    const choices = (expression: string) => suggestions(body + expression, 4);
+    for (const type of [
+      'number',
+      'decimal',
+      'text',
+      'boolean',
+      'point',
+      'rect',
+      'list of text',
+      'map of number',
+    ])
+      expect(choices(`local result as ${type} = val`)).toEqual(['value()']);
+    expect(choices('local result as number = void')).toEqual([]);
+    expect(choices('put value(')).toEqual(
+      expect.arrayContaining(['formula', 'EMPTY', 'QUOTE', '""']),
+    );
+    expect(choices('put value(')).not.toContain('event.frame');
+    expect(choices('put value(')).not.toContain('VOID');
+    expect(choices('put voidP(')).toEqual(
+      expect.arrayContaining(['event.frame', 'formula', 'items', 'value()', 'VOID']),
+    );
+    expect(choices('if voidP(value(formula)) ')).toContain('then');
+    expect(choices('if value(formula) ')).toEqual(expect.arrayContaining(['>', 'then']));
+    expect(choices('if value(formula) == VO')).toContain('VOID');
+    expect(choices('if event.frame != VO')).toContain('VOID');
+    expect(choices('if event.frame > VO')).not.toContain('VOID');
+    expect(suggestions('function calculate(formula as text) as number\n  return val', 4)).toEqual([
+      'value()',
+    ]);
+    const source = body + 'put val';
+    const [option] = behaviorCompletions(source, 4, source.length);
+    expect(option.detail).toContain('run time');
+    expect(option.cursor).toBe('value('.length);
+    const line = highlightBehaviorSource(body + 'put voidP(value(formula))', 4)[3];
+    for (const text of ['value', 'voidP']) expect(line).toContainEqual({ kind: 'function', text });
+  });
+
+  it('completes text constants and both concatenation operators in Studio expressions', () => {
+    const body = 'on startMovie\n  ';
+    const choices = (expression: string) => suggestions(body + expression, 4);
+    const constants = ['QUOTE', 'SPACE', 'EMPTY', 'TAB', 'RETURN'];
+    for (const kind of ['parameter', 'property', 'global']) {
+      const declaration = kind + ' label as text = ';
+      expect(suggestions(declaration, 4)).toEqual(expect.arrayContaining(constants));
+      expect(suggestions(declaration, 4)).not.toContain('VOID');
+      expect(highlightBehaviorSource(declaration + 'EMPTY', 4)[0]).toContainEqual({
+        kind: 'keyword',
+        text: 'EMPTY',
+      });
+    }
+    expect(choices('local label as text = ')).toEqual(expect.arrayContaining(constants));
+    expect(choices('local n as number = QU')).toEqual([]);
+    expect(choices('put "Frame" ')).toEqual(expect.arrayContaining(['&', '&&']));
+    const source = body + 'put "Frame" &';
+    const [join] = behaviorCompletions(source, 4, source.length);
+    expect(source.slice(0, join.from) + join.label + source.slice(join.to)).toBe(source + '&');
+    expect(choices('put concat(QUOTE & true, SP')).toEqual(['SPACE']);
+    expect(choices('local label as text = event.frame ')).toEqual(
+      expect.arrayContaining(['&', '&&']),
+    );
+    for (const operator of ['&', '&&']) {
+      expect(choices('put "Frame" ' + operator + ' ')).toEqual(
+        expect.arrayContaining([...constants, 'VOID', 'true', 'event.frame', 'value()']),
+      );
+      expect(choices('if 2 ' + operator + ' 3 ')).toEqual(expect.arrayContaining(['==', '!=']));
+      expect(choices('if 2 ' + operator + ' 3 ')).not.toContain('>');
+      expect(choices('put concat(QUOTE ' + operator + ' 2, SP')).toEqual(['SPACE']);
+    }
+    const expression = 'put ' + [...constants, 'VOID'].join(' & ') + ' && "a && b" # SPACE';
+    const line = highlightBehaviorSource(body + expression, 4)[1];
+    for (const text of [...constants, 'VOID', '&', '&&'])
+      expect(line).toContainEqual({ kind: 'keyword', text });
+    expect(line).toContainEqual({ kind: 'string', text: '"a && b"' });
+    expect(line).toContainEqual({ kind: 'comment', text: '# SPACE' });
+    expect(line.map(({ text }) => text).join('')).toBe('  ' + expression);
+  });
+
+  it('recognizes uppercase booleans and gives type-specific suggestions for length and type tests', () => {
+    const body = 'property names as list of text = []\non startMovie\n  ';
+    const choices = (expression: string) => suggestions(body + expression, 4);
+    for (const name of ['TRUE', 'FALSE']) {
+      expect(suggestions('parameter enabled as boolean = ', 4)).toContain(name);
+      expect(choices('if ' + name + ' ')).toContain('then');
+      expect(choices('local active as boolean = ')).toContain(name);
+      expect(choices('local label as text = ')).not.toContain(name);
+      expect(highlightBehaviorSource(body + 'put ' + name, 4)[2]).toContainEqual({
+        kind: 'keyword',
+        text: name,
+      });
+      expect(suggestions('on queueChanged\n  if ', 3)).not.toContain(name);
+    }
+    expect(choices('local n as number = len')).toEqual(['length()']);
+    expect(choices('put length(')).toContain('QUOTE');
+    expect(choices('put length(')).not.toContain('event.frame');
+    for (const name of ['listP', 'stringP']) {
+      expect(choices('if ' + name)).toContain(name + '()');
+      expect(choices('put ' + name + '(')).toEqual(
+        expect.arrayContaining(['names', 'VOID', 'value()']),
+      );
+      expect(choices('if ' + name + '(names) ')).toContain('then');
+    }
+    const shadowed = 'parameter TRUE as text\non startMovie\n  ';
+    expect(suggestions(shadowed + 'local enabled as boolean = ', 4)).not.toContain('TRUE');
+    expect(highlightBehaviorSource(shadowed + 'put TRUE', 4)[2]).toContainEqual({
+      kind: 'word',
+      text: 'TRUE',
+    });
+  });
+
+  it('lets older scripts and Studio declarations retain the new names', () => {
+    const body = `function value(n as number) as number
+  return n
+end function
+function voidP(n as number) as text
+  return "custom"
+end function
+on startMovie
+  local SPACE as number = 2
+  local VOID as text = "ready"
+  `;
+    const choices = (expression: string) => suggestions(body + expression, 4);
+    expect(choices('local n as text = val')).toEqual([]);
+    expect(choices('local n as text = voi')).toEqual(['VOID', 'voidP()']);
+    expect(choices('put value(')).toContain('SPACE');
+    expect(choices('put value(')).not.toContain('QUOTE');
+    expect(choices('put voidP(')).not.toContain('VOID');
+    const line = highlightBehaviorSource(body + 'put SPACE & VOID', 4).at(-1)!;
+    for (const text of ['SPACE', 'VOID']) expect(line).toContainEqual({ kind: 'word', text });
+    for (const version of [1, 2, 3]) {
+      const prefix = 'on queueChanged\n  if ';
+      for (const fragment of ['val', 'voi', 'QUO', 'SP'])
+        expect(suggestions(prefix + fragment, version)).toEqual([]);
+      expect(suggestions(prefix + '3 ', version)).not.toContain('&');
+      expect(suggestions(prefix + '3 & ', version)).not.toContain('SPACE');
+      expect(highlightBehaviorSource(prefix + 'SPACE == VOID', version)[1]).toContainEqual({
+        kind: 'word',
+        text: 'SPACE',
+      });
+    }
   });
 
   it('distinguishes Studio math functions, PI and integer mod from user identifiers', () => {

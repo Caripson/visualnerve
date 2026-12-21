@@ -48,7 +48,7 @@ export function* scanBehaviorLine(
     [
       /\s+|#.*|"(?:[^"\\\x00-\x1f]|\\.)*"/.source,
       (allowDecimals ? /-?\d+(?:\.\d+)?/ : /-?\d+/).source,
-      ...(allowDecimals ? [/[()[\]{},.*/%-]/.source] : []),
+      ...(allowDecimals ? [/&&?|[()[\]{},.*/%-]/.source] : []),
       /[\p{L}_][\p{L}\p{N}_.]*|==|!=|<=|>=|[=<>+]/u.source,
     ].join('|'),
     'uy',

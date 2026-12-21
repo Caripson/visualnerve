@@ -123,7 +123,7 @@ const originalSignatures = {
 
 // Keep later additions shadowable by existing VNS 4 functions and script aliases.
 export const studioReservedBuiltinNames: readonly string[] = Object.keys(originalSignatures);
-const valueTypes: StudioValueType[] = [
+export const studioValueTypes: readonly StudioValueType[] = [
   ...scalarTypes,
   'point',
   'rect',
@@ -136,9 +136,12 @@ const signatures = {
   ...originalSignatures,
   float: numericInputs.map((type) => signature('decimal', type)),
   integer: numericInputs.map((type) => signature('number', type)),
-  floatP: valueTypes.map((type) => signature('boolean', type)),
-  integerP: valueTypes.map((type) => signature('boolean', type)),
-  string: valueTypes.map((type) => signature('text', type)),
+  stringP: studioValueTypes.map((type) => signature('boolean', type)),
+  listP: studioValueTypes.map((type) => signature('boolean', type)),
+  length: [signature('number', 'text')],
+  floatP: studioValueTypes.map((type) => signature('boolean', type)),
+  integerP: studioValueTypes.map((type) => signature('boolean', type)),
+  string: studioValueTypes.map((type) => signature('text', type)),
   sqrt: numericTypes.map((type) => signature(type, type)),
   power: numericTypes.flatMap((base) =>
     numericTypes.map((exponent) => signature('decimal', base, exponent)),
@@ -294,6 +297,12 @@ function evaluate(
     for (const _key of Object.keys(first)) step();
   }
   switch (name) {
+    case 'stringP':
+      return firstArgType === 'text';
+    case 'listP':
+      return isCollectionType(firstArgType) || isGeometryType(firstArgType);
+    case 'length':
+      return (first as string).length;
     case 'floatP':
       return firstArgType === 'decimal';
     case 'integerP':

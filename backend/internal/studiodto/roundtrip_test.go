@@ -953,6 +953,15 @@ func TestStudioBroadcastTrialRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},"listenerSpriteIds":[],"initialProperties":{},"properties":{},"effects":[{"kind":"spriteBroadcast","name":"relay","spriteIds":[],"args":`+args+`,"line":2,"column":3}],"handler":{"line":1,"column":1}}`), &StudioBehaviorTrialSuccess{})
 }
 
+func TestStudioDecimalStateRoundTrip(t *testing.T) {
+	const instance = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const event = `{"kind":"frameEntered","sceneId":"shop","frame":0,"tick":0,"arrivalOrdinal":1}`
+	const properties = `{"factor":2.5,"discount":-0.125}`
+	const globals = `{"subtotal":2.625}`
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"trace":[],"instanceProperties":[{"instanceId":`+instance+`,"values":`+properties+`}],"globals":`+globals+`}`), &StudioBehaviorRunProjection{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},"initialProperties":{"factor":1.25,"discount":0},"properties":`+properties+`,"initialGlobals":{"subtotal":0.125},"globals":`+globals+`,"effects":[],"handler":{"line":3,"column":1}}`), &StudioBehaviorTrialSuccess{})
+}
+
 func TestStudioBehaviorCollectionsRoundTrip(t *testing.T) {
 	const values = `{"scores":[-5,0,10],"answers":{"1":"42","__proto__":"A"},"flags":[false,true],"rates":{"a":1.5},"attempt":2,"passed":true,"label":"Quiz"}`
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"trace":[],"instanceProperties":[{"instanceId":"254178ca-7c27-4403-a151-3a7be7459b0a","values":`+values+`}]}`), &StudioBehaviorRunProjection{})

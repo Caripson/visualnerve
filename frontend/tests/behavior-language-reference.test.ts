@@ -99,6 +99,7 @@ const exampleVersions = {
   'point-link': 4,
   'held-keys': 4,
   'digits-only': 4,
+  'calculate-field': 4,
   'scroll-field': 4,
   'measure-lines': 4,
   'field-clipboard': 4,
@@ -117,6 +118,7 @@ const exampleVersions = {
   'count-calls-id': 4,
   'print-frame': 4,
   'measure-second': 4,
+  'read-expression': 4,
   'decimal-places': 4,
   'circle-dot': 4,
   'repeat-roll': 4,
@@ -165,6 +167,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
               id === 'measure-second' ||
+              id === 'read-expression' ||
               id === 'decimal-places' ||
               id === 'repeat-roll' ||
               id === 'switch-clock' ||
@@ -658,6 +661,26 @@ describe('published Visual Nerve Script reference', () => {
     expect(examples.find((e) => e.id === 'digits-only')?.source).toBe(digitsOnlySource);
   });
 
+  it('calculates the text in Formula on each Result activation, including after invalid input', () => {
+    const event = defaultStudioBehaviorTrialEvent('spriteActivated');
+    if (event.kind !== 'spriteActivated') throw Error('Expected spriteActivated');
+    const formula = crypto.randomUUID();
+    for (const [text, expected] of [
+      ['3 + 2 * 4', '11'],
+      ['penny', 'VOID'],
+      ['the sqrt of 3.0', '1.7321'],
+      ['TRUE & TAB & FALSE & RETURN & (EMPTY == "")', 'true\tfalse\ntrue'],
+    ]) {
+      const { actions } = execute('calculate-field', { formula }, event, {
+        fields: { focus: formula, values: [{ spriteId: formula, text, start: 0, end: 0 }] },
+      });
+      expect(actions).toMatchObject([
+        { kind: 'setFloatPrecision', precision: 4 },
+        { kind: 'setFieldText', spriteId: event.spriteId, text: expected },
+      ]);
+    }
+  });
+
   it('runs the published line, page and pixel shortcuts while letting other keys edit', () => {
     const event = defaultStudioBehaviorTrialEvent('spriteKey');
     if (event.kind !== 'spriteKey') throw Error('Expected spriteKey');
@@ -891,6 +914,24 @@ describe('published Visual Nerve Script reference', () => {
     );
     expect(reading.output?.map(({ text }) => text)).toEqual(['60', '1000', '60', '0']);
     expect(reading.actions).toMatchObject([{ kind: 'resetElapsedTimer' }]);
+  });
+
+  it('reads the published expressions in scope, checks VOID and prints both forms of list', () => {
+    const { output } = execute(
+      'read-expression',
+      {},
+      defaultStudioBehaviorTrialEvent('movieStarted'),
+    );
+    expect(output?.map(({ text }) => text)).toEqual([
+      '11',
+      '1.4142',
+      'VOID',
+      'true',
+      'true',
+      '["cat","dog"]',
+      'cat\t3',
+      '[1,2,3]',
+    ]);
   });
 
   it('prints the documented decimal places without changing the root and restores the setting', () => {

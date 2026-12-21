@@ -300,6 +300,9 @@ function analyzeStudioReferences(program: BehaviorProgram) {
           !current.spriteDirectToStage
         )
           pending.push(...current.args);
+      } else if (current.kind === 'computed') {
+        result.computed ??= current;
+        pending.push(...current.args);
       } else if (current.kind === 'arithmetic') {
         pending.push(current.first, ...current.operations.map(({ operand }) => operand));
       } else if (current.kind === 'sum') {

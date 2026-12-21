@@ -1616,6 +1616,26 @@ Read `result.output` separately from `result.effects`. A trial returns only valu
 
 A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
+### Evaluate text in a trial
+
+Check `capabilities.studioValueExpressions` and `capabilities.studioDecimalState`. Save this Studio v4 movie script, set its text parameter `formula` to `3 + 2 * 4` and run a `movieStarted` trial.
+
+```text
+parameter formula as text
+property rate as decimal = 0.125
+global total as decimal = 0.0
+on startMovie
+  put value(formula)
+  set rate to value("rate * 2")
+  set total to total + rate
+  put total
+end
+```
+
+With the declared initial values and compact display, the messages are `11` and `0.25`. Set `formula` to `penny` and repeat from the same initial state. The messages become `VOID` and `0.25`. The second expression reads the script's own property. Both assignments produce finite decimals. A captured trial uses the original entry state and leaves the running movie untouched.
+
+The input must contain one complete expression. It can read visible values and call supported built-ins. It cannot issue commands, invoke user handlers or read Stage fields directly. Read a field in the enclosing script with `value(fieldText(formula))` when `formula` holds the sprite ID. See [expression limits](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-expressions-in-text).
+
 ### Compare decimal precision
 
 Check `capabilities.studioFloatPrecision`. Use a saved Studio v4 movie handler with a `movieStarted` event or select its trace row.

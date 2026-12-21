@@ -421,6 +421,7 @@ const compiledAlphaCases = new RegExp(
     'renames and restores a closed tab group from Window after unlocking',
     'temporarily hides tool panels from Window and F4 without changing the workspace layout',
     'opens a reviewed HTML Player from a local file and plays it offline',
+    'evaluates typed Stage expressions and recovers after invalid input in Studio and the offline HTML Player',
     'shows put output from movie and frame scripts in Message after playback starts',
     'shares playback between Control and Stage while Score is closed',
     'opens folded panel content from Window and preserves its draft',

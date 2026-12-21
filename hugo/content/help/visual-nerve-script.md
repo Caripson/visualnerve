@@ -1774,6 +1774,23 @@ Values support up to 16,384 UTF-16 units with LF line breaks. Type, select with 
 
 **Navigate.** Tab and Shift+Tab move between active editable fields in Score channel order. Moving a sprite on Stage preserves that order. Turn off **Tab moves to the next field** to insert a tab instead. Escape leaves the field.
 
+### Calculate a result from a field
+
+Place two text sprites on Stage at frame 0. Name them **Formula** and **Result**. Turn on **Editable during playback** for Formula. Give Result the text `Click to calculate` and leave it read-only. Add a **Wait for signal** cue at frame 0 with the signal name `finish` so you have time to type.
+
+Attach this Studio v4 script to Result. In Inspector, choose **Formula** for **Editable field · formula**. Review and allow the script, then choose **Preview Stage → Play**.
+
+<!-- vn-script: calculate-field v4 -->
+```text
+parameter formula as text
+on spriteActivated
+  the floatPrecision = 4
+  set fieldText of sprite to string(value(fieldText(formula)))
+end
+```
+
+Type `3 + 2 * 4` into Formula and click Result. The answer is `11`. Replace the expression with `penny` and click Result again. It shows `VOID` because this script has no variable named `penny`. Enter `the sqrt of 3.0` and click once more to see `1.7321`. Playback continues through all three attempts. [See how value reads text](#evaluate-an-expression-in-text).
+
 ### Scroll a text field
 
 Create a text member with enough text to fill several screens. Enable **Editable during playback**, place it on Stage, and make the box short enough to show three or four lines. Attach this script to its **sprite**, review the saved source and allow it. Choose **Preview Stage → Play** and click in the field.
@@ -2172,7 +2189,8 @@ Use a `list of` or `map of` one element type, chosen from `number`, `decimal`, `
 | --- | --- |
 | Keep a list | `append(items, value)` adds one entry. `sorted(items)` orders ascending. `at(items, 1)` reads the first entry. Check `count(items)` before indexing. |
 | Look up a value | `put(table, key, value)` adds or replaces an entry. Use `has(table, key)` before `get(table, key)`. `keys(table)` returns a sorted list of keys. `count(table)` counts entries. |
-| Format text | `concat(a, b)`, `lower(text)`, `upper(text)` and `asText(value)` return text. `count(text)` counts UTF-16 code units. Text sorts by UTF-16 code unit. |
+| Format text | `concat(a, b)`, `lower(text)`, `upper(text)` and `asText(value)` return text. `count(text)` and `length(text)` count UTF-16 code units. Text sorts by UTF-16 code unit. |
+| Read a formula | [Evaluate an expression in text](#evaluate-an-expression-in-text) with `value(text)`. Test an invalid result with `voidP`. |
 | Calculate | Use `min(a, b)`, `max(a, b)`, `abs(value)` and `round(decimal)`. Try `sqrt(value)`, `power(base, exponent)`, `sin(angle)` and `cos(angle)` to [draw a dot on a circle](#draw-a-dot-on-a-circle). |
 | Convert and test values | Use `float(value)`, `integer(value)` and `string(value)` to convert a value. Test its type with `floatP(value)` or `integerP(value)`. [Try these in a movie script](#measure-a-second-in-a-movie-script). |
 | Draw a random number | `random(limit)` advances a shared sequence. `sample(seed, limit)` gives the same draw for the same two integers and leaves that sequence alone. [Repeat a die roll](#repeat-a-die-roll). |
@@ -2282,7 +2300,9 @@ If a single receiver lacks the method, the handler fails. A bracketed list skips
 
 Use a property for each instance's private state. Use a global for information shared across attachments in one run. Declare each global at the top of every script that reads or writes it, using the same case, type and initial value. Conflicting declarations prevent playback. Handlers and parent methods can use globals. Modules stay stateless.
 
-One run can share 16 distinct global names. Initialize `number`, `text` or `boolean` with a literal. For geometry use `point(0, 0)` or `rect(0, 0, 10, 10)`. Start a typed list or map with `[]` or `{}`. A fresh run or **Reset** starts from the declared values. Use `clearGlobals` on its own line in a handler or parent method to restore **all** globals during playback. Private properties keep their current values.
+One run can share 16 distinct global names. Initialize `number`, `decimal`, `text` or `boolean` with a literal. For example, a sprite or parent script can keep its own distance with `property distance as decimal = 0.0` and share a speed with `global speed as decimal = 1.5`. For geometry use `point(0, 0)` or `rect(0, 0, 10, 10)`. Start a typed list or map with `[]` or `{}`.
+
+A fresh run or **Reset** starts from the declared values. Use `clearGlobals` on its own line in a handler or parent method to restore **all** globals during playback. Private properties keep their current values.
 
 If you're coming from Director, Lingo could share globals across movies and `clearGlobals` set them to `VOID`. Studio limits globals to the current run and restores their typed defaults. Select a saved base with `parent extends` instead of assigning an ancestor at runtime. Use a quoted method name such as `"bump"` where Lingo used a symbol such as `#bump`. In Visual Nerve Script, `#` starts a comment.
 
@@ -2375,7 +2395,50 @@ In classic Director, `7 / 2` gave the integer `3`. Studio v4 returns the decimal
 | `floatP(7.0)` and `integerP(7.0)` | `true` and `false`. These check the expression's type. For `7` the results reverse. For `"7"` both give `false`. |
 | `string(value)` | The text you would see with `put`. This also works for points, rectangles, lists and maps. |
 
-Use a decimal point in numeric text. Leading and trailing spaces, a sign and an exponent are allowed. Empty text, trailing units such as `"7 kg"` and values outside the supported range cause a diagnostic and discard that handler's pending output and changes. Studio has no `VOID` value.
+Use a decimal point in numeric text. Leading and trailing spaces, a sign and an exponent are allowed. For `float` and `integer`, empty text, trailing units such as `"7 kg"` and values outside the supported range cause a diagnostic and discard that handler's pending output and changes.
+
+### Evaluate an expression in text
+
+Use `value(text)` to calculate a formula or read a list stored as text. Attach this Studio v4 script to the movie. Review and allow the source, open **Window → Message** and press **Play**.
+
+<!-- vn-script: read-expression v4 -->
+```text
+on startMovie
+  the floatPrecision = 4
+  local units as number = 3
+  local formula as text = "units + 2 * 4"
+  put value(formula)
+  put value("the sqrt of" && "2.0")
+  put value("penny")
+  put voidP(value("penny"))
+  put value("7 trailing") == VOID
+  local names as text = "[" & QUOTE & "cat" & QUOTE & "," & SPACE & QUOTE & "dog" & QUOTE & "]"
+  local pets as list of text = value(names)
+  put pets
+  if listP(pets) and stringP(at(pets, 1)) then
+    put at(pets, 1) & TAB & length(at(pets, 1))
+  end if
+  put [1, 2, 3]
+end
+```
+
+The first two lines show `11` and `1.4142`. The formula can read the local variable `units`. The `&&` operator inserts one space to form `the sqrt of 2.0`. Use `&` to join values directly.
+
+The next three lines are `VOID`, `true` and `true`. Test for a missing result with `voidP` or `== VOID`. Quoted `"VOID"` is text. Studio requires one complete expression, so `7 trailing` gives `VOID`. Classic Director could keep the valid part before a syntax error.
+
+The script builds the text `["cat", "dog"]` and reads it as a list. **Message** shows `["cat","dog"]`, then `cat` and its length `3` separated by a tab, then `[1,2,3]`. You can write a list directly in a script or read it from text. Use up to 64 values of the same type in a list. Choose integers, decimals, text or booleans. An empty `[]` needs a declared list type.
+
+| Expression | Meaning |
+| --- | --- |
+| `QUOTE`, `SPACE`, `EMPTY` | A double quote, one space and an empty string. |
+| `TAB`, `RETURN` | A horizontal tab and a line feed (LF). |
+| `TRUE`, `FALSE` | The boolean values `true` and `false`. |
+| `stringP(x)`, `listP(x)` | Test for text or a list. Studio's `listP` also returns true for maps, points and rectangles. |
+| `length(text)` | Count UTF-16 code units. For example, `length("cat")` gives `3`. |
+
+The expression can use variables and event fields visible at the call, read Studio clocks and use built-in math, text, list and geometry functions. Keep it on a single line. Statements, custom function calls, host operations and another `value` call inside the text give `VOID`. To [read a Stage field](#calculate-a-result-from-a-field), let the script read its contents first.
+
+All `value` calls in a handler share a limit of 16,384 UTF-16 code units of input. Each expression uses one instruction for every four tokens or part thereof, plus the usual cost of the call and calculation. Exceeding a [running limit](#running-limits-and-diagnostics) stops the handler with a diagnostic.
 
 ### Choose how many decimal places to show
 
@@ -2466,6 +2529,7 @@ Studio evaluates these operators from the top row down. Use parentheses to chang
 | --- | --- |
 | `*`, `/`, `%`, `mod` | Multiplication, division and remainder. Numeric division always returns a decimal. Use `%` for two integers or two decimals. `mod` takes integers only. The remainder follows the sign of the first value, so `-7 mod 4` gives `-3`. Division and remainder require a nonzero divisor. |
 | `+`, `-` | Addition and subtraction. As with multiplication, two integers give an integer. One or two decimal operands give a decimal. |
+| `&`, `&&` | Join displayed values directly with `&` or insert one space with `&&`. |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Compare values of matching types. |
 | `not` | Reverse a boolean or comparison. |
 | `and`, `or` | Combine [boolean expressions](#boolean-expressions-in-studio) from left to right. |

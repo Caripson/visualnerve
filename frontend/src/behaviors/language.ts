@@ -25,6 +25,8 @@ import {
   studioClockModifiers,
   studioClockProperties,
   studioMathProperties,
+  studioTextConstants,
+  studioBooleanConstants,
   studioNumericSuffixes,
   studioStateReaders,
   studioMediaReaders,
@@ -126,6 +128,8 @@ import {
   sameGeometry,
   studioReservedBuiltinNames,
   studioBuiltinType,
+  studioBuiltinNames,
+  studioBuiltinSignatures,
   studioValueText,
   validCollection,
   validGeometry,
@@ -176,7 +180,7 @@ export interface BehaviorParameter extends BehaviorLocation {
 
 export interface BehaviorProperty extends BehaviorLocation {
   name: string;
-  type: 'text' | 'number' | 'boolean' | CollectionType | GeometryType;
+  type: StudioValueType;
   initialValue: StudioValue;
 }
 
@@ -1021,8 +1025,26 @@ type Operand = BehaviorLocation & { type: ExpressionType } & (
     | { kind: 'local'; slot: number }
   );
 type ArithmeticOperator = '+' | '-' | '*' | '/' | '%';
+type ValueScope = {
+  globals: readonly string[];
+  locals: readonly [string, LocalVariable][];
+  functionName?: string;
+};
+type ValueResult = { type: ExpressionType | 'void'; value: StudioValue };
+type ComputedExpression = BehaviorLocation & {
+  kind: 'computed';
+  args: Expression[];
+} & (
+    | { op: 'value'; type: 'dynamic'; scope: ValueScope }
+    | { op: 'void'; type: 'dynamic' }
+    | { op: 'require'; type: ExpressionType; alternative?: BehaviorParameterType }
+    | { op: 'builtin'; type: 'dynamic' | StudioValueType; name: string }
+    | { op: 'list'; type: CollectionType | 'dynamic' }
+    | { op: 'join'; type: 'text'; spaces: boolean[] }
+  );
 type Expression =
   | Operand
+  | ComputedExpression
   | (BehaviorLocation & { kind: 'logical'; type: 'boolean'; conditions: readonly Condition[] })
   | (BehaviorLocation & {
       kind: 'messageArgument';
@@ -1033,9 +1055,9 @@ type Expression =
   | (BehaviorLocation & { kind: 'sum'; type: 'number'; terms: Operand[] })
   | (BehaviorLocation & {
       kind: 'arithmetic';
-      type: 'number' | 'decimal' | 'point';
+      type: 'number' | 'decimal' | 'point' | 'dynamic';
       first: Expression;
-      operations: { operator: ArithmeticOperator; operand: Expression }[];
+      operations: { operator: ArithmeticOperator; operand: Expression; integerOnly?: true }[];
     })
   | (BehaviorLocation & {
       kind: 'call';
@@ -1323,7 +1345,10 @@ function invokesReader(
       if (
         fn[flag] &&
         fn.args.length === args.length &&
-        fn.args.every((parameter, index) => parameter.type === args[index].type)
+        fn.args.every(
+          (parameter, index) =>
+            args[index].type === 'dynamic' || parameter.type === args[index].type,
+        )
       )
         return true;
     }
@@ -1501,17 +1526,27 @@ function tokenize(
   lineNumber: number,
   extended: boolean,
   allowDecimals: boolean,
+  chargeFormula?: () => void,
 ): Token[] {
   const tokens: Token[] = [];
+  function add(token: Token) {
+    // Charge as tokens are scanned so late syntax errors also count.
+    if (chargeFormula && tokens.length % 4 === 0) chargeFormula();
+    tokens.push(token);
+  }
   for (const { kind, text, column } of scanBehaviorLine(line, allowDecimals)) {
-    if (kind === 'comment') break;
+    if (kind === 'comment') {
+      if (chargeFormula)
+        fail('syntax', { line: lineNumber, column }, 'A formula cannot contain a comment.');
+      break;
+    }
     if (kind === 'space') continue;
     if (kind === 'invalid' || (!extended && text === '+'))
       fail('syntax', { line: lineNumber, column }, 'Unexpected character or unclosed string.');
     if (allowDecimals && kind === 'word' && text.includes('.')) {
       for (const part of splitStudioNumericSuffixes({ kind, text, column }, line))
-        tokens.push({ ...part, kind: part.kind as 'word' | 'symbol', line: lineNumber });
-    } else tokens.push({ kind, text, line: lineNumber, column });
+        add({ ...part, kind: part.kind as 'word' | 'symbol', line: lineNumber });
+    } else add({ kind, text, line: lineNumber, column });
   }
   tokens.push({ kind: 'end', text: '', line: lineNumber, column: line.length + 1 });
   return tokens;
@@ -1948,8 +1983,22 @@ function studioBindingId(value: BehaviorValue, where: BehaviorLocation, message:
   return value;
 }
 
-function literal(token: Token, allowPI = false): Operand | undefined {
-  if (allowPI && token.kind === 'word' && token.text === 'PI')
+function literal(token: Token, studioConstants = false): Operand | undefined {
+  if (studioConstants && token.kind === 'word' && Object.hasOwn(studioBooleanConstants, token.text))
+    return {
+      ...location(token),
+      kind: 'literal',
+      type: 'boolean',
+      value: studioBooleanConstants[token.text as keyof typeof studioBooleanConstants],
+    };
+  if (studioConstants && token.kind === 'word' && Object.hasOwn(studioTextConstants, token.text))
+    return {
+      ...location(token),
+      kind: 'literal',
+      type: 'text',
+      value: studioTextConstants[token.text as keyof typeof studioTextConstants],
+    };
+  if (studioConstants && token.kind === 'word' && token.text === 'PI')
     return { ...location(token), kind: 'literal', type: 'decimal', value: Math.PI };
   if (token.kind === 'string')
     return { ...location(token), kind: 'literal', type: 'text', value: stringValue(token) };
@@ -2075,6 +2124,7 @@ class Parser {
   private currentFunction?: StudioFunction;
   private locals = new Map<string, LocalVariable>();
   private nextLocal = 0;
+  private readingFormula = false;
 
   constructor(
     private readonly lines: readonly string[],
@@ -2082,6 +2132,38 @@ class Parser {
     private readonly contract: CompilerContract,
     private readonly resolveScript?: ResolveScript,
   ) {}
+
+  // Text supplied by a viewer has no handler, method, import or host-action registry.
+  // Share the expression grammar and existing slots, never compile a new script.
+  static formula(
+    text: string,
+    where: BehaviorLocation,
+    program: BehaviorProgram,
+    scope: ValueScope,
+    event: BehaviorEvent['kind'],
+    charge: () => void,
+  ): Expression {
+    if (behaviorLineBreak.test(text)) fail('syntax', where, 'Expected one expression.');
+    const tokens = tokenize(text, where.line, true, true, charge);
+    const parser = new Parser([], where, studioBehaviorLanguageContract());
+    parser.readingFormula = true;
+    parser.scriptKind = program.scriptKind;
+    parser.locals = new Map(scope.locals);
+    if (scope.functionName) {
+      parser.currentFunction = program.functions?.find((fn) => fn.name === scope.functionName);
+      if (!parser.currentFunction) fail('context', where, 'Missing function scope.');
+    }
+    for (const parameter of program.parameters) parser.parameters.set(parameter.name, parameter);
+    for (const property of program.properties ?? []) parser.properties.set(property.name, property);
+    // The movie also carries globals from imports. Only this script's
+    // own declarations participate in lexical name lookup.
+    for (const global of program.globals ?? [])
+      if (scope.globals.includes(global.name)) parser.globals.set(global.name, global);
+    const line = new SourceLine(tokens);
+    const result = parser.parseStudioExpression(line, event, 0);
+    line.finish();
+    return result;
+  }
 
   private get extended() {
     return this.contract.repeatCount !== undefined;
@@ -4532,6 +4614,10 @@ class Parser {
   }
 
   private condition(left: Expression, operator?: Token, right?: Expression): Condition {
+    if (left.type === 'dynamic' || right?.type === 'dynamic')
+      return operator && right
+        ? { kind: 'comparison', operator: operator.text as Operator, left, right }
+        : { kind: 'boolean', left };
     if (isCollectionType(left.type))
       fail('type', left, 'Compare collection entries or counts individually.');
     if (!operator || !right) {
@@ -4566,7 +4652,12 @@ class Parser {
       const left = this.parseExpression(line, event);
       const operator = line.takeOperator(this.contract.comparisons, false);
       conditions.push(
-        this.condition(left, operator, operator && this.parseExpression(line, event, left.type)),
+        this.condition(
+          left,
+          operator,
+          operator &&
+            this.parseExpression(line, event, left.type === 'dynamic' ? undefined : left.type),
+        ),
       );
     } while (line.accept('and'));
     return conditions;
@@ -4610,17 +4701,22 @@ class Parser {
           fail('limit', line.peek(), 'Expressions are nested too deeply.');
         line.take();
       }
-      const left = this.parseArithmetic(
+      const left = this.parseJoinedText(
         line,
         event,
         depth + prefixes,
-        false,
         expected,
         followedByCoordinate,
       );
       const operator = line.takeOperator(this.contract.comparisons, false);
       const right =
-        operator && this.parseArithmetic(line, event, depth + prefixes, false, left.type);
+        operator &&
+        this.parseJoinedText(
+          line,
+          event,
+          depth + prefixes,
+          left.type === 'dynamic' ? undefined : left.type,
+        );
       // A coordinate can be followed by an existing variable named or.
       const next = followedByCoordinate ? undefined : line.takeOperator(['and', 'or'], false);
       if (!join && !prefixes && !operator && !next) return left;
@@ -4657,6 +4753,15 @@ class Parser {
         expression = { ...location(first), kind: 'sum', type: 'number', terms };
       }
     }
+    if (expected && expression.type === 'dynamic')
+      return {
+        ...location(expression),
+        kind: 'computed',
+        op: 'require',
+        type: expected,
+        alternative,
+        args: [expression],
+      };
     if (expected && expression.type !== expected && expression.type !== alternative)
       fail(
         'type',
@@ -4666,6 +4771,24 @@ class Parser {
           : `Expected a ${expected} value.`,
       );
     return expression;
+  }
+
+  private parseJoinedText(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    depth: number,
+    expected?: ExpressionType,
+    followedByCoordinate = false,
+  ): Expression {
+    const first = this.parseArithmetic(line, event, depth, false, expected, followedByCoordinate);
+    if (line.peek().text !== '&' && line.peek().text !== '&&') return first;
+    const args = [first];
+    const spaces: boolean[] = [];
+    while (line.peek().text === '&' || line.peek().text === '&&') {
+      spaces.push(line.take().text === '&&');
+      args.push(this.parseArithmetic(line, event, depth, false, undefined, followedByCoordinate));
+    }
+    return { ...location(first), kind: 'computed', op: 'join', type: 'text', args, spaces };
   }
 
   private parseArithmetic(
@@ -4681,7 +4804,8 @@ class Parser {
         ? this.parsePrimary(line, event, depth, expected, followedByCoordinate)
         : this.parseArithmetic(line, event, depth, true, expected, followedByCoordinate);
     const first: Expression = next();
-    const operations: { operator: ArithmeticOperator; operand: Expression }[] = [];
+    const operations: { operator: ArithmeticOperator; operand: Expression; integerOnly?: true }[] =
+      [];
     let type = first.type;
     const operators = this.contract.precedence[product ? 0 : 1];
     const takeOperator = () => {
@@ -4697,6 +4821,15 @@ class Parser {
     for (let token = takeOperator(); token; token = takeOperator()) {
       const operator = (token.text === 'mod' ? '%' : token.text) as ArithmeticOperator;
       const operand = next();
+      if (type === 'dynamic' || operand.type === 'dynamic') {
+        type = 'dynamic';
+        operations.push({
+          operator,
+          operand,
+          ...(token.text === 'mod' && { integerOnly: true as const }),
+        });
+        continue;
+      }
       if (token.text === 'mod' && (type !== 'number' || operand.type !== 'number'))
         fail('type', token, 'mod requires two integers.');
       if (isGeometryType(type) || isGeometryType(operand.type)) {
@@ -4725,6 +4858,7 @@ class Parser {
       terms.every(
         (term) =>
           term.kind !== 'call' &&
+          term.kind !== 'computed' &&
           term.kind !== 'logical' &&
           term.kind !== 'arithmetic' &&
           term.kind !== 'sum' &&
@@ -4735,13 +4869,38 @@ class Parser {
     return {
       ...location(first),
       kind: 'arithmetic',
-      type: type as 'number' | 'decimal' | 'point',
+      type: type as 'number' | 'decimal' | 'point' | 'dynamic',
       first,
       operations,
     };
   }
 
+  private lateBuiltin(token: Token, args: Expression[]): ComputedExpression {
+    if (token.text === 'voidP') {
+      if (args.length !== 1) fail('type', token, 'Expected one value for voidP.');
+      return {
+        ...location(token),
+        kind: 'computed',
+        op: 'builtin',
+        type: 'boolean',
+        name: token.text,
+        args,
+      };
+    }
+    if (token.text === 'random') this.usesRandom = true;
+    const matches = studioBuiltinSignatures(token.text).filter(
+      (s) =>
+        s.args.length === args.length &&
+        s.args.every((t, i) => args[i].type === 'dynamic' || args[i].type === t),
+    );
+    if (!matches.length) fail('type', token, `Invalid arguments for ${token.text}.`);
+    const first = matches[0].result;
+    const type = matches.every((s) => s.result === first) ? first : 'dynamic';
+    return { ...location(token), kind: 'computed', op: 'builtin', type, name: token.text, args };
+  }
+
   private numericCall(token: Token, argument: Expression): Expression {
+    if (argument.type === 'dynamic') return this.lateBuiltin(token, [argument]);
     try {
       const type = studioBuiltinType(token.text, [argument.type as StudioValueType]);
       if (!type) fail('syntax', token, 'Unknown numeric function.');
@@ -4843,6 +5002,33 @@ class Parser {
       line.expect(')');
       return value;
     }
+    if (
+      token.kind === 'word' &&
+      token.text === 'VOID' &&
+      !this.hasVariable('VOID') &&
+      line.peek(1).text !== '('
+    ) {
+      line.take();
+      return { ...location(token), kind: 'computed', op: 'void', type: 'dynamic', args: [] };
+    }
+    if (token.text === '[' && line.peek(1).text !== ']') {
+      line.take();
+      const items: Expression[] = [];
+      let type: CollectionType | 'dynamic' = 'dynamic';
+      do {
+        if (items.length >= STUDIO_COLLECTION_LIMIT) fail('limit', token, 'Too many list entries.');
+        const item = this.parseStudioExpression(line, event, depth + 1);
+        if (item.type !== 'dynamic') {
+          const listType = `list of ${item.type}`;
+          if (!isCollectionType(listType) || (type !== 'dynamic' && type !== listType))
+            fail('type', item, 'List items need the same scalar type.');
+          type = listType;
+        }
+        items.push(item);
+      } while (line.accept(','));
+      line.expect(']');
+      return { ...location(token), kind: 'computed', op: 'list', type, args: items };
+    }
     if (expected && isCollectionType(expected) && (token.text === '[' || token.text === '{')) {
       const list = expected.startsWith('list');
       line.expect(list ? '[' : '{');
@@ -4857,6 +5043,8 @@ class Parser {
       return this.parseOperand(line, event);
     line.take();
     line.take();
+    if (this.readingFormula && token.text !== 'voidP' && !studioBuiltinNames.includes(token.text))
+      fail('context', token, 'Only expression functions are available inside value().');
     const separator = token.text.indexOf('.');
     const imported = separator > 0 ? this.imports.get(token.text.slice(0, separator)) : undefined;
     if (this.currentFunction && imported?.program.scriptKind === 'parent' && !imported.inherited)
@@ -4871,12 +5059,47 @@ class Parser {
           fail('limit', line.peek(), 'Too many function arguments.');
         const parameter = definition?.args[args.length];
         const argument = this.parseStudioExpression(line, event, depth + 1, parameter?.type);
-        if (parameter && parameter.type !== argument.type)
-          fail('type', argument, `Expected ${parameter.type} for "${parameter.name}".`);
-        args.push(argument);
+        if (parameter && argument.type === 'dynamic') {
+          args.push({
+            ...location(argument),
+            kind: 'computed',
+            op: 'require',
+            type: parameter.type,
+            args: [argument],
+          });
+        } else {
+          if (parameter && parameter.type !== argument.type)
+            fail('type', argument, `Expected ${parameter.type} for "${parameter.name}".`);
+          args.push(argument);
+        }
       } while (line.accept(','));
       line.expect(')');
     }
+    if (!definition && token.text === 'value') {
+      if (args.length !== 1 || (args[0].type !== 'text' && args[0].type !== 'dynamic'))
+        fail('type', token, 'Expected one text expression for value.');
+      // The formula may read either value. The trace records actual reads only.
+      this.usesFrameTempo = true;
+      this.usesRandom = true;
+      return {
+        ...location(token),
+        kind: 'computed',
+        op: 'value',
+        type: 'dynamic',
+        args,
+        scope: {
+          globals: [...this.globals.keys()],
+          locals: [...this.locals],
+          ...(this.currentFunction && { functionName: this.currentFunction.name }),
+        },
+      };
+    }
+    if (
+      !definition &&
+      (token.text === 'voidP' ||
+        (studioBuiltinNames.includes(token.text) && args.some((arg) => arg.type === 'dynamic')))
+    )
+      return this.lateBuiltin(token, args);
     if (definition && definition.args.length !== args.length)
       fail('type', token, `Expected ${definition.args.length} arguments for "${token.text}".`);
     const caller = this.currentFunction ?? event;
@@ -5176,7 +5399,14 @@ class Parser {
 
   private parseOperand(line: SourceLine, event: BehaviorEvent['kind']): Operand {
     const token = line.take();
-    let expression = literal(token, this.studio && token.text === 'PI' && !this.hasVariable('PI'));
+    const expressionConstant =
+      token.text === 'PI' ||
+      Object.hasOwn(studioTextConstants, token.text) ||
+      Object.hasOwn(studioBooleanConstants, token.text);
+    let expression = literal(
+      token,
+      this.studio && expressionConstant && !this.hasVariable(token.text),
+    );
     if (!expression) {
       const name = token.text;
       const global = this.globals.get(name);
@@ -5766,7 +5996,8 @@ function copyInstanceState(
         : isGeometryType(property.type)
           ? !validGeometry(property.type, value)
           : typeof value !== typeof property.initialValue) ||
-      (typeof value === 'number' && !Number.isSafeInteger(value)) ||
+      (typeof value === 'number' &&
+        (property.type === 'decimal' ? !Number.isFinite(value) : !Number.isSafeInteger(value))) ||
       (typeof value === 'string' && value.length > maxText)
     )
       return {
@@ -5798,6 +6029,7 @@ export interface BehaviorContinuation {
   actions: number;
   instructions: number;
   calls: number;
+  formulaLength?: number;
   propagation?: 'stopEvent';
 }
 
@@ -5962,7 +6194,7 @@ export function runBehavior(
   function put(where: BehaviorLocation, expression: Expression) {
     // Keep evaluating expressions even after the display fills, so replay and
     // error handling stay independent of the output limits.
-    const value = evaluate(expression);
+    const result = observe(expression);
     const { entries, entryLength, totalLength } = STUDIO_OUTPUT_LIMITS;
     const available = Math.min(entryLength, totalLength - outputLength);
     if (output?.length === entries || !available) {
@@ -5970,7 +6202,7 @@ export function runBehavior(
       return;
     }
     // Use the declared type so a map with x and y keys stays a map.
-    let text = studioValueText(value, expression.type, currentPrecision);
+    let text = display(result);
     if (text.length > available) {
       text = text.slice(0, available - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…';
       outputTruncated = true;
@@ -6907,7 +7139,182 @@ export function runBehavior(
     }
   }
 
+  // Computed text is a value, never a statement. Its type is only known after
+  // parsing the current text. Observe it once so calls and random draws are not repeated.
+  let formulaLength = options.continuation?.formulaLength ?? 0;
+  const noValue: ValueResult = { type: 'void', value: 'VOID' };
+
+  function observe(expression: Expression): ValueResult {
+    if (expression.kind === 'computed') return compute(expression);
+    if (expression.kind === 'arithmetic') return arithmetic(expression);
+    return { type: expression.type, value: evaluate(expression) };
+  }
+
+  function display(result: ValueResult) {
+    return studioValueText(result.value, result.type, currentPrecision);
+  }
+
+  function compute(expression: ComputedExpression): ValueResult {
+    const { args } = expression;
+    switch (expression.op) {
+      case 'void':
+        return noValue;
+      case 'require': {
+        const result = observe(args[0]);
+        if (result.type !== expression.type && result.type !== expression.alternative)
+          fail('type', expression, `Expected a ${expression.type} value, received ${result.type}.`);
+        return result;
+      }
+      case 'list': {
+        const items = [];
+        let type = expression.type;
+        for (const arg of args) {
+          step(arg);
+          const item = observe(arg);
+          const listType = `list of ${item.type}`;
+          if (!isCollectionType(listType) || (type !== 'dynamic' && type !== listType))
+            fail('type', arg, 'List items need the same scalar type.');
+          type = listType;
+          items.push(item.value);
+        }
+        if (type === 'dynamic' || !validCollection(type, items))
+          fail('limit', expression, 'Invalid or oversized list.');
+        return { type, value: items };
+      }
+      case 'join': {
+        let text = '';
+        for (const [index, arg] of args.entries()) {
+          if (index) step(arg);
+          if (expression.spaces[index - 1]) text += ' ';
+          text += display(observe(arg));
+          if (text.length > limits.sourceLength)
+            fail('limit', expression, 'Joined text is too long.');
+        }
+        return { type: 'text', value: text };
+      }
+      case 'value': {
+        chargeCall(expression);
+        const input = observe(args[0]);
+        if (input.type !== 'text' || typeof input.value !== 'string') return noValue;
+        formulaLength += input.value.length;
+        if (formulaLength > limits.sourceLength)
+          fail('limit', expression, 'Too much expression text in one handler.');
+        const priorSeed = randomStream?.seed;
+        try {
+          const parsed = Parser.formula(
+            input.value,
+            expression,
+            activeProgram,
+            expression.scope,
+            event.kind,
+            () => step(expression),
+          );
+          return observe(parsed);
+        } catch (error) {
+          if (!(error instanceof LanguageError)) throw error;
+          const { code, message } = error.diagnostic;
+          // Bad viewer input can be handled in the script. Resource limits
+          // and unavailable host observations still fail at the outer call.
+          if (code === 'limit' || code === 'binding') fail(code, expression, message);
+          // A failed formula must not consume any draws from the movie.
+          if (randomStream?.seed !== priorSeed)
+            randomStream =
+              priorSeed === undefined ? undefined : new SeededRandom(priorSeed, 'studio.random');
+          return noValue;
+        }
+      }
+      case 'builtin': {
+        chargeCall(expression);
+        const values = args.map(observe);
+        const name = expression.name;
+        if (name === 'voidP') return { type: 'boolean', value: values[0].type === 'void' };
+        if (values.some((v) => v.type === 'void')) {
+          if (name === 'string' || name === 'asText') return { type: 'text', value: 'VOID' };
+          if (name === 'floatP' || name === 'integerP' || name === 'listP' || name === 'stringP')
+            return { type: 'boolean', value: false };
+          fail('type', expression, `Cannot use VOID in ${name}.`);
+        }
+        try {
+          const type = studioBuiltinType(
+            name,
+            values.map((v) => v.type as StudioValueType),
+          );
+          if (!type) fail('type', expression, 'Unknown expression function.');
+          return {
+            type,
+            value: runStudioBuiltin(
+              name,
+              values.map((v) => v.value),
+              () => step(expression),
+              values[0]?.type,
+              drawRandom,
+              currentPrecision,
+            ),
+          };
+        } catch (error) {
+          valueFailure(error, expression);
+        }
+      }
+    }
+  }
+
+  function arithmetic(expression: Extract<Expression, { kind: 'arithmetic' }>): ValueResult {
+    const first = observe(expression.first);
+    let total = first.value;
+    let type = first.type;
+    for (const { operator, operand, integerOnly } of expression.operations) {
+      step(operand);
+      const right = observe(operand);
+      const n = right.value;
+      if (integerOnly && (type !== 'number' || right.type !== 'number'))
+        fail('type', operand, 'mod requires two integers.');
+      if (typeof total !== 'number' || typeof n !== 'number') {
+        if (!geometryOperationType(type, operator, right.type))
+          fail('type', operand, 'Arithmetic requires compatible numbers or points.');
+        try {
+          total = geometryOperation(total, operator, n);
+          type = 'point';
+        } catch (error) {
+          valueFailure(error, operand);
+        }
+        continue;
+      }
+      if ((operator === '/' || operator === '%') && n === 0)
+        fail('type', operand, 'Cannot divide by zero.');
+      if (expression.type === 'dynamic' && operator === '%' && type !== right.type)
+        fail('type', operand, 'Remainders require matching numeric types.');
+      if (operator === '/' || right.type === 'decimal') type = 'decimal';
+      switch (operator) {
+        case '+':
+          total += n;
+          break;
+        case '-':
+          total -= n;
+          break;
+        case '*':
+          total *= n;
+          break;
+        case '/':
+          total /= n;
+          break;
+        case '%':
+          total %= n;
+          break;
+      }
+      if (type === 'number' && !Number.isSafeInteger(total))
+        fail('type', operand, 'Arithmetic exceeded the safe integer range.');
+      if (!Number.isFinite(total)) fail('type', operand, 'Expected a finite decimal.');
+    }
+    return { type, value: total };
+  }
+
   function evaluate(expression: Expression): StudioValue {
+    if (expression.kind === 'computed') {
+      const result = compute(expression);
+      if (result.type === 'void')
+        fail('type', expression, 'Expected a value. Check voidP before using VOID.');
+      return result.value;
+    }
     if (expression.kind === 'logical') return testConditions(expression.conditions);
     if (expression.kind === 'call') return call(expression);
     if (expression.kind === 'messageArgument') {
@@ -6929,47 +7336,7 @@ export function runBehavior(
         );
       return arg.value;
     }
-    if (expression.kind === 'arithmetic') {
-      let total = evaluate(expression.first);
-      let integer = expression.first.type === 'number';
-      for (const { operator, operand } of expression.operations) {
-        step(operand);
-        const n = evaluate(operand);
-        if (typeof total !== 'number' || typeof n !== 'number') {
-          try {
-            total = geometryOperation(total, operator, n);
-          } catch (error) {
-            valueFailure(error, operand);
-          }
-          continue;
-        }
-        if ((operator === '/' || operator === '%') && n === 0)
-          fail('type', operand, 'Cannot divide by zero.');
-        if (operand.type === 'decimal') integer = false;
-        switch (operator) {
-          case '+':
-            total += n;
-            break;
-          case '-':
-            total -= n;
-            break;
-          case '*':
-            total *= n;
-            break;
-          case '/':
-            total /= n;
-            integer = false;
-            break;
-          case '%':
-            total %= n;
-            break;
-        }
-        if (integer && !Number.isSafeInteger(total))
-          fail('type', operand, 'Arithmetic exceeded the safe integer range.');
-        if (!Number.isFinite(total)) fail('type', operand, 'Expected a finite decimal.');
-      }
-      return total;
-    }
+    if (expression.kind === 'arithmetic') return arithmetic(expression).value;
     if (expression.kind !== 'sum') return readOperand(expression);
     const [first, ...terms] = expression.terms;
     let result = readOperand(first) as number;
@@ -7001,6 +7368,32 @@ export function runBehavior(
 
   function test(condition: Condition): boolean {
     step(condition.left);
+    if (
+      condition.left.type === 'dynamic' ||
+      (condition.kind === 'comparison' && condition.right.type === 'dynamic')
+    ) {
+      const left = observe(condition.left);
+      if (condition.kind === 'boolean') {
+        if (left.type !== 'boolean') fail('type', condition.left, 'Expected a boolean value.');
+        return left.value === true;
+      }
+      const right = observe(condition.right);
+      const { operator } = condition;
+      if (operator === '==' || operator === '!=') {
+        if (left.type === 'void' || right.type === 'void')
+          return (left.type === right.type) === (operator === '==');
+        if (left.type === right.type && isGeometryType(left.type))
+          return sameGeometry(left.value, right.value) === (operator === '==');
+      }
+      if (
+        left.type !== right.type ||
+        typeof left.value === 'object' ||
+        typeof right.value === 'object' ||
+        (operator !== '==' && operator !== '!=' && typeof left.value !== 'number')
+      )
+        fail('type', condition.left, 'Incompatible comparison values.');
+      return compare(operator, left.value, right.value);
+    }
     if (condition.kind === 'comparison' && isGeometryType(condition.left.type)) {
       const equal = sameGeometry(evaluate(condition.left), evaluate(condition.right));
       return condition.operator === '==' ? equal : !equal;
@@ -7067,7 +7460,8 @@ export function runBehavior(
       }
       if (statement.kind === 'invoke') {
         const name = read(statement.method) as string;
-        const args = statement.args.map(evaluate);
+        const observed = statement.args.map(observe);
+        const args = observed.map((arg) => arg.value);
         for (const alias of statement.receivers) {
           step(statement);
           const receiver = activeProgram.imports!.find((item) => item.alias === alias)!;
@@ -7083,7 +7477,7 @@ export function runBehavior(
           const parameters = method.definition.args;
           if (
             parameters.length !== args.length ||
-            parameters.some((arg, i) => arg.type !== statement.args[i].type)
+            parameters.some((arg, i) => arg.type !== observed[i].type)
           )
             fail('type', statement, `Arguments do not match "${alias}.${name}".`);
           chargeCall(statement);
@@ -7912,7 +8306,7 @@ export function runBehavior(
               `Too many active recipients. A broadcast allows up to ${limits.messagesPerTime} sprites.`,
             );
           const args = statement.args.map((argument) => {
-            const payload = { type: argument.type, value: read(argument) };
+            const payload = observe(argument);
             if (!isStudioMessagePayload(payload))
               fail('type', argument, 'Invalid sprite message payload.');
             return payload;
@@ -7992,6 +8386,7 @@ export function runBehavior(
                 actions: priorActions + actions.length,
                 instructions,
                 calls,
+                ...(formulaLength && { formulaLength }),
                 ...(propagation === 'stopEvent' && { propagation }),
               };
             return;

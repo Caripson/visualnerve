@@ -704,7 +704,7 @@ func TestStudioLingoClockContract(t *testing.T) {
 func TestStudioMathAndRandomContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(schema any) object { return schema.(object)["properties"].(object) }
-	for _, name := range []string{"studioMath", "studioRandom", "studioFloatPrecision"} {
+	for _, name := range []string{"studioMath", "studioRandom", "studioFloatPrecision", "studioValueExpressions"} {
 		if properties(schemas["StudioAuthoringCapabilities"])[name].(object)["type"] != "boolean" {
 			t.Error("Missing Studio capability", name)
 		}
@@ -1842,7 +1842,7 @@ func TestStudioMessagePayloadSchema(t *testing.T) {
 func TestStudioInheritanceAndGlobalValues(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	for schema, fields := range map[string][]string{
-		"StudioAuthoringCapabilities": {"studioScriptInheritance", "studioGlobals"},
+		"StudioAuthoringCapabilities": {"studioScriptInheritance", "studioGlobals", "studioDecimalState"},
 		"StudioBehaviorTrialSuccess":  {"globals", "initialGlobals"},
 		"StudioBehaviorRunProjection": {"globals"},
 	} {
@@ -1860,6 +1860,27 @@ func TestStudioInheritanceAndGlobalValues(t *testing.T) {
 				t.Errorf("%s.%s must use the typed property representation", schema, field)
 			}
 		}
+	}
+}
+
+func TestStudioDecimalStateContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(schema any) object { return schema.(object)["properties"].(object) }
+	trial := properties(schemas["StudioBehaviorTrialSuccess"])
+	run := properties(schemas["StudioBehaviorRunProjection"])
+	instance := properties(run["instanceProperties"].(object)["items"])
+	for _, field := range []any{trial["initialProperties"], trial["properties"], trial["initialGlobals"], trial["globals"], run["globals"], instance["values"]} {
+		if !reflect.DeepEqual(field, ref("StudioBehaviorProperties")) {
+			t.Error("Run and trial decimal state must share the same property schema", field)
+		}
+	}
+	values := schemas["StudioBehaviorProperties"].(object)
+	if !reflect.DeepEqual(values["additionalProperties"], ref("StudioBehaviorPropertyValue")) {
+		t.Fatal("Missing typed property values")
+	}
+	variants := schemas["StudioBehaviorPropertyValue"].(object)["oneOf"].([]any)
+	if !slices.ContainsFunc(variants, func(value any) bool { return reflect.DeepEqual(value, object{"type": "number"}) }) {
+		t.Error("Decimal state must accept fractional JSON numbers")
 	}
 }
 

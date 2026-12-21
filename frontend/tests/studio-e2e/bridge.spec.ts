@@ -6396,11 +6396,15 @@ end`;
     expect(initial.capabilities.studioMath).toBe(true);
     expect(initial.capabilities.studioRandom).toBe(true);
     expect(initial.capabilities.studioFloatPrecision).toBe(true);
+    expect(initial.capabilities.studioValueExpressions).toBe(true);
+    expect(initial.capabilities.studioDecimalState).toBe(true);
     const definition = {
       id: randomUUID(),
       name: 'Member receiver',
       version: 4,
-      source: `on castMessage
+      source: `property factor as decimal = 1.25
+global subtotal as decimal = 0.125
+on castMessage
   if textArgument(2) == "ok" then
     put textArgument(2)
     put the long time
@@ -6414,6 +6418,13 @@ end`;
     put random(6)
     set the randomSeed to original
     put random(6)
+    local formula as text = "3 + 2 * 4"
+    put value(formula)
+    put value("the sqrt of" && "9")
+    put value("1" & "2")
+    put voidP(value("penny"))
+    set factor to value("factor * 2")
+    set subtotal to subtotal + factor
     set opacity of sprite to numberArgument(1)
     pass
   end if
@@ -6471,6 +6482,10 @@ end`,
     const afterRoll = 2_119_769_092;
     expect(paused.state!.behaviors!.randomSeed).toBe(afterRoll);
     expect(paused.state!.behaviors!.floatPrecision).toBe(-3);
+    expect(paused.state!.behaviors!.globals).toEqual({ subtotal: 2.625 });
+    expect(paused.state!.behaviors!.instanceProperties).toContainEqual(
+      expect.objectContaining({ instanceId: binding.id, values: { factor: 2.5 } }),
+    );
     expect(trace.filter((row) => row.message?.outcome === 'handled')).toMatchObject([
       { event: { kind: 'spriteMessage', message: 'skip' }, propagation: 'stopEvent' },
       { event: { kind: 'spriteMessage', message: 'show' } },
@@ -6491,6 +6506,13 @@ end`,
     };
     const trial = await rest(path + '/behavior-trials', 'POST', { source });
     expect(await mcp(path + '/behavior-trials', 'POST', { source })).toEqual(trial);
+    const expressionOutput = [{ text: '11' }, { text: '3' }, { text: '12' }, { text: 'true' }];
+    const decimalState = {
+      initialProperties: { factor: 1.25 },
+      properties: { factor: 2.5 },
+      initialGlobals: { subtotal: 0.125 },
+      globals: { subtotal: 2.625 },
+    };
     expect(trial).toMatchObject({
       source: { scope: 'cast' },
       result: {
@@ -6507,8 +6529,9 @@ end`,
         nextRandomSeed: afterRoll,
         floatPrecision: 3,
         nextFloatPrecision: -3,
+        ...decimalState,
         output: [
-          { text: 'ok', line: 3, column: 5 },
+          { text: 'ok', line: 5, column: 5 },
           { text: expect.any(String) },
           { text: expect.any(String) },
           { text: '3' },
@@ -6517,6 +6540,7 @@ end`,
           { text: '2' },
           { text: '3' },
           { text: '3' },
+          ...expressionOutput,
         ],
         effects: [
           { kind: 'setFloatPrecision', precision: -3 },
@@ -6546,6 +6570,7 @@ end`,
         nextRandomSeed: 2_469_239_317,
         floatPrecision: 0,
         nextFloatPrecision: -3,
+        ...decimalState,
         output: [
           { text: 'ok' },
           { text: expect.any(String) },
@@ -6556,6 +6581,7 @@ end`,
           { text: '2' },
           { text: '1' },
           { text: '1' },
+          ...expressionOutput,
         ],
         effects: [
           { kind: 'setFloatPrecision', precision: -3 },
@@ -6567,6 +6593,7 @@ end`,
     expect((await rest<Run>(run)).state!.behaviors).toMatchObject({
       randomSeed: afterRoll,
       floatPrecision: -3,
+      globals: decimalState.globals,
     });
     const row = panel.locator('[data-event="castMessage"][data-message-outcome="handled"]');
     await expect(row).toContainText('Propagation · pass');

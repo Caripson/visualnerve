@@ -151,6 +151,14 @@ export const studioInputReaders = {
   lastKeyTicks: { args: [], result: 'number' },
   lastEventTicks: { args: [], result: 'number' },
 } as const;
+export const studioBooleanConstants = { TRUE: true, FALSE: false } as const;
+export const studioTextConstants = {
+  QUOTE: '"',
+  SPACE: ' ',
+  EMPTY: '',
+  TAB: '\t',
+  RETURN: '\n',
+} as const;
 export const studioMathProperties = { randomSeed: 'number', floatPrecision: 'number' } as const;
 export const STUDIO_DEFAULT_FLOAT_PRECISION = 4;
 export const STUDIO_MAX_FLOAT_PRECISION = 15;
@@ -753,7 +761,7 @@ export interface BehaviorLanguageContract<
   readonly properties?: {
     readonly context: BehaviorContext;
     readonly additionalContexts?: readonly BehaviorContext[];
-    readonly types: readonly ('text' | 'number' | 'boolean')[];
+    readonly types: readonly ('text' | 'number' | 'boolean' | 'decimal')[];
     readonly limit: number;
   };
   readonly repeatCount?: number;
@@ -1274,7 +1282,14 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
   parameterTypes: ['text', 'number', 'decimal', 'boolean'],
   keywords: new Set([...developmentContract.keywords, 'signal']),
   comparisons,
-  precedence: [['*', '/', '%', 'mod'], ['+', '-'], comparisons, ['not'], ['and', 'or']],
+  precedence: [
+    ['*', '/', '%', 'mod'],
+    ['+', '-'],
+    ['&', '&&'],
+    comparisons,
+    ['not'],
+    ['and', 'or'],
+  ],
   events: {
     spriteEntered: {
       context: 'studio-sprite',
@@ -1959,7 +1974,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
   properties: {
     context: 'studio-sprite',
     additionalContexts: ['studio-frame', 'studio-movie', 'studio-scene', 'studio-cast'],
-    types: ['text', 'number', 'boolean'],
+    types: ['text', 'number', 'boolean', 'decimal'],
     limit: 16,
   },
   studioOpacityPercent: 100,

@@ -41933,6 +41933,10 @@
             "description": "Use span.upsert with span.castFrames to switch among saved shapes and images on one Score sprite. Preview, frame export and Player use the active artwork.",
             "type": "boolean"
           },
+          "studioDecimalState": {
+            "description": "VNS 4 scripts can declare finite decimal properties and globals. Runs and trials retain numeric values independently of decimal display precision.",
+            "type": "boolean"
+          },
           "studioDirectToStage": {
             "description": "Use content.directToStage on a video or animated GIF. VNS 4 can read and override the shared mode during playback.",
             "type": "boolean"
@@ -42215,6 +42219,10 @@
           },
           "studioTimers": {
             "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity.",
+            "type": "boolean"
+          },
+          "studioValueExpressions": {
+            "description": "VNS 4 value(text) evaluates a single supported VNS expression. Test for invalid text with voidP(value(text)). Join text with \u0026 or insert a space with \u0026\u0026.",
             "type": "boolean"
           },
           "studioVectorDirectToStage": {
@@ -43071,7 +43079,7 @@
         "type": "object"
       },
       "StudioBehaviorPropertyValue": {
-        "description": "A Studio property or global. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.",
+        "description": "A Studio property or global. Both number and decimal declarations serialize as JSON numbers. The script declaration determines their type, even for whole-valued decimals. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.",
         "oneOf": [
           {
             "type": "string"

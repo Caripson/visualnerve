@@ -228,7 +228,7 @@ func addStudioSchemas(schemas object) {
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
 	schemas["StudioBehaviorScalar"] = object{"oneOf": []any{text, number, boolean}}
 	schemas["StudioBehaviorPropertyValue"] = object{
-		"description": "A Studio property or global. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.",
+		"description": "A Studio property or global. Both number and decimal declarations serialize as JSON numbers. The script declaration determines their type, even for whole-valued decimals. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.",
 		"oneOf": []any{text, number, boolean,
 			object{
 				"type": "array", "maxItems": 64, "items": ref("StudioBehaviorScalar"),
@@ -1048,6 +1048,8 @@ func addStudioSchemas(schemas object) {
 		"studioMath":                object{"type": "boolean", "description": "VNS 4 supports arithmetic with numbers and decimals, integer mod, PI, sqrt, power, sin, cos, tan, atan, exp and log."},
 		"studioRandom":              object{"type": "boolean", "description": "VNS 4 handlers share a replayable script random stream. Read or set the randomSeed and use random(limit) to draw a whole number from 1 through limit."},
 		"studioFloatPrecision":      object{"type": "boolean", "description": "VNS 4 handlers can read and set the floatPrecision to format decimal output with put and string. Calculations retain their precision."},
+		"studioValueExpressions":    object{"type": "boolean", "description": "VNS 4 value(text) evaluates a single supported VNS expression. Test for invalid text with voidP(value(text)). Join text with & or insert a space with &&."},
+		"studioDecimalState":        object{"type": "boolean", "description": "VNS 4 scripts can declare finite decimal properties and globals. Runs and trials retain numeric values independently of decimal display precision."},
 		"studioFrameNavigation":     object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
 		"studioPlayContinuations":   object{"type": "boolean", "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and resume it on return, including inside a repeat."},
 		"studioPlaySequences":       object{"type": "boolean", "description": "VNS 4 play marker and play done can call and return from sequences within the captured project."},

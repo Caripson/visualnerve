@@ -350,6 +350,8 @@ export interface StudioBridgeProjection {
     studioMath?: boolean;
     studioRandom?: boolean;
     studioFloatPrecision?: boolean;
+    studioValueExpressions?: boolean;
+    studioDecimalState?: boolean;
     studioLingoClock?: boolean;
     studioNumericConversions?: boolean;
     studioMessageOutput?: boolean;
@@ -694,6 +696,8 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMath: true,
       studioRandom: true,
       studioFloatPrecision: true,
+      studioValueExpressions: true,
+      studioDecimalState: true,
       studioLingoClock: true,
       studioNumericConversions: true,
       studioMessageOutput: true,
