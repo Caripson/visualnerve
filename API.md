@@ -577,6 +577,10 @@ When `capabilities.studioLingoClock` is true, Studio v4 trials accept `clock` an
 
 With `capabilities.studioMath`, Studio v4 also accepts mixed numeric addition, subtraction and multiplication, integer `mod`, `PI` and [math functions](docs/BEHAVIOR_LANGUAGE_CONTRACT.md#studio-math).
 
+With `capabilities.studioFloatPrecision`, a trial can take a `floatPrecision` integer from −15 through 15. When observed or supplied, `result.floatPrecision` is the entry value. An assignment proposes a `setFloatPrecision` effect with `precision`, `line` and `column`. The last assignment also sets `result.nextFloatPrecision`, including zero. A captured trial uses the original trace value unless overridden. A saved trial with a script that uses the property starts at 4 by default.
+
+Live `state.behaviors.floatPrecision` is the shared setting when active. Trace rows include the entry value for handlers that read or set it or use it to display decimals. This affects the text in Message and string conversions. Numeric properties retain their values. [Compare two precisions](docs/STUDIO_DEV_MCP.md#compare-decimal-precision)
+
 With `capabilities.studioRandom`, each run starts a shared script sequence from the low 32 bits of its seed. Once observed, `state.behaviors.randomSeed` reports the latest committed state. A trace row and a successful trial's `result.randomSeed` record the state at handler entry when used. Drawing or setting the seed also returns `result.nextRandomSeed`. An explicit assignment proposes a `setRandomSeed` effect with `seed`, `line` and `column`. A draw alone adds no effect.
 
 The optional trial field `randomSeed` accepts integers from 0 through 4,294,967,295. Omitting it reuses the captured entry state or defaults to 1. Trials leave the live sequence unchanged. [Repeat a random draw](docs/STUDIO_DEV_MCP.md#repeat-a-random-draw)

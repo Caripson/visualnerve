@@ -41961,6 +41961,10 @@
             "description": "VNS 4 scrollTop(target), scrollByLine, scrollByPage and set scrollTop for one field sprite. Observe the rendered layout and manual scrolling with stage-field-scroll when state.behaviors.observeFieldScroll is true.",
             "type": "boolean"
           },
+          "studioFloatPrecision": {
+            "description": "VNS 4 handlers can read and set the floatPrecision to format decimal output with put and string. Calculations retain their precision.",
+            "type": "boolean"
+          },
           "studioFrameNavigation": {
             "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame.",
             "type": "boolean"
@@ -43162,6 +43166,12 @@
           "fields": {
             "$ref": "#/components/schemas/StudioFieldSnapshot"
           },
+          "floatPrecision": {
+            "description": "Current movie-wide decimal display precision when enabled. The initial value is 4. Movies that never use the property keep compact formatting.",
+            "maximum": 15,
+            "minimum": -15,
+            "type": "integer"
+          },
           "globals": {
             "$ref": "#/components/schemas/StudioBehaviorProperties"
           },
@@ -43791,6 +43801,12 @@
                 },
                 "fields": {
                   "$ref": "#/components/schemas/StudioFieldState"
+                },
+                "floatPrecision": {
+                  "description": "Decimal display precision at handler entry, recorded when used so captured trials can reproduce the output.",
+                  "maximum": 15,
+                  "minimum": -15,
+                  "type": "integer"
                 },
                 "frameTempo": {
                   "description": "Observed frames per second at handler entry.",
@@ -45746,6 +45762,40 @@
               "line",
               "column",
               "seed"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setFloatPrecision"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "precision": {
+                "description": "New movie-wide display precision. Positive values keep trailing zeros, zero rounds to a whole number and negative values trim trailing zeros after rounding to the specified number of places.",
+                "maximum": 15,
+                "minimum": -15,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "precision"
             ],
             "type": "object"
           },
@@ -49203,6 +49253,12 @@
           "fields": {
             "$ref": "#/components/schemas/StudioFieldState"
           },
+          "floatPrecision": {
+            "description": "Override decimal display precision at handler entry. Omit to use the captured value or the movie default. Scripts that use the property start with 4 places. Movies without it keep compact formatting.",
+            "maximum": 15,
+            "minimum": -15,
+            "type": "integer"
+          },
           "frameTempo": {
             "description": "Live tempo at handler entry. Defaults to the captured rate or 30 fps.",
             "maximum": 3000,
@@ -49528,6 +49584,12 @@
           "fields": {
             "$ref": "#/components/schemas/StudioFieldState"
           },
+          "floatPrecision": {
+            "description": "Decimal display precision at handler entry, included when used or supplied.",
+            "maximum": 15,
+            "minimum": -15,
+            "type": "integer"
+          },
           "frameTempo": {
             "description": "Live frames per second at handler entry.",
             "maximum": 3000,
@@ -49561,6 +49623,12 @@
           },
           "listenerSpriteIds": {
             "$ref": "#/components/schemas/StudioMessageListeners"
+          },
+          "nextFloatPrecision": {
+            "description": "Final decimal display precision when the handler assigns the property. Pass it as floatPrecision to continue in another trial.",
+            "maximum": 15,
+            "minimum": -15,
+            "type": "integer"
           },
           "nextRandomSeed": {
             "description": "Final script random seed when the handler draws a random number or sets the seed. Pass this as randomSeed to continue the stream in another trial.",

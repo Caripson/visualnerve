@@ -1616,6 +1616,30 @@ Read `result.output` separately from `result.effects`. A trial returns only valu
 
 A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
+### Compare decimal precision
+
+Check `capabilities.studioFloatPrecision`. Use a saved Studio v4 movie handler with a `movieStarted` event or select its trace row.
+
+```text
+on startMovie
+  local root as decimal = sqrt(3.0)
+  put the floatPrecision
+  put root
+  set the floatPrecision to 8
+  put string(root)
+end
+```
+
+| Request field | Message text in order | Last effect |
+| --- | --- | --- |
+| Omitted on this saved script | `4`, `1.7321`, `1.73205081` | `setFloatPrecision` with `precision` 8 |
+| `"floatPrecision": 0` | `0`, `2`, `1.73205081` | Same |
+| `"floatPrecision": -2` | `-2`, `1.73`, `1.73205081` | Same |
+
+Send `floatPrecision` alongside `source` in the request. Positive integers keep trailing zeros, zero rounds the display to a whole number and negative integers trim trailing zeros. The range is −15 through 15. `result.floatPrecision` records the entry value when supplied or observed. Copy `result.nextFloatPrecision` to the next trial to continue after an assignment. A trial leaves the live movie untouched.
+
+A live movie starts with four places if any enabled script or one of its imports uses the property. Other movies keep compact formatting. A saved trial evaluates only the selected script and its imports. To match another script's earlier assignment, use the captured trace or supply the entry value.
+
 ### Repeat a random draw
 
 Check `capabilities.studioRandom` and try this Studio v4 movie handler.

@@ -440,7 +440,15 @@ on spriteActivated
   it('completes Studio clock reads by type and keeps each read together in commands', () => {
     const body = 'on startMovie\n  ';
     const choices = (command: string) => suggestions(body + command, 4);
-    const numbers = ['frame', 'milliseconds', 'randomSeed', 'sqrt of', 'ticks', 'timer'];
+    const numbers = [
+      'floatPrecision',
+      'frame',
+      'milliseconds',
+      'randomSeed',
+      'sqrt of',
+      'ticks',
+      'timer',
+    ];
     const formats = ['short', 'long', 'abbreviated', 'abbrev', 'abbr'];
     const dates = ['date', 'time', ...formats.flatMap((form) => [form + ' date', form + ' time'])];
     expect(choices('put ')).toEqual(
@@ -590,8 +598,8 @@ on frameEntered
   it('suggests both seed writes in handlers and only reads the seed in expressions', () => {
     const body = 'on startMovie\n  ';
     const choices = (expression: string) => suggestions(body + expression, 4);
-    expect(choices('the ')).toEqual(['randomSeed']);
-    expect(choices('set the ')).toEqual(['randomSeed']);
+    expect(choices('the ').sort()).toEqual(['floatPrecision', 'randomSeed']);
+    expect(choices('set the ').sort()).toEqual(['floatPrecision', 'randomSeed']);
     expect(choices('the randomSeed ')).toEqual(['=']);
     expect(choices('set the randomSeed ')).toEqual(['to']);
     for (const form of ['the randomSeed = ', 'set the randomSeed to ']) {
@@ -605,6 +613,42 @@ on frameEntered
     expect(choices('put the r')).toEqual(['randomSeed']);
     expect(choices('put ran')).toEqual(['random()']);
     expect(suggestions('function f() as number\n  the ', 4)).toEqual([]);
+  });
+
+  it('completes signed display precision and highlights its two Studio command forms', () => {
+    const body = 'parameter places as number\non startMovie\n  ';
+    const choices = (expression: string) => suggestions(body + expression, 4);
+    expect(choices('put the flo')).toEqual(['floatPrecision']);
+    expect(choices('the floatPrecision ')).toEqual(['=']);
+    expect(choices('set the floatPrecision ')).toEqual(['to']);
+    for (const form of ['the floatPrecision = ', 'set the floatPrecision to ']) {
+      expect(choices(form)).toEqual(expect.arrayContaining(['places', '-4', '-2', '0', '2', '4']));
+      expect(choices(form)).not.toContain('0.5');
+      expect(choices(form + '-')).toEqual(expect.arrayContaining(['-2', '-4']));
+      const source = body + form + '-9';
+      const option = behaviorCompletions(source, 4, source.length - 1).find(
+        ({ label }) => label === '-2',
+      )!;
+      expect(source.slice(0, option.from) + option.label + source.slice(option.to)).toBe(
+        body + form + '-2',
+      );
+      const lines = highlightBehaviorSource(body + form + '-2\n  put the floatPrecision', 4);
+      expect(lines[2]).toContainEqual({ kind: 'number', text: '-2' });
+      for (const line of lines.slice(2))
+        for (const text of ['the', 'floatPrecision'])
+          expect(line).toContainEqual({ kind: 'keyword', text });
+    }
+    expect(choices('put places - ')).toContain('places');
+    expect(suggestions('function f() as number\n  set the flo', 4)).toEqual([]);
+    expect(suggestions('parameter the as number\non startMovie\n  put the flo', 4)).toEqual([]);
+    for (const version of [1, 2, 3]) {
+      const source = 'on queueChanged\n  ';
+      expect(suggestions(source + 'the flo', version)).toEqual([]);
+      expect(suggestions(source + 'set the flo', version)).toEqual([]);
+      expect(
+        highlightBehaviorSource(source + 'the floatPrecision = -2', version)[1],
+      ).toContainEqual({ kind: 'word', text: 'floatPrecision' });
+    }
   });
 
   it('completes numeric suffixes and the sqrt of without taking over qualified names', () => {

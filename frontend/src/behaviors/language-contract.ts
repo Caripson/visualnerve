@@ -151,7 +151,9 @@ export const studioInputReaders = {
   lastKeyTicks: { args: [], result: 'number' },
   lastEventTicks: { args: [], result: 'number' },
 } as const;
-export const studioMathProperties = { randomSeed: 'number' } as const;
+export const studioMathProperties = { randomSeed: 'number', floatPrecision: 'number' } as const;
+export const STUDIO_DEFAULT_FLOAT_PRECISION = 4;
+export const STUDIO_MAX_FLOAT_PRECISION = 15;
 export const studioNumericSuffixes = [
   'abs',
   'atan',
@@ -512,6 +514,7 @@ export type BehaviorActionKind =
   | 'setFieldFocus'
   | 'setEditShortCutsEnabled'
   | 'setRandomSeed'
+  | 'setFloatPrecision'
   | 'resetElapsedTimer'
   | 'setItemDelimiter'
   | keyof typeof studioMouseSelections
@@ -668,6 +671,7 @@ interface ActionArguments {
   setFieldFocus: 'target';
   setEditShortCutsEnabled: 'enabled';
   setRandomSeed: 'seed';
+  setFloatPrecision: 'precision';
   resetElapsedTimer: never;
   setItemDelimiter: 'delimiter';
   setSpriteEditable: 'enabled';
@@ -1665,6 +1669,12 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { enabled: 'boolean' },
       unavailable: 'Field clipboard commands are only available during a Studio event.',
+    },
+    setFloatPrecision: {
+      syntax: 'set the floatPrecision to precision',
+      events: studioEvents,
+      arguments: { precision: 'number' },
+      unavailable: 'Float precision can only be set during a Studio event.',
     },
     setRandomSeed: {
       syntax: 'set the randomSeed to seed',

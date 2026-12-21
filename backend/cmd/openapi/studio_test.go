@@ -704,34 +704,43 @@ func TestStudioLingoClockContract(t *testing.T) {
 func TestStudioMathAndRandomContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(schema any) object { return schema.(object)["properties"].(object) }
-	for _, name := range []string{"studioMath", "studioRandom"} {
+	for _, name := range []string{"studioMath", "studioRandom", "studioFloatPrecision"} {
 		if properties(schemas["StudioAuthoringCapabilities"])[name].(object)["type"] != "boolean" {
 			t.Error("Missing Studio capability", name)
 		}
 	}
-	checkSeed := func(schema object, field string, required bool) {
-		t.Helper()
-		seed := properties(schema)[field].(object)
-		if slices.Contains(schema["required"].([]any), any(field)) != required ||
-			seed["type"] != "integer" || seed["minimum"] != float64(0) || seed["maximum"] != float64(4_294_967_295) {
-			t.Error("Unexpected random seed contract", field, seed)
-		}
-	}
 	run := schemas["StudioBehaviorRunProjection"].(object)
 	trace := properties(run)["trace"].(object)["items"].(object)
-	for _, schema := range []object{run, trace, schemas["StudioBehaviorTrialInput"].(object)} {
-		checkSeed(schema, "randomSeed", false)
-		if properties(schema)["nextRandomSeed"] != nil {
-			t.Error("Only successful trial results can return nextRandomSeed")
-		}
-	}
 	success := schemas["StudioBehaviorTrialSuccess"].(object)
-	checkSeed(success, "randomSeed", false)
-	checkSeed(success, "nextRandomSeed", false)
-	effect := studioTrialEffectsByKind(schemas)["setRandomSeed"]
-	checkSeed(effect, "seed", true)
-	if !reflect.DeepEqual(effect["required"], []any{"kind", "line", "column", "seed"}) {
-		t.Error("Unexpected setRandomSeed effect", effect)
+	effects := studioTrialEffectsByKind(schemas)
+	for _, sample := range []struct {
+		field, next, action, operand string
+		minimum, maximum             float64
+	}{
+		{"randomSeed", "nextRandomSeed", "setRandomSeed", "seed", 0, 4_294_967_295},
+		{"floatPrecision", "nextFloatPrecision", "setFloatPrecision", "precision", -15, 15},
+	} {
+		check := func(schema object, field string, required bool) {
+			t.Helper()
+			value, ok := properties(schema)[field].(object)
+			if !ok || slices.Contains(schema["required"].([]any), any(field)) != required ||
+				value["type"] != "integer" || value["minimum"] != sample.minimum || value["maximum"] != sample.maximum {
+				t.Error("Unexpected Studio integer contract", field, value)
+			}
+		}
+		for _, schema := range []object{run, trace, schemas["StudioBehaviorTrialInput"].(object)} {
+			check(schema, sample.field, false)
+			if properties(schema)[sample.next] != nil {
+				t.Error("Only successful trial results can return", sample.next)
+			}
+		}
+		check(success, sample.field, false)
+		check(success, sample.next, false)
+		effect := effects[sample.action]
+		if !reflect.DeepEqual(effect["required"], []any{"kind", "line", "column", sample.operand}) {
+			t.Fatal("Unexpected trial effect", sample.action, effect)
+		}
+		check(effect, sample.operand, true)
 	}
 }
 

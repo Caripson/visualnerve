@@ -329,6 +329,7 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set scrollTop of target to amount` | All Studio handlers | Set the vertical offset of a field in pixels. Zero shows the top. |
 | `set fieldFocus to target` | All Studio handlers | Focus an active editable sprite by ID. Use `"score"` to release it or `"disabled"` to suspend field entry. |
 | `set editShortCutsEnabled to enabled` | All Studio handlers | Allow or block cut, copy and paste in all Stage fields during this run. |
+| `set the floatPrecision to precision` | All Studio handlers | [Choose how many decimal places to show](#choose-how-many-decimal-places-to-show). You can also write `the floatPrecision = 3`. |
 | `set the randomSeed to seed` | All Studio handlers | Set the state for upcoming `random` calls. You can also write `the randomSeed = 42`. [Repeat a die roll](#repeat-a-die-roll). |
 | `startTimer` | All Studio handlers | Reset the elapsed timer and the four input clocks. [Measure a second](#measure-a-second-in-a-movie-script). |
 | `set itemDelimiter to delimiter` | All Studio handlers | Choose one character to separate field items for this run. |
@@ -2350,7 +2351,7 @@ on timer
 end
 ```
 
-The first three lines in **Message** show the starting Score frame, local time and date. Next come `Half of 7 = 3.5`, `4`, `true` and `false`. After one second the four readings are `60`, `1000`, `60` and `0`.
+The first three lines in **Message** show the starting Score frame, local time and date. With compact decimal formatting, the next lines are `Half of 7 = 3.5`, `4`, `true` and `false`. After one second the four readings are `60`, `1000`, `60` and `0`.
 
 | Read | What you get |
 | --- | --- |
@@ -2375,6 +2376,47 @@ In classic Director, `7 / 2` gave the integer `3`. Studio v4 returns the decimal
 | `string(value)` | The text you would see with `put`. This also works for points, rectangles, lists and maps. |
 
 Use a decimal point in numeric text. Leading and trailing spaces, a sign and an exponent are allowed. Empty text, trailing units such as `"7 kg"` and values outside the supported range cause a diagnostic and discard that handler's pending output and changes. Studio has no `VOID` value.
+
+### Choose how many decimal places to show
+
+Attach this Studio v4 script to a new movie. Open **Window → Message**, review and allow the script, then press **Play**. The script calculates one square root, shows it at several precisions and restores the original setting.
+
+<!-- vn-script: decimal-places v4 -->
+```text
+on startMovie
+  local previous as number = the floatPrecision
+  local root as decimal = sqrt(3.0)
+  put previous
+  put root
+  the floatPrecision = 3
+  put 7
+  put 7.0
+  put string(root)
+  local values as list of decimal = []
+  put append(values, 2.5)
+  local labels as map of decimal = {}
+  put string(put(labels, "x", 7.0))
+  set the floatPrecision to 0
+  put asText(root)
+  set the floatPrecision to -3
+  put (2.5).string
+  the floatPrecision = 8
+  put root
+  set the floatPrecision to previous
+end
+```
+
+| Setting | Lines in Message | Why |
+| --- | --- | --- |
+| Initial | `4`, `1.7321` | The first line shows the movie's precision. The second shows the root to four decimal places. |
+| `3` | `7`, `7.000`, `1.732`, `[2.500]`, `{"x":7.000}` | Integers keep their usual form. Decimals display exactly three places, including entries in a list or map. |
+| `0` | `2` | Round to the nearest whole number for display. |
+| `-3` | `2.5` | Round to at most three places and drop trailing zeros. |
+| `8` | `1.73205081` | The original root still has its precision. Calculations use the stored value. |
+
+Any Studio event handler can set `the floatPrecision` to an integer from −15 through 15. Scripts share the setting for the run. It affects decimal text in `put`, `string(value)`, `value.string` and `asText(value)`. Use `put` or `string` for lists and maps.
+
+If an active script or an imported script uses `the floatPrecision`, the movie starts each run at four decimal places. Movies that never use the property keep compact formatting, so `put 7.0` still prints `7`.
 
 ### Draw a dot on a circle
 
@@ -2415,7 +2457,7 @@ Use `PI` for π. One full turn is `2 * PI` radians. For a square root, write `sq
 | `x.string` | Return the text shown by `put`. |
 | `x.tan` | Take the tangent of an angle in radians. |
 
-`power`, the trigonometric functions, `log` and `exp` accept integers and decimals and return decimals. For a negative base use a whole exponent. Zero raised to a negative exponent and results outside the finite range cause a diagnostic. Studio preserves its usual number formatting, so a decimal result of `40.0` prints as `40`. The Director setting `the floatPrecision` is unavailable.
+`power`, the trigonometric functions, `log` and `exp` accept integers and decimals and return decimals. For a negative base use a whole exponent. Zero raised to a negative exponent and results outside the finite range cause a diagnostic. The distance appears as `40` in compact format or `40.0000` with [four decimal places](#choose-how-many-decimal-places-to-show).
 
 Studio evaluates these operators from the top row down. Use parentheses to change the order.
 

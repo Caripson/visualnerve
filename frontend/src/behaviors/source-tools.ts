@@ -122,6 +122,8 @@ function sourceActions(contract: SourceContract) {
   if (play) actions.push({ ...play, syntax: 'resume score' });
   const seed = contract.actions.setRandomSeed;
   if (seed) actions.push({ ...seed, syntax: 'the randomSeed = seed' });
+  const precision = contract.actions.setFloatPrecision;
+  if (precision) actions.push({ ...precision, syntax: 'the floatPrecision = precision' });
   return actions;
 }
 
@@ -247,6 +249,7 @@ const propertyHints = new Map([
   ['the ticks', 'Playback time in 1/60 seconds (number)'],
   ['the timer', 'Time since startTimer in 1/60 seconds (number)'],
   ['the randomSeed', 'Current random seed (number)'],
+  ['the floatPrecision', 'Decimal display precision (number)'],
 ]);
 for (const [name, type] of Object.entries({ ...studioClockProperties, ...studioMathProperties })) {
   studioProperties.set(`the ${name}`, type);
@@ -1904,6 +1907,17 @@ function candidateList(
             ],
           };
         if (!argumentAt(parts, index, arguments_)) return part;
+        if (studio && part === 'precision')
+          return {
+            type: 'number',
+            preferred: [
+              choice('2', 'Show two decimal places'),
+              choice('-2', 'Show up to two decimal places, trimming trailing zeros'),
+              choice('0', 'Display the nearest whole number'),
+              choice('4', 'Show four decimal places'),
+              choice('-4', 'Show up to four decimal places, trimming trailing zeros'),
+            ],
+          };
         if (entry === contract.actions.startTimer && part === 'alias')
           return {
             type: 'text',
@@ -2241,8 +2255,16 @@ export function behaviorCompletions(
     (atCursor?.kind === 'string' && atCursor.column - 1 + atCursor.text.length > before.length)
   )
     return [];
+  // A leading minus belongs to the precision literal. Replace it together
+  // with any digits so a negative completion cannot insert a second sign.
+  const precisionLiteral =
+    allowDecimals &&
+    (atCursor?.kind === 'number' || atCursor?.text === '-') &&
+    /^\s*(?:the\s+floatPrecision\s*=|set\s+the\s+floatPrecision\s+to)\s*$/u.test(
+      line.slice(0, atCursor.column - 1),
+    );
   const fragment =
-    atCursor?.kind === 'word'
+    atCursor?.kind === 'word' || precisionLiteral
       ? atCursor
       : lineTokens.find(({ kind, column }) => kind === 'word' && column - 1 === before.length);
   let start = fragment ? fragment.column - 1 : before.length;

@@ -522,6 +522,8 @@ Use `capabilities.studioLingoClock` to check for clock and elapsed-time reads. T
 
 With `capabilities.studioMath`, try `put sqrt(3)` and `put sqrt(3.0)` to compare integer and decimal roots. With `capabilities.studioRandom`, supply `data.randomSeed` to [repeat a random draw](STUDIO_DEV_MCP.md#repeat-a-random-draw). Use the returned `result.nextRandomSeed` as the next trial’s input to continue the sequence. Zero is a valid seed.
 
+With `capabilities.studioFloatPrecision`, [try different decimal displays](STUDIO_DEV_MCP.md#compare-decimal-precision) by sending `data.floatPrecision`. For `put 7.5`, a value of 2 prints `7.50`, −2 prints `7.5` and zero prints `8`. A successful assignment returns `result.nextFloatPrecision` for the next trial.
+
 The connected Studio workspace reports available authoring actions through `GET /diagrams/{diagramId}/studio`. Use **Read + write** to validate a proposed batch through `POST /diagrams/{diagramId}/studio/commands/validate`. Sprite, span and channel removals clean up their dependent records in the same authored edit. Use a reserved operation ID for the subsequent commit, start, or live control. A retry of the same physics impulse with the same reserved ID recovers its original acceptance tick. OpenAPI marks operations that require Studio with `x-visual-nerve-studio-required`. [Studio MCP examples](STUDIO_DEV_MCP.md) · [Studio parity matrix](STUDIO_PARITY.md)
 
 Check `capabilities.authoringActions` for `chartNode.create` to [create and animate a Chart node](STUDIO_DEV_MCP.md#create-and-animate-a-chart-node) in one batch. Use a fresh node UUID and pass it to `sprite.placeAtPlayhead` as `nodeId`. The two `keyframe.upsert` actions in the example move the sprite on Stage while the node stays in place on the Chart.

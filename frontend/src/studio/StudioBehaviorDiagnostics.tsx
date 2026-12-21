@@ -1,5 +1,8 @@
 import { Plus, X } from 'lucide-react';
-import { STUDIO_FIELD_SCROLL_LIMIT } from '../behaviors/language-contract';
+import {
+  STUDIO_DEFAULT_FLOAT_PRECISION,
+  STUDIO_FIELD_SCROLL_LIMIT,
+} from '../behaviors/language-contract';
 import { initialFieldValue } from '../behaviors/field-text';
 import { editTextRunsForChange } from '../behaviors/text-runs';
 import { timerRemainingMs } from '../behaviors/timer-objects';
@@ -660,6 +663,9 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
         </>
       )}
       {result.nextRandomSeed !== undefined && <p>Next random seed · {result.nextRandomSeed}</p>}
+      {result.nextFloatPrecision !== undefined && (
+        <p>Next float precision · {result.nextFloatPrecision}</p>
+      )}
       {result.effects.length > 0 ? (
         <ol aria-label="Proposed effects">
           {result.effects.map(({ kind, ...effect }, index) => (
@@ -712,6 +718,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               editShortCutsEnabled: result.editShortCutsEnabled,
               itemDelimiter: result.itemDelimiter,
               randomSeed: result.randomSeed,
+              floatPrecision: result.floatPrecision,
               clock: result.clock,
               timerStartTick: result.timerStartTick,
               frameTempo: result.frameTempo,
@@ -771,6 +778,7 @@ function HandlerTrial({
     authoredFrameTempo?: string;
   }>({});
   const [randomSeedEdit, setRandomSeedEdit] = useState<string>();
+  const [precisionEdit, setPrecisionEdit] = useState<string>();
   const [delimiterEdit, setDelimiterEdit] = useState<string>();
   const [clipboardEdit, setClipboardEdit] = useState<boolean>();
   const [timerEdits, setTimerEdits] = useState<StudioTimerSnapshot[]>();
@@ -921,6 +929,10 @@ function HandlerTrial({
   const keyboard = fromCapture?.event.kind === kind ? fromCapture?.keyboard : undefined;
   const capturedFields = fromCapture?.event.kind === kind ? fromCapture?.fields : undefined;
   const capturedTiming = fromCapture?.event.kind === kind ? fromCapture : undefined;
+  const floatPrecision =
+    kind && (program?.usesFloatPrecision || capturedTiming?.floatPrecision !== undefined)
+      ? (precisionEdit ?? String(capturedTiming?.floatPrecision ?? STUDIO_DEFAULT_FLOAT_PRECISION))
+      : undefined;
   const randomSeed =
     kind && (program?.usesRandom || capturedTiming?.randomSeed !== undefined)
       ? (randomSeedEdit ?? String(capturedTiming?.randomSeed ?? 1))
@@ -1088,6 +1100,8 @@ function HandlerTrial({
             editShortCutsEnabled,
             itemDelimiter,
             randomSeed: randomSeed === undefined ? undefined : trialValue(randomSeed, 'number'),
+            floatPrecision:
+              floatPrecision === undefined ? undefined : trialValue(floatPrecision, 'number'),
             clock: capturedTiming?.clock,
             timerStartTick: capturedTiming?.timerStartTick,
             ...Object.fromEntries(
@@ -1355,6 +1369,17 @@ function HandlerTrial({
           }}
         />
       ))}
+      {floatPrecision !== undefined && (
+        <ValueField
+          label="Float precision at handler entry"
+          type="number"
+          value={floatPrecision}
+          onChange={(value) => {
+            setPrecisionEdit(value);
+            setResult(undefined);
+          }}
+        />
+      )}
       {randomSeed !== undefined && (
         <ValueField
           label="Random seed at handler entry"
@@ -2044,6 +2069,9 @@ export function StudioBehaviorDiagnostics({
                         <InputTraceDetails inputState={row.inputState} tick={event.tick} />
                       )}
                       {row.fields && <FieldTraceDetails fields={row.fields} />}
+                      {row.floatPrecision !== undefined && (
+                        <p>Float precision at handler entry · {row.floatPrecision}</p>
+                      )}
                       {row.randomSeed !== undefined && (
                         <p>Random seed at handler entry · {row.randomSeed}</p>
                       )}

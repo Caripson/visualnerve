@@ -63,7 +63,13 @@ Studio v4 accepts the function spellings in the *Director MX Lingo Dictionary* (
 
 Numeric text allows surrounding whitespace, an optional sign, a decimal point and an optional base-ten exponent. The entire trimmed input must be numeric. Empty text, trailing units and non-finite results produce a type diagnostic. Conversion beyond the safe integer range produces a limit diagnostic. Studio has no `VOID` result. A failed conversion discards the handler's pending output and changes.
 
-Numeric `/` accepts any pair of `number` and `decimal` operands and always returns `decimal`. Both `7 / 2` and `float(7) / 2` yield `3.5`. Classic Lingo produced an integer quotient for two integers (p. 49). Division by zero fails. The `put` and `string` representations retain Studio's existing formatting. Studio does not implement `the floatPrecision`.
+Numeric `/` accepts any pair of `number` and `decimal` operands and always returns `decimal`. Both `7 / 2` and `float(7) / 2` yield `3.5`. Classic Lingo produced an integer quotient for two integers (p. 49). Division by zero fails.
+
+### Studio decimal display
+
+With `capabilities.studioFloatPrecision`, `the floatPrecision` reads the movie's current decimal display setting as a `number`. Any Studio event handler can write `the floatPrecision = 3` or `set the floatPrecision to precision`. The `setFloatPrecision` action requires an integer from −15 through 15. When an active script or one of its imports uses this property, the movie starts each run at 4. Other v4 movies retain compact decimal formatting.
+
+The setting follows the *Director MX Lingo Dictionary* (p. 245). A positive value fixes the number of decimal places and preserves trailing zeros. Zero rounds the display to a whole number. A negative value sets the maximum decimal places to its absolute value and drops trailing zeros. The setting affects subsequent `put`, `string(value)`, `value.string` and `asText(value)` conversions of decimals. It also applies to decimal entries when printing or converting lists and maps with `put` or `string`. Integer output, stored numeric values and calculations stay unchanged. [Runnable example and results](../hugo/content/help/visual-nerve-script.md#choose-how-many-decimal-places-to-show)
 
 ### Studio math
 

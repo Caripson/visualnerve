@@ -21,6 +21,7 @@ import {
   isStudioKeyboardState,
   isStudioInputState,
   isStudioRandomSeed,
+  isStudioFloatPrecision,
   isStudioItemDelimiter,
   isStudioFieldState,
   type StudioFieldState,
@@ -123,6 +124,7 @@ export interface StudioBehaviorTrialInput {
   clock?: unknown;
   timerStartTick?: unknown;
   randomSeed?: unknown;
+  floatPrecision?: unknown;
   frameTempo?: unknown;
   authoredFrameTempo?: unknown;
   timers?: unknown;
@@ -155,6 +157,7 @@ export interface StudioBehaviorTrialSeed {
   clock?: StudioClock;
   timerStartTick?: number;
   randomSeed?: number;
+  floatPrecision?: number;
   frameTempo?: number;
   authoredFrameTempo?: number;
   timers?: readonly StudioTimerSnapshot[];
@@ -206,6 +209,7 @@ export function studioBehaviorTraceTrialSeed(
     ...(row.itemDelimiter !== undefined && { itemDelimiter: row.itemDelimiter }),
     ...(row.clock && { clock: row.clock }),
     ...(row.randomSeed !== undefined && { randomSeed: row.randomSeed }),
+    ...(row.floatPrecision !== undefined && { floatPrecision: row.floatPrecision }),
     ...(row.timerStartTick !== undefined && { timerStartTick: row.timerStartTick }),
     ...(row.frameTempo !== undefined && {
       frameTempo: row.frameTempo,
@@ -241,6 +245,8 @@ export type StudioBehaviorTrialResult =
       timerStartTick?: number;
       randomSeed?: number;
       nextRandomSeed?: number;
+      floatPrecision?: number;
+      nextFloatPrecision?: number;
       frameTempo?: number;
       authoredFrameTempo?: number;
       timers?: readonly StudioTimerSnapshot[];
@@ -1123,6 +1129,7 @@ export function evaluateStudioBehaviorTrial(
   let readClock: StudioClockReader | undefined;
   let timerStartTick: number | undefined;
   let randomSeed: number | undefined;
+  let floatPrecision: number | undefined;
   let frameTempo: number | undefined;
   let authoredFrameTempo: number | undefined;
   function trialTempo(field: 'frameTempo' | 'authoredFrameTempo') {
@@ -1146,6 +1153,14 @@ export function evaluateStudioBehaviorTrial(
       !!(program.usesInputState || child?.usesPointer || child?.usesKeyActivity),
     );
     timers = readTimers(input.timers);
+    if (input.floatPrecision !== undefined) {
+      if (!isStudioFloatPrecision(input.floatPrecision))
+        throw new TrialInputError(
+          'floatPrecision',
+          'Use a whole float precision from -15 through 15.',
+        );
+      floatPrecision = input.floatPrecision;
+    }
     if (input.randomSeed !== undefined) {
       if (!isStudioRandomSeed(input.randomSeed))
         throw new TrialInputError(
@@ -1305,6 +1320,10 @@ export function evaluateStudioBehaviorTrial(
       clock ??= captureStudioClock();
       readClock ??= studioClockReader(clock);
       return readClock(tick, kind, format);
+    },
+    floatPrecision,
+    onReadFloatPrecision: (precision) => {
+      floatPrecision = precision;
     },
     randomSeed,
     onReadRandomSeed: (seed) => {
@@ -1466,6 +1485,10 @@ export function evaluateStudioBehaviorTrial(
     ...(timerStartTick !== undefined && { timerStartTick }),
     ...(randomSeed !== undefined && { randomSeed }),
     ...(result.nextRandomSeed !== undefined && { nextRandomSeed: result.nextRandomSeed }),
+    ...(floatPrecision !== undefined && { floatPrecision }),
+    ...(result.nextFloatPrecision !== undefined && {
+      nextFloatPrecision: result.nextFloatPrecision,
+    }),
     ...(frameTempo !== undefined && { frameTempo }),
     ...(authoredFrameTempo !== undefined && { authoredFrameTempo }),
     ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),

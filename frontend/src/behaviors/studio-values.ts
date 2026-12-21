@@ -206,6 +206,7 @@ export function runStudioBuiltin(
   step: () => void,
   firstArgType?: string,
   random?: (limit: number) => number,
+  readPrecision?: () => number | undefined,
 ): StudioValue {
   if (!isBuiltin(name)) throw new TypeError(`Unknown function "${name}".`);
   // The runtime representation alone cannot distinguish 7.0 from 7, or a point from a map.
@@ -216,7 +217,7 @@ export function runStudioBuiltin(
       signature.args.every((type, i) => validValue(type, args[i])),
   );
   if (!match) throw new TypeError(`Invalid argument values for ${name}.`);
-  const result = evaluate(name, args, step, match.args[0], random);
+  const result = evaluate(name, args, step, match.args[0], random, readPrecision);
   if (!validValue(match.result, result)) {
     if (match.result === 'number') throw new RangeError(`${name} exceeded the safe integer range.`);
     if (match.result === 'decimal')
@@ -228,7 +229,45 @@ export function runStudioBuiltin(
   return result;
 }
 
-export function studioValueText(value: StudioValue, type?: string): string {
+// At most 31 formats. Use a fixed locale, even when the playback clock uses a decimal comma.
+const decimalFormats = new Map<number, Intl.NumberFormat>();
+function decimalText(value: number, precision: number) {
+  let format = decimalFormats.get(precision);
+  if (!format) {
+    format = new Intl.NumberFormat('en-US', {
+      useGrouping: false,
+      minimumFractionDigits: Math.max(0, precision),
+      maximumFractionDigits: Math.abs(precision),
+    });
+    decimalFormats.set(precision, format);
+  }
+  const text = format.format(value);
+  // Rounding a small negative decimal to zero should display the same as zero.
+  return /^-0(?:\.0+)?$/.test(text) ? text.slice(1) : text;
+}
+
+export function studioValueText(
+  value: StudioValue,
+  type?: string,
+  readPrecision?: () => number | undefined,
+): string {
+  if (type === 'decimal' || type === 'list of decimal' || type === 'map of decimal') {
+    const precision = readPrecision?.();
+    if (precision !== undefined) {
+      if (typeof value === 'number') return decimalText(value, precision);
+      if (Array.isArray(value))
+        return '[' + value.map((item) => decimalText(item, precision)).join(',') + ']';
+      const map = value as Readonly<Record<string, number>>;
+      return (
+        '{' +
+        Object.keys(map)
+          .sort()
+          .map((key) => JSON.stringify(key) + ':' + decimalText(map[key], precision))
+          .join(',') +
+        '}'
+      );
+    }
+  }
   if (type && isCollectionType(type)) return JSON.stringify(value, Object.keys(value).sort());
   if (validGeometry('point', value)) return `point(${value.x}, ${value.y})`;
   if (validGeometry('rect', value))
@@ -242,6 +281,7 @@ function evaluate(
   step: () => void,
   firstArgType: StudioValueType,
   random?: (limit: number) => number,
+  readPrecision?: () => number | undefined,
 ): StudioValue {
   // Charge for copied elements, independent of the JS engine's sort algorithm.
   if (
@@ -344,7 +384,7 @@ function evaluate(
       );
     case 'asText':
     case 'string':
-      return studioValueText(first, firstArgType);
+      return studioValueText(first, firstArgType, readPrecision);
     case 'min':
       return Math.min(first as number, second as number);
     case 'max':

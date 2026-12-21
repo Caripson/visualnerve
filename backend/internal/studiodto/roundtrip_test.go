@@ -907,6 +907,16 @@ func TestStudioRandomRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"randomSeed":4294967295,"trace":[`+row+`]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioFloatPrecisionRoundTrip(t *testing.T) {
+	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const event = `{"kind":"framePrepared","sceneId":` + id + `,"frame":3,"arrivalOrdinal":4,"tick":300}`
+	const action = `{"kind":"setFloatPrecision","line":2,"column":3,"precision":-15}`
+	const row = `{"instanceId":` + id + `,"definitionId":"format","name":"Format","event":` + event + `,"floatPrecision":0,"line":2,"column":3,"outcome":"applied"}`
+	roundTrip(t, []byte(`{"source":{"kind":"saved","baseVersion":7,"definitionId":"format","scope":"movie"},"event":`+event+`,"floatPrecision":0}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"floatPrecision":0,"nextFloatPrecision":-15,"parameters":{},"initialProperties":{},"properties":{},"effects":[`+action+`],"handler":{"line":1,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"floatPrecision":-15,"trace":[`+row+`]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioTimersRoundTrip(t *testing.T) {
 	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const event = `{"kind":"timer","timerName":"pulse","periodMs":20,"iteration":1,"dueTick":60,"repeating":true,"persistent":false,"senderBindingId":` + id + `,"senderSpriteId":"","sceneId":` + id + `,"frame":0,"arrivalOrdinal":1,"tick":60}`

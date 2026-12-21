@@ -108,6 +108,10 @@ func studioRandomSeed(description string) object {
 	return object{"type": "integer", "minimum": 0, "maximum": 4_294_967_295, "description": description}
 }
 
+func studioFloatPrecision(description string) object {
+	return object{"type": "integer", "minimum": -15, "maximum": 15, "description": description}
+}
+
 func studioPuppetTempo() object {
 	return object{"type": "number", "minimum": 0, "maximum": 3000, "not": object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 1, "exclusiveMaximum": true}, "description": "Use 1 to 3000 frames per second. Zero returns to the saved Score lane."}
 }
@@ -415,6 +419,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"clock":                ref("StudioClock"),
 		"timerStartTick":       studioTimerStartTick(),
 		"randomSeed":           studioRandomSeed("Script random seed at handler entry for this trial. Omit to use the captured seed or 1 if none was recorded. Zero is a valid seed."),
+		"floatPrecision":       studioFloatPrecision("Override decimal display precision at handler entry. Omit to use the captured value or the movie default. Scripts that use the property start with 4 places. Movies without it keep compact formatting."),
 		"authoredFrameTempo":   studioFrameTempo("Saved tempo to restore on puppetTempo 0. Defaults to the captured rate or 30 fps."),
 		"itemDelimiter":        studioItemDelimiter("Override the delimiter at handler entry for this trial. Omit to use the recorded value or a comma."),
 		"event":                ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
@@ -583,6 +588,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("playDone", nil, object{}),
 		effect("resetElapsedTimer", nil, object{}),
 		effect("setRandomSeed", []string{"seed"}, object{"seed": studioRandomSeed("New seed for the movie-wide script random stream.")}),
+		effect("setFloatPrecision", []string{"precision"}, object{"precision": studioFloatPrecision("New movie-wide display precision. Positive values keep trailing zeros, zero rounds to a whole number and negative values trim trailing zeros after rounding to the specified number of places.")}),
 		withTimerTarget(effect("startTimer", []string{"name", "periodMs", "repeating", "persistent"}, object{"name": timerText(), "periodMs": ref("StudioTimerPeriod"), "repeating": boolean, "persistent": boolean})),
 		effect("setTimerHandler", []string{"name", "handler"}, object{"name": timerText(), "handler": timerText()}),
 		effect("setTimerPeriod", []string{"name", "periodMs"}, object{"name": timerText(), "periodMs": ref("StudioTimerPeriod")}),
@@ -647,6 +653,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"timerStartTick":       studioTimerStartTick(),
 		"randomSeed":           studioRandomSeed("Script random seed at handler entry. Use this seed to repeat the trial."),
 		"nextRandomSeed":       studioRandomSeed("Final script random seed when the handler draws a random number or sets the seed. Pass this as randomSeed to continue the stream in another trial."),
+		"floatPrecision":       studioFloatPrecision("Decimal display precision at handler entry, included when used or supplied."),
+		"nextFloatPrecision":   studioFloatPrecision("Final decimal display precision when the handler assigns the property. Pass it as floatPrecision to continue in another trial."),
 		"authoredFrameTempo":   studioFrameTempo("Saved frames per second at handler entry."),
 		"spriteGeometry":       ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 		"inputState":  ref("StudioInputState"),

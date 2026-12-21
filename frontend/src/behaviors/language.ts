@@ -7,6 +7,8 @@ import {
   STUDIO_MEDIA_TRACK_LIMIT,
   isStudioTextCueText,
   STUDIO_FUNCTION_LIMITS,
+  STUDIO_DEFAULT_FLOAT_PRECISION,
+  STUDIO_MAX_FLOAT_PRECISION,
   STUDIO_OUTPUT_LIMITS,
   STUDIO_FIELD_LIMIT,
   STUDIO_FIELD_SCROLL_LIMIT,
@@ -892,6 +894,7 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'setFieldFocus'; targetId: string }
     | { kind: 'setEditShortCutsEnabled'; enabled: boolean }
     | { kind: 'setRandomSeed'; seed: number }
+    | { kind: 'setFloatPrecision'; precision: number }
     | { kind: 'resetElapsedTimer' }
     | { kind: 'setItemDelimiter'; delimiter: string }
     | { kind: 'setSpriteEditable'; spriteId: string; editable: boolean }
@@ -990,6 +993,8 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   onReadItemDelimiter?: () => void;
   randomSeed?: number;
   onReadRandomSeed?: (seed: number) => void;
+  floatPrecision?: number;
+  onReadFloatPrecision?: (precision: number) => void;
   clock?: StudioClockReader;
   timerStartTick?: number;
   onReadTimer?: () => void;
@@ -1206,6 +1211,7 @@ type Statement = BehaviorLocation &
     | { kind: 'setFieldFocus'; target: Expression }
     | { kind: 'setEditShortCutsEnabled'; enabled: Expression }
     | { kind: 'setRandomSeed'; seed: Expression }
+    | { kind: 'setFloatPrecision'; precision: Expression }
     | { kind: 'resetElapsedTimer' }
     | { kind: 'setItemDelimiter'; delimiter: Expression }
     | { kind: 'selectMouse'; chunk: StudioMouseChunk }
@@ -1363,6 +1369,7 @@ export interface BehaviorProgram {
   readonly usesMediaCues?: true;
   readonly mediaCueMembers?: readonly StudioMediaCueMember[];
   readonly usesRandom?: true;
+  readonly usesFloatPrecision?: true;
   readonly usesFrameTempo?: true;
   readonly usesInputState?: true;
   readonly usesPointer?: true;
@@ -2044,6 +2051,7 @@ class Parser {
   private usesMediaCues = false;
   private readonly mediaCueMembers: StudioMediaCueMember[] = [];
   private usesRandom = false;
+  private usesFloatPrecision = false;
   private usesFrameTempo = false;
   private parsingAdjustment = false;
   private readonly keyboardReaders = new Set<StateReader>();
@@ -2257,6 +2265,10 @@ class Parser {
         directToStageMembers: this.directToStageMembers,
       }),
       ...(this.mediaCueMembers.length && { mediaCueMembers: this.mediaCueMembers }),
+      ...((this.usesFloatPrecision ||
+        imports.some(({ program }) => program.usesFloatPrecision)) && {
+        usesFloatPrecision: true as const,
+      }),
       ...((this.usesRandom || imports.some(({ program }) => program.usesRandom)) && {
         usesRandom: true as const,
       }),
@@ -2767,15 +2779,22 @@ class Parser {
     if (this.studio) {
       const verb = start.text,
         noun = line.peek().text;
-      if (
-        (verb === 'the' && noun === 'randomSeed') ||
-        (verb === 'set' && noun === 'the' && line.peek(1).text === 'randomSeed')
-      ) {
-        this.usesRandom = true;
-        const args = this.actionArguments('setRandomSeed', event, start);
+      const property =
+        verb === 'the' ? noun : verb === 'set' && noun === 'the' ? line.peek(1).text : undefined;
+      if (property === 'floatPrecision' || property === 'randomSeed') {
         if (verb === 'set') line.take();
         line.take();
         line.expect(verb === 'set' ? 'to' : '=');
+        if (property === 'floatPrecision') {
+          this.usesFloatPrecision = true;
+          const args = this.actionArguments('setFloatPrecision', event, start);
+          const precision = this.parseExpression(line, event, args.precision);
+          if (precision.kind === 'literal') checkedPrecision(precision.value, precision);
+          line.finish();
+          return { ...where, kind: 'setFloatPrecision', precision };
+        }
+        this.usesRandom = true;
+        const args = this.actionArguments('setRandomSeed', event, start);
         const seed = this.parseExpression(line, event, args.seed);
         if (seed.kind === 'literal')
           integerInRange(seed.value, 0xffffffff, seed, 'The random seed');
@@ -4786,11 +4805,15 @@ class Parser {
           this.parsePrimary(line, event, depth + 1, undefined, followedByCoordinate),
         );
       }
-      if (first.kind === 'word' && first.text === 'randomSeed') {
-        this.usesRandom = true;
+      if (
+        first.kind === 'word' &&
+        (first.text === 'randomSeed' || first.text === 'floatPrecision')
+      ) {
+        if (first.text === 'randomSeed') this.usesRandom = true;
+        else this.usesFloatPrecision = true;
         line.take();
         line.take();
-        return { ...call, name: first.text, type: studioMathProperties.randomSeed, args: [] };
+        return { ...call, name: first.text, type: studioMathProperties[first.text], args: [] };
       }
       if (first.kind === 'word' && first.text === 'frameTempo') {
         line.take();
@@ -5818,6 +5841,24 @@ function savedLocals(
   return JSON.parse(serialized) as [number, StudioValue][];
 }
 
+export function isStudioFloatPrecision(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    Math.abs(value) <= STUDIO_MAX_FLOAT_PRECISION
+  );
+}
+
+function checkedPrecision(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(
+    value,
+    STUDIO_MAX_FLOAT_PRECISION,
+    where,
+    'Float precision',
+    -STUDIO_MAX_FLOAT_PRECISION,
+  );
+}
+
 export function isStudioRandomSeed(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
 }
@@ -5830,6 +5871,7 @@ export function runBehavior(
 ): Result<{
   actions: BehaviorAction[];
   nextRandomSeed?: number;
+  nextFloatPrecision?: number;
   output?: readonly BehaviorOutput[];
   outputTruncated?: true;
   continuation?: BehaviorContinuation;
@@ -5899,6 +5941,21 @@ export function runBehavior(
   }
   let propagation: StudioMessagePropagation | undefined = options.continuation?.propagation;
   let continuation: BehaviorContinuation | undefined;
+  // Only movies using the property opt into Director-style decimal display.
+  // Keep the entry sample distinct from writes staged during this handler.
+  const entryPrecision =
+    options.floatPrecision ??
+    (program.usesFloatPrecision ? STUDIO_DEFAULT_FLOAT_PRECISION : undefined);
+  let nextFloatPrecision: number | undefined;
+  let observedPrecision = false;
+  function currentPrecision() {
+    if (!observedPrecision && entryPrecision !== undefined) {
+      options.onReadFloatPrecision?.(entryPrecision);
+      observedPrecision = true;
+    }
+    return nextFloatPrecision ?? entryPrecision;
+  }
+
   let output: BehaviorOutput[] | undefined;
   let outputLength = 0;
   let outputTruncated = false;
@@ -5913,7 +5970,7 @@ export function runBehavior(
       return;
     }
     // Use the declared type so a map with x and y keys stays a map.
-    let text = studioValueText(value, expression.type);
+    let text = studioValueText(value, expression.type, currentPrecision);
     if (text.length > available) {
       text = text.slice(0, available - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…';
       outputTruncated = true;
@@ -5946,6 +6003,7 @@ export function runBehavior(
       ok: true as const,
       actions,
       ...(randomStream && { nextRandomSeed: randomStream.seed }),
+      ...(nextFloatPrecision !== undefined && { nextFloatPrecision }),
       ...(output && { output }),
       ...(outputTruncated && { outputTruncated: true as const }),
       ...(continuation && { continuation }),
@@ -5956,6 +6014,15 @@ export function runBehavior(
     };
   }
   if (!handler) return success([]);
+  if (options.floatPrecision !== undefined && !isStudioFloatPrecision(options.floatPrecision))
+    return {
+      ok: false,
+      error: {
+        ...location(handler),
+        code: 'type',
+        message: 'Use a whole float precision from -15 through 15.',
+      },
+    };
   if (options.randomSeed !== undefined && !isStudioRandomSeed(options.randomSeed))
     return {
       ok: false,
@@ -6701,6 +6768,8 @@ export function runBehavior(
       return directMode(read(expression.args[0]) as string, expression);
     if (expression.builtin && expression.name === 'itemDelimiter') return currentDelimiter();
     if (expression.builtin && expression.name === 'randomSeed') return currentSeed();
+    if (expression.builtin && expression.name === 'floatPrecision')
+      return currentPrecision() ?? STUDIO_DEFAULT_FLOAT_PRECISION;
     if (expression.clock) {
       if (!('tick' in event)) fail('context', expression, 'Clock properties need a Studio event.');
       const ticksPerSixtieth = studioScoreTicksPerSecond / 60;
@@ -6794,6 +6863,7 @@ export function runBehavior(
           () => step(expression),
           expression.args[0]?.type,
           drawRandom,
+          currentPrecision,
         );
       } catch (error) {
         valueFailure(error, expression);
@@ -7568,6 +7638,13 @@ export function runBehavior(
             fail('type', statement.enabled, 'Field clipboard commands require a boolean.');
           editShortCutsEnabled = enabled;
           actions.push({ ...where, kind: statement.kind, enabled });
+          break;
+        }
+        case 'setFloatPrecision': {
+          const precision = checkedPrecision(read(statement.precision), statement.precision);
+          currentPrecision();
+          nextFloatPrecision = precision;
+          actions.push({ ...where, kind: statement.kind, precision });
           break;
         }
         case 'setRandomSeed': {

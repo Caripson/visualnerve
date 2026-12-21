@@ -90,6 +90,7 @@ import {
   type StudioPrimaryScripts,
   type StudioPrimarySlot,
   STUDIO_DRAWING_LIMIT,
+  STUDIO_DEFAULT_FLOAT_PRECISION,
   isStudioKeyEvent,
   isStudioMediaEvent,
   isStudioPanoramaEvent,
@@ -532,6 +533,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   clock?: StudioClock;
   timerStartTick?: number;
   randomSeed?: number;
+  floatPrecision?: number;
   frameTempo?: number;
   authoredFrameTempo?: number;
   instanceId: string;
@@ -655,6 +657,7 @@ export interface StudioBehaviorSnapshot {
   itemDelimiter?: string;
   timerStartTick?: number;
   randomSeed?: number;
+  floatPrecision?: number;
   trace: StudioBehaviorTrace[];
 }
 
@@ -756,6 +759,7 @@ export class StudioBehaviorRuntime {
   private itemDelimiter = ',';
   private timerStartTick = 0;
   private randomSeed?: number;
+  private floatPrecision?: number;
   private readClock?: StudioClockReader;
   private hitTextRevision?: number;
   readonly fields: StudioFields;
@@ -846,6 +850,8 @@ export class StudioBehaviorRuntime {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     for (const scene of project.scenes) this.sceneLengths.set(scene.id, scene.frameCount);
     const plan = compileStudioBehaviorPlan(project, sources);
+    if (plan.bindings.some(({ program }) => program.usesFloatPrecision))
+      this.floatPrecision = STUDIO_DEFAULT_FLOAT_PRECISION;
     this.fields = new StudioFields(
       project,
       plan.bindings.some(({ program }) => program.usesFieldScroll),
@@ -1330,6 +1336,7 @@ export class StudioBehaviorRuntime {
       itemDelimiter: this.itemDelimiter,
       ...(this.timerStartTick > 0 && { timerStartTick: this.timerStartTick }),
       ...(this.randomSeed !== undefined && { randomSeed: this.randomSeed }),
+      ...(this.floatPrecision !== undefined && { floatPrecision: this.floatPrecision }),
       ...(this.keyboard && {
         keyTargets: this.currentKeyTargets(opening),
         keyboard: structuredClone(this.keyboard),
@@ -3059,6 +3066,7 @@ export class StudioBehaviorRuntime {
       let clock: StudioClock | undefined;
       let timerStartTick: number | undefined;
       let randomSeed: number | undefined;
+      let floatPrecision: number | undefined;
       let tempoSample: TempoSample | undefined;
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
       let spriteHits: StudioBehaviorTrace['spriteHits'];
@@ -3107,6 +3115,7 @@ export class StudioBehaviorRuntime {
           ...(clock && { clock }),
           ...(timerStartTick !== undefined && { timerStartTick }),
           ...(randomSeed !== undefined && { randomSeed }),
+          ...(floatPrecision !== undefined && { floatPrecision }),
           ...tempoSample,
           ...(fields && { fields }),
           event,
@@ -3149,6 +3158,10 @@ export class StudioBehaviorRuntime {
           clock = this.clock ??= captureStudioClock();
           this.readClock ??= studioClockReader(clock);
           return this.readClock(tick, kind, format);
+        },
+        floatPrecision: this.floatPrecision,
+        onReadFloatPrecision: (precision) => {
+          floatPrecision = precision;
         },
         randomSeed: this.randomSeed ?? this.initialRandomSeed,
         onReadRandomSeed: (seed) => {
@@ -3339,7 +3352,9 @@ export class StudioBehaviorRuntime {
           !!this.liveSpanIds &&
           this.activeSpans.get(event.spriteId) !== event.spanId);
       for (const effect of evaluation.actions) {
-        if (effect.kind === 'setRandomSeed') {
+        if (effect.kind === 'setFloatPrecision') {
+          record('applied', effect, `Set float precision to ${effect.precision}.`);
+        } else if (effect.kind === 'setRandomSeed') {
           record('applied', effect, `Set the random seed to ${effect.seed}.`);
         } else if (effect.kind === 'resetElapsedTimer') {
           this.timerStartTick = event.tick;
@@ -3943,6 +3958,8 @@ export class StudioBehaviorRuntime {
       appliedPixels = undefined;
       appliedVectors = 0;
       if (randomSeed !== undefined) this.randomSeed = evaluation.nextRandomSeed ?? randomSeed;
+      if (evaluation.nextFloatPrecision !== undefined)
+        this.floatPrecision = evaluation.nextFloatPrecision;
       if (evaluation.state) entry.state = evaluation.state;
       if (this.globalDeclarations.length && evaluation.globals) this.globals = evaluation.globals;
       if (vectorModes)

@@ -117,6 +117,7 @@ const exampleVersions = {
   'count-calls-id': 4,
   'print-frame': 4,
   'measure-second': 4,
+  'decimal-places': 4,
   'circle-dot': 4,
   'repeat-roll': 4,
   'rename-card': 1,
@@ -164,6 +165,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
               id === 'measure-second' ||
+              id === 'decimal-places' ||
               id === 'repeat-roll' ||
               id === 'switch-clock' ||
               id === 'watch-clock' ||
@@ -891,6 +893,29 @@ describe('published Visual Nerve Script reference', () => {
     expect(reading.actions).toMatchObject([{ kind: 'resetElapsedTimer' }]);
   });
 
+  it('prints the documented decimal places without changing the root and restores the setting', () => {
+    const event = defaultStudioBehaviorTrialEvent('movieStarted');
+    const { actions, output } = execute('decimal-places', {}, event);
+    expect(output?.map(({ text }) => text)).toEqual([
+      '4',
+      '1.7321',
+      '7',
+      '7.000',
+      '1.732',
+      '[2.500]',
+      '{"x":7.000}',
+      '2',
+      '2.5',
+      '1.73205081',
+    ]);
+    expect(actions).toMatchObject(
+      [3, 0, -3, 8, 4].map((precision) => ({ kind: 'setFloatPrecision', precision })),
+    );
+    const changed = execute('decimal-places', {}, event, { floatPrecision: 2 });
+    expect(changed.output?.slice(0, 2).map(({ text }) => text)).toEqual(['2', '1.73']);
+    expect(changed.nextFloatPrecision).toBe(2);
+  });
+
   it('draws the published dot clockwise at a constant radius on frames 4 through 7', () => {
     const event = defaultStudioBehaviorTrialEvent('frameEntered');
     for (const [frame, x, y] of [
@@ -905,6 +930,8 @@ describe('published Visual Nerve Script reference', () => {
       ]);
       expect(output?.map(({ text }) => text)).toEqual(['true', String(frame % 4), '40']);
     }
+    const { output } = execute('circle-dot', {}, { ...event, frame: 7 }, { floatPrecision: 4 });
+    expect(output?.map(({ text }) => text)).toEqual(['true', '3', '40.0000']);
   });
 
   it('repeats the second roll from a saved state regardless of the incoming run seed', () => {

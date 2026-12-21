@@ -6367,6 +6367,7 @@ test('REST and MCP share Cast membership, message delivery and captured propagat
   const { castId } = project.sprites.find(({ id }) => id === spriteId)!;
   fixture.definition.source = `parameter recipient as text
 on spriteActivated
+  set the floatPrecision to 3
   put random(6)
   send "skip" to sprite recipient
   send "show" to sprite recipient with 47, "ok" after 10 ticks
@@ -6394,6 +6395,7 @@ end`;
     expect(initial.capabilities.studioNumericConversions).toBe(true);
     expect(initial.capabilities.studioMath).toBe(true);
     expect(initial.capabilities.studioRandom).toBe(true);
+    expect(initial.capabilities.studioFloatPrecision).toBe(true);
     const definition = {
       id: randomUUID(),
       name: 'Member receiver',
@@ -6403,7 +6405,10 @@ end`;
     put textArgument(2)
     put the long time
     put the timer
+    put the floatPrecision
     put float(7) / 2
+    the floatPrecision = -3
+    put string(float(7) / 2)
     put sqrt(3)
     local original as number = the randomSeed
     put random(6)
@@ -6465,6 +6470,7 @@ end`,
     const entrySeed = 2_469_239_359;
     const afterRoll = 2_119_769_092;
     expect(paused.state!.behaviors!.randomSeed).toBe(afterRoll);
+    expect(paused.state!.behaviors!.floatPrecision).toBe(-3);
     expect(trace.filter((row) => row.message?.outcome === 'handled')).toMatchObject([
       { event: { kind: 'spriteMessage', message: 'skip' }, propagation: 'stopEvent' },
       { event: { kind: 'spriteMessage', message: 'show' } },
@@ -6472,6 +6478,7 @@ end`,
         event: { kind: 'castMessage', message: 'show', castId, spriteId },
         propagation: 'pass',
         randomSeed: entrySeed,
+        floatPrecision: 3,
       },
     ]);
     const source = {
@@ -6498,16 +6505,21 @@ end`,
         timerStartTick: 0,
         randomSeed: entrySeed,
         nextRandomSeed: afterRoll,
+        floatPrecision: 3,
+        nextFloatPrecision: -3,
         output: [
           { text: 'ok', line: 3, column: 5 },
           { text: expect.any(String) },
           { text: expect.any(String) },
+          { text: '3' },
+          { text: '3.500' },
           { text: '3.5' },
           { text: '2' },
           { text: '3' },
           { text: '3' },
         ],
         effects: [
+          { kind: 'setFloatPrecision', precision: -3 },
           { kind: 'setRandomSeed', seed: entrySeed },
           { kind: 'setSpriteOpacity', percent: 47 },
         ],
@@ -6521,6 +6533,7 @@ end`,
       clock: { epochMs: 1798757999000, locale: 'sv-SE', timeZone: 'Europe/Stockholm' },
       timerStartTick: trace[source.traceIndex].event.tick,
       randomSeed: 0,
+      floatPrecision: 0,
     };
     const repeated = await rest(path + '/behavior-trials', 'POST', override);
     expect(await mcp(path + '/behavior-trials', 'POST', override)).toEqual(repeated);
@@ -6531,22 +6544,30 @@ end`,
         timerStartTick: override.timerStartTick,
         randomSeed: 0,
         nextRandomSeed: 2_469_239_317,
+        floatPrecision: 0,
+        nextFloatPrecision: -3,
         output: [
           { text: 'ok' },
           { text: expect.any(String) },
           { text: '0' },
+          { text: '0' },
+          { text: '4' },
           { text: '3.5' },
           { text: '2' },
           { text: '1' },
           { text: '1' },
         ],
         effects: [
+          { kind: 'setFloatPrecision', precision: -3 },
           { kind: 'setRandomSeed', seed: 0 },
           { kind: 'setSpriteOpacity', percent: 47 },
         ],
       },
     });
-    expect((await rest<Run>(run)).state!.behaviors!.randomSeed).toBe(afterRoll);
+    expect((await rest<Run>(run)).state!.behaviors).toMatchObject({
+      randomSeed: afterRoll,
+      floatPrecision: -3,
+    });
     const row = panel.locator('[data-event="castMessage"][data-message-outcome="handled"]');
     await expect(row).toContainText('Propagation · pass');
     await row.getByRole('button', { name: 'Use event in trial' }).click();
