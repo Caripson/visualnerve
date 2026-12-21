@@ -1299,6 +1299,7 @@ type StudioAuthoringCapabilities struct {
 	StudioLifecycle                 *bool     `json:"studioLifecycle,omitempty"`
 	StudioLingoClock                *bool     `json:"studioLingoClock,omitempty"`
 	StudioLingoKeys                 *bool     `json:"studioLingoKeys,omitempty"`
+	StudioLingoLoops                *bool     `json:"studioLingoLoops,omitempty"`
 	StudioLingoTimeouts             *bool     `json:"studioLingoTimeouts,omitempty"`
 	StudioListCommands              *bool     `json:"studioListCommands,omitempty"`
 	StudioMath                      *bool     `json:"studioMath,omitempty"`

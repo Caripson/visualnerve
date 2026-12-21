@@ -1782,6 +1782,47 @@ Play and send two `sprite-activate` requests. Find this instance in `state.behav
 
 JSON array indices start at zero. In the script, `player.rounds[1]` addresses the first round. Pause and submit the second captured activation to `behavior-trials`. Each trial starts from the declaration, so `result.output[0].text` is `[#name:"Johan",#score:5,#rounds:[5,"two"]]`. Check `result.properties.player` against the first click. The live score stays at 10. Verify replay to repeat both clicks.
 
+### Try Director loops
+
+Check `capabilities.studioLingoLoops` and `capabilities.studioMessageOutput`. Save this Studio v4 movie script.
+
+```text
+parameter passes as number = 3
+on startMovie
+  repeat with i = 1 to 100
+    if i == 3 then exit repeat
+    put i
+  end repeat
+  repeat with i = 3 down to 1
+    if i == 2 then next repeat
+    put i
+  end repeat
+  total = 0
+  repeat with n in [2, 4, 6]
+    total = total + n
+  end repeat
+  repeat while total < 15
+    total = total + 1
+  end repeat
+  put total
+  lastIndex = 0
+  repeat with i = 1 to passes
+    lastIndex = i
+  end repeat
+  put lastIndex
+end
+```
+
+Send a [saved handler trial](#try-a-studio-behavior-handler) with `scope: "movie"` and the following event.
+
+```json
+{"kind":"movieStarted","sceneId":"test-scene","frame":0,"tick":0,"arrivalOrdinal":1}
+```
+
+The `text` fields of `result.output` should read `1`, `2`, `3`, `1`, `15` and `3` in order. The first loop exits at 3 and the countdown skips 2. The list adds up to 12. The while loop checks the condition before each pass and increments the sum three times. The final loop records the last index.
+
+Try `"parameters": {"passes": 32}` in the same trial request. The final loop takes exactly 32 passes and the last output changes to `32`. Set `passes` to 33 and expect `result.ok` to be false with a diagnostic on the loop. Keep the existing `repeat COUNT` form for a fixed number of passes.
+
 ### Sort a list of symbols
 
 Check `capabilities.studioListCommands`. Add a text sprite with **Playback editing** set to **Read-only** on a waiting Score. Save and approve this Studio v4 sprite script.

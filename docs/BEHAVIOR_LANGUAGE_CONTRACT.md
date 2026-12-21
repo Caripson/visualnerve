@@ -234,6 +234,19 @@ With `capabilities.studioRandom`, `random(limit)` consumes the run's shared Stud
 
 Every Studio event handler accepts `the randomSeed = 42` and the registry form `set the randomSeed to seed`. Both require an integer from 0 through 4,294,967,295. The new state is visible immediately in the handler. A failed evaluation discards pending changes. `sample(seed, limit)` remains independent of this sequence and of the simulator's stream. [Save and repeat a roll](../hugo/content/help/visual-nerve-script.md#repeat-a-die-roll)
 
+## Studio version 4 repeat loops
+
+`capabilities.studioLingoLoops` identifies support for [Director-style loops](../hugo/content/help/visual-nerve-script.md#repeat-a-command-in-studio). The existing `repeat COUNT` form still validates the entire count (0 through 32) before running. For the forms below, the limit applies to executed passes. The interpreter raises a limit error before entering a 33rd pass. A loop shares the handler's instruction and action limits.
+
+- `repeat with i = start to finish` and `repeat with i = start down to finish` evaluate both integer expressions once, in order. Both include the last value when reachable. An inverted range takes zero passes. Assigning to the counter inside the body leaves the next scheduled value unchanged.
+- `repeat with value in source` reads a linear list or property list once and visits its values in order. Nested values, symbols, decimals, duplicate property names and VOID keep their types and positions. The loop retains an immutable snapshot across edits to the source.
+- `repeat while condition` checks the same boolean grammar as `if` before every pass. Conditions in either form accept `=` as an alias for `==`. A waiting loop cannot advance input or the movie clock.
+- `exit repeat` leaves the nearest loop. `next repeat` advances it, including its limit and condition checks. Both commands also work as a single statement after `if condition then`.
+
+A fresh counter or item belongs to the surrounding block. If no pass runs, a new range counter has the first bound and a new list iterator has VOID. Existing writable variables retain their values when the loop is skipped. Existing variables must accept the type of each assignment. A counter remains readable after `exit repeat`.
+
+When `play marker` interrupts a loop, the worker saves loop progress and remaining work. Saved list snapshots and locals share the 64 KiB limit. Returning from the sequence resumes the current pass. A subsequent while test reads current state. Versions 1–3 keep their original syntax.
+
 ## Studio version 4 boolean expressions
 
 With `capabilities.studioBooleanExpressions`, a comparison or logical expression produces a typed `boolean`. Use it in `if`, a local initializer, `set`, a function argument or `return`. Logical operands must be booleans. The compiler checks both sides even when evaluation can skip one. Existing variables and functions named `or` or `not` remain valid.

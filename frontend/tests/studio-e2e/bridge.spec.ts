@@ -5110,6 +5110,7 @@ end`;
     const original = await mcp<StudioDocument>(path);
     expect(original.capabilities.studioKeyboardEvents).toBe(true);
     expect(original.capabilities.studioLingoKeys).toBe(true);
+    expect(original.capabilities.studioLingoLoops).toBe(true);
     const started = await rest<Run>(
       path + '/runs',
       'POST',
@@ -5321,6 +5322,73 @@ async function approveMovieSource(page: Page, definitionId: string) {
   await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
   await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
 }
+
+test('REST and MCP run the documented Director loops and enforce the per-loop limit', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { definition } = fixture;
+  const project = getStudioProject(graph)!;
+  const guide = (await readFile('../docs/STUDIO_DEV_MCP.md', 'utf8'))
+    .split('### Try Director loops')[1]
+    .split('### Sort a list of symbols')[0];
+  definition.name = 'Director loops';
+  definition.source = guide.split('```text\n')[1].split('\n```')[0];
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'read', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioLingoLoops).toBe(true);
+    expect((await mcp<StudioDocument>(path)).capabilities.studioLingoLoops).toBe(true);
+    const trials = path + '/behavior-trials';
+    const event = JSON.parse(guide.split('```json\n')[1].split('\n```')[0]);
+    const source = {
+      kind: 'saved',
+      baseVersion: initial.baseVersion,
+      definitionId: definition.id,
+      scope: 'movie',
+    };
+    for (const passes of [undefined, 32, 33]) {
+      const body = {
+        source,
+        event,
+        ...(passes !== undefined && { parameters: { passes } }),
+      };
+      const trial = await rest<{ result: unknown }>(trials, 'POST', body);
+      expect(await mcp(trials, 'POST', body)).toEqual(trial);
+      if (passes === 33) {
+        expect(trial.result).toMatchObject({
+          ok: false,
+          stage: 'evaluate',
+          diagnostic: { code: 'limit', line: 20 },
+        });
+      } else {
+        expect(trial.result).toMatchObject({
+          ok: true,
+          output: ['1', '2', '3', '1', '15', String(passes ?? 3)].map((text) => ({ text })),
+          effects: [],
+        });
+      }
+    }
+    expect(await rest<StudioDocument>(path)).toEqual(initial);
+  } finally {
+    await request.dispose();
+  }
+});
 
 test('REST and MCP inspect globals and function locals in an isolated trial', async ({
   page,

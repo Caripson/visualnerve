@@ -1292,6 +1292,22 @@ type Condition = { join?: 'or'; negated?: boolean } & (
   | { kind: 'comparison'; left: Expression; operator: Operator; right: Expression }
 );
 
+type RepeatTarget =
+  | { kind: 'local'; slot: number; type: LocalSlot['type']; declare?: true }
+  | { kind: 'property' | 'global'; name: string; type: ExpressionType };
+
+type RepeatPlan =
+  | { kind: 'count'; count: Expression }
+  | {
+      kind: 'range';
+      target: RepeatTarget;
+      first: Expression;
+      last: Expression;
+      descending: boolean;
+    }
+  | { kind: 'items'; target: RepeatTarget; source: Expression }
+  | { kind: 'while'; conditions: readonly Condition[] };
+
 type Statement = BehaviorLocation &
   (
     | {
@@ -1320,7 +1336,8 @@ type Statement = BehaviorLocation &
         args: Expression[];
         broadcast: boolean;
       }
-    | { kind: 'repeat'; count: Expression; body: readonly Statement[] }
+    | { kind: 'repeat'; plan: RepeatPlan; body: readonly Statement[] }
+    | { kind: 'exitRepeat' | 'nextRepeat'; inline?: true }
     | { kind: 'rename'; target: Expression; title: Expression }
     | { kind: 'setStatus'; target: Expression; status: Expression }
     | { kind: 'send'; target: Expression; message: string; delay?: Expression }
@@ -1743,6 +1760,14 @@ class SourceLine {
     if (splitSign && token.kind === 'number' && token.text.startsWith('-')) {
       this.tokens[this.index] = { ...token, text: token.text.slice(1), column: token.column + 1 };
       return { ...token, text: '-', kind: 'symbol' };
+    }
+  }
+
+  // Assignment has already been excluded in an if or repeat while condition.
+  normalizeConditionEquality() {
+    for (let i = this.index; i < this.tokens.length; i++) {
+      const token = this.tokens[i];
+      if (token.kind === 'symbol' && token.text === '=') this.tokens[i] = { ...token, text: '==' };
     }
   }
 
@@ -2317,12 +2342,23 @@ function listEntries<T>(line: SourceLine, open: Token, item: () => T) {
   return { properties, values };
 }
 
+type ListTextLiteral = BehaviorLocation & { kind: 'literal'; type: 'text'; value: string };
+// Preserve the exact source token for each value that can flow to a repeat target.
+// Locations are compile-time metadata. They are never part of a movie's saved state.
+const listTextLocations = new WeakMap<object, readonly ListTextLiteral[]>();
+export function studioInitialListText(property: BehaviorProperty) {
+  const value = property.initialValue;
+  return typeof value === 'object' ? listTextLocations.get(value) : undefined;
+}
+
 function initialList(line: SourceLine, expected?: 'list' | 'propList', depth = 1): LingoList {
   const open = line.peek();
   if (depth > LINGO_LIST_DEPTH) fail('limit', open, 'Lists are nested too deeply.');
   line.expect('[');
+  const positions: Token[] = [];
   const { properties, values } = listEntries<ValueResult>(line, open, () => {
     const token = line.peek();
+    positions.push(token);
     if (token.text === '[') {
       const nested = initialList(line, undefined, depth + 1);
       return { type: nested.kind, value: nested };
@@ -2338,7 +2374,21 @@ function initialList(line: SourceLine, expected?: 'list' | 'propList', depth = 1
   const type = properties ? 'propList' : 'list';
   if (expected && type !== expected) fail('type', open, 'Expected a ' + expected + ' literal.');
   try {
-    return makeLingoList(type, values);
+    const list = makeLingoList(type, values);
+    if (depth === 1 && !values.some(({ type }) => isLingoListType(type))) {
+      const literals: ListTextLiteral[] = [];
+      values.forEach((value, i) => {
+        if (value.type === 'text' && (!properties || i % 2 === 1) && positions[i].kind === 'string')
+          literals.push({
+            ...location(positions[i]),
+            kind: 'literal',
+            type: 'text',
+            value: value.value as string,
+          });
+      });
+      listTextLocations.set(list, literals);
+    }
+    return list;
   } catch (error) {
     valueFailure(error, open);
   }
@@ -2417,6 +2467,7 @@ class Parser {
   private currentFunction?: StudioFunction;
   private locals = new Map<string, LocalSlot>();
   private nextLocal = 0;
+  private repeatDepth = 0;
   // An implicit [] can take its element type from the next insertion.
   // Never infer across control flow or override an explicit local type.
   private pendingEmpty?: { slot: number; initial: Extract<Operand, { kind: 'empty' }> };
@@ -2963,6 +3014,7 @@ class Parser {
       const list = type.startsWith('list');
       line.expect(list ? '[' : '{');
       const items: BehaviorValue[] = [];
+      const literals: ListTextLiteral[] = [];
       if (list && line.peek().text !== ']') {
         do {
           const token = line.take();
@@ -2970,6 +3022,13 @@ class Parser {
           if (item?.kind !== 'literal' || type !== 'list of ' + item.type)
             fail('type', token, 'Expected a literal matching the declared list type.');
           items.push(item.value);
+          if (item.type === 'text' && token.kind === 'string')
+            literals.push({
+              ...location(token),
+              kind: 'literal',
+              type: 'text',
+              value: item.value as string,
+            });
           if (items.length > STUDIO_COLLECTION_LIMIT)
             fail('limit', token, 'Too many list entries.');
         } while (line.accept(','));
@@ -2977,6 +3036,7 @@ class Parser {
       }
       line.expect(list ? ']' : '}');
       line.finish();
+      if (list) listTextLocations.set(items, literals);
       declarations.set(name.text, {
         ...location(name),
         name: name.text,
@@ -3169,6 +3229,107 @@ class Parser {
     };
   }
 
+  private parseRepeat(
+    line: SourceLine,
+    start: Token,
+    event: BehaviorEvent['kind'],
+    depth: number,
+  ): Statement {
+    if (depth >= this.contract.limits.nestingDepth) fail('limit', start, 'Too many nested blocks.');
+    let plan: RepeatPlan;
+    // In saved scripts "with" and "while" may already be ordinary variables or calls.
+    if (
+      this.studio &&
+      line.peek().text === 'with' &&
+      line.peek(1).kind === 'word' &&
+      ['=', 'in'].includes(line.peek(2).text)
+    ) {
+      line.take();
+      const name = line.take();
+      if (line.accept('in')) {
+        const source = this.parseExpression(line, event);
+        if (
+          source.type !== 'dynamic' &&
+          !isLingoListType(source.type) &&
+          !source.type.startsWith('list of ')
+        )
+          fail('type', source, 'Expected a list or property list after in.');
+        const target = this.repeatTarget(line, event, name, 'dynamic');
+        if (
+          source.type.startsWith('list of ') &&
+          target.type !== 'dynamic' &&
+          source.type !== 'list of ' + target.type
+        )
+          fail('type', name, 'The loop variable must match the list item type.');
+        plan = { kind: 'items', target, source };
+      } else {
+        line.expect('=');
+        const first = this.parseExpression(line, event, 'number');
+        const descending = line.accept('down');
+        line.expect('to');
+        const last = this.parseExpression(line, event, 'number');
+        const target = this.repeatTarget(line, event, name, 'number');
+        plan = { kind: 'range', target, first, last, descending };
+      }
+    } else if (
+      this.studio &&
+      line.peek().text === 'while' &&
+      !this.startsNamedOperand(line, 'while')
+    ) {
+      line.take();
+      plan = { kind: 'while', conditions: this.parseConditions(line, event) };
+    } else {
+      const count = this.parseExpression(line, event, 'number');
+      if (count.kind === 'literal')
+        integerInRange(count.value, this.contract.repeatCount!, start, 'Repeat count');
+      plan = { kind: 'count', count };
+    }
+    line.finish();
+    this.repeatDepth++;
+    try {
+      return {
+        ...location(start),
+        kind: 'repeat',
+        plan,
+        body: this.parseBlock(event, depth + 1, 'repeat').body,
+      };
+    } finally {
+      this.repeatDepth--;
+    }
+  }
+
+  private repeatTarget(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    name: Token,
+    type: 'number' | 'dynamic',
+  ): RepeatTarget {
+    if (!this.hasVariable(name.text)) {
+      this.checkAvailableLocal(name);
+      const slot = this.nextLocal++;
+      this.locals.set(name.text, { type, slot });
+      return { kind: 'local', slot, type, declare: true };
+    }
+    const target = this.parseOperand(line, event, name);
+    if (target.kind !== 'local' && target.kind !== 'property' && target.kind !== 'global')
+      fail('context', name, 'A loop needs a writable variable.');
+    if (type === 'number' && target.type !== 'number' && target.type !== 'dynamic')
+      fail('type', name, 'A range needs a number variable.');
+    if (target.kind === 'local') return target;
+    return { kind: target.kind, name: target.name, type: target.type };
+  }
+
+  private repeatControl(line: SourceLine, start: Token, inline = false): Statement {
+    if (!this.repeatDepth) fail('context', start, 'Use this command inside a repeat block.');
+    line.expect('repeat');
+    line.finish();
+    return {
+      ...location(start),
+      kind: start.text === 'exit' ? 'exitRepeat' : 'nextRepeat',
+      ...(inline && { inline: true as const }),
+    };
+  }
+
   private parseStatement(
     line: SourceLine,
     start: Token,
@@ -3292,6 +3453,12 @@ class Parser {
         return this.parseVariableAssignment(line, event, start, variable);
       }
     }
+    if (
+      this.studio &&
+      (start.text === 'exit' || start.text === 'next') &&
+      line.peek().text === 'repeat'
+    )
+      return this.repeatControl(line, start);
     if (this.studio && start.text === 'put') return this.parsePut(line, start, event);
     if (
       this.studio &&
@@ -3455,6 +3622,10 @@ class Parser {
           );
         const conditions = this.parseConditions(line, event);
         line.expect('then');
+        if (this.studio && (line.peek().text === 'exit' || line.peek().text === 'next')) {
+          const control = this.repeatControl(line, line.take(), true);
+          return { ...where, kind: 'if', conditions, body: [control] };
+        }
         line.finish();
         const branch = this.parseBlock(event, depth + 1, 'if', true);
         return {
@@ -3924,20 +4095,8 @@ class Parser {
     if (this.extended) {
       if (start.text === 'local') return this.parseLocal(line, start, event);
       if (start.text === 'set') return this.parseAssignment(line, start, event);
-      if (start.text === 'repeat' && this.contract.repeatCount !== undefined) {
-        if (depth >= this.contract.limits.nestingDepth)
-          fail('limit', start, 'Too many nested blocks.');
-        const count = this.parseExpression(line, event, 'number');
-        if (count.kind === 'literal')
-          integerInRange(count.value, this.contract.repeatCount, start, 'Repeat count');
-        line.finish();
-        return {
-          ...where,
-          kind: 'repeat',
-          count,
-          body: this.parseBlock(event, depth + 1, 'repeat').body,
-        };
-      }
+      if (start.text === 'repeat' && this.contract.repeatCount !== undefined)
+        return this.parseRepeat(line, start, event, depth);
       if (this.contract.version === BEHAVIOR_STUDIO_VERSION)
         fail(
           'syntax',
@@ -5509,6 +5668,7 @@ class Parser {
 
   private parseConditions(line: SourceLine, event: BehaviorEvent['kind']): readonly Condition[] {
     if (this.studio) {
+      line.normalizeConditionEquality();
       const expression = this.parseStudioExpression(line, event, 0);
       return expression.kind === 'logical' ? expression.conditions : [this.condition(expression)];
     }
@@ -7289,6 +7449,10 @@ interface BehaviorCursor {
   next: number;
   /** Iterations after the current one. The count expression runs just once. */
   remaining?: number;
+  /** Pre-evaluated range or list data and progress survive play marker. */
+  iteration?: number;
+  origin?: number;
+  items?: readonly ValueResult[];
 }
 
 /** JSON checkpoint owned by the worker. The program and current state stay with the binding. */
@@ -7302,7 +7466,8 @@ export interface BehaviorContinuation {
   propagation?: 'stopEvent';
 }
 
-type ExecutionFrame = BehaviorCursor & { body: readonly Statement[]; loop?: BehaviorLocation };
+type RepeatStatement = Extract<Statement, { kind: 'repeat' }>;
+type ExecutionFrame = BehaviorCursor & { body: readonly Statement[]; loop?: RepeatStatement };
 
 interface DebugInvocation {
   statement: Statement;
@@ -7410,14 +7575,24 @@ function savedLocals(
   const active = new Set<number>();
   for (const frame of frames) {
     if (frame === frames.at(-1) && frame.next === frame.body.length) continue;
-    for (const statement of frame.body.slice(0, frame.next))
+    for (const statement of frame.body.slice(0, frame.next)) {
       if (statement.kind === 'writeLocal') active.add(statement.slot);
+      if (
+        statement.kind === 'repeat' &&
+        'target' in statement.plan &&
+        statement.plan.target.kind === 'local'
+      )
+        active.add(statement.plan.target.slot);
+    }
   }
   const values = [...locals].filter(([slot]) => active.has(slot));
+  // List snapshots and locals share the saved-state budget.
+  const snapshots = frames.flatMap((frame) => (frame.items ? [frame.items] : []));
   const serialized = JSON.stringify(values);
+  const bytes = snapshots.length ? serialized + JSON.stringify(snapshots) : serialized;
   if (
-    serialized.length > STUDIO_CONTINUATION_LOCAL_BYTES ||
-    new TextEncoder().encode(serialized).length > STUDIO_CONTINUATION_LOCAL_BYTES
+    bytes.length > STUDIO_CONTINUATION_LOCAL_BYTES ||
+    new TextEncoder().encode(bytes).length > STUDIO_CONTINUATION_LOCAL_BYTES
   )
     fail('limit', where, 'Saved local values exceed 64 KiB for play marker.');
   return JSON.parse(serialized) as [number, StudioValue | ValueResult][];
@@ -9320,6 +9495,75 @@ function executeBehavior(
     return compare(condition.operator, left, read(condition.right));
   }
 
+  function setIterator(target: RepeatTarget, item: ValueResult, where: BehaviorLocation) {
+    if (target.type !== 'dynamic' && target.type !== item.type)
+      fail('type', where, `Expected a ${target.type} loop variable value, received ${item.type}.`);
+    if (target.kind === 'local') {
+      locals.set(target.slot, target.type === 'dynamic' ? item : item.value);
+    } else if (target.kind === 'property') {
+      stagedState![instancePrefix + target.name] = item.value;
+    } else {
+      if (messageScope) fail('context', where, 'Movie globals are read-only in Message.');
+      stagedGlobals![target.name] = item.value;
+    }
+  }
+
+  function startRepeat(loop: RepeatStatement): ExecutionFrame {
+    const { plan } = loop;
+    const frame: ExecutionFrame = { branch: 'repeat', loop, body: loop.body, next: 0 };
+    if (plan.kind === 'count') {
+      frame.remaining = integerInRange(read(plan.count), repeatCount, loop, 'Repeat count');
+      return frame;
+    }
+    frame.iteration = 0;
+    if (plan.kind === 'range') {
+      const first = read(plan.first) as number;
+      const last = read(plan.last) as number;
+      frame.origin = first;
+      // A search may leave a wide range early. No need to count beyond the first forbidden pass.
+      const distance = plan.descending ? first - last : last - first;
+      frame.remaining = Math.max(0, Math.min(distance + 1, repeatCount + 1));
+      if (!frame.remaining && plan.target.kind === 'local' && plan.target.declare)
+        setIterator(plan.target, { type: 'number', value: first }, loop);
+    } else if (plan.kind === 'items') {
+      const source = observe(plan.source);
+      if (isLingoListType(source.type)) {
+        frame.items = (source.value as LingoList).entries.map(({ item }) => item);
+      } else if (source.type.startsWith('list of ')) {
+        const type = source.type.slice('list of '.length) as StudioValueType;
+        frame.items = studioListItems(source.value).map((value) => ({ type, value }));
+      } else fail('type', plan.source, 'Expected a list or property list after in.');
+      frame.remaining = frame.items.length;
+      if (!frame.remaining && plan.target.kind === 'local' && plan.target.declare)
+        setIterator(plan.target, { type: 'void', value: 'VOID' }, loop);
+    }
+    return frame;
+  }
+
+  // The initial pass and every back edge (including next repeat and a resumed
+  // play marker) share the same guard, budget and counter assignment.
+  function advanceRepeat(frame: ExecutionFrame) {
+    const loop = frame.loop!;
+    const { plan } = loop;
+    if (plan.kind === 'while') {
+      if (!testConditions(plan.conditions)) return false;
+    } else {
+      if (!frame.remaining) return false;
+      frame.remaining--;
+    }
+    const index = frame.iteration ?? 0;
+    if (index >= repeatCount)
+      fail('limit', loop, `A repeat loop can run at most ${repeatCount} iterations.`);
+    step(loop);
+    if (plan.kind !== 'count') frame.iteration = index + 1;
+    if (plan.kind === 'range') {
+      const value = frame.origin! + (plan.descending ? -index : index);
+      setIterator(plan.target, { type: 'number', value }, loop);
+    } else if (plan.kind === 'items') setIterator(plan.target, frame.items![index], loop);
+    frame.next = 0;
+    return true;
+  }
+
   function execute(
     body: readonly Statement[],
     resume?: BehaviorContinuation,
@@ -9328,17 +9572,15 @@ function executeBehavior(
     while (frames.length) {
       const current = frames.at(-1)!;
       if (current.next === current.body.length) {
-        if (current.remaining) {
-          step(current.loop!);
-          current.remaining--;
-          current.next = 0;
-        } else frames.pop();
+        if (!current.loop || !advanceRepeat(current)) frames.pop();
         continue;
       }
       const statement = current.body[current.next++];
-      if (onDebugStatement) debugStatement(statement, onDebugStatement);
+      // A one-line conditional transfer shares its source line and debug stop with the if.
+      const inline = 'inline' in statement && statement.inline;
+      if (onDebugStatement && !inline) debugStatement(statement, onDebugStatement);
       step(statement);
-      if ((nextTraceSettings ?? initialTrace).trace) {
+      if (!inline && (nextTraceSettings ?? initialTrace).trace) {
         const source = activeProgram.traceSource?.[statement.line - 1];
         if (source !== undefined) show(statement, source.trim(), 'statement');
       }
@@ -9429,17 +9671,16 @@ function executeBehavior(
         continue;
       }
       if (statement.kind === 'repeat') {
-        const count = integerInRange(read(statement.count), repeatCount, statement, 'Repeat count');
-        if (count) {
-          step(statement);
-          frames.push({
-            branch: 'repeat',
-            next: 0,
-            body: statement.body,
-            remaining: count - 1,
-            loop: statement,
-          });
-        }
+        const frame = startRepeat(statement);
+        if (advanceRepeat(frame)) frames.push(frame);
+        continue;
+      }
+      if (statement.kind === 'nextRepeat' || statement.kind === 'exitRepeat') {
+        while (frames.length && !frames.at(-1)!.loop) frames.pop();
+        const loop = frames.at(-1);
+        if (!loop) fail('context', statement, 'No active repeat block.');
+        if (statement.kind === 'exitRepeat') frames.pop();
+        else loop.next = loop.body.length;
         continue;
       }
       const where = location(statement);
@@ -10344,7 +10585,12 @@ function executeBehavior(
             // A tail call has no pending work, including in the last loop iteration.
             while (frames.length) {
               const frame = frames.at(-1)!;
-              if (frame.remaining || frame.next < frame.body.length) break;
+              if (
+                frame.remaining ||
+                frame.loop?.plan.kind === 'while' ||
+                frame.next < frame.body.length
+              )
+                break;
               frames.pop();
             }
             if (frames.length)

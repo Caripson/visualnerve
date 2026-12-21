@@ -109,6 +109,120 @@ const maps = {
 };
 
 describe('remapping Studio Behavior source references', () => {
+  it('keeps repeat while scene guards live when copying a frame and preserves its display text', () => {
+    const source = `on frameEntered
+  repeat while event.sceneId = "${scene}"
+    signal score "${scene}"
+    exit repeat
+  end repeat
+end`;
+    const graph = boundFrame(source, {});
+    const copy = remapStudioGraph(graph, new Map(), { clone: true });
+    const destination = getStudioProject(copy)!.scenes[0].id;
+    expect(destination).not.toBe(scene);
+    expect(getBehaviorLibrary(copy).definitions[0].source).toBe(source.replace(scene, destination));
+    expect(frameActions(copy)).toMatchObject({ ok: true, actions: [{ signal: scene }] });
+  });
+
+  it('maps only values through list aliases, loop properties and inferred loop variables', () => {
+    const source = `property selected as text = ""
+on frameEntered
+  local choices as list of text = ["${original}", "${originalAlternate}"]
+  repeat with selected in choices
+    remove body selected
+  end repeat
+  repeat with place in ["${original}": "${original}", #other: "${originalAlternate}"]
+    remove body place
+  end repeat
+  repeat with location in [event.sceneId]
+    if location = "${original}" then exit repeat
+  end repeat
+end`;
+    const expected = source
+      .replace(`["${original}", "${originalAlternate}"]`, `["${body}", "${bodyAlternate}"]`)
+      .replace(
+        `: "${original}", #other: "${originalAlternate}"`,
+        `: "${body}", #other: "${bodyAlternate}"`,
+      )
+      .replace(`location = "${original}"`, `location = "${scene}"`);
+    const copy = remapStudioBehaviorDefinitionReferences(definition(source), maps);
+    expect(copy.source).toBe(expected);
+  });
+
+  it.each([
+    ['list of text', `["${original}", "${originalAlternate}"]`],
+    ['list', `["${original}", "${originalAlternate}"]`],
+    ['propList', `["${original}": "${original}", #second: "${originalAlternate}"]`],
+  ])('remaps item values in a stored %s without changing keys', (type, items) => {
+    const source = `property choices as ${type} = ${items}
+on frameEntered
+  repeat with selected in choices
+    remove body selected
+  end repeat
+end`;
+    const expected = source
+      .replace(`"${original}",`, `"${body}",`)
+      .replace(originalAlternate, bodyAlternate);
+    expect(remapStudioBehaviorDefinitionReferences(definition(source), maps).source).toBe(expected);
+  });
+
+  it('forwards a parameter through list values unless the loop displays it too', () => {
+    function destination(extra: string) {
+      const source = `parameter recipient as text
+on frameEntered
+  repeat with item in [recipient]
+    if item == event.sceneId then next repeat
+    ${extra}
+  end repeat
+end`;
+      const compiled = compileStudioBehavior(source);
+      if (!compiled.ok) throw new Error(compiled.error.message);
+      const use = studioBehaviorParameterUses(compiled.program).get('recipient');
+      return remapStudioBehaviorParameter(original, use, undefined, maps);
+    }
+    expect(destination('')).toBe(scene);
+    expect(() => destination('put item')).toThrow(/ordinary text/);
+  });
+
+  it('protects a parameter used as both a property key and an iterated value', () => {
+    const source = `parameter recipient as text
+on frameEntered
+  local choices as propList = [recipient: recipient]
+  repeat with item in choices
+    if item == event.sceneId then next repeat
+  end repeat
+end`;
+    const compiled = compileStudioBehavior(source);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    const use = studioBehaviorParameterUses(compiled.program).get('recipient');
+    expect(() => remapStudioBehaviorParameter(original, use, undefined, maps)).toThrow(
+      /ordinary text/,
+    );
+  });
+
+  it.each([
+    `repeat while event.sceneId = lower("${original}")\n    exit repeat`,
+    `repeat with selected in [lower("${original}")]\n    remove body selected`,
+    `local ids as list of text = ["${original}"]\n  append ids, "${originalAlternate}"\n  repeat with selected in ids\n    remove body selected`,
+  ])('rejects computed loop references in %s', (loop) => {
+    const saved = definition(`on frameEntered\n  ${loop}\n  end repeat\nend`);
+    expect(() => remapStudioBehaviorDefinitionReferences(saved, maps)).toThrow(/computed ID/);
+    expect(remapStudioBehaviorDefinitionReferences(saved, { sprites: maps.sprites })).toBe(saved);
+  });
+
+  it.each(['put choices', 'put selected'])('protects ordinary text in %s', (extra) => {
+    const source = `on frameEntered
+  local choices as list of text = ["${original}", "${originalAlternate}"]
+  repeat with selected in choices
+    remove body selected
+    ${extra}
+  end repeat
+end`;
+    expect(() => remapStudioBehaviorDefinitionReferences(definition(source), maps)).toThrow(
+      /shares a value/,
+    );
+  });
+
   it('remaps both sides of logical assignments and guards, preserving ordinary text', () => {
     const source = `property seen as boolean = false
 on spriteContactBegin

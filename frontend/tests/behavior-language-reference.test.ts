@@ -119,6 +119,7 @@ const exampleVersions = {
   'slide-handle': 4,
   'lift-sun': 4,
   'move-and-resize': 4,
+  'repeat-steps': 4,
   'score-quiz': 4,
   'sort-stops': 4,
   'read-stop': 4,
@@ -204,6 +205,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'edit-titles' ||
               id === 'decimal-places' ||
               id === 'repeat-roll' ||
+              id === 'repeat-steps' ||
               id === 'switch-clock' ||
               id === 'watch-clock' ||
               id === 'child-clock' ||
@@ -235,6 +237,18 @@ function execute(
   if (!result.ok) throw new Error(`${id}: ${JSON.stringify(result.error)}`);
   return result;
 }
+
+it('runs the Studio repeat examples including the skip and early exit', () => {
+  const result = execute('repeat-steps', {}, defaultStudioBehaviorTrialEvent('movieStarted'));
+  expect(result.output?.map((row) => row.text)).toEqual([
+    '3',
+    '2',
+    '1',
+    'Channel 1',
+    'Channel 3',
+    '12',
+  ]);
+});
 
 const connection = {
   kind: 'connectionAdded',

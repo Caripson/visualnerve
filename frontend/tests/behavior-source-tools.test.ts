@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileBehavior } from '../src/behaviors/language';
+import { compileBehavior, compileStudioBehavior } from '../src/behaviors/language';
 import {
   behaviorCompletions,
   behaviorSourceOffset,
@@ -12,6 +12,146 @@ function suggestions(source: string, version = 2) {
 }
 
 describe('Behavior source tools', () => {
+  it('guides Studio authors through ranges, list iteration and while predicates', () => {
+    const body = `parameter maxStep as number
+property step as number = 1
+on startMovie
+  local ready as boolean = false
+  local names as list of text = ["A","B"]
+  local labels as propList = [#start:"A"]
+  `;
+    const choices = (line: string) => suggestions(body + line, 4);
+    expect(choices('rep')).toEqual(
+      expect.arrayContaining(['repeat', 'repeat with', 'repeat while']),
+    );
+    expect(choices('repeat ')).toEqual(
+      expect.arrayContaining(['step', 'maxStep', 'with', 'while']),
+    );
+    expect(choices('repeat with ')).toEqual(expect.arrayContaining(['i', 'step']));
+    expect(choices('repeat with ')).not.toContain('maxStep');
+    expect(choices('repeat with i ')).toEqual(['=', 'in']);
+    expect(choices('repeat with step = ')).toContain('maxStep');
+    expect(choices('repeat with step = ')).not.toContain('ready');
+    expect(choices('repeat with i = max(1, step) + 1 ')).toEqual(['to', 'down to']);
+    expect(choices('repeat with i = maxStep down ')).toEqual(['to']);
+    expect(choices('repeat with i = maxStep down to ')).toContain('step');
+    expect(choices('repeat with i = 1 to ')).toContain('maxStep');
+    expect(choices('repeat with item in ')).toEqual(
+      expect.arrayContaining(['names', 'labels', '[]', '[:]', 'list()']),
+    );
+    expect(choices('repeat with item in ')).not.toContain('ready');
+    expect(choices('repeat with step in ')).not.toContain('names');
+    expect(choices('repeat with item in [1, ')).toContain('step');
+    expect(choices('repeat while ')).toEqual(expect.arrayContaining(['ready', 'not', 'step']));
+    expect(choices('repeat while step < ')).toContain('maxStep');
+    expect(choices('repeat while step < ')).not.toContain('ready');
+    expect(choices('repeat while not (ready or step = 1) ')).toEqual([
+      '=',
+      '==',
+      '!=',
+      'and',
+      'or',
+    ]);
+    expect(choices('if step = 1 ')).toContain('then');
+    const partial = body + 'repeat with i = maxStep do';
+    const [option] = behaviorCompletions(partial, 4, partial.length);
+    const completed =
+      partial.slice(0, option.from) + option.label + ' 1\n    put i\n  end repeat\nend';
+    expect(compileStudioBehavior(completed, 4, 'movie')).toMatchObject({ ok: true });
+  });
+
+  it('scopes repeat counters in the enclosing block and controls in the innermost loop', () => {
+    const body = 'function find(items as list of text) as number\n  ';
+    const loop = body + 'repeat with i = 1 to count(items)\n    ';
+    const inline = loop + 'if i = 2 then next repeat\n    ';
+    const inner = inline + 'repeat with item in items\n      local temp as text = item\n      ';
+    const choices = (source: string) => suggestions(source, 4);
+    expect(choices(body)).not.toContain('exit repeat');
+    expect(choices(loop)).toEqual(
+      expect.arrayContaining(['next repeat', 'exit repeat', 'end repeat']),
+    );
+    expect(choices(loop + 'if i = 1 then ')).toEqual(['next repeat', 'exit repeat']);
+    expect(choices(loop + 'if i = 1 then exit ')).toEqual(['repeat']);
+    expect(choices(loop + 'if i = 1 then exit repeat ')).toEqual([]);
+    expect(choices(inline + 'end ')).toEqual(['repeat']);
+    expect(choices(inner + 'set temp to ')).toContain('item');
+    expect(choices(inner + 'set temp to ')).not.toContain('i');
+    expect(choices(inner + 'if true then\n        next ')).toEqual(['repeat']);
+    const outer = inner + 'end repeat\n    ';
+    expect(choices(outer + 'put ')).toContain('item');
+    expect(choices(outer + 'put ')).not.toContain('temp');
+    const after = outer + 'end repeat\n  ';
+    expect(choices(after + 'return ')).toContain('i');
+    expect(choices(after + 'set ')).not.toContain('item');
+    expect(choices(after)).not.toContain('next repeat');
+    expect(choices(after)).toContain('end function');
+    expect(choices(after + 'return i\nend function\non startMovie\n  put ')).not.toContain('i');
+  });
+
+  it('infers the type of repeat counters without assuming a common type for mixed values', () => {
+    for (const [source, detail] of [
+      ['[1, 2, 3]', 'number'],
+      ['["one","two"]', 'text'],
+      ['[false,true]', 'boolean'],
+      ['[1,#red,"blue"]', 'dynamic'],
+      ['[#level:2,#player:"A"]', 'dynamic'],
+    ]) {
+      const body = 'on startMovie\n  repeat with entry in ' + source + '\n    put ent';
+      expect(behaviorCompletions(body, 4, body.length)).toContainEqual(
+        expect.objectContaining({ label: 'entry', detail }),
+      );
+    }
+    const numbers = 'on startMovie\n  repeat with entry in [1,2]\n  end repeat\n  ';
+    const texts = numbers + 'repeat with entry in ["A","B"]\n    put ent';
+    expect(behaviorCompletions(texts, 4, texts.length)).toContainEqual(
+      expect.objectContaining({ label: 'entry', detail: 'text' }),
+    );
+  });
+
+  it('highlights only contextual loop words and leaves legacy repeat counts intact', () => {
+    const body = `on startMovie
+  local while as number = 1
+  local with as number = 2
+  repeat while + with
+    repeat with item in [1,2]
+      if item = 1 then next repeat
+    end repeat
+    repeat with i = with down to while
+      exit repeat
+    end repeat
+  end repeat
+end
+on movieStopped
+  repeat while not false or true
+    exit repeat
+  end repeat
+end`;
+    expect(compileStudioBehavior(body, 4, 'movie')).toMatchObject({ ok: true });
+    const lines = highlightBehaviorSource(body, 4);
+    const keywords = (line: number) =>
+      lines[line]
+        .filter((word) => 'kind' in word && word.kind === 'keyword')
+        .map((word) => word.text);
+    expect(keywords(3)).toEqual(['repeat']);
+    expect(keywords(4)).toEqual(['repeat', 'with', 'in']);
+    expect(keywords(5)).toEqual(['if', 'then', 'next', 'repeat']);
+    expect(keywords(7)).toEqual(['repeat', 'with', 'down', 'to']);
+    expect(keywords(8)).toEqual(['exit', 'repeat']);
+    expect(keywords(13)).toEqual(['repeat', 'while', 'not', 'false', 'or', 'true']);
+    const counts = body.split('repeat while +')[0];
+    expect(suggestions(counts, 4)).not.toContain('repeat while');
+    expect(highlightBehaviorSource(counts + 'repeat with mod 2', 4)[3]).toContainEqual({
+      text: 'with',
+      kind: 'word',
+    });
+    for (const version of [2, 3]) {
+      const handler = 'on connectionAdded\n  ';
+      expect(suggestions(handler + 'rep', version)).toEqual(['repeat']);
+      expect(suggestions(handler + 'repeat ', version)).not.toContain('with');
+      expect(suggestions(handler + 'repeat 2\n    ', version)).not.toContain('next repeat');
+    }
+  });
+
   it('distinguishes Studio put statements from map calls and suggests expressions', () => {
     const source = 'on startMovie\n  local hits as number = 4\n  ';
     expect(suggestions(source + 'pu', 4)).toContain('put');
@@ -943,7 +1083,7 @@ on spriteActivated
       expect(choices('put the ' + form + ' d')).toEqual(['date']);
     }
     expect(choices('if the ticks > the ').sort()).toEqual(numbers);
-    expect(choices('if the long date ')).toEqual(['==', '!=', 'contains', 'starts']);
+    expect(choices('if the long date ')).toEqual(['=', '==', '!=', 'contains', 'starts']);
     expect(choices('start timer "blink" every the milliseconds ')).toContain('ms');
     const source = body + 'put the long timx';
     const [option] = behaviorCompletions(source, 4, source.length - 1);

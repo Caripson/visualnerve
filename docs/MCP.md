@@ -632,6 +632,8 @@ Check `capabilities.studioScorePuppets` and [try Score handoff](STUDIO_DEV_MCP.m
 
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
 
+Check `capabilities.studioLingoLoops` before using `repeat with`, `repeat while`, `next repeat` or `exit repeat` in Studio v4. [Try Director loops](STUDIO_DEV_MCP.md#try-director-loops) in a saved movie handler and read `result.output`. Each loop can execute at most 32 iterations.
+
 When `capabilities.studioListCommands` is true, [try a sorted list of symbols](STUDIO_DEV_MCP.md#sort-a-list-of-symbols). Preserve a list value such as `{"sorted":["blue","red"]}` so a later `add` inserts in order. Match symbol names to the script declaration. Compare `result.output` with trial `result.properties` and the live run’s `state.behaviors.instanceProperties[].values`.
 
 With `capabilities.studioPropertyLists`, [track a player score](STUDIO_DEV_MCP.md#track-a-player-score) through live activations, a captured trial and replay. Keep the `kind`, `ordered` and `entries` fields of each `list` and `propList`. Converting the entries to a dictionary can lose duplicate keys and change the positions returned by the script.

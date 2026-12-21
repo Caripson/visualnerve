@@ -2,6 +2,7 @@ import type { BehaviorDefinition } from '../behaviors/document';
 import {
   BEHAVIOR_STUDIO_VERSION,
   compileStudioBehavior,
+  studioInitialListText,
   type BehaviorBindings,
   type BehaviorDiagnostic,
   type BehaviorProgram,
@@ -12,6 +13,7 @@ import {
   studioScriptReferences,
   type StudioScriptSource,
 } from '../behaviors/studio-scripts';
+import { isLingoListType, studioListItems, type LingoList } from '../behaviors/studio-values';
 import { StorageError } from '../model/errors';
 import type { StudioProjectV1 } from './document';
 import { studioFieldCastIds } from './field-placements';
@@ -264,6 +266,25 @@ export function studioStageButtonMarker(
   return content?.kind === 'button' ? content.action?.markerId : undefined;
 }
 
+/** Only values of a property list can be assigned to a repeat iterator. */
+export function studioListItemOperands(value: StudioOperand): readonly StudioOperand[] | undefined {
+  if (value.kind === 'empty') return [];
+  if (value.kind !== 'computed') return;
+  if (value.op === 'require') return studioListItemOperands(value.args[0]);
+  if (value.op === 'list') return value.args;
+  if (value.op === 'createList')
+    return value.type === 'propList' ? value.args.filter((_, i) => i % 2 === 1) : value.args;
+}
+
+// A copied program can lack source locations. For deletion checks we can still
+// inspect its immutable initial values, including nested lists.
+function* listStrings(list: LingoList): Generator<string> {
+  for (const { item } of list.entries) {
+    if (item.type === 'text') yield item.value;
+    else if (item.type === 'list' || item.type === 'propList') yield* listStrings(item.value);
+  }
+}
+
 function* studioReferenceOperands(
   program: BehaviorProgram,
   targetOf: (statement: StudioStatement) => StudioOperand | undefined,
@@ -273,16 +294,61 @@ function* studioReferenceOperands(
   function* follow(value: StudioOperand, handler: number): Generator<StudioOperand> {
     if (visited.has(value)) return;
     visited.add(value);
+    if (value.kind === 'computed' && value.op === 'require') {
+      yield* follow(value.args[0], handler);
+      return;
+    }
+    const items = studioListItemOperands(value);
+    if (items) {
+      for (const item of items) yield* follow(item, handler);
+      return;
+    }
     yield value;
     if (value.kind === 'local') {
-      for (const statement of handlers[handler])
+      for (const statement of handlers[handler]) {
         if (statement.kind === 'writeLocal' && statement.slot === value.slot)
           yield* follow(statement.value, handler);
+        if (
+          statement.kind === 'repeat' &&
+          statement.plan.kind === 'items' &&
+          statement.plan.target.kind === 'local' &&
+          statement.plan.target.slot === value.slot
+        )
+          yield* follow(statement.plan.source, handler);
+      }
     } else if (value.kind === 'property') {
+      const initial = program.properties?.find(({ name }) => name === value.name);
+      const texts = initial && studioInitialListText(initial);
+      if (texts) yield* texts;
+      else if (initial) {
+        const entries =
+          initial.type === 'list of text'
+            ? studioListItems(initial.initialValue)
+            : isLingoListType(initial.type)
+              ? listStrings(initial.initialValue as LingoList)
+              : [];
+        for (const item of entries)
+          if (typeof item === 'string')
+            yield {
+              kind: 'literal',
+              type: 'text',
+              value: item,
+              line: initial.line,
+              column: initial.column,
+            };
+      }
       for (const [index, statements] of handlers.entries())
-        for (const statement of statements)
+        for (const statement of statements) {
           if (statement.kind === 'writeProperty' && statement.name === value.name)
             yield* follow(statement.value, index);
+          if (
+            statement.kind === 'repeat' &&
+            statement.plan.kind === 'items' &&
+            statement.plan.target.kind === 'property' &&
+            statement.plan.target.name === value.name
+          )
+            yield* follow(statement.plan.source, index);
+        }
     }
   }
   for (const [index, statements] of handlers.entries()) {
@@ -333,6 +399,7 @@ function studioBehaviorTargets(
       case 'global':
       case 'messageArgument':
       case 'call':
+      case 'computed':
         // A runtime result could select any member of this command's target collection.
         return true;
       case 'literal':

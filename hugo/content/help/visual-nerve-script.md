@@ -2213,6 +2213,48 @@ Use `point` and `rect` for locals, properties, globals and function arguments or
 
 **Stage limits.** A sprite needs a positive width and height. Keep every assigned coordinate within ±1,000,000 pixels. Studio preserves rotation, scale, flips, skew and the relative positions of all four corners when fitting the requested bounds. At some angles a requested shape is impossible. A movement constraint can shift the registration point after resizing. Physics and bindings retain control of the properties they drive. Take [script control](#hold-a-sprite-while-the-score-advances) before resizing a sprite with position, rotation or scale keyframes.
 
+## Repeat a command in Studio
+
+Open **Window → Code**, add a movie script and open **Window → Message**. Review the script and press **Play**. The first loop counts down. The second visits odd channels and stops at channel 5. The last two loops add the scores and bring the total up to 12.
+
+<!-- vn-script: repeat-steps v4 -->
+```text
+on startMovie
+  repeat with step = 3 down to 1
+    put step
+  end repeat
+  repeat with channel = 1 to 8
+    if (channel mod 2) = 0 then next repeat
+    if channel = 5 then exit repeat
+    put "Channel" && channel
+  end repeat
+  total = 0
+  repeat with points in [3, 5, 2]
+    total = total + points
+  end repeat
+  repeat while total < 12
+    total = total + 1
+  end repeat
+  put total
+end
+```
+
+Look for `3`, `2`, `1`, `Channel 1`, `Channel 3` and `12`. Change `exit repeat` to `next repeat` to include channel 7.
+
+| Form | How it works |
+| --- | --- |
+| `repeat 3` | Run the block three times. |
+| `repeat with i = 1 to 3` | Count up by one, including 1 and 3. |
+| `repeat with i = 3 down to 1` | Count down by one, including 3 and 1. |
+| `repeat with item in items` | Visit each value in order. A property list gives you the values, including repeated entries. |
+| `repeat while ready` | Check the condition before every pass. A false first test skips the block. |
+
+**Stop or skip a pass.** Use `exit repeat` to leave the innermost loop. Use `next repeat` to skip the rest of the current pass. Both work on their own line or after `then` as shown above. Use `=` or `==` for equality inside an `if` or `repeat while` condition.
+
+**Read the result.** A loop variable stays available until its surrounding block ends. After the example above, `put channel` in the same handler prints `5`. The interpreter reads the range or list once. Changing the list in the loop leaves the sequence of visits intact.
+
+**Keep the movie responsive.** A loop can run up to 32 passes within the handler's 128 instructions. An early exit lets you search part of a larger range. The movie clock and input stay fixed during a handler. To wait for a click or one second to pass, use [Stage input and timers](#studio-timers-and-inactivity).
+
 ## Studio functions and collections
 
 Choose **New diagram → Studio examples → Multiplication quiz** and open the **Score answers** script on **Result**. The two answer buttons send the text `"42"` or `"48"`. This script gives each answer a score, saves the answer by attempt number and compares the new score with the highest in the round.

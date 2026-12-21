@@ -1,6 +1,7 @@
 import type { BehaviorDefinition } from '../behaviors/document';
 import {
   compileStudioBehavior,
+  studioInitialListText,
   studioTimerInstanceMethods,
   type BehaviorBindings,
   type BehaviorLocation,
@@ -24,6 +25,7 @@ import { StorageError } from '../model/errors';
 import {
   studioBehaviorBindingGroups,
   studioBehaviorStatements,
+  studioListItemOperands,
   type StudioBehaviorCollections,
 } from './behavior-references';
 
@@ -91,6 +93,7 @@ type ValueOrigins = {
   parameters: Set<string>;
   fields: Set<string>;
   computed?: BehaviorLocation;
+  iterated?: true;
 };
 type EventComparison = {
   targets: ReadonlySet<StudioBehaviorEventTarget>;
@@ -161,6 +164,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   const scopes = [...program.handlers, ...(program.functions ?? [])];
   const statements = scopes.flatMap(({ body }) => [...studioBehaviorStatements(body)]);
   const properties = new Map<string, LiteralOrigin>();
+  const listInitializers = new Map<string, readonly Expression[]>();
   const writes = new Map<string, Expression[]>();
   const inputs = new Map<string, BehaviorLocation>();
   const targets = new Map<Expression, ReferenceUse>();
@@ -195,6 +199,8 @@ function analyzeStudioReferences(program: BehaviorProgram) {
     const expression = value as Expression | Statement;
     if (expression.kind === 'logical' || expression.kind === 'if') {
       conditions.push(...expression.conditions);
+    } else if (expression.kind === 'repeat' && expression.plan.kind === 'while') {
+      conditions.push(...expression.plan.conditions);
     } else if (expression.kind === 'call') {
       if (
         (expression.media === 'mostRecentCuePoint' || expression.media === 'isPastCuePoint') &&
@@ -240,6 +246,8 @@ function analyzeStudioReferences(program: BehaviorProgram) {
     if (!activeFunctions.has(name)) indexExpressions(fn.body, false);
 
   for (const property of program.properties ?? []) {
+    const items = studioInitialListText(property);
+    if (items) listInitializers.set(propertyKey(property.name), items);
     if (typeof property.initialValue === 'string') {
       properties.set(propertyKey(property.name), {
         line: property.line,
@@ -255,6 +263,46 @@ function analyzeStudioReferences(program: BehaviorProgram) {
     const key =
       statement.kind === 'writeLocal' ? localKey(statement.slot) : propertyKey(statement.name);
     recordWrite(key, value);
+  }
+
+  // An item loop assigns each value and leaves the property keys untouched.
+  // Follow literal lists through aliases. A transformed list or a stored
+  // collection without item locations cannot safely supply replacement tokens.
+  const iterators = new Set<string>();
+  const forwarded = new Set<Expression>();
+  for (const statement of statements) {
+    if (statement.kind !== 'repeat' || statement.plan.kind !== 'items') continue;
+    const { target, source } = statement.plan;
+    if (target.kind === 'global') continue;
+    const key = target.kind === 'local' ? localKey(target.slot) : propertyKey(target.name);
+    iterators.add(key);
+    const pending = [source];
+    const seen = new Set<string>();
+    while (pending.length) {
+      const current = pending.pop()!;
+      const items = studioListItemOperands(current);
+      const alias = aliasKey(current);
+      if (items) {
+        forwarded.add(current);
+        for (const item of items) {
+          recordWrite(key, item);
+          if (aliasKey(item) || item.kind === 'parameter') forwarded.add(item);
+        }
+      } else if (
+        alias &&
+        !inputs.has(alias) &&
+        (listInitializers.has(alias) || (current.kind === 'local' && writes.has(alias)))
+      ) {
+        forwarded.add(current);
+        if (seen.has(alias)) continue;
+        seen.add(alias);
+        for (const item of listInitializers.get(alias) ?? []) recordWrite(key, item);
+        pending.push(...(writes.get(alias) ?? []));
+      } else {
+        inputs.set(key, current);
+        recordWrite(key, current);
+      }
+    }
   }
 
   const cache = new Map<Expression, ValueOrigins>();
@@ -301,7 +349,10 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         )
           pending.push(...current.args);
       } else if (current.kind === 'computed') {
-        result.computed ??= current;
+        // The compiler inserts a runtime type check for an inferred iterator.
+        // Its text value still comes directly from the list.
+        if (current.op !== 'require' || !iterators.has(aliasKey(current.args[0]) ?? ''))
+          result.computed ??= current;
         pending.push(...current.args);
       } else if (current.kind === 'arithmetic') {
         pending.push(current.first, ...current.operations.map(({ operand }) => operand));
@@ -314,9 +365,11 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         const key = aliasKey(current);
         if (!key || visited.has(key)) continue;
         visited.add(key);
+        if (iterators.has(key)) result.iterated = true;
         result.computed ??= inputs.get(key);
         const initial = properties.get(key);
         if (initial) result.literals.add(initial);
+        pending.push(...(listInitializers.get(key) ?? []));
         pending.push(...(writes.get(key) ?? []));
       }
     }
@@ -335,6 +388,10 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   for (const call of sharedCalls) recordSharedValue(call);
   for (const statement of statements) {
     switch (statement.kind) {
+      case 'repeat':
+        if (statement.plan.kind === 'items' && statement.plan.target.kind === 'global')
+          recordSharedValue(statement.plan.source);
+        break;
       case 'writeGlobal':
         recordSharedValue(statement.value);
         break;
@@ -421,7 +478,11 @@ function analyzeStudioReferences(program: BehaviorProgram) {
       }
       continue;
     }
-    if (!rightOrigins || condition.kind !== 'comparison' || condition.left.type !== 'text')
+    if (
+      !rightOrigins ||
+      condition.kind !== 'comparison' ||
+      (condition.left.type !== 'text' && !leftOrigins.iterated)
+    )
       continue;
     const { left, right } = condition;
     const leftDomains = referencedEventDomains(leftOrigins);
@@ -445,6 +506,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   }
   return {
     statements,
+    forwarded,
     targets,
     fieldTargets,
     activeFieldTargets,
@@ -738,7 +800,12 @@ function mapStudioTargetValue(
 function* textReads(value: unknown): Generator<Expression> {
   if (!value || typeof value !== 'object') return;
   const expression = value as Expression;
-  if (expression.type === 'text' && (expression.kind === 'parameter' || aliasKey(expression)))
+  if (expression.kind === 'computed' && expression.op === 'require' && aliasKey(expression.args[0]))
+    yield expression;
+  else if (
+    (expression.kind === 'parameter' || aliasKey(expression)) &&
+    ['text', 'dynamic', 'list of text', 'list', 'propList'].includes(expression.type)
+  )
     yield expression;
   else for (const child of Object.values(value)) yield* textReads(child);
 }
@@ -747,12 +814,14 @@ function* textReads(value: unknown): Generator<Expression> {
 function* ordinaryTextOperands({
   statements,
   targets,
+  forwarded,
 }: ReturnType<typeof analyzeStudioReferences>): Generator<Expression> {
   for (const statement of statements) {
     // A direct assignment passes an alias on to its eventual use. Calls and
     // comparisons consume the actual text even if only their result is stored.
     if (
       (statement.kind === 'writeLocal' || statement.kind === 'writeProperty') &&
+      !forwarded.has(statement.value) &&
       statement.value.kind !== 'call' &&
       statement.value.kind !== 'logical' &&
       statement.value.kind !== 'messageArgument' &&
@@ -761,7 +830,12 @@ function* ordinaryTextOperands({
       continue;
     for (const [key, value] of Object.entries(statement)) {
       if (key === 'body' || key === 'otherwise') continue;
-      for (const expression of textReads(value)) if (!targets.has(expression)) yield expression;
+      const read =
+        statement.kind === 'repeat' && statement.plan.kind === 'items' && key === 'plan'
+          ? statement.plan.source
+          : value;
+      for (const expression of textReads(read))
+        if (!targets.has(expression) && !forwarded.has(expression)) yield expression;
     }
   }
 }
@@ -968,7 +1042,7 @@ function remapSource(
   }
   const indirect = new Map<LiteralOrigin, { value: string; location: BehaviorLocation }[]>();
   for (const [operand, target] of targets) {
-    const { literals, parameters, fields, computed } = origins(operand);
+    const { literals, parameters, fields, computed, iterated } = origins(operand);
     if (computed && typeof target === 'string') {
       checkComputed(target, computed);
       continue;
@@ -976,6 +1050,7 @@ function remapSource(
     const first = literals.values().next().value;
     if (!first) continue;
     if (
+      !iterated &&
       !parameters.size &&
       !fields.size &&
       [...literals].every(({ value }) => value === first.value)

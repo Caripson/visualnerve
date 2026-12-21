@@ -91,7 +91,8 @@ export type BehaviorSourceSelection = BehaviorSource & {
 };
 
 type SourceContract = BehaviorLanguageContract<never, BehaviorLanguageEventKind>;
-type SourceType = BehaviorParameterType | StudioValueType;
+type DeclaredType = BehaviorParameterType | StudioValueType;
+type SourceType = DeclaredType | 'dynamic';
 interface ListHint {
   type?: SourceType;
   entries?: Map<string, ListHint>;
@@ -269,9 +270,12 @@ function highlightTimer(tokens: BehaviorSourceToken[], commandWords: Set<Behavio
 }
 
 function variableType(scope: Scope, name: string) {
+  for (let i = scope.blocks.length - 1; i >= 0; i--) {
+    const type = scope.blocks[i].locals.get(name);
+    if (type) return type;
+  }
   return (
     scope.locals.get(name) ??
-    scope.blocks.find(({ locals }) => locals.has(name))?.locals.get(name) ??
     (scope.currentFunction ? undefined : scope.parameters.get(name)) ??
     (!scope.currentFunction || scope.scriptKind === 'parent'
       ? scope.properties.get(name)
@@ -629,7 +633,8 @@ function studioChunkTerms(
     const dotted = tokens[i - 1].text === '.';
     if (
       !chunkNames.has(token.text) ||
-      (i === 1 && ['local', 'set', 'draw'].includes(tokens[0].text))
+      (i === 1 && ['local', 'set', 'draw'].includes(tokens[0].text)) ||
+      (i === 2 && tokens[0].text === 'repeat' && tokens[1].text === 'with')
     )
       continue;
     if (dotted && tokens[i + 1]?.text === '.') {
@@ -854,6 +859,34 @@ function studioExpressionTerms(
   return hint;
 }
 
+// The count in "repeat while + 1" can be an existing variable named while.
+function whileLoop(tokens: BehaviorSourceToken[], scope: Scope) {
+  if (tokens[0]?.text !== 'repeat' || tokens[1]?.text !== 'while') return false;
+  return !hasVariable(scope, 'while') && !(tokens[2]?.text === '(' && scope.functions.has('while'));
+}
+
+function withLoop(tokens: BehaviorSourceToken[]) {
+  return (
+    tokens[0]?.text === 'repeat' &&
+    tokens[1]?.text === 'with' &&
+    tokens[2]?.kind === 'word' &&
+    (tokens[3]?.text === '=' || tokens[3]?.text === 'in')
+  );
+}
+
+function loopControl(token?: BehaviorSourceToken) {
+  return token?.text === 'exit' || token?.text === 'next';
+}
+
+function inlineLoopControl(tokens: BehaviorSourceToken[]) {
+  return (
+    tokens[0]?.text === 'if' &&
+    tokens.at(-3)?.text === 'then' &&
+    loopControl(tokens.at(-2)) &&
+    tokens.at(-1)?.text === 'repeat'
+  );
+}
+
 // These names were legal before Studio gained logical expressions. An infix
 // `or` follows a complete operand, while `not` must start one.
 function logicalWords(tokens: BehaviorSourceToken[], scope: Scope) {
@@ -874,6 +907,7 @@ function logicalWords(tokens: BehaviorSourceToken[], scope: Scope) {
     if (token.text === ')') depth--;
     if (!depth && !expression) {
       expression =
+        (i === 1 && whileLoop(tokens, scope)) ||
         (first === 'local' && token.text === '=') ||
         (first === 'set' && token.text === 'to') ||
         (first === 'send' && token.text === 'with') ||
@@ -929,6 +963,22 @@ export function highlightBehaviorSource(source: string, version: number) {
     const typeWords = new Set<BehaviorSourceToken>();
     const functionNames = new Set<BehaviorSourceToken>();
     if (logicalScope) {
+      if (whileLoop(content, logicalScope)) commandWords.add(second);
+      if (withLoop(content)) {
+        commandWords.add(second);
+        if (content[3]?.text === 'in') commandWords.add(content[3]);
+        if (content[3]?.text === '=')
+          for (const [index, word] of content.entries())
+            if (
+              index > 4 &&
+              word.text === 'down' &&
+              content[index + 1]?.text === 'to' &&
+              !isArithmeticOperator(content[index - 1])
+            )
+              commandWords.add(word);
+      }
+      if (loopControl(head) && second?.text === 'repeat') commandWords.add(head);
+      if (inlineLoopControl(content)) commandWords.add(content.at(-2)!);
       // Capture names before grouping ranges such as word max(1, n) of title.
       for (const [index, token] of content.entries())
         if (token.kind === 'word' && content[index + 1]?.text === '(') functionNames.add(token);
@@ -1137,7 +1187,7 @@ function declaredType(
   tokens: BehaviorSourceToken[],
   index: number,
   contract: SourceContract,
-): { type: SourceType; end: number } | undefined {
+): { type: DeclaredType; end: number } | undefined {
   const type = tokens[index]?.text;
   if (
     contract.version === BEHAVIOR_STUDIO_VERSION &&
@@ -1227,6 +1277,35 @@ function readImport(
   }
 }
 
+function readLoopCounter(
+  tokens: BehaviorSourceToken[],
+  line: string,
+  scope: Scope,
+  body: Map<string, SourceType>,
+) {
+  const name = tokens[2].text;
+  const current = variableType(scope, name);
+  if (current && current !== 'dynamic') return;
+  // The counter survives end repeat. Inside the body its source tells us more
+  // than the value after a potentially empty list or a subsequent iteration.
+  const enclosing = scope.blocks.at(-1)?.locals ?? scope.locals;
+  if (tokens[3].text === '=') {
+    (current ? body : enclosing).set(name, 'number');
+    return;
+  }
+  const rhs = tokens.slice(3).flatMap((token) => splitStudioMembers(token, line, scope));
+  groupStudioProperties(rhs);
+  studioExpressionTerms(rhs, scope);
+  const type = termType(
+    rhs,
+    rhs.length - 1,
+    scope,
+    (token) => variableType(scope, token.text) ?? sourceLiteralType(token, true),
+  );
+  if (!current) enclosing.set(name, 'dynamic');
+  if (isList(type)) body.set(name, studioListCommandArgs('add', type)[0]);
+}
+
 function readScope(
   lines: string[],
   contract: SourceContract,
@@ -1312,7 +1391,12 @@ function readScope(
       (scope.event || scope.currentFunction) &&
       (head === 'if' || (head === 'repeat' && contract.repeatCount !== undefined))
     ) {
-      scope.blocks.push({ kind: head, locals: new Map() });
+      const locals = new Map<string, SourceType>();
+      if (contract.version === BEHAVIOR_STUDIO_VERSION) {
+        if (inlineLoopControl(tokens)) continue;
+        if (withLoop(tokens)) readLoopCounter(tokens, line, scope, locals);
+      }
+      scope.blocks.push({ kind: head, locals });
     } else if (separator === 'as' && tokens[1]?.kind === 'word') {
       const declaration = declaredType(tokens, 3, contract);
       if (!declaration) continue;
@@ -1454,7 +1538,7 @@ function literals(type: SourceType) {
   if (isLingoListType(type)) return [choice(type === 'propList' ? '[:]' : '[]', type)];
   if (isCollectionType(type)) return [choice(type.startsWith('list') ? '[]' : '{}', type)];
   if (type === 'symbol') return [choice('#ready', 'Symbol literal')];
-  if (isGeometryType(type) || type === 'date') return [];
+  if (isGeometryType(type) || type === 'date' || type === 'dynamic') return [];
   return sample[type] ?? [];
 }
 
@@ -1852,7 +1936,8 @@ function studioPredicate(
     } else if (isConcatenation(token) && frame.comparison === undefined) frame.type = 'text';
     else if (
       token.kind === 'symbol' &&
-      contract.comparisons.some((operator) => operator === token.text)
+      (contract.comparisons.some((operator) => operator === token.text) ||
+        (token.text === '=' && (tokens[0].text === 'if' || whileLoop(tokens, scope))))
     )
       frame.comparison = i;
     else if (i === frame.start) frame.type = operandType(token);
@@ -1978,6 +2063,49 @@ function completePattern(
     }
   }
   return [];
+}
+
+function repeatWithChoices(
+  tokens: BehaviorSourceToken[],
+  assignable: ReadonlyMap<string, SourceType>,
+  variables: ReadonlyMap<string, SourceType>,
+  operands: (type?: SourceType) => Candidate[],
+) {
+  const [, , name, mode] = tokens;
+  if (!name)
+    return [
+      ...(!variables.has('i') ? [choice('i', 'New loop variable')] : []),
+      ...[...assignable].map(([label, type]) => choice(label, type)),
+    ];
+  if (name.kind !== 'word' || (variables.has(name.text) && !assignable.has(name.text))) return [];
+  const type = assignable.get(name.text);
+  if (!mode) {
+    return [
+      ...(!type || type === 'number' || type === 'dynamic'
+        ? [choice('=', 'Whole-number range')]
+        : []),
+      choice('in', 'Visit each list value in order'),
+    ];
+  }
+  if (mode.text === 'in' && !tokens[4])
+    return [
+      ...operands('list'),
+      ...operands('propList'),
+      ...studioValueTypes
+        .filter(
+          (entry) => isList(entry) && (!type || type === 'dynamic' || entry === 'list of ' + type),
+        )
+        .flatMap(operands),
+    ];
+  if (mode.text !== '=') return [];
+  const value = { type: 'number' } as const;
+  if (!tokens[4]) return operands(value.type);
+  return [
+    ...completePattern(tokens.slice(4), [value, 'to', value], operands, true),
+    ...completePattern(tokens.slice(4), [value, 'down', 'to', value], operands, true).map(
+      (option) => (option.label === 'down' ? choice('down to', 'Count backwards') : option),
+    ),
+  ];
 }
 
 /** Studio messages accept a target, a group or all listeners, then optional arguments, delay and result. */
@@ -2382,6 +2510,7 @@ function candidateList(
           text === 'date' || text === 'the systemDate' || variables.get(text) === 'date',
       ) ||
       first === 'put' ||
+      first === 'repeat' ||
       textOperation ||
       chunkHint);
   if (offerExpressions || hasGeometry)
@@ -2426,12 +2555,12 @@ function candidateList(
           .map(([phrase, result]) => choice(phrase, result))
       : []),
   ];
-  const operands = (type?: SourceType) => [
+  const typedOperands = (type?: SourceType) => [
     ...fields
       .filter(([, value]) => !type || value === type)
       .map(([name, value]) => choice(name, `${value} event field`)),
     ...[...variables]
-      .filter(([, value]) => !type || value === type)
+      .filter(([, value]) => !type || value === type || value === 'dynamic')
       .map(([name, value]) => choice(name, value)),
     ...(type ? literals(type) : contract.parameterTypes.flatMap(literals)),
     ...(studio && (!type || type === 'symbol')
@@ -2510,8 +2639,24 @@ function candidateList(
       ];
     }),
   ];
+  const operands = (type?: SourceType) => typedOperands(type === 'dynamic' ? undefined : type);
 
   const block = scope.blocks.at(-1);
+  const inLoop = studio && scope.blocks.some(({ kind }) => kind === 'repeat');
+  const loopCommands = inLoop
+    ? [
+        choice('next repeat', 'Skip to the next iteration of the innermost loop'),
+        choice('exit repeat', 'Leave the innermost loop'),
+      ]
+    : [];
+  if (inLoop && inlineLoopControl(tokens)) return [];
+  if (inLoop && first === 'if' && last === 'then') return loopCommands;
+  if (
+    inLoop &&
+    loopControl(tokens.at(-1)) &&
+    (tokens.length === 1 || (first === 'if' && tokens.at(-2)?.text === 'then'))
+  )
+    return [choice('repeat')];
   if (!first && scope.endsWithPlayDone)
     return [
       choice(block ? `end ${block.kind}` : 'end'),
@@ -2604,6 +2749,15 @@ function candidateList(
       ...(extended ? [choice('local', 'Local declaration')] : []),
       ...(assignable.size ? [choice('set', 'Assignment')] : []),
       ...(contract.repeatCount !== undefined ? [choice('repeat', 'Repeat block')] : []),
+      ...(studio
+        ? [
+            choice('repeat with', 'Count up, count down or visit a list'),
+            ...(!variables.has('while')
+              ? [choice('repeat while', 'Test a condition before each iteration')]
+              : []),
+            ...loopCommands,
+          ]
+        : []),
     ];
   }
 
@@ -2695,7 +2849,11 @@ function candidateList(
       const start = declared ? declared.end + 1 : target + 2;
       if (
         (type && isLingoListType(type)) ||
-        (!type && (first === 'put' || tokens[start - 1]?.text === '=' || newSetLocal))
+        (!type &&
+          (first === 'put' ||
+            tokens[start - 1]?.text === '=' ||
+            newSetLocal ||
+            (first === 'repeat' && second === 'with' && tokens[3]?.text === 'in')))
       ) {
         const options = listLiteralChoices(tokens, type ?? 'list', () => operands());
         if (options) return options;
@@ -2833,6 +2991,7 @@ function candidateList(
       (first === 'return' && fn?.result === 'boolean')
     )
       predicateStart = 1;
+    else if (whileLoop(tokens, scope)) predicateStart = 2;
     else if (first === 'local' && tokens[3]?.text === 'boolean' && tokens[4]?.text === '=')
       predicateStart = 5;
     else if (
@@ -2887,7 +3046,9 @@ function candidateList(
       ...(!hasVariable(scope, 'not') ? [choice('not', 'Negate the following condition')] : []),
       choice('(', 'Group the following expression'),
       ...operands(
-        first === 'if' || first === 'put' || predicate.logical || prefix ? undefined : 'boolean',
+        first === 'if' || first === 'put' || first === 'repeat' || predicate.logical || prefix
+          ? undefined
+          : 'boolean',
       ),
     ];
   }
@@ -3417,8 +3578,24 @@ function candidateList(
       extended,
     );
   }
-  if (first === 'repeat' && contract.repeatCount !== undefined)
+  if (first === 'repeat' && contract.repeatCount !== undefined && !predicate) {
+    if (studio && !second)
+      return [
+        choice('with', 'i = 1 to 5, i = 5 down to 1 or i in [1, 2, 3]'),
+        ...(!variables.has('while')
+          ? [
+              choice(
+                'while',
+                `Test before each iteration, up to ${contract.repeatCount} iterations`,
+              ),
+            ]
+          : []),
+        ...operands('number'),
+      ];
+    if (studio && second === 'with')
+      return repeatWithChoices(tokens, assignable, variables, operands);
     return completePattern(tokens, ['repeat', { type: 'number' }], operands, extended);
+  }
   if (first === 'end' && block && !second) return [choice(block.kind)];
   if (first === 'end' && fn && !second) return [choice('function')];
   if (predicate || (!studio && first === 'if')) {
@@ -3512,15 +3689,17 @@ function candidateList(
       : [choice('then'), choice('and')];
     if (comparison > 0) return [...continuations, ...putOptions];
     const dynamic =
-      studio &&
-      !leftType &&
-      condition[0].text === 'value' &&
-      condition[1]?.text === '(' &&
-      !scope.functions.has('value');
+      leftType === 'dynamic' ||
+      (studio &&
+        !leftType &&
+        condition[0].text === 'value' &&
+        condition[1]?.text === '(' &&
+        !scope.functions.has('value'));
     return [
-      ...mod,
+      ...(leftType === 'boolean' ? [] : mod),
       ...(first === 'put' ? joins : []),
       ...putOptions,
+      ...(studio && (first === 'if' || whileLoop(tokens, scope)) ? [choice('=', 'Equal to')] : []),
       ...contract.comparisons
         .filter(
           (operator) =>

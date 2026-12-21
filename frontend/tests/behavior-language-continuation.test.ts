@@ -160,6 +160,60 @@ it.each([
   });
 });
 
+it('resumes nested list and range iterations with saved bounds, list values and local slots', () => {
+  const script = handler(`local limit as number = 2
+local labels as list of text = ["A", "B"]
+repeat with i = 1 to limit
+  limit = 0
+  repeat with label in labels
+    if i = 2 then next repeat
+    if label = "A" then
+      labels = ["C"]
+      play marker destination
+    end if
+    put label
+  end repeat
+  put i
+end repeat
+put i`);
+  const previous = saved(runBehavior(script, bindings, frame));
+  const resumed = () => runBehavior(script, bindings, frame, { continuation: previous });
+  const result = resumed();
+  expect(result).toMatchObject({
+    ok: true,
+    output: [{ text: 'A' }, { text: 'B' }, { text: '1' }, { text: '2' }, { text: '2' }],
+  });
+  expect(resumed()).toEqual(result);
+});
+
+it('retests a tail while condition against the latest event after play done', () => {
+  const script = handler(`repeat while event.tick < 20
+  put event.tick
+  play marker destination
+end repeat`);
+  const first = saved(runBehavior(script, bindings, frame));
+  const next = runBehavior(script, bindings, { ...frame, tick: 15 }, { continuation: first });
+  expect(next).toMatchObject({ ok: true, output: [{ text: '15' }], actions: [play] });
+  const last = runBehavior(script, bindings, { ...frame, tick: 20 }, { continuation: saved(next) });
+  expect(last).toMatchObject({ ok: true, actions: [] });
+  expect(last).not.toHaveProperty('continuation');
+});
+
+it('counts active list snapshots toward the saved local byte limit', () => {
+  const code = handler(
+    `repeat with word in [textValue, "end"]
+  play marker destination
+  put word
+end repeat`,
+    'parameter textValue as text',
+  );
+  const values = { ...bindings, textValue: '界'.repeat(BEHAVIOR_LIMITS.sourceLength - 8) };
+  expect(runBehavior(code, values, frame)).toMatchObject({
+    ok: false,
+    error: { code: 'limit', message: expect.stringContaining('64 KiB') },
+  });
+});
+
 it('bounds UTF-8 bytes for in-scope locals and avoids copying closed scopes or tail calls', () => {
   const locals = 'local a as text = textValue\nlocal b as text = textValue';
   const values = { ...bindings, textValue: '界'.repeat(BEHAVIOR_LIMITS.sourceLength) };

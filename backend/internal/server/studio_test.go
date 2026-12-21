@@ -509,6 +509,8 @@ func TestStudioTextPointsMCPGuide(t *testing.T) {
 
 func TestStudioListCommandsMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
+		"capabilities.studioLingoLoops", "repeat with i = 1 to 3", "repeat with i = 3 down to 1", "repeat with n in [2, 4, 6]",
+		"repeat while total < 10", "next repeat", "exit repeat", "end repeat", "32 iterations",
 		"capabilities.studioListCommands", "property words as list of symbol = []",
 		"append words, #red", "words.addAt(1, #blue)", "getAt(words, 1)", "words[1]",
 		"sort words", "add words, #green", `{"sorted":["blue","green","red"]}`,

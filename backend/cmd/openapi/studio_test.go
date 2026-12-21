@@ -2036,7 +2036,7 @@ func TestStudioSharedScriptsAreDefinitionsOnly(t *testing.T) {
 func TestStudioFunctionsExposeFlatTypedProperties(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)
-	for _, name := range []string{"studioFunctions", "studioListCommands", "studioPropertyLists"} {
+	for _, name := range []string{"studioFunctions", "studioLingoLoops", "studioListCommands", "studioPropertyLists"} {
 		if capabilities["properties"].(object)[name].(object)["type"] != "boolean" ||
 			slices.Contains(capabilities["required"].([]any), any(name)) {
 			t.Fatalf("%s must be discoverable and optional on older browsers", name)

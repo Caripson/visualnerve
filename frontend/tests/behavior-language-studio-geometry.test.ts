@@ -316,7 +316,12 @@ on spriteStep
   expect(options('set rect of sprite to rect(point(1,2), ')).not.toContain('0');
   expect(options('set rect of sprite to map(area, ')).toContain('area');
   expect(options('send "value" to all sprites with ')).not.toContain('point()');
-  expect(options('if center ')).toEqual(['==', '!=']);
+  expect(options('if center ')).toEqual(['=', '==', '!=']);
+  for (const operator of options('if center ')) {
+    const program = compile(header + `if center ${operator} point(2, 4) then\nput 1\nend if\nend`);
+    const match = runBehavior(program, { track }, event);
+    expect(match.ok && match.output?.[0]?.text).toBe(operator === '!=' ? undefined : '1');
+  }
   const lines = highlightBehaviorSource(
     header + 'set rect of sprite to rect(center, point(8, 9))',
     4,

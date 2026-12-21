@@ -126,6 +126,32 @@ end`,
   expect(stops[7][0].locals).toEqual([{ name: 'total', type: 'number', value: '14' }]);
 });
 
+it('stops once per inline loop condition, with the current iterator visible through exit', () => {
+  const program = compile(`on startMovie
+  repeat with i = 1 to 5
+    if i = 1 then next repeat
+    if i = 2 then exit repeat
+  end repeat
+  put i
+end`);
+  const { stops, onDebugStatement } = record();
+  const result = runBehavior(program, {}, start, {
+    onDebugStatement,
+    traceSettings: { trace: true, traceLoad: 0, traceLogFile: '' },
+  });
+  if (!result.ok) throw Error(result.error.message);
+  expect(
+    stops.map(([frame]) => [frame.line, frame.locals.find((x) => x.name === 'i')?.value]),
+  ).toEqual([
+    [2, undefined],
+    [3, '1'],
+    [3, '2'],
+    [4, '2'],
+    [6, '2'],
+  ]);
+  expect(result.output?.map((row) => row.line)).toEqual([2, 3, 3, 4, 6, 6]);
+});
+
 it('does not expose stale block or loop values and never samples precision for inspection', () => {
   const program = compile(`on startMovie
   set route to []

@@ -42021,6 +42021,10 @@
             "description": "VNS 4 reads the latest character with the key, the keyPressed or keyPressed() and the numeric Director code with the keyCode (-1 if unavailable). Test held keys by character, numeric code or physical code with keyPressed(\"a\"), keyPressed(0) or keyPressed(\"KeyA\"). Each handler reads a fixed keyboard snapshot, including inside repeat.",
             "type": "boolean"
           },
+          "studioLingoLoops": {
+            "description": "Studio v4 supports repeat with (to, down to or in), repeat while, next repeat and exit repeat. Each loop can execute at most 32 iterations.",
+            "type": "boolean"
+          },
           "studioLingoTimeouts": {
             "description": "Studio v4 exposes the 60 Hz movie inactivity clock, reset flags, script pause and named timeOut handlers. Inspect state.behaviors.timeoutState and trial setTimeoutProperty effects.",
             "type": "boolean"
@@ -42110,7 +42114,7 @@
             "type": "boolean"
           },
           "studioPlayContinuations": {
-            "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and resume it on return, including inside a repeat.",
+            "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and loop list snapshots and resume it on return, including inside a repeat.",
             "type": "boolean"
           },
           "studioPlaySequences": {

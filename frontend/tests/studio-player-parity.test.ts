@@ -18,6 +18,7 @@ import { interactiveExample } from '../src/studio/interactive-example';
 import { lapTrace } from './fixtures/studio/lap-trace';
 import { keyObservations, keyProbe, keyQueries } from './fixtures/studio/lingo-keys';
 import { lingoNumberCases } from './fixtures/studio/lingo-numbers';
+import { repeatExpected, repeatLines, repeatProbe } from './fixtures/studio/lingo-repeat';
 import { timeoutObservations, timeoutProbe } from './fixtures/studio/lingo-timeout';
 import { studioPhysicsLimits } from '../src/studio/physics-definition';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
@@ -410,26 +411,45 @@ it('keeps Cast loads, statements and relay results in order through a restart an
   expect(observations[0]).toEqual(observations[1]);
 });
 
-it('reports the same inactivity clock before, during and after a script pause in Studio and Player', async () => {
-  const { graph, studio } = interactiveExample('Inactivity', 'First', {
+function movieProbeRuns(name: string, source: string) {
+  const { graph, studio } = interactiveExample(name, 'First', {
     widthPx: 320,
     heightPx: 240,
     background: '#ffffff',
   });
   const id = crypto.randomUUID();
   graph.diagram.settings.behaviors = {
-    definitions: [{ id, name: 'Clock', version: 4, source: timeoutProbe }],
+    definitions: [{ id, name, version: 4, source }],
     bindings: [],
   };
   studio.movieBehaviors = [
     { id: crypto.randomUUID(), definitionId: id, enabled: true, parameters: {} },
   ];
   graph.diagram.settings.studio = studio;
-  const { editor, player } = await comparableRuns(
-    graph,
-    { seed: 42, durationSeconds: 30 },
-    studio.scenes[0].id,
-  );
+  return comparableRuns(graph, { seed: 42, durationSeconds: 30 }, studio.scenes[0].id);
+}
+
+it('preserves Director loop order, source lines and inner-loop control in Studio, Player and replay', async () => {
+  const { editor, player } = await movieProbeRuns('Loops', repeatProbe);
+  for (const [label, run] of Object.entries({ editor, player })) {
+    try {
+      const history = new StudioReplayHistory();
+      history.apply(run, { kind: 'studio-play' });
+      const state = through(run, 0);
+      expect(state.behaviorFault).toBeUndefined();
+      expect(
+        state.behaviors?.output?.map(({ tick, line, text }) => [tick, line, text]),
+        label,
+      ).toEqual(repeatExpected.map((value, i) => [0, repeatLines[i], String(value)]));
+      verifyMessageReplay(history, run);
+    } finally {
+      run.dispose();
+    }
+  }
+});
+
+it('reports the same inactivity clock before, during and after a script pause in Studio and Player', async () => {
+  const { editor, player } = await movieProbeRuns('Clock', timeoutProbe);
   for (const [label, run] of Object.entries({ editor, player })) {
     try {
       const history = new StudioReplayHistory();
@@ -451,25 +471,7 @@ it('reports the same inactivity clock before, during and after a script pause in
 });
 
 it('preserves Director keys on an alternate layout in Studio and the reopened Player', async () => {
-  const { graph, studio } = interactiveExample('Keyboard', 'First', {
-    widthPx: 320,
-    heightPx: 240,
-    background: '#ffffff',
-  });
-  const id = crypto.randomUUID();
-  graph.diagram.settings.behaviors = {
-    definitions: [{ id, name: 'Keys', version: 4, source: keyProbe }],
-    bindings: [],
-  };
-  studio.movieBehaviors = [
-    { id: crypto.randomUUID(), definitionId: id, enabled: true, parameters: {} },
-  ];
-  graph.diagram.settings.studio = studio;
-  const { editor, player } = await comparableRuns(
-    graph,
-    { seed: 42, durationSeconds: 30 },
-    studio.scenes[0].id,
-  );
+  const { editor, player } = await movieProbeRuns('Keys', keyProbe);
   for (const [label, run] of Object.entries({ editor, player })) {
     try {
       const history = new StudioReplayHistory();
