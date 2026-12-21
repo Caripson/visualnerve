@@ -41,6 +41,8 @@ export function* studioBehaviorStatements(
     yield statement;
     if (statement.kind === 'if' || statement.kind === 'repeat')
       yield* studioBehaviorStatements(statement.body);
+    if (statement.kind === 'case')
+      for (const choice of statement.choices) yield* studioBehaviorStatements(choice.body);
     if (statement.kind === 'if' && statement.otherwise)
       yield* studioBehaviorStatements(statement.otherwise);
   }

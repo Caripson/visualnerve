@@ -5323,68 +5323,200 @@ async function approveMovieSource(page: Page, definitionId: string) {
   await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
 }
 
-test('REST and MCP run the documented Director loops and enforce the per-loop limit', async ({
+for (const example of [
+  {
+    title: 'REST and MCP run the documented Director branches and stop at the first match',
+    name: 'Director branches',
+    capability: 'studioLingoBranches',
+    trials: [
+      { output: ['Bonus', '15'] },
+      { parameters: { lane: 1 }, output: ['Hit', '10'] },
+      { parameters: { lane: 3 }, output: ['Hit', '5'] },
+      { parameters: { lane: 4 }, output: ['Miss', 'Try again', '0'] },
+    ],
+  },
+  {
+    title: 'REST and MCP run the documented Director loops and enforce the per-loop limit',
+    name: 'Director loops',
+    capability: 'studioLingoLoops',
+    trials: [
+      { output: ['1', '2', '3', '1', '15', '3'] },
+      { parameters: { passes: 32 }, output: ['1', '2', '3', '1', '15', '32'] },
+      { parameters: { passes: 33 }, limitLine: 20 },
+    ],
+  },
+] as const) {
+  test(example.title, async ({ page, playwright }) => {
+    const bridge = new URL(bridgeOrigin!);
+    const fixture = scriptedStageFixture();
+    const { graph } = fixture.envelope;
+    const { definition } = fixture;
+    const project = getStudioProject(graph)!;
+    const guide = (await readFile('../docs/STUDIO_DEV_MCP.md', 'utf8'))
+      .split('### Try ' + example.name)[1]
+      .split('\n### ')[0];
+    definition.name = example.name;
+    definition.source = guide.split('```text\n')[1].split('\n```')[0];
+    project.behaviorInstances = [];
+    project.movieBehaviors = [
+      { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+    ];
+    await openScriptedStage(page, fixture);
+    const request = await playwright.request.newContext({
+      baseURL: bridge.origin,
+      extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    });
+    try {
+      await bridgeAccess(page, request, 'read', bridge);
+      const rest = client(request, 'rest');
+      const mcp = client(request, 'mcp');
+      const path = '/diagrams/' + graph.diagram.id + '/studio';
+      const initial = await rest<StudioDocument>(path);
+      expect(initial.capabilities[example.capability]).toBe(true);
+      expect((await mcp<StudioDocument>(path)).capabilities[example.capability]).toBe(true);
+      const trials = path + '/behavior-trials';
+      const event = JSON.parse(guide.split('```json\n')[1].split('\n```')[0]);
+      const source = {
+        kind: 'saved',
+        baseVersion: initial.baseVersion,
+        definitionId: definition.id,
+        scope: 'movie',
+      };
+      for (const sample of example.trials) {
+        const body = {
+          source,
+          event,
+          ...('parameters' in sample && { parameters: sample.parameters }),
+        };
+        const trial = await rest<{ result: unknown }>(trials, 'POST', body);
+        expect(await mcp(trials, 'POST', body)).toEqual(trial);
+        if ('limitLine' in sample) {
+          expect(trial.result).toMatchObject({
+            ok: false,
+            stage: 'evaluate',
+            diagnostic: { code: 'limit', line: sample.limitLine },
+          });
+        } else {
+          expect(trial.result).toMatchObject({
+            ok: true,
+            output: sample.output.map((text) => ({ text })),
+            effects: [],
+          });
+        }
+      }
+      expect(await rest<StudioDocument>(path)).toEqual(initial);
+    } finally {
+      await request.dispose();
+    }
+  });
+}
+
+test('REST and MCP navigate with the documented Director arrow keys', async ({
   page,
   playwright,
 }) => {
   const bridge = new URL(bridgeOrigin!);
   const fixture = scriptedStageFixture();
+  const { definition, markerId, sceneId } = fixture;
   const { graph } = fixture.envelope;
-  const { definition } = fixture;
   const project = getStudioProject(graph)!;
   const guide = (await readFile('../docs/STUDIO_DEV_MCP.md', 'utf8'))
-    .split('### Try Director loops')[1]
-    .split('### Sort a list of symbols')[0];
-  definition.name = 'Director loops';
+    .split('### Navigate with the arrow keys')[1]
+    .split('\n### ')[0];
+  definition.name = 'Arrow keys';
   definition.source = guide.split('```text\n')[1].split('\n```')[0];
+  const example = guide.split('```json\n')[1].split('\n```')[0];
   project.behaviorInstances = [];
   project.movieBehaviors = [
-    { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+    {
+      id: randomUUID(),
+      definitionId: definition.id,
+      enabled: true,
+      parameters: { target: markerId },
+    },
   ];
+  project.cues!.push({
+    id: randomUUID(),
+    sceneId,
+    frame: 15,
+    action: { kind: 'wait', signal: 'middle' },
+  });
   await openScriptedStage(page, fixture);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {
-    await bridgeAccess(page, request, 'read', bridge);
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveMovieSource(page, definition.id);
     const rest = client(request, 'rest');
     const mcp = client(request, 'mcp');
     const path = '/diagrams/' + graph.diagram.id + '/studio';
     const initial = await rest<StudioDocument>(path);
-    expect(initial.capabilities.studioLingoLoops).toBe(true);
-    expect((await mcp<StudioDocument>(path)).capabilities.studioLingoLoops).toBe(true);
+    expect(initial.capabilities.studioKeyNavigation).toBe(true);
+    expect((await mcp<StudioDocument>(path)).capabilities.studioKeyNavigation).toBe(true);
+    const { baseVersion } = initial;
+    const source = { kind: 'saved', baseVersion, definitionId: definition.id, scope: 'movie' };
     const trials = path + '/behavior-trials';
-    const event = JSON.parse(guide.split('```json\n')[1].split('\n```')[0]);
-    const source = {
-      kind: 'saved',
-      baseVersion: initial.baseVersion,
-      definitionId: definition.id,
-      scope: 'movie',
-    };
-    for (const passes of [undefined, 32, 33]) {
-      const body = {
-        source,
-        event,
-        ...(passes !== undefined && { parameters: { passes } }),
-      };
-      const trial = await rest<{ result: unknown }>(trials, 'POST', body);
+    for (const [key, effects] of [
+      ['ArrowRight', [{ kind: 'gotoScoreFrame', frame: 15 }]],
+      ['ArrowLeft', [{ kind: 'gotoScoreFrame', frame: 0 }]],
+      ['ArrowDown', [{ kind: 'gotoScoreFrame', frame: 7 }]],
+      ['ArrowUp', [{ kind: 'loopScoreMarker' }]],
+      ['Enter', [{ kind: 'gotoScoreMarker', markerId }]],
+      ['Home', []],
+    ] as const) {
+      const sample = JSON.parse(example.replaceAll('ArrowRight', key));
+      sample.parameters.target = markerId;
+      const body = { source, ...sample };
+      const trial = await rest(trials, 'POST', body);
+      expect(trial).toMatchObject({ result: { ok: true, effects } });
       expect(await mcp(trials, 'POST', body)).toEqual(trial);
-      if (passes === 33) {
-        expect(trial.result).toMatchObject({
-          ok: false,
-          stage: 'evaluate',
-          diagnostic: { code: 'limit', line: 20 },
-        });
-      } else {
-        expect(trial.result).toMatchObject({
-          ok: true,
-          output: ['1', '2', '3', '1', '15', String(passes ?? 3)].map((text) => ({ text })),
-          effects: [],
-        });
-      }
     }
     expect(await rest<StudioDocument>(path)).toEqual(initial);
+    const { id } = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + id;
+    const controls = run + '/controls';
+    await mcp(controls, 'POST', { kind: 'play' });
+    for (const [key, frame] of [
+      ['ArrowRight', 15],
+      ['Enter', 30],
+    ] as const) {
+      const input = {
+        kind: 'stage-key',
+        spriteId: '',
+        key,
+        code: key,
+        repeat: false,
+        shift: false,
+        ctrl: false,
+        alt: false,
+        meta: false,
+      };
+      await rest(controls, 'POST', { ...input, phase: 'down' });
+      await expect
+        .poll(async () => (await rest<Run>(run)).state?.score.position)
+        .toEqual({ sceneId, frame });
+      await mcp(controls, 'POST', { ...input, phase: 'down', repeat: true });
+      await rest(controls, 'POST', { ...input, phase: 'up' });
+      await expect
+        .poll(async () => (await rest<Run>(run)).state?.behaviors?.keyboard)
+        .toMatchObject({ heldCodes: [], lastCode: key });
+    }
+    await mcp(controls, 'POST', { kind: 'pause' });
+    const { state } = await rest<Run>(run);
+    expect(state!.trace.filter((row) => row.kind === 'arrival').slice(1)).toMatchObject([
+      { via: 'frame', position: { sceneId, frame: 15 } },
+      { via: 'goto', markerId, position: { sceneId, frame: 30 } },
+    ]);
+    const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.state?.trace).toEqual(state!.trace);
+    expect(replay.state?.score).toEqual(state!.score);
   } finally {
     await request.dispose();
   }

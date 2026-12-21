@@ -234,6 +234,16 @@ With `capabilities.studioRandom`, `random(limit)` consumes the run's shared Stud
 
 Every Studio event handler accepts `the randomSeed = 42` and the registry form `set the randomSeed to seed`. Both require an integer from 0 through 4,294,967,295. The new state is visible immediately in the handler. A failed evaluation discards pending changes. `sample(seed, limit)` remains independent of this sequence and of the simulator's stream. [Save and repeat a roll](../hugo/content/help/visual-nerve-script.md#repeat-a-die-roll)
 
+## Studio version 4 branches
+
+`capabilities.studioLingoBranches` covers [case and if statements](../hugo/content/help/visual-nerve-script.md#navigate-a-presentation-with-the-keyboard) in v4 event handlers, functions and Message. Versions 1–3 retain their existing block syntax.
+
+- `case expression of` reads one selector. Each branch starts with one or more expressions separated by commas and a colon. A single statement may follow the colon on that line. A block starts on the next line. The alternate form puts `of` before each group of labels instead of after the selector. Finish with `end case`.
+- Test labels left to right and stop at the first match. Each tested label costs at least one instruction. Integers and decimals compare by numeric value. Text is case-sensitive, symbols ignore case, dates compare by day, and points and rectangles compare by coordinates. VOID matches VOID. For collections use individual entries or counts.
+- `otherwise` is optional and must be last. Its colon is optional. With no match and no fallback, execution continues after `end case`. Returning from `play marker` resumes the chosen branch without retesting labels or the selector.
+- `if condition then statement` accepts one command and an optional `else statement` on the same line. End a multiline choice with a single `end if`, including chains of `else if condition then`. Studio keeps its [boolean evaluation rules](#studio-version-4-boolean-expressions). A one-line conditional has one trace entry and debug stop. Its executed command still counts toward the handler budget.
+- Each branch has its own local scope. Assignments to existing enclosing variables are visible after the choice. A function can return from every branch of a case with a fallback. All branches compile and take part in reference checks, even those skipped at runtime.
+
 ## Studio version 4 repeat loops
 
 `capabilities.studioLingoLoops` identifies support for [Director-style loops](../hugo/content/help/visual-nerve-script.md#repeat-a-command-in-studio). The existing `repeat COUNT` form still validates the entire count (0 through 32) before running. For the forms below, the limit applies to executed passes. The interpreter raises a limit error before entering a 33rd pass. A loop shares the handler's instruction and action limits.
@@ -564,7 +574,7 @@ Attach [the title and animation scripts](../hugo/content/help/visual-nerve-scrip
 | `go loop` | `loopScoreMarker` | Nearest marker on or before that frame in this scene. The first saved marker wins ties. Without a match, use frame 0. |
 | `go to marker target` | `gotoScoreMarker` with `markerId` | Bound marker in any captured scene |
 
-Use these commands in `frameExited`, `spriteActivated`, Stage pointer, media or panorama handlers. A frame exit chooses one destination for automatic playback. The last requested destination wins. An explicit step or jump can leave a repeating frame. See [Score event order](STUDIO_DEV_CONTRACT.md#frame-navigation).
+Use these commands in `frameExited`, `spriteActivated`, Stage pointer, Stage keyboard, media or panorama handlers. `capabilities.studioKeyNavigation` covers `primaryKey`, `spriteKey`, `castKey`, `frameKey` and `movieKey`. A jump uses the scene and frame delivered with the key. Use a phase guard to restrict navigation to the first press. [Three-page example](../hugo/content/help/visual-nerve-script.md#navigate-a-presentation-with-the-keyboard) A frame exit chooses one destination for automatic playback. The last requested destination wins. An explicit step or jump can leave a repeating frame. See [Score event order](STUDIO_DEV_CONTRACT.md#frame-navigation).
 
 ### Play a sequence
 
@@ -585,7 +595,9 @@ A return is a fresh Score arrival. A plain marker jump preserves pending callers
 
 ### Stage keyboard handlers
 
-During playback, tab to or click a listening Stage or sprite. V4 supports the following delivery order.
+During playback, tab to or click a listening Stage or sprite. A focused bitmap with a keyboard binding can receive the same handler as an editable field in Studio. Director MX limits sprite and Cast key delivery to editable text and fields (*Lingo Dictionary*, pp. 329, 333). Preserve that distinction when porting a script. [Keyboard and field example](../frontend/tests/studio-e2e/value-expressions.spec.ts)
+
+V4 supports the following delivery order.
 
 | Handler | Attachment | When it runs |
 | --- | --- | --- |

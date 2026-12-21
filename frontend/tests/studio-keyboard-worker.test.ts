@@ -215,6 +215,122 @@ it.each([
   },
 );
 
+const destination = 'bcd828e5-5eaa-4025-9d33-4cd7ba7c7fea';
+
+it.each(['primary', 'sprite', 'cast', 'frame', 'movie'] as const)(
+  'jumps from %sKey to the bound marker on Right and replays the release',
+  (scope) => {
+    const capture = fixture({
+      [scope]: [
+        `if event.phase != "down" then pass
+  case (the keyCode) of
+    124: go to marker target
+  end case`,
+      ],
+    });
+    const { project } = capture;
+    project.markers = [{ id: destination, name: 'Right', sceneId: 'scene', frame: 4 }];
+    capture.behaviorSources[0].source =
+      'parameter target as text\n' + capture.behaviorSources[0].source;
+    const [binding] = [
+      ...project.movieBehaviors!,
+      ...project.behaviorInstances!,
+      ...project.castBehaviors!,
+      ...project.frameBehaviors!,
+    ];
+    binding.parameters = { target: destination };
+    const { run, send, verify } = start(capture);
+    const right = key('A', {
+      spriteId: scope === 'sprite' || scope === 'cast' ? actor : '',
+      key: 'ArrowRight',
+      code: 'ArrowRight',
+    });
+    run.advance(send(right));
+    const state = run.state();
+    expect(state.behaviorFault).toBeUndefined();
+    expect(state.score).toMatchObject({
+      arrivalOrdinal: 2,
+      position: { sceneId: 'scene', frame: 4 },
+    });
+    expect(state.trace.at(-1)).toMatchObject({
+      kind: 'arrival',
+      via: 'goto',
+      markerId: destination,
+    });
+    expect(state.behaviors?.trace.at(-1)).toMatchObject({
+      event: { kind: scope + 'Key', phase: 'down', frame: 0 },
+      outcome: 'applied',
+      detail: 'Score marker: ' + destination,
+    });
+    run.advance(send({ ...right, phase: 'up' }));
+    expect(run.state().score.arrivalOrdinal).toBe(2);
+    expect(run.state().behaviors?.keyboard?.heldCodes).toEqual([]);
+    verify();
+  },
+);
+
+it('uses the live frame for key jumps, a new visit to the same frame and a marker loop', () => {
+  const capture = fixture({
+    movie: [
+      `if event.phase != "down" or event.repeat then pass
+  case the key of
+    "f": go to frame event.frame + 8
+    "r": go to the frame
+    "l": go loop
+  end case`,
+    ],
+  });
+  capture.project.markers = [{ id: destination, name: 'Loop', sceneId: 'scene', frame: 5 }];
+  const { run, send, verify } = start(capture);
+  run.advance(send(key('F')));
+  expect(run.state().score).toMatchObject({ arrivalOrdinal: 2, position: { frame: 8 } });
+  run.advance(send(key('F', { repeat: true })));
+  expect(run.state().score.arrivalOrdinal).toBe(2);
+  run.advance(send(key('R')));
+  expect(run.state().score).toMatchObject({ arrivalOrdinal: 3, position: { frame: 8 } });
+  run.advance(send(key('L')));
+  expect(run.state().score).toMatchObject({ arrivalOrdinal: 4, position: { frame: 5 } });
+  expect(run.state().trace.at(-1)).toMatchObject({ via: 'marker-loop', markerId: destination });
+  verify();
+});
+
+it('preserves signal and jump order through pass and multiple keys on one tick', () => {
+  const capture = fixture({
+    primary: ['signal score "before"\npass'],
+    frame: ['if event.key = "a" then go to frame 2 else go to frame 3\npass'],
+    movie: ['signal score "after"'],
+  });
+  const { run, send, verify } = start(capture);
+  expect(send(key('A'))).toBe(1);
+  expect(send(key('B'))).toBe(1);
+  run.advance(1);
+  const state = run.state();
+  expect(state.behaviorFault).toBeUndefined();
+  expect(state.score.arrivalOrdinal).toBe(3);
+  expect(
+    state.trace
+      .filter((row) => row.kind !== 'spriteActivation')
+      .map((row) => (row.kind === 'signal' ? row.signal : row.position.frame)),
+  ).toEqual([0, 'before', 2, 'after', 'before', 3, 'after']);
+  verify();
+});
+
+it('rejects key jumps outside the active scene before applying any queued Score effect', () => {
+  const capture = fixture({
+    movie: ['signal score "before"\ngo to frame 4\ngo to frame event.frame + 12'],
+  });
+  const { run, send } = start(capture);
+  run.advance(send(key()));
+  const state = run.state();
+  expect(state.behaviorFault).toMatchObject({
+    line: 5,
+    event: { kind: 'movieKey', frame: 0 },
+    message: expect.stringContaining('inside the current Score scene'),
+  });
+  expect(state.score).toMatchObject({ arrivalOrdinal: 1, position: { frame: 0 } });
+  expect(state.trace.some((row) => row.kind === 'signal')).toBe(false);
+});
+
 const chord = `global route as text = ""
 on movieKey
   if event.phase == "down" then

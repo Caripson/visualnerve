@@ -34,7 +34,7 @@ Charts holds the diagram and its process model. Cast holds reusable artwork, tex
 
 Attach a saved Behavior to the movie, a scene, a specific Score frame, a Stage sprite or one of its spans. In **Cast**, choose **Attach Behavior** to select a target with the keyboard. Every attachment keeps its own parameters and runtime properties. A span attachment follows that span when it moves. Use the same definition with different values on multiple sprites or spans. Studio validates the source, scope and required parameters before playback. A run can include up to 500 enabled v4 attachments.
 
-Version 4 has `text`, `number`, `decimal` and `boolean` parameters. A Stage, body, marker or Explore reference used by a v4 action is its saved UUID as text. Use the host's object picker where available. The [type rules](#types-literals-and-parameters) for `node` and `resource` references apply to versions 1–3. Version 4 also supports typed locals, counted repeats and up to 16 properties per definition in all Studio scopes. Properties start at their declared values for each attachment on a fresh run. The same instance keeps its properties across frame visits and span re-entry within that run.
+Version 4 has `text`, `number`, `decimal` and `boolean` parameters. A Stage, body, marker or Explore reference used by a v4 action is its saved UUID as text. Use the host's object picker where available. The [type rules](#types-literals-and-parameters) for `node` and `resource` references apply to versions 1–3. Version 4 also supports typed locals, [case and if](#navigate-a-presentation-with-the-keyboard), [repeat loops](#repeat-a-command-in-studio) and up to 16 properties per definition in all Studio scopes. Properties start at their declared values for each attachment on a fresh run. The same instance keeps its properties across frame visits and span re-entry within that run.
 
 ## Source and identifiers
 
@@ -393,9 +393,9 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `fade sound channel to volume [over duration ms]` | All Studio handlers | Fade from the current level to a value from 0 to 1, including decimals. |
 | `set loop of sound channel to enabled` | All Studio handlers | Repeat the selected section of the current sound while `enabled` is true. |
 | `set mute of sound channel to enabled` | All Studio handlers | Silence the channel while playback continues. Use `false` to hear it again. |
-| `go to marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited`, `spriteCuePassed`, `castCuePassed`, `frameCuePassed`, `cuePassed`, `spriteMediaEnded`, `castMediaEnded`, `frameMediaEnded`, `mediaEnded`, `hotspotEnter`, `hotspotExit`, `hotspotClick`, `nodeEnter`, `nodeExit`, `spriteHotspotEnter`, `spriteHotspotExit`, `spriteHotspotClick`, `spriteNodeEnter`, `spriteNodeExit` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
-| `go to frame destination` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited`, `spriteCuePassed`, `castCuePassed`, `frameCuePassed`, `cuePassed`, `spriteMediaEnded`, `castMediaEnded`, `frameMediaEnded`, `mediaEnded`, `hotspotEnter`, `hotspotExit`, `hotspotClick`, `nodeEnter`, `nodeExit`, `spriteHotspotEnter`, `spriteHotspotExit`, `spriteHotspotClick`, `spriteNodeEnter`, `spriteNodeExit` | Jump within this scene. Use `go the frame` to repeat the current frame. |
-| `go loop` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited`, `spriteCuePassed`, `castCuePassed`, `frameCuePassed`, `cuePassed`, `spriteMediaEnded`, `castMediaEnded`, `frameMediaEnded`, `mediaEnded`, `hotspotEnter`, `hotspotExit`, `hotspotClick`, `nodeEnter`, `nodeExit`, `spriteHotspotEnter`, `spriteHotspotExit`, `spriteHotspotClick`, `spriteNodeEnter`, `spriteNodeExit` | Return to the nearest marker on or before this frame, or frame 0 if there is none. |
+| `go to marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `primaryKey`, `spriteKey`, `castKey`, `frameKey`, `movieKey`, `frameExited`, `spriteCuePassed`, `castCuePassed`, `frameCuePassed`, `cuePassed`, `spriteMediaEnded`, `castMediaEnded`, `frameMediaEnded`, `mediaEnded`, `hotspotEnter`, `hotspotExit`, `hotspotClick`, `nodeEnter`, `nodeExit`, `spriteHotspotEnter`, `spriteHotspotExit`, `spriteHotspotClick`, `spriteNodeEnter`, `spriteNodeExit` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
+| `go to frame destination` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `primaryKey`, `spriteKey`, `castKey`, `frameKey`, `movieKey`, `frameExited`, `spriteCuePassed`, `castCuePassed`, `frameCuePassed`, `cuePassed`, `spriteMediaEnded`, `castMediaEnded`, `frameMediaEnded`, `mediaEnded`, `hotspotEnter`, `hotspotExit`, `hotspotClick`, `nodeEnter`, `nodeExit`, `spriteHotspotEnter`, `spriteHotspotExit`, `spriteHotspotClick`, `spriteNodeEnter`, `spriteNodeExit` | Jump within this scene. Use `go the frame` to repeat the current frame. |
+| `go loop` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `primaryKey`, `spriteKey`, `castKey`, `frameKey`, `movieKey`, `frameExited`, `spriteCuePassed`, `castCuePassed`, `frameCuePassed`, `cuePassed`, `spriteMediaEnded`, `castMediaEnded`, `frameMediaEnded`, `mediaEnded`, `hotspotEnter`, `hotspotExit`, `hotspotClick`, `nodeEnter`, `nodeExit`, `spriteHotspotEnter`, `spriteHotspotExit`, `spriteHotspotClick`, `spriteNodeEnter`, `spriteNodeExit` | Return to the nearest marker on or before this frame, or frame 0 if there is none. |
 | `play marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameEntered`, `spriteCuePassed`, `castCuePassed`, `frameCuePassed`, `cuePassed`, `spriteMediaEnded`, `castMediaEnded`, `frameMediaEnded`, `mediaEnded`, `hotspotEnter`, `hotspotExit`, `hotspotClick`, `nodeEnter`, `nodeExit`, `spriteHotspotEnter`, `spriteHotspotExit`, `spriteHotspotClick`, `spriteNodeEnter`, `spriteNodeExit` | Open a sequence at a bound marker and remember where to resume. |
 | `play done` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameEntered`, `spriteCuePassed`, `castCuePassed`, `frameCuePassed`, `cuePassed`, `spriteMediaEnded`, `castMediaEnded`, `frameMediaEnded`, `mediaEnded`, `hotspotEnter`, `hotspotExit`, `hotspotClick`, `nodeEnter`, `nodeExit`, `spriteHotspotEnter`, `spriteHotspotExit`, `spriteHotspotClick`, `spriteNodeEnter`, `spriteNodeExit` | Return from the most recent sequence. |
 
@@ -1790,6 +1790,8 @@ end
 | A held position | `keyPressed(0)` or `keyPressed("KeyA")`. Use 36 for Return and 76 for keypad Enter. |
 | A held character | `keyPressed("a")` accepts a single character. ASCII letters match either case. `keyPressed(RETURN)` checks the main Return key. |
 
+**Choose who gets the keys.** Studio can focus a PNG sprite that has a keyboard handler. In Director MX, sprite and Cast handlers for key presses and releases were limited to editable text and fields. When porting a movie, attach a field shortcut only to the field. For a [presentation shortcut](#navigate-a-presentation-with-the-keyboard) that should work on the Stage background, use a movie handler. While editing text, use `pass` for characters the user should be able to type.
+
 **Porting a loop.** Every iteration of `repeat` sees the same keyboard state. A loop waiting for a release cannot observe it. Check again in the next `spriteKey` or `spriteStep` handler. A release leaves the last character and position intact.
 
 **Control delivery.** The movie sees `primaryKey` first. The focused sprite and its Score span receive `spriteKey`, then its Cast member receives `castKey`. The current frame can handle `frameKey` and finally the movie can handle `movieKey`. The first matching location consumes the event unless you use `pass`. Use `stopEvent` to stop propagation while finishing the handler. With Stage background focus the sprite and Cast steps are skipped.
@@ -2212,6 +2214,50 @@ Use `point` and `rect` for locals, properties, globals and function arguments or
 **Try a corner edit.** Draw a new rectangle and leave the rotation and pivot at their defaults. Drag the upper-left corner toward the center. `spriteLoc` follows that corner. The two adjacent corners still set the left and top bounds, so `spriteRect` stays the same. If you set a pivot, it stays fixed during this edit. Bitmap and vector registration points also stay fixed.
 
 **Stage limits.** A sprite needs a positive width and height. Keep every assigned coordinate within ±1,000,000 pixels. Studio preserves rotation, scale, flips, skew and the relative positions of all four corners when fitting the requested bounds. At some angles a requested shape is impossible. A movement constraint can shift the registration point after resizing. Physics and bindings retain control of the properties they drive. Take [script control](#hold-a-sprite-while-the-score-advances) before resizing a sprite with position, rotation or scale keyframes.
+
+## Navigate a presentation with the keyboard
+
+Set up three Score frames numbered 0, 1 and 2. On each frame, show a different caption and add a **Wait** cue for a signal named `finish`. The presentation will wait on each page. In **Window → Code**, add this movie script. Review it, choose **Play** and focus Stage.
+
+<!-- vn-script: key-slides v4 -->
+```text
+on movieKey
+  if event.phase != "down" or event.repeat then pass
+  case (the keyCode) of
+    123: if event.frame > 0 then go to frame event.frame - 1
+    124: if event.frame < 2 then go to frame event.frame + 1
+    otherwise:
+      case the key of
+        "1", "r", "R": go to frame 0
+        "2": go to frame 1
+        "3": go to frame 2
+        otherwise: put "Use the arrow keys or 1, 2, 3"
+      end case
+  end case
+end
+```
+
+Press Right twice to reach the last caption. Right again keeps it on screen. Press Left to return one page, or **R** to return to the start. The first `if` ignores releases and automatic repeats. Codes 123 and 124 identify the left and right arrows. The second `case` checks the character when neither arrow matched. Press **Q** and open **Window → Message** to see the hint.
+
+**Choose one branch.** Studio reads the expression after `case` once. It tries the labels in order and runs only the first matching branch. A comma lets several choices share one command. Put a single command after the colon or start the commands on the next line. End the last branch with `end case`. The optional `otherwise` runs when nothing matches. For symbols, write a label such as `#north:`. To write a comment, leave a space after the hash.
+
+**Test different conditions.** Use `if` when the tests examine different values. To add clickable areas to the same presentation, paste this handler below the first one. This example uses a Stage 960 pixels wide.
+
+<!-- vn-script: pointer-slides v4 -->
+```text
+on moviePointer
+  if event.phase != "down" then pass
+  if event.x < 320 then
+    go to frame 0
+  else if event.x < 640 then
+    go to frame 1
+  else
+    go to frame 2
+  end if
+end
+```
+
+You can also put a short choice on one line, as in `if event.frame = 2 then put "End" else put "Next"`. The first `=` compares values. An assignment after `then` or `else` can change an existing variable. A name created inside one branch is local to that branch. To keep the result, initialize the variable before the choice.
 
 ## Repeat a command in Studio
 

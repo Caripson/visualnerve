@@ -12,6 +12,181 @@ function suggestions(source: string, version = 2) {
 }
 
 describe('Behavior source tools', () => {
+  it('offers typed case labels, grouped matches and a single final otherwise', () => {
+    const body = 'property lives as number = 2\non movieKey\n  ';
+    const choices = (line: string) => suggestions(body + line, 4);
+    expect(choices('cas')).toContain('case');
+    expect(choices('case ')).toEqual(expect.arrayContaining(['event.key', 'the keyCode', 'lives']));
+    expect(choices('case (the keyCode) ')).toEqual(['of']);
+    expect(choices('case max(lives, 2) ')).toEqual(['of']);
+    expect(choices('case the keyCode of ')).toEqual([]);
+    const select = 'case (the keyCode) of\n    ';
+    expect(choices(select)).toEqual(expect.arrayContaining(['123', 'lives']));
+    for (const command of ['put', 'end case', 'otherwise:', 'event.key']) {
+      expect(choices(select)).not.toContain(command);
+    }
+    expect(choices(select + '123 ')).toEqual([':', ',']);
+    expect(choices(select + '123, ')).toContain('lives');
+    expect(choices(select + '123, max(1, lives) ')).toEqual([':', ',']);
+    expect(choices(select + '123, 124: ')).toContain('put');
+    expect(choices(select + '123, 124: ')).not.toContain('end case');
+    expect(choices(select + '123:\n      ')).toContain('put');
+    expect(choices(select + '123:\n      ')).not.toContain('end case');
+    expect(choices(select + '123:\n      ')).not.toContain('otherwise:');
+    const after = select + '123, 124: put event.key\n    ';
+    expect(choices(after)).toEqual(expect.arrayContaining(['otherwise:', 'end case', 'lives']));
+    expect(choices(after)).not.toContain('put');
+    expect(choices(after + 'otherwise ')).toEqual(expect.arrayContaining([':', 'put']));
+    expect(choices(after + 'otherwise: put 0\n  ')).toEqual(['end case']);
+    expect(choices(after + 'otherwise put 0\n  end ')).toEqual(['case']);
+    expect(choices(after + 'otherwise\n    put 0\n  ')).not.toContain('otherwise:');
+    expect(choices(after + 'end case\n  ')).toContain('end');
+    expect(choices(after + 'end case\n  ')).not.toContain('end case');
+    const alternate = 'case the key\n    ';
+    expect(choices(alternate)).toEqual(['of']);
+    expect(choices(alternate + 'of ')).toEqual(expect.arrayContaining(['"a"', 'event.key']));
+    expect(choices(alternate + 'of "a", "b" ')).toEqual([':', ',']);
+    const draft = body + select + '123, 124: put event.key\n    otherw';
+    const [option] = behaviorCompletions(draft, 4, draft.length);
+    const completed = draft.slice(0, option.from) + option.label + ' put lives\n  end case\nend';
+    expect(compileStudioBehavior(completed, 4, 'movie')).toMatchObject({ ok: true });
+  });
+
+  it('offers Score jumps in each keyboard handler, including inline case and if commands', () => {
+    for (const event of ['primaryKey', 'spriteKey', 'castKey', 'frameKey', 'movieKey']) {
+      const source = `on ${event}\n  `;
+      const key = source + 'case event.key of\n    ';
+      expect(suggestions(key, 4)).toContain('"ArrowLeft"');
+      const label = key + '"ArrowLeft": ';
+      expect(suggestions(label + 'go', 4)).toEqual(
+        expect.arrayContaining([
+          'go to frame',
+          'go to the frame',
+          'go the frame',
+          'go loop',
+          'go to marker',
+        ]),
+      );
+      expect(suggestions(label + 'play ', 4)).not.toContain('marker');
+      expect(suggestions(source + 'if the keyCode = 123 then go to the ', 4)).toEqual(['frame']);
+      expect(highlightBehaviorSource(label + 'go to marker "Left"', 4)[2]).toContainEqual({
+        kind: 'keyword',
+        text: 'marker',
+      });
+    }
+    expect(suggestions('on startMovie\n  if true then go', 4)).toEqual([]);
+  });
+
+  it('isolates branch locals while completing commands inside nested case and repeat blocks', () => {
+    const body = `on startMovie
+  repeat with i = 1 to 5
+    case i of
+      1:
+        local info as propList = [#name:"a:b", #items:[1, 2]]
+        `;
+    const choices = (line: string) => suggestions(body + line, 4);
+    expect(choices('put ')).toContain('info');
+    expect(choices('if (i = 1) ')).toContain('then');
+    expect(choices('case (i) ')).toContain('of');
+    expect(choices('put [#name:')).toContain('i');
+    expect(choices('put [#name:')).not.toContain('exit repeat');
+    expect(choices('2: put ')).toContain('i');
+    expect(choices('2: put ')).not.toContain('info');
+    expect(choices('2: ')).toContain('next repeat');
+    expect(choices('2: next ')).toEqual(['repeat']);
+    expect(choices('2: if i = 2 then ')).toContain('exit repeat');
+    expect(choices('2:\n    put ')).not.toContain('info');
+    expect(choices('otherwise: put ')).not.toContain('info');
+    expect(
+      choices('otherwise:\n    case i of\n      1: exit repeat\n    end case\n    end '),
+    ).toEqual(['case']);
+    expect(choices('end case\n    end ')).toEqual(['repeat']);
+    expect(choices('end case\n  end repeat\n  ')).not.toContain('exit repeat');
+    expect(choices('end case\n  put ')).not.toContain('info');
+  });
+
+  it('limits play done to final case branches and treats sibling labels as separate paths', () => {
+    const body = 'on spriteActivated\n  case event.frame of\n    1: play ';
+    const sibling = '\n    2: put 1\n    otherwise:\n      if true then put 2\n  end case\n  ';
+    const choices = (tail: string) =>
+      behaviorCompletions(body + sibling + tail, 4, body.length).map(({ label }) => label);
+    expect(choices('end')).toContain('done');
+    expect(choices('put 3\nend')).not.toContain('done');
+    expect(suggestions(body + 'done' + sibling, 4)).toEqual(['end']);
+    expect(suggestions(body + 'done\n    otherwise: play ', 4)).toContain('done');
+  });
+
+  it('completes inline commands, next-line else and else-if chains with one end if', () => {
+    const body = 'on movieKey\n  ';
+    const choices = (line: string) => suggestions(body + line, 4);
+    expect(choices('if event.repeat then ')).toEqual(
+      expect.arrayContaining(['pass', 'put', 'hold score']),
+    );
+    expect(choices('if event.repeat then ')).not.toContain('exit repeat');
+    expect(choices('if event.repeat then ')).not.toContain('end');
+    expect(choices('if event.repeat then put event.ke')).toContain('event.key');
+    expect(choices('if event.repeat then put "a" el')).toEqual(['else']);
+    expect(choices('if event.repeat then if the key = "a" then put "a" else put "b" el')).toEqual([
+      'else',
+    ]);
+    expect(
+      choices('if event.repeat then if the key = "a" then put "a" else put "b" else put event.ke'),
+    ).toContain('event.key');
+    expect(choices('if event.repeat then put "a" else put the keyC')).toContain('keyCode');
+    expect(choices('if event.repeat then put "a" else put "b"\n  ')).not.toContain('end if');
+    expect(choices('if event.repeat then pass\n  ')).toContain('else');
+    expect(choices('if event.repeat then pass\n  else put event.key\n  ')).toEqual(['end if']);
+    const chain = 'if event.repeat then\n    name = "first"\n  else if ';
+    expect(choices(chain)).toContain('event.repeat');
+    expect(choices(chain)).not.toContain('name');
+    expect(choices(chain + 'the key = "a" ')).toContain('then');
+    expect(choices(chain + 'the key = "a" then\n    put ')).not.toContain('name');
+    expect(choices(chain + 'the key = "a" then put 1\n  ')).toEqual(['end if', 'else']);
+    expect(choices(chain + 'the key = "a" then put 1\n  else\n    put 2\n  end if\n  ')).toContain(
+      'end',
+    );
+  });
+
+  it('colors label syntax and inline commands without reserving case, of or otherwise', () => {
+    const source = `on exitFrame
+  case = 1
+  of = 2
+  otherwise = 3
+  case case of
+    1: if true then put #yes else put #no
+    otherwise: go to the frame
+  end case
+  case #north
+    of #east, #north: put "ok"
+  end case
+  case #south of
+    #south: put #ready
+    # this remains a comment
+  end case
+end`;
+    const lines = highlightBehaviorSource(source, 4);
+    const keywords = (i: number) =>
+      lines[i].filter((word) => 'kind' in word && word.kind === 'keyword').map(({ text }) => text);
+    expect(compileStudioBehavior(source, 4, 'frame')).toMatchObject({ ok: true });
+    for (const i of [1, 2, 3]) expect(keywords(i)).toEqual([]);
+    expect(keywords(4)).toEqual(['case', 'of']);
+    expect(keywords(5)).toEqual(['if', 'true', 'then', 'put', 'else', 'put']);
+    expect(keywords(6)).toEqual(['otherwise', 'go', 'to', 'the', 'frame']);
+    expect(keywords(7)).toEqual(['end', 'case']);
+    expect(keywords(9)).toEqual(['of', 'put']);
+    expect(lines[12]).toContainEqual({ kind: 'string', text: '#south' });
+    expect(lines[12]).toContainEqual({ kind: 'string', text: '#ready' });
+    expect(lines[13].at(-1)).toMatchObject({ kind: 'comment' });
+    for (const version of [1, 2, 3]) {
+      const old = 'on nodeAdded\n  ';
+      expect(suggestions(old + 'cas', version)).toEqual([]);
+      expect(highlightBehaviorSource(old + 'case 1 of', version)[1]).toContainEqual({
+        kind: 'word',
+        text: 'case',
+      });
+    }
+  });
+
   it('guides Studio authors through ranges, list iteration and while predicates', () => {
     const body = `parameter maxStep as number
 property step as number = 1
@@ -70,9 +245,17 @@ on startMovie
     expect(choices(loop)).toEqual(
       expect.arrayContaining(['next repeat', 'exit repeat', 'end repeat']),
     );
-    expect(choices(loop + 'if i = 1 then ')).toEqual(['next repeat', 'exit repeat']);
+    expect(choices(loop + 'if i = 1 then ')).toEqual(
+      expect.arrayContaining(['next repeat', 'exit repeat', 'put', 'return']),
+    );
     expect(choices(loop + 'if i = 1 then exit ')).toEqual(['repeat']);
-    expect(choices(loop + 'if i = 1 then exit repeat ')).toEqual([]);
+    expect(choices(loop + 'if i = 1 then exit repeat ')).toEqual(['else']);
+    expect(choices(inline)).toContain('else');
+    expect(choices(inline + 'else put i\n    end if\n    end ')).toEqual(['repeat']);
+    const guarded =
+      loop +
+      'if true then\n      if i = 1 then exit repeat\n    else\n      put i\n    end if\n    ';
+    expect(choices(guarded + 'end ')).toEqual(['repeat']);
     expect(choices(inline + 'end ')).toEqual(['repeat']);
     expect(choices(inner + 'set temp to ')).toContain('item');
     expect(choices(inner + 'set temp to ')).not.toContain('i');

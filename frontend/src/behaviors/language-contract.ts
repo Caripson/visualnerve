@@ -1358,12 +1358,13 @@ const stepUnavailable =
 const goEvents = [
   'spriteActivated',
   ...studioPointerEvents,
+  ...studioKeyEvents,
   'frameExited',
   ...studioMediaEvents,
   ...studioPanoramaEvents,
 ] as const;
 const goUnavailable =
-  'Use go in a spriteActivated, Stage pointer, frameExited, media or panorama handler.';
+  'Use go in a spriteActivated, Stage pointer, key, frameExited, media or panorama handler.';
 const playEvents = [
   'spriteActivated',
   ...studioPointerEvents,

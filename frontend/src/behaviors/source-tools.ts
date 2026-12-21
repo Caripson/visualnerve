@@ -115,8 +115,8 @@ export function behaviorSourceOffset(source: string, { line, column }: BehaviorL
   return starts[index] + Math.max(0, Math.min(column - 1, lines[index].length));
 }
 
-function words(line: string, allowDecimals = false) {
-  return [...scanBehaviorLine(line, allowDecimals)].filter(
+function words(line: string, allowDecimals = false, caseLabel = false) {
+  return [...scanBehaviorLine(line, allowDecimals, false, caseLabel)].filter(
     ({ kind }) => kind !== 'space' && kind !== 'comment',
   );
 }
@@ -878,13 +878,50 @@ function loopControl(token?: BehaviorSourceToken) {
   return token?.text === 'exit' || token?.text === 'next';
 }
 
-function inlineLoopControl(tokens: BehaviorSourceToken[]) {
-  return (
-    tokens[0]?.text === 'if' &&
-    tokens.at(-3)?.text === 'then' &&
-    loopControl(tokens.at(-2)) &&
-    tokens.at(-1)?.text === 'repeat'
-  );
+function caseHeader(tokens: BehaviorSourceToken[]) {
+  return tokens[0]?.text === 'case' && !['=', '.', '['].includes(tokens[1]?.text);
+}
+
+// Commas and colons in lists, property lists and calls are part of the expression.
+function caseLabelSize(tokens: BehaviorSourceToken[], block?: Block) {
+  if (block?.kind !== 'case' || !tokens.length) return 0;
+  if (tokens[0].text === 'otherwise' && !['=', '[', '.'].includes(tokens[1]?.text))
+    return tokens[1]?.text === ':' ? 2 : 1;
+  let depth = 0;
+  const colon = tokens.findIndex(({ text }) => {
+    if (['(', '[', '{'].includes(text)) depth++;
+    if ([')', ']', '}'].includes(text)) depth--;
+    return depth === 0 && text === ':';
+  });
+  return colon > 0 ? colon + 1 : 0;
+}
+
+// Each inline command has the same argument grammar as a command on a fresh line.
+// Keep token identities so highlighting and replacements refer to the original source.
+function branchParts(tokens: BehaviorSourceToken[], labelSize = 0) {
+  const parts: BehaviorSourceToken[][] = [];
+  let openIfs = 0;
+  let start = 0;
+  function split(end: number) {
+    parts.push(tokens.slice(start, end));
+    start = end;
+  }
+  if (labelSize) split(labelSize);
+  if (tokens[start]?.text === 'else') split(start + 1);
+  // A nested inline if consumes the nearest else first.
+  for (let i = start; i < tokens.length; i++) {
+    if (tokens[i].text === 'then' && tokens[start]?.text === 'if') {
+      split(i + 1);
+      openIfs++;
+    } else if (openIfs && tokens[i].text === 'else') {
+      split(i);
+      split(i + 1);
+      openIfs--;
+    }
+  }
+  parts.push(tokens.slice(start));
+  const playsDone = parts.some(([a, b]) => a?.text === 'play' && b?.text === 'done');
+  return { parts, openIfs, playsDone };
 }
 
 // These names were legal before Studio gained logical expressions. An infix
@@ -897,7 +934,7 @@ function logicalWords(tokens: BehaviorSourceToken[], scope: Scope) {
   const shadowed = hasVariable(scope, 'not');
   // Outside calls and groups the expression begins after a command's
   // target. A sprite channel or a physics coordinate can be called or.
-  let expression = first === 'if' || first === 'return' || first === 'put';
+  let expression = first === 'if' || first === 'return' || first === 'put' || caseHeader(tokens);
   let depth = 0;
   let operand = false;
   for (let i = 1; i < tokens.length; i++) {
@@ -945,24 +982,23 @@ export function highlightBehaviorSource(source: string, version: number) {
   const studio = version === BEHAVIOR_STUDIO_VERSION;
   const logicalScope = studio ? readScope([], contract, []) : undefined;
   let event: BehaviorLanguageEventKind | undefined;
-  return source.split(behaviorLineBreak).map((line) => {
-    const raw = [...scanBehaviorLine(line, studio)];
-    const tokens =
-      logicalScope && line.includes('.')
-        ? raw.flatMap((token) => splitStudioMembers(token, line, logicalScope))
-        : raw;
-    const content = tokens.filter(({ kind }) => kind !== 'space' && kind !== 'comment');
+  const highlightPart = (
+    content: BehaviorSourceToken[],
+    isLabel: boolean,
+    commandWords: Set<BehaviorSourceToken>,
+    typeWords: Set<BehaviorSourceToken>,
+    functionNames: Set<BehaviorSourceToken>,
+  ) => {
     const [head, second] = content;
-    const opening = head?.text === 'on' || (studio && startsAlias(head?.text, second?.text));
-    if (opening) event = handlerEvent(second, contract);
-    const closing = endsAlias(event, head?.text, second?.text);
-    const context = event ? contract.events[event] : undefined;
-    const commandWords = logicalScope
-      ? logicalWords(content, logicalScope)
-      : new Set<BehaviorSourceToken>();
-    const typeWords = new Set<BehaviorSourceToken>();
-    const functionNames = new Set<BehaviorSourceToken>();
     if (logicalScope) {
+      if (isLabel) {
+        if (head.text === 'otherwise' || logicalScope.blocks.at(-1)?.selector?.leadingOf)
+          commandWords.add(head);
+      } else if (caseHeader(content)) {
+        commandWords.add(head);
+        if (content.length > 2 && content.at(-1)?.text === 'of') commandWords.add(content.at(-1)!);
+      } else if (head?.text === 'end' && second?.text === 'case') commandWords.add(second);
+      for (const word of logicalWords(content, logicalScope)) commandWords.add(word);
       if (whileLoop(content, logicalScope)) commandWords.add(second);
       if (withLoop(content)) {
         commandWords.add(second);
@@ -978,7 +1014,6 @@ export function highlightBehaviorSource(source: string, version: number) {
               commandWords.add(word);
       }
       if (loopControl(head) && second?.text === 'repeat') commandWords.add(head);
-      if (inlineLoopControl(content)) commandWords.add(content.at(-2)!);
       // Capture names before grouping ranges such as word max(1, n) of title.
       for (const [index, token] of content.entries())
         if (token.kind === 'word' && content[index + 1]?.text === '(') functionNames.add(token);
@@ -996,10 +1031,8 @@ export function highlightBehaviorSource(source: string, version: number) {
       if (!hasVariable(logicalScope, 'the'))
         groupStudioProperties(content, commandWords, functionNames);
       studioExpressionTerms(content, logicalScope, commandWords, functionNames);
-      readScope([line], contract, [], logicalScope);
     }
     if (studio) {
-      if (opening || closing) commandWords.add(head);
       if (
         head &&
         !second &&
@@ -1124,6 +1157,30 @@ export function highlightBehaviorSource(source: string, version: number) {
         }
       }
     }
+  };
+  return source.split(behaviorLineBreak).map((line) => {
+    const block = logicalScope?.blocks.at(-1);
+    const raw = [...scanBehaviorLine(line, studio, false, block?.kind === 'case')];
+    const tokens =
+      logicalScope && line.includes('.')
+        ? raw.flatMap((token) => splitStudioMembers(token, line, logicalScope))
+        : raw;
+    const content = tokens.filter(({ kind }) => kind !== 'space' && kind !== 'comment');
+    const [head, second] = content;
+    const opening = head?.text === 'on' || (studio && startsAlias(head?.text, second?.text));
+    if (opening) event = handlerEvent(second, contract);
+    const closing = endsAlias(event, head?.text, second?.text);
+    const context = event ? contract.events[event] : undefined;
+    const commandWords = new Set<BehaviorSourceToken>();
+    const typeWords = new Set<BehaviorSourceToken>();
+    const functionNames = new Set<BehaviorSourceToken>();
+    const labelSize = caseLabelSize(content, block);
+    const parts = studio ? branchParts(content, labelSize).parts : [content];
+    if (studio && (opening || closing)) commandWords.add(head);
+    parts.forEach((part, index) =>
+      highlightPart(part, index === 0 && labelSize > 0, commandWords, typeWords, functionNames),
+    );
+    if (logicalScope) readScope([line], contract, [], logicalScope);
     if ((head?.text === 'end' && !second) || closing) event = undefined;
     return tokens.map((token) => {
       const { kind, text } = token;
@@ -1152,6 +1209,15 @@ export interface BehaviorCompletion extends Candidate {
   to: number;
 }
 
+interface Block {
+  kind: 'if' | 'repeat' | 'case';
+  otherwise?: boolean;
+  playDoneInBranch?: boolean;
+  locals: Map<string, SourceType>;
+  selector?: { name?: string; type?: SourceType; leadingOf: boolean };
+  branch?: 'inline' | 'pending' | 'multiline';
+}
+
 interface Scope {
   event?: BehaviorLanguageEventKind;
   scoreNames?: { scenes: string[]; placements: string[] };
@@ -1161,12 +1227,8 @@ interface Scope {
   endsWithPlayDone?: boolean;
   functions: Map<string, FunctionSignature>;
   currentFunction?: FunctionSignature;
-  blocks: {
-    kind: 'if' | 'repeat';
-    otherwise?: boolean;
-    playDoneInThen?: boolean;
-    locals: Map<string, SourceType>;
-  }[];
+  blocks: Block[];
+  inlineIf?: 'if' | 'guard';
   locals: Map<string, SourceType>;
   parameters: Map<string, BehaviorParameterType>;
   bindingTargets: string[];
@@ -1306,6 +1368,43 @@ function readLoopCounter(
   if (isList(type)) body.set(name, studioListCommandArgs('add', type)[0]);
 }
 
+function nextBranch(scope: Scope, block: Block, otherwise: boolean) {
+  block.otherwise = otherwise;
+  block.playDoneInBranch ||= scope.endsWithPlayDone;
+  block.locals = new Map();
+  scope.endsWithPlayDone = false;
+}
+
+function inferredType(tokens: BehaviorSourceToken[], scope: Scope, contract: SourceContract) {
+  const fields = scope.event && contract.events[scope.event]?.fields;
+  return termType(
+    tokens,
+    tokens.length - 1,
+    scope,
+    (token) =>
+      variableType(scope, token.text) ??
+      (fields && Object.hasOwn(fields, token.text) ? fields[token.text] : undefined) ??
+      sourceLiteralType(token, true),
+  );
+}
+
+function readCaseSelector(
+  tokens: BehaviorSourceToken[],
+  line: string,
+  scope: Scope,
+  contract: SourceContract,
+) {
+  const leadingOf = tokens.length < 3 || tokens.at(-1)?.text !== 'of';
+  const selector = (leadingOf ? tokens : tokens.slice(0, -1)).flatMap((token) =>
+    splitStudioMembers(token, line, scope),
+  );
+  if (!hasVariable(scope, 'the')) groupStudioProperties(selector);
+  studioExpressionTerms(selector, scope);
+  const type = inferredType(selector, scope, contract);
+  const name = selector.filter(({ text }) => text !== '(' && text !== ')');
+  return { leadingOf, type, name: name.length === 2 ? name[1].text : undefined };
+}
+
 function readScope(
   lines: string[],
   contract: SourceContract,
@@ -1326,9 +1425,51 @@ function readScope(
   },
 ): Scope {
   for (const line of lines) {
-    const tokens = words(line, contract.version === BEHAVIOR_STUDIO_VERSION);
+    const block = scope.blocks.at(-1);
+    const studio = contract.version === BEHAVIOR_STUDIO_VERSION;
+    const tokens = words(line, studio, block?.kind === 'case');
+    if (!tokens.length) continue;
     for (const token of tokens) if (symbolLiteral(token)) scope.symbols.add(token.text);
     const [head, second, separator] = tokens.map(({ text }) => text);
+    const inlineIf = scope.inlineIf;
+    scope.inlineIf = undefined;
+    if (studio && (scope.event || scope.currentFunction)) {
+      const labelSize = caseLabelSize(tokens, block);
+      if (labelSize && block) {
+        nextBranch(scope, block, head === 'otherwise');
+        block.branch = tokens.length > labelSize ? 'inline' : 'pending';
+        scope.endsWithPlayDone = branchParts(tokens, labelSize).playsDone;
+        continue;
+      }
+      if (block?.branch === 'pending') block.branch = 'multiline';
+      if (caseHeader(tokens)) {
+        const selector = readCaseSelector(tokens, line, scope, contract);
+        scope.blocks.push({ kind: 'case', locals: new Map(), selector });
+        continue;
+      }
+      // An inline if ends at the newline unless an else follows it. A chain
+      // of else-if clauses shares one end if and each has a fresh local scope.
+      if (head === 'if' || head === 'else') {
+        const { parts, openIfs, playsDone } = branchParts(tokens);
+        if (head === 'if' && parts[1]?.length) {
+          if (openIfs) scope.inlineIf = loopControl(parts[1][0]) ? 'guard' : 'if';
+          scope.endsWithPlayDone ||= playsDone;
+          continue;
+        }
+        if (head === 'else') {
+          // A pre-existing one-line repeat guard leaves a bare outer else alone.
+          const outer = inlineIf === 'guard' && !second && block?.kind === 'if' && !block.otherwise;
+          if (inlineIf && !outer) scope.blocks.push({ kind: 'if', locals: new Map() });
+          const current = scope.blocks.at(-1);
+          if (current?.kind === 'if' && !current.otherwise) {
+            nextBranch(scope, current, second !== 'if' || !openIfs);
+            current.branch = parts.at(-1)!.length ? 'inline' : 'multiline';
+            scope.endsWithPlayDone = playsDone;
+          }
+          continue;
+        }
+      }
+    }
     if (contract.version === BEHAVIOR_STUDIO_VERSION && !scope.hasDeclaration) {
       if (head === 'module' || head === 'parent') scope.scriptKind = head;
       if (head === 'use' || head === 'instance' || head === 'parent') {
@@ -1359,7 +1500,7 @@ function readScope(
     } else if (head === 'end' || endsAlias(scope.event, head, second)) {
       if (second && scope.blocks.at(-1)?.kind === second) {
         const closed = scope.blocks.pop();
-        if (closed?.playDoneInThen) scope.endsWithPlayDone = true;
+        if (closed?.playDoneInBranch) scope.endsWithPlayDone = true;
       }
       if (
         !second ||
@@ -1374,12 +1515,7 @@ function readScope(
       }
     } else if (head === 'else') {
       const block = scope.blocks.at(-1);
-      if (block?.kind === 'if' && !block.otherwise) {
-        block.otherwise = true;
-        block.playDoneInThen = scope.endsWithPlayDone;
-        scope.endsWithPlayDone = false;
-        block.locals = new Map();
-      }
+      if (block?.kind === 'if' && !block.otherwise) nextBranch(scope, block, true);
     } else if (
       head === 'play' &&
       second === 'done' &&
@@ -1393,7 +1529,6 @@ function readScope(
     ) {
       const locals = new Map<string, SourceType>();
       if (contract.version === BEHAVIOR_STUDIO_VERSION) {
-        if (inlineLoopControl(tokens)) continue;
         if (withLoop(tokens)) readLoopCounter(tokens, line, scope, locals);
       }
       scope.blocks.push({ kind: head, locals });
@@ -1450,16 +1585,7 @@ function readScope(
         .flatMap((token) => splitStudioMembers(token, line, scope));
       groupStudioProperties(rhs);
       studioExpressionTerms(rhs, scope);
-      const fields = scope.event && contract.events[scope.event]?.fields;
-      const type = termType(
-        rhs,
-        rhs.length - 1,
-        scope,
-        (token) =>
-          variableType(scope, token.text) ??
-          (fields && Object.hasOwn(fields, token.text) ? fields[token.text] : undefined) ??
-          sourceLiteralType(token, true),
-      );
+      const type = inferredType(rhs, scope, contract);
       if (type)
         declareVariable(
           scope,
@@ -2234,20 +2360,45 @@ function dispatchChoices(
 /** A final if may still have an else. Only its sibling branch can contain further statements. */
 function canFinishHandler(scope: Scope, afterLine: string) {
   if (scope.blocks.some(({ kind }) => kind === 'repeat')) return false;
+  const enclosing = scope.blocks.slice();
   let siblingDepth = 0;
   for (const line of afterLine.split(behaviorLineBreak)) {
-    const [head, second] = words(line, true);
+    const block = enclosing.at(-1);
+    const tokens = words(line, true, block?.kind === 'case');
+    const [head, second] = tokens;
     if (!head) continue;
     if (head.text === 'end') {
       if (!second) return true;
       if (siblingDepth) siblingDepth--;
+      if (!siblingDepth) enclosing.pop();
     } else if (siblingDepth) {
-      if (head.text === 'if' || head.text === 'repeat') siblingDepth++;
-    } else if (head.text === 'else') siblingDepth++;
+      if (
+        (head.text === 'if' && tokens.at(-1)?.text === 'then') ||
+        head.text === 'repeat' ||
+        caseHeader(tokens)
+      )
+        siblingDepth++;
+    } else if (head.text === 'else' || caseLabelSize(tokens, block)) siblingDepth++;
     else return false;
   }
   return true;
 }
+
+// A label can also start with a variable, e.g. "first, second:". Keep parsing
+// the statement normally while inside an argument or on an assignment.
+function completeCaseValue(tokens: BehaviorSourceToken[], first: number) {
+  let index = first;
+  while (tokens[index]) {
+    index = afterTerm(tokens, index);
+    if (index < 0) return false;
+    if (!tokens[index]) return true;
+    if (!isExpressionOperator(tokens[index]) && tokens[index].text !== ',') return false;
+    index++;
+  }
+  return false;
+}
+
+type InlineCommand = 'statement' | 'otherwise';
 
 // Commands share their argument types across the prefix and dotted forms.
 // Leave a nested call to argumentTypes until its closing parenthesis.
@@ -2317,6 +2468,7 @@ function candidateList(
   afterLine: string,
   primaryNames: (kind: string) => Candidate[],
   chunkHint?: ChunkHint,
+  inline?: InlineCommand,
 ): Candidate[] {
   const [first, second, third] = tokens.map(({ text }) => text);
   const studio = contract.version === BEHAVIOR_STUDIO_VERSION;
@@ -2511,6 +2663,7 @@ function candidateList(
       ) ||
       first === 'put' ||
       first === 'repeat' ||
+      first === 'case' ||
       textOperation ||
       chunkHint);
   if (offerExpressions || hasGeometry)
@@ -2649,19 +2802,49 @@ function candidateList(
         choice('exit repeat', 'Leave the innermost loop'),
       ]
     : [];
-  if (inLoop && inlineLoopControl(tokens)) return [];
-  if (inLoop && first === 'if' && last === 'then') return loopCommands;
-  if (
-    inLoop &&
-    loopControl(tokens.at(-1)) &&
-    (tokens.length === 1 || (first === 'if' && tokens.at(-2)?.text === 'then'))
-  )
-    return [choice('repeat')];
-  if (!first && scope.endsWithPlayDone)
-    return [
-      choice(block ? `end ${block.kind}` : 'end'),
-      ...(block?.kind === 'if' && !block.otherwise ? [choice('else')] : []),
+  const pending = block?.kind === 'case' && (!block.branch || block.branch === 'pending');
+  if ((pending || inline) && first === 'end') return [];
+  const closing = pending
+    ? []
+    : [choice(block ? `end ${block.kind}` : fn ? 'end function' : 'end')];
+  if (extended && (scope.inlineIf || (block?.kind === 'if' && !block.otherwise)))
+    closing.push(choice('else'));
+  if (!inline && block?.selector && !block.otherwise && block.branch !== 'pending') {
+    const selector = block.selector;
+    const caseValues =
+      selector.name && isStudioKeyEvent(event) ? keyValues.get(selector.name) : undefined;
+    const matches = () => [
+      ...(selector.name === 'the keyCode' ? directorCodes : []),
+      ...(selector.name === 'the key' ? keyCharacters : []),
+      ...(caseValues ?? []).map((value) => choice(JSON.stringify(value), selector.name)),
+      ...operands(selector.type).filter(({ label }) => !block.locals.has(label)),
     ];
+    if (!first) {
+      if (block.branch) closing.push(choice('otherwise:', 'When no label matched'));
+      closing.push(...(selector.leadingOf ? [choice('of')] : matches()));
+      if (!block.branch) return closing;
+    } else if (first !== 'end' && !chunkHint) {
+      const start = selector.leadingOf ? 1 : 0;
+      if (selector.leadingOf && first === 'of' && !second) return matches();
+      const atLabel = !selector.leadingOf || first === 'of';
+      if (atLabel && last === ',' && completeCaseValue(tokens.slice(0, -1), start))
+        return matches();
+      if (
+        atLabel &&
+        completeCaseValue(tokens, start) &&
+        (operandType(tokens[start]) ||
+          ['(', 'VOID'].includes(tokens[start].text) ||
+          (tokens[start + 1]?.text === '(' && signatures(scope, tokens[start].text).length))
+      )
+        return [choice(':'), choice(',', 'Another matching value')];
+    }
+  }
+  if (!inline && !first && (scope.endsWithPlayDone || block?.branch === 'inline')) return closing;
+  if (inLoop && loopControl(tokens[0]) && !second) return [choice('repeat')];
+  if (studio && caseHeader(tokens) && !chunkHint) {
+    if (!second) return operands();
+    if (completeCaseValue(tokens, 1)) return [choice('of')];
+  }
   const canPlayDone =
     event &&
     contract.actions.playDone?.events.includes(event) &&
@@ -2696,7 +2879,9 @@ function candidateList(
         return choice(prefix.join(' '), entry.syntax);
       }),
       choice('if', 'Conditional block'),
-      choice(block ? `end ${block.kind}` : fn ? 'end function' : 'end'),
+      ...(inline === 'otherwise' ? [choice(':')] : []),
+      ...(!inline ? closing : []),
+      ...(studio && !inline ? [choice('case', 'Run the first matching branch')] : []),
       ...(fn ? [choice('return', fn.result)] : []),
       ...(studio ? [choice('put', 'Display a value or write text')] : []),
       ...(studio
@@ -2745,19 +2930,18 @@ function candidateList(
       ...(studio && currentEvent && calls.some((name) => name.includes('.ancestor.'))
         ? [choice('callAncestor', 'Call the base implementation')]
         : []),
-      ...(extended && block?.kind === 'if' && !block.otherwise ? [choice('else')] : []),
       ...(extended ? [choice('local', 'Local declaration')] : []),
       ...(assignable.size ? [choice('set', 'Assignment')] : []),
-      ...(contract.repeatCount !== undefined ? [choice('repeat', 'Repeat block')] : []),
-      ...(studio
+      ...(contract.repeatCount !== undefined && !inline ? [choice('repeat', 'Repeat block')] : []),
+      ...(studio && !inline
         ? [
             choice('repeat with', 'Count up, count down or visit a list'),
             ...(!variables.has('while')
               ? [choice('repeat while', 'Test a condition before each iteration')]
               : []),
-            ...loopCommands,
           ]
         : []),
+      ...loopCommands,
     ];
   }
 
@@ -3731,7 +3915,10 @@ export function behaviorCompletions(
   const lineStart = cursor - before.length;
   const line = source.slice(lineStart).split(behaviorLineBreak, 1)[0];
   const allowDecimals = version === BEHAVIOR_STUDIO_VERSION;
-  const lineTokens = [...scanBehaviorLine(line, allowDecimals)];
+  const scope = readScope(previous, contract, definitions);
+  const block = scope.blocks.at(-1);
+  const inCase = block?.kind === 'case';
+  const lineTokens = [...scanBehaviorLine(line, allowDecimals, false, inCase)];
   const atCursor = lineTokens.find(
     (token) =>
       token.column - 1 < before.length && token.column - 1 + token.text.length >= before.length,
@@ -3757,8 +3944,29 @@ export function behaviorCompletions(
   let start = fragment ? fragment.column - 1 : before.length;
   let prefix = before.slice(start);
   let end = fragment ? start + fragment.text.length : before.length;
-  const scope = readScope(previous, contract, definitions);
-  const raw = words(before.slice(0, start), allowDecimals);
+  let raw = words(before.slice(0, start), allowDecimals, inCase);
+  let inline: InlineCommand | undefined;
+  let canAddElse = false;
+  if (allowDecimals && (scope.event || scope.currentFunction)) {
+    const labelSize = caseLabelSize(raw, block);
+    if (labelSize && block) {
+      if (
+        (!block.branch && raw[0].text === 'otherwise') ||
+        block.otherwise ||
+        block.branch === 'pending'
+      )
+        return [];
+      nextBranch(scope, block, raw[0].text === 'otherwise');
+    } else if (raw[0]?.text === 'else' && !scope.inlineIf) {
+      if (block?.kind !== 'if' || block.otherwise) return [];
+      nextBranch(scope, block, raw[1]?.text !== 'if');
+    }
+    const { parts, openIfs } = branchParts(raw, labelSize);
+    canAddElse = openIfs > 0;
+    if (parts.length > 1)
+      inline = labelSize === 1 && parts.length === 2 ? 'otherwise' : 'statement';
+    raw = parts.at(-1)!;
+  }
   const tokens = allowDecimals
     ? raw.flatMap((token) => splitStudioMembers(token, line, scope))
     : raw;
@@ -3791,7 +3999,7 @@ export function behaviorCompletions(
   const chunkHint = allowDecimals ? studioExpressionTerms(tokens, scope) : undefined;
   const existing = new Set<string>();
   const existingPair = line[end] === '(' ? '()' : line[end] === '[' ? '[]' : undefined;
-  const options = candidateList(
+  const candidates = candidateList(
     tokens,
     scope,
     contract,
@@ -3810,7 +4018,17 @@ export function behaviorCompletions(
           }),
       ),
     chunkHint,
-  )
+    inline,
+  );
+  // Avoid offering else in an argument slot, e.g. after "then go to marker".
+  const addElse =
+    canAddElse &&
+    tokens.length &&
+    !chunkHint &&
+    ((!candidates.length && !isExpressionOperator(tokens.at(-1))) ||
+      (['put', 'return'].includes(tokens[0].text) &&
+        followsValue(tokens, tokens.length, scope, 'else')));
+  const options = (addElse ? [...candidates, choice('else')] : candidates)
     .filter(({ label }) => label.startsWith(propertyPrefix))
     .map((candidate) =>
       propertyPrefix

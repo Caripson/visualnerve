@@ -474,6 +474,12 @@ type DeliveryEffect =
     });
 type TempoSample = { frameTempo: number; authoredFrameTempo: number };
 
+function deliveryEffects(actions: readonly StudioBehaviorScoreIntent[]): DeliveryEffect[] {
+  return actions.map((effect) =>
+    effect.kind === 'signal' ? { signal: effect.signal, depth: 1 } : effect,
+  );
+}
+
 export interface StudioSpriteOpacity {
   spriteId: string;
   spanId: string;
@@ -2641,7 +2647,7 @@ export class StudioBehaviorRuntime {
     const context = { ...placement, phase, key, code, repeat, shift, ctrl, alt, meta };
     const { sceneId, frame, castId } = placement;
     this.startTick(tick);
-    const signals: ScoreOutput[] = [];
+    const orderedScore: StudioBehaviorScoreIntent[] = [];
     const mode = this.fields.modeRevision(spriteId);
     const edit =
       field && phase === 'down' && (operation !== undefined || !isStudioClipboardKey(code))
@@ -2657,9 +2663,9 @@ export class StudioBehaviorRuntime {
         [this.movieKeys, { ...context, kind: 'movieKey' }],
       ],
       score.activeSpanIds,
-      signals,
+      [],
       0,
-      { edit },
+      { edit, orderedScore },
     );
     if (edit && mode === this.fields.modeRevision(spriteId))
       this.fields.key(
@@ -2670,13 +2676,7 @@ export class StudioBehaviorRuntime {
           (cut === undefined || cut === this.fields.scriptRevision(spriteId)),
         operation === 'paste' || operation === 'composition',
       );
-    return fault
-      ? { signals: [], fault }
-      : {
-          signals: signals.map((signal) =>
-            typeof signal === 'string' ? { signal, depth: 1 } : signal,
-          ),
-        };
+    return fault ? { signals: [], fault } : { signals: deliveryEffects(orderedScore) };
   }
 
   deliverPointer(
@@ -2752,13 +2752,7 @@ export class StudioBehaviorRuntime {
       0,
       { orderedScore },
     );
-    return fault
-      ? { signals: [], fault }
-      : {
-          signals: orderedScore.map((effect) =>
-            effect.kind === 'signal' ? { signal: effect.signal, depth: 1 } : effect,
-          ),
-        };
+    return fault ? { signals: [], fault } : { signals: deliveryEffects(orderedScore) };
   }
 
   deliverMessage(
@@ -2970,11 +2964,7 @@ export class StudioBehaviorRuntime {
       );
       if (fault) return { signals: [], fault };
     }
-    return {
-      signals: orderedScore.map((effect) =>
-        effect.kind === 'signal' ? { signal: effect.signal, depth: 1 } : effect,
-      ),
-    };
+    return { signals: deliveryEffects(orderedScore) };
   }
 
   /** Run after same-tick message delivery, before the Score advances. */

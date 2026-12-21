@@ -126,6 +126,34 @@ end`,
   expect(stops[7][0].locals).toEqual([{ name: 'total', type: 'number', value: '14' }]);
 });
 
+it('traces just the chosen case and visits a one-line statement once, with branch locals in scope', () => {
+  const program = compile(`on startMovie
+  code = 124
+  case code of
+    123: put "left"
+    124:
+      inside = 2
+      if inside = 1 then put "miss" else put inside
+    otherwise: put "fallback"
+  end case
+  if code = 123 then
+    put "no"
+  else if code = 124 then
+    put "right"
+  end if
+end`);
+  const { stops, onDebugStatement } = record();
+  const result = runBehavior(program, {}, start, {
+    onDebugStatement,
+    traceSettings: { trace: true, traceLoad: 0, traceLogFile: '' },
+  });
+  if (!result.ok) throw Error(result.error.message);
+  expect(stops.map(([frame]) => frame.line)).toEqual([2, 3, 6, 7, 10, 12, 13]);
+  expect(stops[3][0].locals.map(({ name }) => name)).toEqual(['code', 'inside']);
+  expect(stops[5][0].locals.map(({ name }) => name)).toEqual(['code']);
+  expect(result.output?.map((row) => row.line)).toEqual([2, 3, 6, 7, 7, 10, 12, 13, 13]);
+});
+
 it('stops once per inline loop condition, with the current iterator visible through exit', () => {
   const program = compile(`on startMovie
   repeat with i = 1 to 5

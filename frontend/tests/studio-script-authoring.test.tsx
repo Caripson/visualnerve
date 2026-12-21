@@ -283,9 +283,11 @@ it('suggests inherited methods, explicit ancestor calls and only locally declare
   expect(labels(handler + 'ca')).toEqual([
     'cancel timer',
     'cancel timeout',
+    'case',
     'call',
     'callAncestor',
   ]);
+  expect(labels(handler + 'cas')).toEqual(['case']);
   expect(labels(handler + 'cal')).toEqual(['call', 'callAncestor']);
   expect(labels(handler + 'callAncestor "read", ')).toEqual(['right']);
   expect(labels(handler + 'call "bump", [left, ')).toEqual(['right']);

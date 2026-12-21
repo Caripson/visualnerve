@@ -1384,6 +1384,52 @@ Expect `q`, `0`, `true`, `true`, `false` and `true` in order. Change `event.phas
 
 The two arrays must agree in size and order when `heldKeys` is present. If `lastCode` is still held, its delivered value must equal `lastKey`. Try omitting `heldKeys` after the release. The physical code `KeyB` is still held, but the character test for `b` returns `false` because the snapshot only supplies the character for `KeyA`. Recheck on the next event to observe changes. A loop inside one handler always reads the same snapshot.
 
+### Navigate with the arrow keys
+
+Check `capabilities.studioKeyNavigation`, `capabilities.studioLingoKeys` and `capabilities.studioLingoBranches`. Save this Studio v4 movie script. Give the scene at least 31 frames and a marker at frame 30. Bind `target` to the marker UUID.
+
+```text
+parameter target as text
+on movieKey
+  if event.phase = "down" and not event.repeat then
+    case (the keyCode) of
+      123: go to frame 0
+      124: go to frame 15
+      125: go to the frame
+      126: go loop
+      36: go to marker target
+    end case
+  end if
+end
+```
+
+In a [saved handler trial](#try-a-studio-behavior-handler) with `scope: "movie"`, add these fields alongside `source`. Replace the marker UUID with your own. The event describes the new press. The script reads `the keyCode` from the supplied keyboard snapshot.
+
+```json
+{
+  "parameters": { "target": "00000000-0000-4000-8000-000000000030" },
+  "event": {
+    "kind": "movieKey", "sceneId": "opening", "frame": 7, "arrivalOrdinal": 2, "tick": 60,
+    "spriteId": "", "castId": "", "spanId": "", "bodyId": "",
+    "phase": "down", "key": "ArrowRight", "code": "ArrowRight", "repeat": false,
+    "shift": false, "ctrl": false, "alt": false, "meta": false
+  },
+  "keyboard": { "heldCodes": ["ArrowRight"], "lastKey": "ArrowRight", "lastCode": "ArrowRight" }
+}
+```
+
+Check `result.effects`. Replace every occurrence of `ArrowRight` with another key in the table for each trial. A repeated press or release produces no jump.
+
+| Key | Director code | Trial effect |
+| --- | --- | --- |
+| `ArrowRight` | 124 | `gotoScoreFrame` with frame 15 |
+| `ArrowLeft` | 123 | `gotoScoreFrame` with frame 0 |
+| `ArrowDown` | 125 | `gotoScoreFrame` with frame 7 |
+| `ArrowUp` | 126 | `loopScoreMarker` |
+| `Enter` | 36 | `gotoScoreMarker` with the bound marker ID |
+
+For live playback, set Score waits at frames 0, 15 and 30 and allow the script in Studio. During Play send [Stage key observations](#try-simultaneous-keys) with an empty `spriteId` for the Stage background. Press and release ArrowRight, then Enter. Look for a `frame` arrival at 15 and a `goto` arrival at 30 in `state.trace`. Pause and send `{"kind":"replay"}` to the run controls to verify the jumps.
+
 ### Inspect a Stage pointer event
 
 1. Check `capabilities.studioPointerEvents`. Attach the [pointer release example](../hugo/content/help/visual-nerve-script.md#respond-to-a-pointer-on-stage) to a visible rectangle, review it and enable it.
@@ -1781,6 +1827,47 @@ Play and send two `sprite-activate` requests. Find this instance in `state.behav
 | `entries[2].item.value.entries[1].item.value` | `"two"` | `"two"` | `"two"` |
 
 JSON array indices start at zero. In the script, `player.rounds[1]` addresses the first round. Pause and submit the second captured activation to `behavior-trials`. Each trial starts from the declaration, so `result.output[0].text` is `[#name:"Johan",#score:5,#rounds:[5,"two"]]`. Check `result.properties.player` against the first click. The live score stays at 10. Verify replay to repeat both clicks.
+
+### Try Director branches
+
+Check `capabilities.studioLingoBranches` and `capabilities.studioMessageOutput`. Save this Studio v4 movie script. Lane 2 belongs to both groups. The first matching group awards 10 points and a bonus of 5.
+
+```text
+parameter lane as number = 2
+on startMovie
+  points = 0
+  case lane of
+    1, 2:
+      points = 10
+      if lane = 2 then points = points + 5
+    2, 3: points = 5
+    otherwise: put "Miss"
+  end case
+  if points = 15 then
+    put "Bonus"
+  else if points > 0 then
+    put "Hit"
+  else
+    put "Try again"
+  end if
+  put points
+end
+```
+
+Send a [saved handler trial](#try-a-studio-behavior-handler) with `scope: "movie"` and the following event.
+
+```json
+{"kind":"movieStarted","sceneId":"test-scene","frame":0,"tick":0,"arrivalOrdinal":1}
+```
+
+Read the `text` fields of `result.output` in order. Omit `parameters` for the first trial, then set `"parameters": {"lane": 1}` and change the lane for each subsequent trial.
+
+| Lane | Output |
+| --- | --- |
+| 2 (default) | `Bonus`, `15` |
+| 1 | `Hit`, `10` |
+| 3 | `Hit`, `5` |
+| 4 | `Miss`, `Try again`, `0` |
 
 ### Try Director loops
 

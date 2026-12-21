@@ -632,6 +632,8 @@ Check `capabilities.studioScorePuppets` and [try Score handoff](STUDIO_DEV_MCP.m
 
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
 
+Check `capabilities.studioLingoBranches` before using `case … of`, single-line `if … then` or `else if` in Studio v4. [Try Director branches](STUDIO_DEV_MCP.md#try-director-branches) with overlapping labels. Read `result.output` to verify that the first match wins and that `otherwise` runs only when no label matches.
+
 Check `capabilities.studioLingoLoops` before using `repeat with`, `repeat while`, `next repeat` or `exit repeat` in Studio v4. [Try Director loops](STUDIO_DEV_MCP.md#try-director-loops) in a saved movie handler and read `result.output`. Each loop can execute at most 32 iterations.
 
 When `capabilities.studioListCommands` is true, [try a sorted list of symbols](STUDIO_DEV_MCP.md#sort-a-list-of-symbols). Preserve a list value such as `{"sorted":["blue","red"]}` so a later `add` inserts in order. Match symbol names to the script declaration. Compare `result.output` with trial `result.properties` and the live run’s `state.behaviors.instanceProperties[].values`.
@@ -667,6 +669,8 @@ With `capabilities.studioMediaCueReads`, import a marked WAV and [read the cues 
 With `capabilities.studioSoundMix`, [inspect a stereo fade](STUDIO_DEV_MCP.md#inspect-a-stereo-fade). Use `pan` for the position in effect and `pendingPan` for the next position. A captured trial proposes the duration in milliseconds. The run reports progress in ticks.
 
 With `capabilities.studioFrameNavigation`, [inspect a repeating frame](STUDIO_DEV_MCP.md#inspect-a-repeating-frame) in a captured trial. Compare `gotoScoreFrame` and `loopScoreMarker` proposals with `frame` and `marker-loop` arrivals.
+
+With `capabilities.studioKeyNavigation`, [navigate with the arrow keys](STUDIO_DEV_MCP.md#navigate-with-the-arrow-keys) in Studio v4. Try the `movieKey` handler with an explicit keyboard snapshot. During Play, send a `stage-key` press and release and check the new arrival in `state.trace`.
 
 When `capabilities.studioPlaySequences` is true, [inspect sequence playback](STUDIO_DEV_MCP.md#inspect-sequence-playback) via `visual_nerve_request`. Read `state.score.sequenceDepth` and the `play` and `return` arrivals before and after each activation. With `capabilities.studioPlayContinuations`, follow `resumedFromLine` in the Behavior trace and `suspendedAtLine` in an isolated trial.
 

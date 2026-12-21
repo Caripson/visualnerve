@@ -16,6 +16,7 @@ import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioExploreExample } from '../src/studio/explore-examples';
 import { interactiveExample } from '../src/studio/interactive-example';
 import { lapTrace } from './fixtures/studio/lap-trace';
+import { branchExpected, branchLines, branchProbe } from './fixtures/studio/lingo-branches';
 import { keyObservations, keyProbe, keyQueries } from './fixtures/studio/lingo-keys';
 import { lingoNumberCases } from './fixtures/studio/lingo-numbers';
 import { repeatExpected, repeatLines, repeatProbe } from './fixtures/studio/lingo-repeat';
@@ -429,24 +430,30 @@ function movieProbeRuns(name: string, source: string) {
   return comparableRuns(graph, { seed: 42, durationSeconds: 30 }, studio.scenes[0].id);
 }
 
-it('preserves Director loop order, source lines and inner-loop control in Studio, Player and replay', async () => {
-  const { editor, player } = await movieProbeRuns('Loops', repeatProbe);
-  for (const [label, run] of Object.entries({ editor, player })) {
-    try {
-      const history = new StudioReplayHistory();
-      history.apply(run, { kind: 'studio-play' });
-      const state = through(run, 0);
-      expect(state.behaviorFault).toBeUndefined();
-      expect(
-        state.behaviors?.output?.map(({ tick, line, text }) => [tick, line, text]),
-        label,
-      ).toEqual(repeatExpected.map((value, i) => [0, repeatLines[i], String(value)]));
-      verifyMessageReplay(history, run);
-    } finally {
-      run.dispose();
+it.each([
+  { name: 'Loops', source: repeatProbe, values: repeatExpected, lines: repeatLines },
+  { name: 'Branches', source: branchProbe, values: branchExpected, lines: branchLines },
+])(
+  'preserves Director $name output order and source lines in Studio, Player and replay',
+  async ({ name, source, values, lines }) => {
+    const { editor, player } = await movieProbeRuns(name, source);
+    for (const [label, run] of Object.entries({ editor, player })) {
+      try {
+        const history = new StudioReplayHistory();
+        history.apply(run, { kind: 'studio-play' });
+        const state = through(run, 0);
+        expect(state.behaviorFault).toBeUndefined();
+        expect(
+          state.behaviors?.output?.map(({ tick, line, text }) => [tick, line, text]),
+          label,
+        ).toEqual(values.map((value, i) => [0, lines[i], String(value)]));
+        verifyMessageReplay(history, run);
+      } finally {
+        run.dispose();
+      }
     }
-  }
-});
+  },
+);
 
 it('reports the same inactivity clock before, during and after a script pause in Studio and Player', async () => {
   const { editor, player } = await movieProbeRuns('Clock', timeoutProbe);

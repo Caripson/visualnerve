@@ -109,6 +109,70 @@ const maps = {
 };
 
 describe('remapping Studio Behavior source references', () => {
+  it('updates case labels and inline conditions in a cloned frame without changing the displayed text', () => {
+    const source = `on frameEntered
+  case event.sceneId of
+    "${original}", "${scene}": if event.sceneId = "${scene}" then signal score "${scene}"
+    otherwise: signal score "unexpected"
+  end case
+end`;
+    const graph = boundFrame(source, {});
+    const copy = remapStudioGraph(graph, new Map(), { clone: true });
+    const destination = getStudioProject(copy)!.scenes[0].id;
+    expect(destination).not.toBe(scene);
+    expect(getBehaviorLibrary(copy).definitions[0].source).toContain(
+      `"${destination}": if event.sceneId = "${destination}" then signal score "${scene}"`,
+    );
+    expect(frameActions(copy)).toMatchObject({ ok: true, actions: [{ signal: scene }] });
+  });
+
+  it('reaches ID targets behind symbol labels, fallbacks and else if branches', () => {
+    const source = `on frameEntered
+  case #north of
+    #north: remove body "${original}"
+    otherwise:
+      if false then remove body "${originalAlternate}"
+      else if true then set control "${original}" to false
+      end if
+  end case
+end`;
+    const saved = definition(source, source);
+    const copy = remapStudioBehaviorDefinitionReferences(saved, maps);
+    expect(copy.source).toBe(
+      source
+        .replace(original, body)
+        .replace(originalAlternate, bodyAlternate)
+        .replace(original, control),
+    );
+    expect(copy.draftSource).toBe(copy.source);
+    const compiled = compileStudioBehavior(source, 4, 'frame');
+    if (!compiled.ok) throw Error(compiled.error.message);
+    expect(studioBehaviorTargetsBody(compiled.program, {}, originalAlternate)).toBe(true);
+    expect(studioBehaviorTargetsExploreControl(compiled.program, {}, original)).toBe(true);
+  });
+
+  it('considers all labels together before rewriting a shared case selector', () => {
+    const source = (labels: string) =>
+      definition(`on spriteContactBegin
+  case "${original}" of
+    ${labels}: put "same"
+  end case
+end`);
+    const two = source('event.bodyId, event.otherBodyId');
+    expect(remapStudioBehaviorDefinitionReferences(two, maps).source).toBe(
+      two.source.replace(original, body),
+    );
+    for (const labels of [
+      'event.bodyId, event.sceneId',
+      'event.sceneId, event.bodyId',
+      `event.bodyId, "${original}"`,
+      'event.bodyId, lower("literal")',
+    ])
+      expect(() => remapStudioBehaviorDefinitionReferences(source(labels), maps)).toThrow(
+        StudioBehaviorReferenceRemapError,
+      );
+  });
+
   it('keeps repeat while scene guards live when copying a frame and preserves its display text', () => {
     const source = `on frameEntered
   repeat while event.sceneId = "${scene}"

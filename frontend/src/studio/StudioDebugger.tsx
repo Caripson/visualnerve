@@ -25,6 +25,7 @@ import { compileStudioBehavior, type BehaviorProgram } from '../behaviors/langua
 import { BEHAVIOR_STUDIO_VERSION, BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { highlightBehaviorSource } from '../behaviors/source-tools';
 import type { simulationService, StudioSimulationView } from '../simulation/service';
+import { studioBehaviorStatements } from './behavior-references';
 import type { StudioBehaviorSource } from './behavior-runtime';
 import '../behaviors/behavior-source.css';
 import './debugger.css';
@@ -65,14 +66,8 @@ function frameLabel(
 // including executable statements inside nested function and handler blocks.
 function statementLines(program: BehaviorProgram) {
   const lines = new Set<number>();
-  function visit(body: BehaviorProgram['handlers'][number]['body']) {
-    for (const statement of body) {
-      lines.add(statement.line);
-      if (statement.kind === 'if' || statement.kind === 'repeat') visit(statement.body);
-      if (statement.kind === 'if' && statement.otherwise) visit(statement.otherwise);
-    }
-  }
-  for (const entry of [...program.handlers, ...(program.functions ?? [])]) visit(entry.body);
+  for (const entry of [...program.handlers, ...(program.functions ?? [])])
+    for (const statement of studioBehaviorStatements(entry.body)) lines.add(statement.line);
   return lines;
 }
 

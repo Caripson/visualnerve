@@ -388,6 +388,44 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   for (const call of sharedCalls) recordSharedValue(call);
   for (const statement of statements) {
     switch (statement.kind) {
+      case 'case': {
+        const { selector } = statement;
+        if (selector.type !== 'text' && selector.type !== 'dynamic') break;
+        // A label acts like the right side of ==. The reverse comparison
+        // has one shared selector, so collect every label before rewriting it.
+        const source = origins(selector);
+        const domains = referencedEventDomains(source);
+        const labels: ValueOrigins = {
+          literals: new Set(),
+          parameters: new Set(),
+          fields: new Set(),
+        };
+        for (const choice of statement.choices) {
+          for (const label of choice.labels) {
+            if (label.type !== 'text' && label.type !== 'dynamic') continue;
+            const candidate = origins(label);
+            const other = referencedEventDomains(candidate);
+            if (source.computed || candidate.computed) {
+              for (const domain of [...domains, ...other])
+                computedComparisons.set(domain, source.computed ?? candidate.computed!);
+            } else if (domains.size && (candidate.literals.size || candidate.parameters.size))
+              targets.set(label, { targets: domains, identity: source });
+            for (const literal of candidate.literals) labels.literals.add(literal);
+            for (const name of candidate.parameters) labels.parameters.add(name);
+            for (const field of candidate.fields) labels.fields.add(field);
+            labels.computed ??= candidate.computed;
+          }
+        }
+        const other = referencedEventDomains(labels);
+        if (domains.size && other.size)
+          crossDomainComparisons.push({ left: domains, right: other, location: selector });
+        if (other.size && (source.literals.size || source.parameters.size)) {
+          if (labels.computed) {
+            for (const domain of other) computedComparisons.set(domain, labels.computed);
+          } else targets.set(selector, { targets: other, identity: labels });
+        }
+        break;
+      }
       case 'repeat':
         if (statement.plan.kind === 'items' && statement.plan.target.kind === 'global')
           recordSharedValue(statement.plan.source);
@@ -833,7 +871,9 @@ function* ordinaryTextOperands({
       const read =
         statement.kind === 'repeat' && statement.plan.kind === 'items' && key === 'plan'
           ? statement.plan.source
-          : value;
+          : statement.kind === 'case' && key === 'choices'
+            ? statement.choices.map(({ labels }) => labels)
+            : value;
       for (const expression of textReads(read))
         if (!targets.has(expression) && !forwarded.has(expression)) yield expression;
     }
@@ -951,7 +991,7 @@ function applySourceEdits(source: string, edits: readonly SourceEdit[]) {
   const breaks = source.matchAll(new RegExp(behaviorLineBreak.source, 'gu'));
   const starts = [0, ...Array.from(breaks, (match) => match.index + match[0].length)];
   const replacements = edits.map((edit) => {
-    const tokens = [...scanBehaviorLine(lines[edit.line - 1], true)].filter(
+    const tokens = [...scanBehaviorLine(lines[edit.line - 1], true, false, true)].filter(
       ({ kind }) => kind !== 'space',
     );
     const index = tokens.findIndex(({ column }) => column === edit.column);

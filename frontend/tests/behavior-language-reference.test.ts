@@ -119,6 +119,8 @@ const exampleVersions = {
   'slide-handle': 4,
   'lift-sun': 4,
   'move-and-resize': 4,
+  'key-slides': 4,
+  'pointer-slides': 4,
   'repeat-steps': 4,
   'score-quiz': 4,
   'sort-stops': 4,
@@ -206,6 +208,8 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'decimal-places' ||
               id === 'repeat-roll' ||
               id === 'repeat-steps' ||
+              id === 'key-slides' ||
+              id === 'pointer-slides' ||
               id === 'switch-clock' ||
               id === 'watch-clock' ||
               id === 'child-clock' ||
@@ -237,6 +241,36 @@ function execute(
   if (!result.ok) throw new Error(`${id}: ${JSON.stringify(result.error)}`);
   return result;
 }
+
+it('moves through the documented slides by arrow, digit or pointer and handles boundaries', () => {
+  const event = defaultStudioBehaviorTrialEvent('movieKey');
+  const pointer = defaultStudioBehaviorTrialEvent('moviePointer');
+  if (event.kind !== 'movieKey' || pointer.kind !== 'moviePointer')
+    throw Error('Expected Stage input');
+  const press = (frame: number, code: string, key = code, repeat = false) =>
+    execute(
+      'key-slides',
+      {},
+      { ...event, frame, phase: 'down', repeat, code, key },
+      {
+        keyboard: { heldCodes: [code], lastCode: code, lastKey: key },
+      },
+    );
+  const jump = (frame: number) => ({ actions: [{ kind: 'gotoScoreFrame', frame }] });
+  expect(press(0, 'ArrowRight')).toMatchObject(jump(1));
+  expect(press(1, 'ArrowRight')).toMatchObject(jump(2));
+  expect(press(2, 'ArrowRight').actions).toEqual([]);
+  expect(press(2, 'ArrowLeft')).toMatchObject(jump(1));
+  expect(press(0, 'ArrowLeft').actions).toEqual([]);
+  expect(press(2, 'KeyR', 'R')).toMatchObject(jump(0));
+  expect(press(2, 'KeyR', 'r', true).actions).toEqual([]);
+  expect(press(0, 'Digit3', '3')).toMatchObject(jump(2));
+  expect(press(0, 'KeyQ', 'q').output).toMatchObject([{ text: 'Use the arrow keys or 1, 2, 3' }]);
+  for (const x of [0, 319, 320, 639, 640, 959])
+    expect(execute('pointer-slides', {}, { ...pointer, phase: 'down', x })).toMatchObject(
+      jump(Math.floor(x / 320)),
+    );
+});
 
 it('runs the Studio repeat examples including the skip and early exit', () => {
   const result = execute('repeat-steps', {}, defaultStudioBehaviorTrialEvent('movieStarted'));

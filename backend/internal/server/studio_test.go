@@ -507,6 +507,17 @@ func TestStudioTextPointsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioLingoBranchesMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioLingoBranches", "case lane of", "1, 2: put 10", "otherwise: put 0", "end case",
+		"first match", "if lane = 2 then put 15", "else if",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing Studio branch guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioListCommandsMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioLingoLoops", "repeat with i = 1 to 3", "repeat with i = 3 down to 1", "repeat with n in [2, 4, 6]",
@@ -604,6 +615,8 @@ func TestStudioEditShortCutsMCPGuide(t *testing.T) {
 func TestStudioKeyboardMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioKeyboardEvents", "stage-key", "state.behaviors.keyTargets", "heldCodes", "lastKeyCode()",
+		"capabilities.studioKeyNavigation", "primaryKey, spriteKey, castKey, frameKey and movieKey",
+		"case (the keyCode) of", "124: go to frame 15", "gotoScoreFrame", "go to the frame", "go to marker target",
 		"capabilities.studioLingoKeys", "the keyPressed", "keyPressed()", "the keyCode", "keyPressed(0)",
 		`keyPressed("KeyA")`, `keyPressed("q")`, `"heldKeys":["b","q"]`, "fixed snapshot even inside repeat",
 	} {

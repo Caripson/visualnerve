@@ -1368,6 +1368,8 @@ func TestStudioKeyboardContract(t *testing.T) {
 	}
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)
 	if capabilities["properties"].(object)["studioKeyboardEvents"].(object)["type"] != "boolean" ||
+		capabilities["properties"].(object)["studioKeyNavigation"].(object)["type"] != "boolean" ||
+		slices.Contains(capabilities["required"].([]any), "studioKeyNavigation") ||
 		capabilities["properties"].(object)["studioLingoKeys"].(object)["type"] != "boolean" ||
 		slices.Contains(capabilities["required"].([]any), "studioLingoKeys") ||
 		!reflect.DeepEqual(schemas["StudioKeyPhase"].(object)["enum"], []any{"down", "up", "cancel"}) {
@@ -2036,7 +2038,7 @@ func TestStudioSharedScriptsAreDefinitionsOnly(t *testing.T) {
 func TestStudioFunctionsExposeFlatTypedProperties(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)
-	for _, name := range []string{"studioFunctions", "studioLingoLoops", "studioListCommands", "studioPropertyLists"} {
+	for _, name := range []string{"studioFunctions", "studioLingoBranches", "studioLingoLoops", "studioListCommands", "studioPropertyLists"} {
 		if capabilities["properties"].(object)[name].(object)["type"] != "boolean" ||
 			slices.Contains(capabilities["required"].([]any), any(name)) {
 			t.Fatalf("%s must be discoverable and optional on older browsers", name)

@@ -83,6 +83,7 @@ export function* scanBehaviorLine(
   line: string,
   allowDecimals = false,
   formula = false,
+  caseLabel = false,
 ): Generator<BehaviorSourceToken> {
   const pattern = new RegExp(
     [
@@ -99,6 +100,7 @@ export function* scanBehaviorLine(
   let first = '';
   let previous = '';
   let count = 0;
+  let brackets = 0;
   while (pattern.lastIndex < line.length) {
     const start = pattern.lastIndex;
     const match = pattern.exec(line);
@@ -118,11 +120,13 @@ export function* scanBehaviorLine(
       !(
         allowDecimals &&
         behaviorIdentifierStart.test(text.slice(1)) &&
-        ((!previous && formula) ||
+        ((!previous &&
+          (formula || (caseLabel && /^\s*[:,]/u.test(line.slice(pattern.lastIndex))))) ||
           ['(', '[', ',', ':', '=', '==', '!=', '&', '&&'].includes(previous) ||
           (first === 'set' && previous === 'to' && count >= 3) ||
           (['and', 'or', 'not'].includes(previous) && (count > 2 || formula || first === 'if')) ||
-          (count === 1 && ['put', 'return', 'if'].includes(first)))
+          (count === 1 && ['put', 'return', 'if', 'case'].includes(first)) ||
+          (caseLabel && count === 1 && first === 'of'))
       )
     ) {
       yield { kind: 'comment', text: line.slice(start), column: start + 1 };
@@ -133,9 +137,24 @@ export function* scanBehaviorLine(
     else if (/^-?\d/u.test(text)) kind = 'number';
     else if (behaviorIdentifierStart.test(text)) kind = 'word';
     if (kind !== 'space') {
-      count++;
-      first ||= text;
-      previous = text;
+      if (text === '[' || text === '(') brackets++;
+      if (text === ']' || text === ')') brackets--;
+      // A command following a branch has its own operand positions, as in
+      // "if ready then put #go" and "1: put #blue". Ignore list key colons.
+      if (
+        !brackets &&
+        allowDecimals &&
+        ((caseLabel && (text === ':' || (!first && text === 'otherwise'))) ||
+          (first === 'if' && text === 'then') ||
+          text === 'else')
+      ) {
+        count = 0;
+        first = previous = '';
+      } else {
+        count++;
+        first ||= text;
+        previous = text;
+      }
     }
     yield { kind, text, column: start + 1 };
   }

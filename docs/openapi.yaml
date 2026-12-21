@@ -42005,12 +42005,20 @@
             "description": "The browser supports waitInput and waitTime Score cues and the visit-specific wait-input control.",
             "type": "boolean"
           },
+          "studioKeyNavigation": {
+            "description": "VNS 4 primaryKey, spriteKey, castKey, frameKey and movieKey handlers can navigate Score with go to frame, go to the frame, go loop or go to marker. Trials propose gotoScoreFrame, loopScoreMarker or gotoScoreMarker.",
+            "type": "boolean"
+          },
           "studioKeyboardEvents": {
             "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors.",
             "type": "boolean"
           },
           "studioLifecycle": {
             "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival.",
+            "type": "boolean"
+          },
+          "studioLingoBranches": {
+            "description": "Studio v4 supports case … of with comma-separated labels, optional otherwise and end case. Only the first matching branch runs. Scripts can use single-line if … then and else if chains.",
             "type": "boolean"
           },
           "studioLingoClock": {

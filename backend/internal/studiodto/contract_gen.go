@@ -1295,8 +1295,10 @@ type StudioAuthoringCapabilities struct {
 	StudioIndexedPng                *bool     `json:"studioIndexedPng,omitempty"`
 	StudioInputState                *bool     `json:"studioInputState,omitempty"`
 	StudioInputWaits                *bool     `json:"studioInputWaits,omitempty"`
+	StudioKeyNavigation             *bool     `json:"studioKeyNavigation,omitempty"`
 	StudioKeyboardEvents            *bool     `json:"studioKeyboardEvents,omitempty"`
 	StudioLifecycle                 *bool     `json:"studioLifecycle,omitempty"`
+	StudioLingoBranches             *bool     `json:"studioLingoBranches,omitempty"`
 	StudioLingoClock                *bool     `json:"studioLingoClock,omitempty"`
 	StudioLingoKeys                 *bool     `json:"studioLingoKeys,omitempty"`
 	StudioLingoLoops                *bool     `json:"studioLingoLoops,omitempty"`

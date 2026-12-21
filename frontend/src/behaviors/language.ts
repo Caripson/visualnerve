@@ -1308,14 +1308,20 @@ type RepeatPlan =
   | { kind: 'items'; target: RepeatTarget; source: Expression }
   | { kind: 'while'; conditions: readonly Condition[] };
 
-type Statement = BehaviorLocation &
-  (
+type CaseChoice = {
+  // Only the final otherwise branch has no labels.
+  labels: Expression[];
+  body: Statement[];
+};
+
+type Statement = BehaviorLocation & { inline?: true } & (
     | {
         kind: 'if';
         conditions: readonly Condition[];
         body: readonly Statement[];
         otherwise?: readonly Statement[];
       }
+    | { kind: 'case'; selector: Expression; choices: readonly CaseChoice[] }
     | { kind: 'writeLocal'; slot: number; value: Expression; dynamic?: true }
     | { kind: 'put'; value: Expression }
     | { kind: 'showGlobals' }
@@ -1337,7 +1343,7 @@ type Statement = BehaviorLocation &
         broadcast: boolean;
       }
     | { kind: 'repeat'; plan: RepeatPlan; body: readonly Statement[] }
-    | { kind: 'exitRepeat' | 'nextRepeat'; inline?: true }
+    | { kind: 'exitRepeat' | 'nextRepeat' }
     | { kind: 'rename'; target: Expression; title: Expression }
     | { kind: 'setStatus'; target: Expression; status: Expression }
     | { kind: 'send'; target: Expression; message: string; delay?: Expression }
@@ -1722,6 +1728,7 @@ function tokenize(
   extended: boolean,
   allowDecimals: boolean,
   chargeFormula?: () => void,
+  caseLabel = false,
 ): Token[] {
   const tokens: Token[] = [];
   function add(token: Token) {
@@ -1729,7 +1736,12 @@ function tokenize(
     if (chargeFormula && tokens.length % 4 === 0) chargeFormula();
     tokens.push(token);
   }
-  for (const { kind, text, column } of scanBehaviorLine(line, allowDecimals, !!chargeFormula)) {
+  for (const { kind, text, column } of scanBehaviorLine(
+    line,
+    allowDecimals,
+    !!chargeFormula,
+    caseLabel,
+  )) {
     if (kind === 'comment') {
       if (chargeFormula)
         fail('syntax', { line: lineNumber, column }, 'A formula cannot contain a comment.');
@@ -1757,18 +1769,52 @@ class SourceLine {
   takeOperator(operators: readonly string[], splitSign: boolean): Token | undefined {
     const token = this.peek();
     if (operators.includes(token.text)) return this.take();
+    if (this.conditional && token.text === '=' && operators.includes('=='))
+      return { ...this.take(), text: '==' };
     if (splitSign && token.kind === 'number' && token.text.startsWith('-')) {
       this.tokens[this.index] = { ...token, text: token.text.slice(1), column: token.column + 1 };
       return { ...token, text: '-', kind: 'symbol' };
     }
   }
 
-  // Assignment has already been excluded in an if or repeat while condition.
-  normalizeConditionEquality() {
+  // Only the condition may use = for equality. In "if n = 1 then n = 2"
+  // the second sign remains an assignment, even after nested comparisons.
+  conditional = false;
+
+  private separator(word: string) {
+    let nesting = 0;
+    let pendingIfs = 0;
     for (let i = this.index; i < this.tokens.length; i++) {
-      const token = this.tokens[i];
-      if (token.kind === 'symbol' && token.text === '=') this.tokens[i] = { ...token, text: '==' };
+      const { text } = this.tokens[i];
+      if (
+        !nesting &&
+        word === 'else' &&
+        text === 'if' &&
+        (i === this.index || ['then', 'else'].includes(this.tokens[i - 1].text)) &&
+        this.tokens[i + 1]?.text !== '='
+      )
+        pendingIfs++;
+      if (!nesting && text === word) {
+        if (!pendingIfs) return i;
+        pendingIfs--;
+      }
+      if (text === '[' || text === '(') nesting++;
+      if (text === ']' || text === ')') nesting--;
     }
+    return -1;
+  }
+
+  hasLabel() {
+    return this.separator(':') >= 0;
+  }
+
+  beforeElse() {
+    const at = this.separator('else');
+    if (at < 0) return this;
+    const tokens = this.tokens.slice(this.index, at);
+    tokens.push({ ...this.tokens[at], kind: 'end', text: '' });
+    this.index = at;
+    return new SourceLine(tokens);
   }
 
   // A qualified name can also denote an imported method or event field.
@@ -2295,7 +2341,10 @@ function returnsOnAllPaths(body: readonly Statement[]): boolean {
       (statement.kind === 'if' &&
         statement.otherwise &&
         returnsOnAllPaths(statement.body) &&
-        returnsOnAllPaths(statement.otherwise)),
+        returnsOnAllPaths(statement.otherwise)) ||
+      (statement.kind === 'case' &&
+        statement.choices.at(-1)?.labels.length === 0 &&
+        statement.choices.every((choice) => returnsOnAllPaths(choice.body))),
   );
 }
 
@@ -2305,6 +2354,8 @@ function checkPlayDonePosition(body: readonly Statement[], canFinish = true): vo
     if (statement.kind === 'if') {
       checkPlayDonePosition(statement.body, last);
       if (statement.otherwise) checkPlayDonePosition(statement.otherwise, last);
+    } else if (statement.kind === 'case') {
+      for (const choice of statement.choices) checkPlayDonePosition(choice.body, last);
     } else if (statement.kind === 'repeat') {
       checkPlayDonePosition(statement.body, false);
     } else if (!last && statement.kind === 'playDone') {
@@ -2829,16 +2880,11 @@ class Parser {
     this.imports.set(alias.text, { id, alias: alias.text, program, declaration: location(alias) });
   }
 
-  private nextLine(): SourceLine | undefined {
+  private nextLine(caseLabel = false): SourceLine | undefined {
     while (this.index < this.lines.length) {
       const source = this.lines[this.index];
       const line = new SourceLine(
-        tokenize(
-          source,
-          ++this.index,
-          this.extended,
-          this.contract.version === BEHAVIOR_STUDIO_VERSION,
-        ),
+        tokenize(source, ++this.index, this.extended, this.studio, undefined, caseLabel),
       );
       if (line.peek().kind !== 'end') return line;
     }
@@ -3127,7 +3173,7 @@ class Parser {
     depth: number,
     endKeyword?: 'if' | 'repeat' | 'function',
     allowElse = false,
-  ): { body: Statement[]; hasElse?: true } {
+  ): { body: Statement[]; alternative?: SourceLine } {
     const body: Statement[] = [];
     const ending = endKeyword ? `end ${endKeyword}` : 'end';
     const alias = !endKeyword && this.studio && studioAliasForEvent(event);
@@ -3144,20 +3190,198 @@ class Parser {
           return { body };
         }
         if (this.extended && allowElse && start.text === 'else') {
-          line.finish();
-          return { body, hasElse: true };
+          if (!this.studio) line.finish();
+          return { body, alternative: line };
         }
         if (start.text === 'on')
           fail('syntax', start, `Expected "${ending}" before the next handler.`);
-        const before = this.nextLocal;
-        const statement = this.parseStatement(line, start, event, depth);
-        if (this.studio) debugScopes.set(statement, { slots: this.locals, before });
-        body.push(statement);
+        body.push(this.scopedStatement(line, start, event, depth, allowElse ? 'then' : 'block'));
         line = this.nextLine();
       }
       fail('syntax', this.end, `Expected "${ending}" before the end of the source.`);
     } finally {
       this.locals = enclosingLocals;
+    }
+  }
+
+  private scopedStatement(
+    line: SourceLine,
+    start: Token,
+    event: BehaviorEvent['kind'],
+    depth: number,
+    context: 'then' | 'block' | 'inline' = 'block',
+  ) {
+    const before = this.nextLocal;
+    const statement = this.parseStatement(line, start, event, depth, context);
+    if (this.studio) debugScopes.set(statement, { slots: this.locals, before });
+    return statement;
+  }
+
+  private inlineStatement(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    depth: number,
+    sameLine: boolean,
+  ): Statement {
+    const enclosing = this.locals;
+    const here = this.index;
+    const start = line.take();
+    if (start.kind === 'end') fail('syntax', start, 'Expected a statement.');
+    this.locals = new Map(enclosing);
+    try {
+      const statement = this.scopedStatement(line, start, event, depth, 'inline');
+      if (sameLine) statement.inline = true;
+      if (this.index !== here)
+        fail('syntax', start, 'Start a multi-line block on a separate line.');
+      return statement;
+    } finally {
+      this.pendingEmpty = undefined;
+      this.locals = enclosing;
+    }
+  }
+
+  private parseIf(
+    line: SourceLine,
+    start: Token,
+    event: BehaviorEvent['kind'],
+    depth: number,
+    context: 'then' | 'block' | 'inline' | 'chain',
+  ): Extract<Statement, { kind: 'if' }> {
+    const chained = context === 'chain';
+    if (depth >= this.contract.limits.nestingDepth)
+      fail(
+        'limit',
+        start,
+        this.extended ? 'Too many nested blocks.' : 'Too many nested if blocks.',
+      );
+    const conditions = this.parseConditions(line, event);
+    line.expect('then');
+    const result: Extract<Statement, { kind: 'if' }> = {
+      ...location(start),
+      kind: 'if',
+      conditions,
+      body: [],
+    };
+    let alternative: SourceLine | undefined;
+    if (this.studio && line.peek().kind !== 'end') {
+      result.body = [this.inlineStatement(line.beforeElse(), event, depth + 1, true)];
+      if (line.accept('else')) {
+        result.otherwise = [this.inlineStatement(line, event, depth + 1, true)];
+        if (!chained) return result;
+      } else if (context === 'inline') return result;
+      else {
+        // Do not steal a surrounding block's else from an existing one-line
+        // loop guard. A single-line if is otherwise complete on its own.
+        const position = this.index;
+        const next = this.nextLine();
+        const control = result.body[0].kind;
+        if (
+          next?.peek().text === 'else' &&
+          (context !== 'then' ||
+            next.peek(1).kind !== 'end' ||
+            (control !== 'exitRepeat' && control !== 'nextRepeat'))
+        ) {
+          next.take();
+          alternative = next;
+        } else {
+          this.index = position;
+          if (!chained) return result;
+        }
+      }
+    } else {
+      line.finish();
+      const branch = this.parseBlock(event, depth + 1, 'if', true);
+      result.body = branch.body;
+      alternative = branch.alternative;
+      if (!alternative) return result;
+    }
+    if (alternative?.peek().text === 'if') {
+      const before = this.nextLocal;
+      const child = this.parseIf(alternative, alternative.take(), event, depth + 1, 'chain');
+      debugScopes.set(child, { slots: this.locals, before });
+      result.otherwise = [child];
+    } else if (alternative && alternative.peek().kind === 'end') {
+      result.otherwise = this.parseBlock(event, depth + 1, 'if').body;
+    } else {
+      if (alternative)
+        result.otherwise = [this.inlineStatement(alternative, event, depth + 1, false)];
+      const end = this.nextLine();
+      if (!end) fail('syntax', this.end, 'Expected "end if" before the end of the source.');
+      end.expect('end');
+      end.expect('if');
+      end.finish();
+    }
+    return result;
+  }
+
+  private parseCase(
+    line: SourceLine,
+    start: Token,
+    event: BehaviorEvent['kind'],
+    depth: number,
+  ): Statement {
+    if (depth >= this.contract.limits.nestingDepth) fail('limit', start, 'Too many nested blocks.');
+    const readChoice = (part: SourceLine) => {
+      part.conditional = true;
+      const value = this.parseExpression(part, event);
+      part.conditional = false;
+      if (isCollectionType(value.type) || isLingoListType(value.type))
+        fail('type', value, 'Compare collection entries or counts individually.');
+      return value;
+    };
+    const selector = readChoice(line);
+    // Director also accepts "case x" with "of 1:" on each label line.
+    const prefix = !line.accept('of');
+    line.finish();
+    const enclosing = this.locals;
+    const choices: CaseChoice[] = [];
+    let choice: CaseChoice | undefined;
+    let single = false;
+    try {
+      for (let part = this.nextLine(true); part; part = this.nextLine(true)) {
+        const first = part.peek();
+        const fallback = first.text === 'otherwise' && !['=', '['].includes(part.peek(1).text);
+        const ending = first.text === 'end' && part.peek(1).text === 'case';
+        if (ending || fallback || part.hasLabel()) {
+          if (choice && !choice.body.length)
+            fail('syntax', first, 'Expected a statement after the case label.');
+          if (ending) {
+            part.expect('end');
+            part.expect('case');
+            part.finish();
+            if (!choices.length) fail('syntax', first, 'Expected a case label.');
+            return { ...location(start), kind: 'case', selector, choices };
+          }
+          if (choice && !choice.labels.length)
+            fail('syntax', first, 'Place otherwise once at the end of the case.');
+          this.locals = new Map(enclosing);
+          this.pendingEmpty = undefined;
+          choice = { labels: [], body: [] };
+          if (fallback) {
+            if (!choices.length) fail('syntax', first, 'Expected a case label before otherwise.');
+            part.take();
+            part.accept(':');
+          } else {
+            if (prefix) part.expect('of');
+            do {
+              choice.labels.push(readChoice(part));
+            } while (part.accept(','));
+            part.expect(':');
+          }
+          choices.push(choice);
+          single = part.peek().kind !== 'end';
+          if (single) choice.body.push(this.inlineStatement(part, event, depth + 1, false));
+          continue;
+        }
+        if (first.text === 'on' || first.text === 'end')
+          fail('syntax', first, 'Expected "end case".');
+        if (!choice || single) fail('syntax', first, 'Expected a case label or "end case".');
+        choice.body.push(this.scopedStatement(part, part.take(), event, depth + 1));
+      }
+      fail('syntax', this.end, 'Expected "end case" before the end of the source.');
+    } finally {
+      this.pendingEmpty = undefined;
+      this.locals = enclosing;
     }
   }
 
@@ -3319,14 +3543,13 @@ class Parser {
     return { kind: target.kind, name: target.name, type: target.type };
   }
 
-  private repeatControl(line: SourceLine, start: Token, inline = false): Statement {
+  private repeatControl(line: SourceLine, start: Token): Statement {
     if (!this.repeatDepth) fail('context', start, 'Use this command inside a repeat block.');
     line.expect('repeat');
     line.finish();
     return {
       ...location(start),
       kind: start.text === 'exit' ? 'exitRepeat' : 'nextRepeat',
-      ...(inline && { inline: true as const }),
     };
   }
 
@@ -3335,6 +3558,7 @@ class Parser {
     start: Token,
     event: BehaviorEvent['kind'],
     depth: number,
+    context: 'then' | 'block' | 'inline' = 'block',
   ): Statement {
     const where = location(start);
     const pending = this.pendingEmpty;
@@ -3545,7 +3769,7 @@ class Parser {
           ...(variable.type === 'dynamic' && { dynamic: true as const }),
         };
       }
-      if (!['if', 'repeat', 'local'].includes(start.text))
+      if (!['if', 'case', 'repeat', 'local'].includes(start.text))
         fail(
           'context',
           start,
@@ -3613,29 +3837,11 @@ class Parser {
       }
     }
     switch (start.text) {
-      case 'if': {
-        if (depth >= this.contract.limits.nestingDepth)
-          fail(
-            'limit',
-            start,
-            this.extended ? 'Too many nested blocks.' : 'Too many nested if blocks.',
-          );
-        const conditions = this.parseConditions(line, event);
-        line.expect('then');
-        if (this.studio && (line.peek().text === 'exit' || line.peek().text === 'next')) {
-          const control = this.repeatControl(line, line.take(), true);
-          return { ...where, kind: 'if', conditions, body: [control] };
-        }
-        line.finish();
-        const branch = this.parseBlock(event, depth + 1, 'if', true);
-        return {
-          ...where,
-          kind: 'if',
-          conditions,
-          body: branch.body,
-          ...(branch.hasElse ? { otherwise: this.parseBlock(event, depth + 1, 'if').body } : {}),
-        };
-      }
+      case 'if':
+        return this.parseIf(line, start, event, depth, context);
+      case 'case':
+        if (this.studio) return this.parseCase(line, start, event, depth);
+        break;
       case 'rename': {
         const args = this.actionArguments('rename', event, start);
         const target = this.parseExpression(line, event, args.target);
@@ -4101,7 +4307,7 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, put, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go, play, queue, pause, stop, fade, hold, resume, step, puppetTempo, apply, add, delete or remove.',
+          'Expected if, case, local, set, put, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go, play, queue, pause, stop, fade, hold, resume, step, puppetTempo, apply, add, delete or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
@@ -5668,8 +5874,9 @@ class Parser {
 
   private parseConditions(line: SourceLine, event: BehaviorEvent['kind']): readonly Condition[] {
     if (this.studio) {
-      line.normalizeConditionEquality();
+      line.conditional = true;
       const expression = this.parseStudioExpression(line, event, 0);
+      line.conditional = false;
       return expression.kind === 'logical' ? expression.conditions : [this.condition(expression)];
     }
     // VNS 1–3 accept comparisons only inside if, joined with and.
@@ -7445,7 +7652,8 @@ function copyInstanceState(
 export type StudioMessagePropagation = 'pass' | 'stopEvent';
 
 interface BehaviorCursor {
-  branch: 'handler' | 'then' | 'else' | 'repeat';
+  branch: 'handler' | 'then' | 'else' | 'repeat' | 'case';
+  choice?: number;
   next: number;
   /** Iterations after the current one. The count expression runs just once. */
   remaining?: number;
@@ -7561,6 +7769,13 @@ function executionFrames(body: readonly Statement[], resume?: BehaviorContinuati
     if (owner.kind === 'repeat') frames.push({ ...cursor, body: owner.body, loop: owner });
     else if (owner.kind === 'if')
       frames.push({ ...cursor, body: cursor.branch === 'then' ? owner.body : owner.otherwise! });
+    else if (
+      owner.kind === 'case' &&
+      cursor.branch === 'case' &&
+      cursor.choice !== undefined &&
+      owner.choices[cursor.choice]
+    )
+      frames.push({ ...cursor, body: owner.choices[cursor.choice].body });
     else fail('context', owner, 'The paused handler no longer matches the script.');
   }
   return frames;
@@ -9440,6 +9655,22 @@ function executeBehavior(
     return result;
   }
 
+  function matchesCase(selector: ValueResult, label: Expression): boolean {
+    step(label);
+    const item = observe(label);
+    if (isCollectionType(item.type) || isLingoListType(item.type))
+      fail('type', label, 'Compare collection entries or counts individually.');
+    if (typeof selector.value === 'number' && typeof item.value === 'number')
+      return selector.value === item.value;
+    if (selector.type !== item.type) return false;
+    if (selector.type === 'symbol')
+      return (selector.value as string).toLowerCase() === (item.value as string).toLowerCase();
+    if (selector.type === 'date')
+      return compareStudioDates(selector.value as StudioDate, item.value as StudioDate) === 0;
+    if (isGeometryType(selector.type)) return sameGeometry(selector.value, item.value);
+    return selector.value === item.value;
+  }
+
   function test(condition: Condition): boolean {
     step(condition.left);
     if (
@@ -9576,8 +9807,8 @@ function executeBehavior(
         continue;
       }
       const statement = current.body[current.next++];
-      // A one-line conditional transfer shares its source line and debug stop with the if.
-      const inline = 'inline' in statement && statement.inline;
+      // A one-line conditional shares its source line and debug stop with the if.
+      const inline = statement.inline;
       if (onDebugStatement && !inline) debugStatement(statement, onDebugStatement);
       step(statement);
       if (!inline && (nextTraceSettings ?? initialTrace).trace) {
@@ -9617,6 +9848,17 @@ function executeBehavior(
           frames.push({ branch: 'then', next: 0, body: statement.body });
         else if (statement.otherwise)
           frames.push({ branch: 'else', next: 0, body: statement.otherwise });
+        continue;
+      }
+      if (statement.kind === 'case') {
+        const selector = observe(statement.selector);
+        if (isCollectionType(selector.type) || isLingoListType(selector.type))
+          fail('type', statement.selector, 'Compare collection entries or counts individually.');
+        const choice = statement.choices.findIndex(
+          ({ labels }) => !labels.length || labels.some((label) => matchesCase(selector, label)),
+        );
+        if (choice >= 0)
+          frames.push({ branch: 'case', choice, next: 0, body: statement.choices[choice].body });
         continue;
       }
       if (statement.kind === 'writeLocal') {

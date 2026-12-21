@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { expect, test, type Locator } from '@playwright/test';
+import { createBitmap, encodeBitmapPng } from '../../src/studio/bitmap';
 import type { StudioEnvelope } from '../../src/studio/document';
 import { interactiveExample } from '../../src/studio/interactive-example';
 import { coastGame } from '../fixtures/studio/coast-game';
@@ -8,6 +9,113 @@ import { wordGame } from '../fixtures/studio/word-game';
 import { openWorkspace } from './fixtures';
 import { button, openExport, review } from './player-preview-fixtures';
 import { approveScriptedStageSource } from './scripted-stage';
+
+// Director skips bitmap sprite handlers (Director MX Lingo Dictionary pp. 329 and 333).
+// Studio intentionally delivers keys to explicitly focused artwork too.
+function keySlides() {
+  const { graph, studio, add } = interactiveExample('Keyboard slides', 'Pages', {
+    widthPx: 500,
+    heightPx: 170,
+    background: '#f3f5f2',
+  });
+  const sceneId = studio.scenes[0].id;
+  const spriteId = add('Title', { kind: 'text', text: '', editable: true }, 20, 20, 260, 60);
+  const bytes = encodeBitmapPng(createBitmap(24, 24, '#027452'));
+  const assetId = randomUUID();
+  studio.assets.push({
+    id: assetId,
+    formatVersion: 1,
+    mime: 'image/png',
+    widthPx: 24,
+    heightPx: 24,
+    encoding: 'base64',
+    data: Buffer.from(bytes).toString('base64'),
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    byteLength: bytes.length,
+  });
+  const bitmap = add('Tile', { kind: 'asset', assetId }, 320, 20, 60, 60);
+  studio.cues = [
+    'First page',
+    'Shift page',
+    'Plain page',
+    'Ctrl page',
+    'Alt page',
+    'Meta page',
+  ].map((text, frame) => {
+    add(text, { kind: 'text', text }, 20, 100, 330, 55);
+    Object.assign(studio.spans.at(-1)!, { firstFrame: frame, endFrame: frame + 1 });
+    return { id: randomUUID(), sceneId, frame, action: { kind: 'wait', signal: 'finish' } };
+  });
+  const definition = {
+    id: randomUUID(),
+    name: 'Switch pages',
+    version: 4,
+    source: `on spriteKey
+  if event.repeat then pass
+  if event.phase = "down" then
+    case event.key of
+      "Control": if event.ctrl then go to frame 3
+      "Alt": if event.alt then go to frame 4
+      "Meta": if event.meta then go to frame 5
+    end case
+  end if
+  case (the keyCode) of
+    124:
+      if event.phase = "down" then
+        if event.shift then go to frame 1 else go to frame 2
+        stopEvent
+      end if
+    123:
+      if event.phase = "up" then go to frame 0
+      stopEvent
+    otherwise: pass
+  end case
+end`,
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  studio.behaviorInstances = [spriteId, bitmap].map((spriteId) => ({
+    id: randomUUID(),
+    spriteId,
+    definitionId: definition.id,
+    enabled: true,
+    parameters: {},
+  }));
+  graph.diagram.settings.studio = studio;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  return { envelope, definition, spriteId };
+}
+
+async function switchPages(stage: Locator) {
+  const field = stage.getByRole('textbox', { name: 'Title', exact: true });
+  const tile = stage.getByRole('group', { name: 'Keyboard input for Tile', exact: true });
+  const caption = (name: string) => stage.getByText(name, { exact: true });
+  await expect(caption('First page')).toBeVisible();
+  await field.pressSequentially('ab');
+  await expect(field).toHaveValue('ab');
+  for (const target of [field, tile]) {
+    await target.focus();
+    await expect(target).toBeFocused();
+    for (const [key, name] of [
+      ['Control', 'Ctrl'],
+      ['Alt', 'Alt'],
+      ['Meta', 'Meta'],
+    ]) {
+      await target.press(key);
+      await expect(caption(name + ' page')).toBeVisible();
+    }
+    await target.press('Shift+ArrowRight');
+    await expect(caption('Shift page')).toBeVisible();
+    await target.press('ArrowRight');
+    await expect(caption('Plain page')).toBeVisible();
+    await stage.page().keyboard.down('ArrowLeft');
+    await expect(caption('Plain page')).toBeVisible();
+    await stage.page().keyboard.up('ArrowLeft');
+    await expect(caption('First page')).toBeVisible();
+    await expect(field).toHaveValue('ab');
+  }
+  await tile.press('x');
+  await expect(field).toHaveValue('ab');
+}
 
 function calculator() {
   const { graph, studio, add } = interactiveExample('Stage calculator', 'Worksheet', {
@@ -180,6 +288,12 @@ async function playWords(stage: Locator) {
 }
 
 for (const scenario of [
+  {
+    name: 'navigates with the same keys on editable text and a focused bitmap in Studio and the offline HTML Player',
+    build: keySlides,
+    run: switchPages,
+    sprite: 'Title',
+  },
   {
     name: 'keeps nested game state across guesses and replay in Studio and the offline HTML Player',
     build: coastGame,

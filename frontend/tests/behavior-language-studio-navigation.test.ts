@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { compileBehavior, compileStudioBehavior, runBehavior } from '../src/behaviors/language';
-import { studioPointerEvents } from '../src/behaviors/language-contract';
+import { studioKeyEvents, studioPointerEvents } from '../src/behaviors/language-contract';
 
 const exit = {
   kind: 'frameExited',
@@ -118,18 +118,28 @@ it('admits Score go actions only in the registered Studio handlers', () => {
   ]) {
     const compile = (event: string) =>
       compileStudioBehavior(`parameter target as text\non ${event}\n  ${command}\nend`);
-    for (const event of ['spriteActivated', ...studioPointerEvents, 'frameExited'])
+    for (const event of [
+      'spriteActivated',
+      ...studioPointerEvents,
+      ...studioKeyEvents,
+      'frameExited',
+    ])
       expect(compile(event)).toMatchObject({ ok: true });
     for (const event of [
       'frameEntered',
       'framePrepared',
-      'spriteKey',
+      'startMovie',
       'movieStarted',
       'spriteMessage',
     ])
       expect(compile(event)).toMatchObject({ ok: false, error: { code: 'context', line: 3 } });
     expect(compileBehavior(`on run\n  ${command}\nend`, 3)).toMatchObject({ ok: false });
   }
+  for (const event of studioKeyEvents)
+    for (const command of ['play marker target', 'play done'])
+      expect(
+        compileStudioBehavior(`parameter target as text\non ${event}\n  ${command}\nend`),
+      ).toMatchObject({ ok: false, error: { code: 'context', line: 3 } });
 });
 
 it('checks literal and computed frame bounds, grammar and marker bindings', () => {
