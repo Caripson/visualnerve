@@ -2183,7 +2183,7 @@ end
 
 Declare a function before the first handler. Give each argument and the result a type. Every path must `return` a result of that type. A function can use its arguments, its own locals, built-ins, previously declared functions and itself. Pass event fields and properties as arguments. Keep changes to the sprite and its properties in the event handler. Press **Ctrl+Space** in the editor for suggestions.
 
-Use a `list of` or `map of` one element type, chosen from `number`, `decimal`, `text`, `boolean` and `symbol`. Map keys are text. Initialize a list property with `[]` or a list of matching literals. Use `{}` for a map. Assign the result of a function to a variable or use a [list command](#change-a-list-and-keep-the-original) to update it. Existing copies keep their values. An attachment has its own properties and **Reset** starts it over.
+For a single element type, use `list of` or `map of` followed by `number`, `decimal`, `text`, `boolean` or `symbol`. Map keys are text. For a mix of values or a list of named entries, [keep a player score](#keep-a-player-score). Initialize a list property with `[]` or a list of matching literals. Use `{}` for a map. Assign the result of a function to a variable or use a [list command](#change-a-list-and-keep-the-original) to update it. Existing copies keep their values. An attachment has its own properties and **Reset** starts it over.
 
 | Task | Functions and rules |
 | --- | --- |
@@ -2195,7 +2195,7 @@ Use a `list of` or `map of` one element type, chosen from `number`, `decimal`, `
 | Convert and test values | Use `float(value)`, `integer(value)` and `string(value)` to convert a value. Test its type with `floatP(value)` or `integerP(value)`. [Try these in a movie script](#measure-a-second-in-a-movie-script). |
 | Draw a random number | `random(limit)` advances a shared sequence. `sample(seed, limit)` gives the same draw for the same two integers and leaves that sequence alone. [Repeat a die roll](#repeat-a-die-roll). |
 
-Studio allows up to 64 entries and 16,384 UTF-16 code units of keys and text per collection. A function accepts up to 16 arguments. Expressions can nest 16 levels deep. A handler can make 32 calls including built-ins, with at most eight active user functions. Each `repeat` accepts 0–32 iterations. Statements, conditions, iterations, arithmetic operations, calls and entries copied by collection operations share the 128-instruction handler budget. A missing key, invalid position, division by zero or exceeded limit stops the handler and discards its pending effects and property changes.
+Each collection allows up to 64 entries and 16,384 UTF-16 code units across keys, text and symbol names, including all nested entries. A function accepts up to 16 arguments. Expressions can nest 16 levels deep. A handler can make 32 calls including built-ins, with at most eight active user functions. Each `repeat` accepts 0–32 iterations. Statements, conditions, iterations, arithmetic operations, calls and entries copied by collection operations share the 128-instruction handler budget. A missing key, invalid position, division by zero or exceeded limit stops the handler and discards its pending effects and property changes.
 
 ### Sort stops on a sign
 
@@ -2318,7 +2318,66 @@ A command updates the named variable. For example, `append items, 9` changes `it
 
 `getLast`, `min` and `max` give `VOID` on an empty list. Reading or deleting a position outside the list stops the handler. Writing beyond the end with `setAt` or `addAt` fills intervening positions with zero, `false` or empty text according to the element type. A symbol list cannot have gaps.
 
-Studio keeps one element type per list. For named entries use a text-keyed map with `put(table, key, value)`. Lingo property list literals such as `[#Pier: 12]`, mixed lists and nested lists are unsupported.
+### Keep a player score
+
+A property list keeps related values together. For example, a player has a name, a score and a list of rounds. Use `propList` for the named entries. Use `list` for a sequence whose entries can have different types. Here the first round has a number and the second still has a text label.
+
+Place a button on Stage at frame 0. Add a **Wait for signal** cue at frame 0 so you have time to click. Attach this Studio v4 script to the button. Review and allow it, open **Window → Message** and choose **Preview Stage → Play**.
+
+<!-- vn-script: player-score v4 -->
+```text
+property player as propList = [#name:"Johan", #score:0, #rounds:[1,"two"]]
+
+on spriteActivated
+  player.score = player.score + 5
+  player.rounds[1] = player.score
+  put player
+end
+```
+
+| Click | Message |
+| --- | --- |
+| First | `[#name:"Johan",#score:5,#rounds:[5,"two"]]` |
+| Second | `[#name:"Johan",#score:10,#rounds:[10,"two"]]` |
+
+`player.score`, `player[#score]` and `getProp(player, "SCORE")` read the same value. `player[2]` reads the value in the second position, which happens to be the score here. Positions start at **1**. Use brackets for names with spaces, like `player["home team"]`, and for names with a built-in meaning, like `player[#count]`. The expression `player.count` gives the number of entries.
+
+Use `[:]` for an empty property list. To start an empty mixed list in a handler, write `local rounds as list = []`. Then you can use `append rounds, 10` followed by `append rounds, "pending"`. A declaration such as `local rounds as list of number = []` accepts only numbers.
+
+### Keep two winners for the same medal
+
+Property lists keep the order of the entries and allow repeated keys. Try a tie in a Studio v4 movie script. The first team corrects its score after you save a copy.
+
+<!-- vn-script: medal-table v4 -->
+```text
+on startMovie
+  local medals as propList = [:]
+  addProp medals, #Gold, ["Blue", 42]
+  medals.addProp(#Gold, ["Green", 42])
+  local original as propList = duplicate(medals)
+  medals["gold"][2] = 43
+  put original
+  put medals
+  put medals.getPropAt(2)
+  put value("medals[2][1]")
+  put voidP(medals.getaProp(#Silver))
+end
+```
+
+**Message** shows `[#Gold:["Blue",42],#Gold:["Green",42]]` and then `[#Gold:["Blue",43],#Gold:["Green",42]]`. The copy keeps the original scores. The last three lines show `#Gold`, `Green` and `true`. Key lookup ignores case and matches text and symbols by name. Reading or changing a key uses the first match. To reach the second winner, use `medals[2][1]` for the name and `medals[2][2]` for the score.
+
+| Task | Example |
+| --- | --- |
+| Read an existing key | `medals.getProp(#Gold)` reads the first winner. A missing key stops the handler. |
+| Check an optional key | `getaProp(medals, #Silver)` gives the value or `VOID`. `findPos(medals, #Silver)` gives the position or `VOID`, even when the stored value itself can be `VOID`. |
+| Read by position | `getPropAt(medals, 2)` gives the key. `getAt(medals, 2)` gives the value. |
+| Replace an existing entry | `setProp medals, #Gold, ["Blue", 43]` updates the first match. A missing key stops the handler. |
+| Update or create | `setaProp medals, #Silver, ["Red", 40]` creates a silver entry if needed. |
+| Always add an entry | `medals.addProp(#Gold, ["Yellow", 43])` adds another winner. |
+| Remove an entry | `deleteProp medals, #Gold` removes the first match. A missing key leaves the list unchanged. |
+| Sort by key | `sort medals` puts names in order. New entries go after any matching names. |
+
+Each list can contain numbers, decimals, text, symbols, booleans, points, rectangles, `VOID` and other lists. Use up to eight levels including the outer list. The whole structure shares the limit of 64 entries and 16,384 UTF-16 code units across text, keys and symbol names. In the player example the three named entries and two rounds count as five entries.
 
 ## Share code between scripts
 
@@ -2423,7 +2482,7 @@ If a single receiver lacks the method, the handler fails. A bracketed list skips
 
 Use a property for each instance's private state. Use a global for information shared across attachments in one run. Declare each global at the top of every script that reads or writes it, using the same case, type and initial value. Conflicting declarations prevent playback. Handlers and parent methods can use globals. Modules stay stateless.
 
-One run can share 16 distinct global names. Initialize `number`, `decimal`, `text`, `boolean` or `symbol` with a literal. For example, a sprite or parent script can keep its own distance with `property distance as decimal = 0.0` and share a speed with `global speed as decimal = 1.5`. For geometry use `point(0, 0)` or `rect(0, 0, 10, 10)`. Start a typed list with `[]` or matching literals such as `[#Bay, #Pier]`. Use `{}` for a map.
+One run can share 16 distinct global names. Initialize `number`, `decimal`, `text`, `boolean` or `symbol` with a literal. For example, a sprite or parent script can keep its own distance with `property distance as decimal = 0.0` and share a speed with `global speed as decimal = 1.5`. For geometry use `point(0, 0)` or `rect(0, 0, 10, 10)`. Start a typed list with `[]` or matching literals such as `[#Bay, #Pier]`. For a [mixed list or property list](#keep-a-player-score), try `global rounds as list = [1, "pending"]` or `global players as propList = [:]`. Use `{}` for a map.
 
 A fresh run or **Reset** starts from the declared values. Use `clearGlobals` on its own line in a handler or parent method to restore **all** globals during playback. Private properties keep their current values.
 
@@ -2549,7 +2608,7 @@ The first two lines show `11` and `1.4142`. The formula can read the local varia
 
 The next three lines are `VOID`, `true` and `true`. Test for a missing result with `voidP` or `== VOID`. Quoted `"VOID"` is text. Studio requires one complete expression, so `7 trailing` gives `VOID`. Classic Director could keep the valid part before a syntax error.
 
-The script builds the text `["cat", "dog"]` and reads it as a list. **Message** shows `["cat","dog"]`, then `cat` and its length `3` separated by a tab, then `[1,2,3]`. You can write a list directly in a script or read it from text. Use up to 64 values of the same type in a list. Choose integers, decimals, text, booleans or [symbols](#sort-stops-on-a-sign). For an empty list, supply a type or [insert the first entry immediately](#read-a-symbol-from-a-formula).
+The script builds the text `["cat", "dog"]` and reads it as a list. **Message** shows `["cat","dog"]`, then `cat` and its length `3` separated by a tab, then `[1,2,3]`. You can write a list directly in a script or read it from text. A typed list holds up to 64 integers, decimals, text values, booleans or [symbols](#sort-stops-on-a-sign) of one type. You can also use [mixed lists and property lists](#keep-a-player-score). For an empty list, supply a type or [insert the first entry immediately](#read-a-symbol-from-a-formula).
 
 | Expression | Meaning |
 | --- | --- |

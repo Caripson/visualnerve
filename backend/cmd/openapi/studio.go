@@ -225,6 +225,7 @@ func addStudioSchemas(schemas object) {
 	addStudioCastCollectionSchemas(schemas)
 	addStudioProjectTransferSchemas(schemas)
 	addStudioBehaviorTrialSchemas(schemas)
+	addStudioListSchemas(schemas)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
 	schemas["StudioBehaviorScalar"] = object{"oneOf": []any{text, number, boolean}}
 	list := object{
@@ -232,7 +233,7 @@ func addStudioSchemas(schemas object) {
 		"anyOf": []any{behaviorArray(text), behaviorArray(number), behaviorArray(boolean)},
 	}
 	schemas["StudioBehaviorPropertyValue"] = object{
-		"description": "A Studio property or global. The script declaration distinguishes number from decimal and text from symbol. Symbols serialize as identifier strings without the leading #. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar.",
+		"description": "A Studio property or global. The script declaration distinguishes number from decimal and text from symbol. Symbols serialize as identifier strings without the leading #. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Typed lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A typed list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar. Mixed lists and property lists use tagged entries that preserve the key and value types, nesting and duplicate property names.",
 		"oneOf": []any{text, number, boolean, list,
 			object{
 				"type": "object", "maxProperties": 64, "additionalProperties": ref("StudioBehaviorScalar"),
@@ -243,6 +244,7 @@ func addStudioSchemas(schemas object) {
 				},
 			},
 			strictObject([]string{"sorted"}, object{"sorted": list}),
+			ref("StudioMixedList"), ref("StudioPropertyList"),
 		},
 	}
 	schemas["StudioBehaviorProperties"] = object{"type": "object", "maxProperties": 16, "additionalProperties": ref("StudioBehaviorPropertyValue")}
@@ -1014,6 +1016,7 @@ func addStudioSchemas(schemas object) {
 		"studioTextChunks":         object{"type": "boolean", "description": "VNS 4 reads, counts and edits char, word, item and line chunks in text. Positions start at one and ranges include both ends. Use put with into, before or after to edit a text variable or fieldText(event.spriteId) in a sprite handler. A bare name after into can introduce a local text variable. Item chunks use the movie itemDelimiter. Captured trials can override the entry delimiter."},
 		"studioRichTextChunks":     object{"type": "boolean", "description": "VNS 4 put and delete preserve inline styles and internal links when editing a range of fieldText(event.spriteId). Use delete on a chunk of a text variable or field. A missing chunk has no effect on deletion. Trials propose setFieldText with the complete result and optional runs."},
 		"studioListCommands":       object{"type": "boolean", "description": "VNS 4 supports symbols and typed linear list commands add, append, addAt, setAt, deleteAt, deleteOne and sort. Positions start at one. Use getAt(words, 1) or words[1] to read a value. After sort, add maintains the order across events. Symbol values in properties and globals omit the leading # in JSON."},
+		"studioPropertyLists":      object{"type": "boolean", "description": "VNS 4 supports ordered property lists with text or symbol keys, mixed lists, and nested reads and writes. Entries carry typed values and retain duplicate keys. Positions start at one."},
 		"studioEditShortCuts":      object{"type": "boolean", "description": "VNS 4 scripts can read editShortCutsEnabled() and set editShortCutsEnabled to false or true for all Stage fields in a run. Inspect state.behaviors.editShortCutsEnabled."},
 		"studioSpriteEditability":  object{"type": "boolean", "description": "Override a text member's editable setting with sprite.update changes.editable. In Studio v4 read fieldEditable(id). In sprite events use set editable of sprite to enabled for the current span or set editable of member to enabled for all fields sharing the Cast member during this run."},
 		"studioTextRuns":           object{"type": "boolean", "description": "Cast text and editable fields support inline character styles. Studio v4 scripts can read, select and replace the selected text."},

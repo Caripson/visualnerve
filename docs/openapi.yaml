@@ -42113,6 +42113,10 @@
             "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback.",
             "type": "boolean"
           },
+          "studioPropertyLists": {
+            "description": "VNS 4 supports ordered property lists with text or symbol keys, mixed lists, and nested reads and writes. Entries carry typed values and retain duplicate keys. Positions start at one.",
+            "type": "boolean"
+          },
           "studioRandom": {
             "description": "VNS 4 handlers share a replayable script random stream. Read or set the randomSeed and use random(limit) to draw a whole number from 1 through limit.",
             "type": "boolean"
@@ -43091,7 +43095,7 @@
         "type": "object"
       },
       "StudioBehaviorPropertyValue": {
-        "description": "A Studio property or global. The script declaration distinguishes number from decimal and text from symbol. Symbols serialize as identifier strings without the leading #. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar.",
+        "description": "A Studio property or global. The script declaration distinguishes number from decimal and text from symbol. Symbols serialize as identifier strings without the leading #. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Typed lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A typed list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar. Mixed lists and property lists use tagged entries that preserve the key and value types, nesting and duplicate property names.",
         "oneOf": [
           {
             "type": "string"
@@ -43191,6 +43195,12 @@
               "sorted"
             ],
             "type": "object"
+          },
+          {
+            "$ref": "#/components/schemas/StudioMixedList"
+          },
+          {
+            "$ref": "#/components/schemas/StudioPropertyList"
           }
         ]
       },
@@ -53324,6 +53334,301 @@
         ],
         "type": "object"
       },
+      "StudioListItem": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "decimal"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "maxLength": 16384,
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "symbol"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "description": "A symbol name without its leading hash.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "boolean"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "void"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "enum": [
+                  "VOID"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "point"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "additionalProperties": false,
+                "properties": {
+                  "x": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "y": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "rect"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "additionalProperties": false,
+                "properties": {
+                  "bottom": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "left": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "right": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "top": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "left",
+                  "top",
+                  "right",
+                  "bottom"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "list"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/StudioMixedList"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "propList"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/StudioPropertyList"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioListKey": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "maxLength": 16384,
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "symbol"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "description": "A symbol name without its leading hash.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "StudioMarker": {
         "additionalProperties": false,
         "properties": {
@@ -53789,6 +54094,44 @@
             "type": "object"
           }
         ]
+      },
+      "StudioMixedList": {
+        "additionalProperties": false,
+        "description": "A VNS 4 list in positional order. The entire tree allows 64 entries, eight list levels including the root and 16,384 UTF-16 code units across text, keys and symbol names.",
+        "properties": {
+          "entries": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "item": {
+                  "$ref": "#/components/schemas/StudioListItem"
+                }
+              },
+              "required": [
+                "item"
+              ],
+              "type": "object"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "list"
+            ],
+            "type": "string"
+          },
+          "ordered": {
+            "description": "When true, new items are inserted in sort order.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "ordered",
+          "entries"
+        ],
+        "type": "object"
       },
       "StudioMotionTake": {
         "additionalProperties": false,
@@ -56370,6 +56713,48 @@
             "type": "object"
           }
         ]
+      },
+      "StudioPropertyList": {
+        "additionalProperties": false,
+        "description": "A VNS 4 list in positional order. The entire tree allows 64 entries, eight list levels including the root and 16,384 UTF-16 code units across text, keys and symbol names.",
+        "properties": {
+          "entries": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "item": {
+                  "$ref": "#/components/schemas/StudioListItem"
+                },
+                "key": {
+                  "$ref": "#/components/schemas/StudioListKey"
+                }
+              },
+              "required": [
+                "key",
+                "item"
+              ],
+              "type": "object"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "propList"
+            ],
+            "type": "string"
+          },
+          "ordered": {
+            "description": "When true, new items are inserted in sort order.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "ordered",
+          "entries"
+        ],
+        "type": "object"
       },
       "StudioPuppetChannel": {
         "additionalProperties": false,

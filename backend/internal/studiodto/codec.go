@@ -71,6 +71,7 @@ const (
 type variantRule struct {
 	token        jsonToken
 	memberTokens []jsonToken
+	arrayFields  []string
 	path         []string
 	values       []string
 	required     []string
@@ -132,6 +133,11 @@ func (rule variantRule) matches(token jsonToken, properties map[string]json.RawM
 	}
 	for _, field := range rule.required {
 		if _, exists := properties[field]; !exists {
+			return false
+		}
+	}
+	for _, key := range rule.arrayFields {
+		if raw := properties[key]; len(raw) == 0 || leadingToken(raw[0]) != arrayToken {
 			return false
 		}
 	}

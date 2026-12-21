@@ -4811,16 +4811,38 @@ end`;
   }
 });
 
-test('REST and MCP keep sorted symbol lists across clicks and replay', async ({
-  page,
-  playwright,
-}) => {
-  const bridge = new URL(bridgeOrigin!);
-  const fixture = scriptedStageFixture();
-  const { spriteId, definition } = fixture;
-  const { graph } = fixture.envelope;
-  const project = getStudioProject(graph)!;
-  definition.source = `property words as list of symbol = []
+function playerProperties(score: number, firstRound = score) {
+  return {
+    player: {
+      kind: 'propList',
+      ordered: false,
+      entries: [
+        { key: { type: 'symbol', value: 'name' }, item: { type: 'text', value: 'Johan' } },
+        { key: { type: 'symbol', value: 'score' }, item: { type: 'number', value: score } },
+        {
+          key: { type: 'symbol', value: 'rounds' },
+          item: {
+            type: 'list',
+            value: {
+              kind: 'list',
+              ordered: false,
+              entries: [
+                { item: { type: 'number', value: firstRound } },
+                { item: { type: 'text', value: 'two' } },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  };
+}
+
+for (const scenario of [
+  {
+    title: 'REST and MCP keep sorted symbol lists across clicks and replay',
+    capability: 'studioListCommands',
+    source: `property words as list of symbol = []
 on spriteActivated
   if count(words) == 0 then
     append words, #red
@@ -4830,75 +4852,102 @@ on spriteActivated
     add words, #green
   end if
   put words
-end`;
-  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
-  await openScriptedStage(page, fixture);
-  const request = await playwright.request.newContext({
-    baseURL: bridge.origin,
-    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
-  });
-  try {
-    await bridgeAccess(page, request, 'write', bridge);
-    await approveScriptedStageSource(page, fixture);
-    const rest = client(request, 'rest');
-    const mcp = client(request, 'mcp');
-    const path = '/diagrams/' + graph.diagram.id + '/studio';
-    const { capabilities, baseVersion } = await rest<StudioDocument>(path);
-    expect(capabilities.studioListCommands).toBe(true);
-    expect((await mcp<StudioDocument>(path)).capabilities.studioListCommands).toBe(true);
-    const started = await mcp<Run>(
-      path + '/runs',
-      'POST',
-      { baseVersion, durationSeconds: 60 },
-      201,
-    );
-    const run = path + '/runs/' + started.id;
-    const controls = run + '/controls';
-    const activate = { kind: 'sprite-activate', spriteId };
-    const first = { words: { sorted: ['blue', 'red'] } };
-    const second = { words: { sorted: ['blue', 'green', 'red'] } };
-    const current = async () =>
-      (await rest<Run>(run)).state?.behaviors?.instanceProperties[0]?.values;
-    await rest(controls, 'POST', { kind: 'play' });
-    await expect.poll(current).toEqual({ words: [] });
-    await mcp(controls, 'POST', activate);
-    await expect.poll(current).toEqual(first);
-    await rest(controls, 'POST', activate);
-    await expect.poll(current).toEqual(second);
-    const paused = await mcp<Run>(controls, 'POST', { kind: 'pause' });
-    const behavior = paused.state!.behaviors!;
-    expect(behavior.instanceProperties[0].values).toEqual(second);
-    const indices = behavior.trace.flatMap(({ event, outcome }, i) =>
-      event.kind === 'spriteActivated' && outcome === 'handled' ? [i] : [],
-    );
-    expect(indices).toHaveLength(2);
-    // A captured trial uses the saved event, but starts with declared properties.
-    const source = {
-      kind: 'captured',
-      runId: started.id,
-      snapshotId: paused.snapshotId,
-      traceIndex: indices[1],
-    };
-    const trials = path + '/behavior-trials';
-    const trial = await rest(trials, 'POST', { source });
-    expect(await mcp(trials, 'POST', { source })).toEqual(trial);
-    expect(trial).toMatchObject({
-      result: {
-        ok: true,
-        initialProperties: { words: [] },
-        properties: first,
-        output: [{ text: '[#blue,#red]' }],
-        effects: [],
-      },
+end`,
+    initial: { words: [] },
+    first: { words: { sorted: ['blue', 'red'] } },
+    second: { words: { sorted: ['blue', 'green', 'red'] } },
+    output: '[#blue,#red]',
+  },
+  {
+    title: 'REST and MCP preserve nested property lists across clicks and replay',
+    capability: 'studioPropertyLists',
+    source: `property player as propList = [#name:"Johan", #score:0, #rounds:[1,"two"]]
+on spriteActivated
+  player.score = player.score + 5
+  player.rounds[1] = player.score
+  put player
+end`,
+    initial: playerProperties(0, 1),
+    first: playerProperties(5),
+    second: playerProperties(10),
+    output: '[#name:"Johan",#score:5,#rounds:[5,"two"]]',
+  },
+] as const) {
+  test(scenario.title, async ({ page, playwright }) => {
+    const bridge = new URL(bridgeOrigin!);
+    const fixture = scriptedStageFixture();
+    const { spriteId, definition } = fixture;
+    const { graph } = fixture.envelope;
+    const project = getStudioProject(graph)!;
+    definition.source = scenario.source;
+    project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+    await openScriptedStage(page, fixture);
+    const request = await playwright.request.newContext({
+      baseURL: bridge.origin,
+      extraHTTPHeaders: { Origin: new URL(page.url()).origin },
     });
-    await expect.poll(current).toEqual(second);
-    expect((await mcp<Run>(controls, 'POST', { kind: 'replay' })).state?.behaviors).toEqual(
-      behavior,
-    );
-  } finally {
-    await request.dispose();
-  }
-});
+    try {
+      await bridgeAccess(page, request, 'write', bridge);
+      await approveScriptedStageSource(page, fixture);
+      const rest = client(request, 'rest');
+      const mcp = client(request, 'mcp');
+      const path = '/diagrams/' + graph.diagram.id + '/studio';
+      const { capabilities, baseVersion } = await rest<StudioDocument>(path);
+      expect(capabilities[scenario.capability]).toBe(true);
+      expect((await mcp<StudioDocument>(path)).capabilities[scenario.capability]).toBe(true);
+      const started = await mcp<Run>(
+        path + '/runs',
+        'POST',
+        { baseVersion, durationSeconds: 60 },
+        201,
+      );
+      const run = path + '/runs/' + started.id;
+      const controls = run + '/controls';
+      const activate = { kind: 'sprite-activate', spriteId };
+      const { initial, first, second } = scenario;
+      const current = async () =>
+        (await rest<Run>(run)).state?.behaviors?.instanceProperties[0]?.values;
+      await rest(controls, 'POST', { kind: 'play' });
+      await expect.poll(current).toEqual(initial);
+      await mcp(controls, 'POST', activate);
+      await expect.poll(current).toEqual(first);
+      await rest(controls, 'POST', activate);
+      await expect.poll(current).toEqual(second);
+      const paused = await mcp<Run>(controls, 'POST', { kind: 'pause' });
+      const behavior = paused.state!.behaviors!;
+      expect(behavior.instanceProperties[0].values).toEqual(second);
+      const indices = behavior.trace.flatMap(({ event, outcome }, i) =>
+        event.kind === 'spriteActivated' && outcome === 'handled' ? [i] : [],
+      );
+      expect(indices).toHaveLength(2);
+      // A captured trial uses the saved event, but starts with declared properties.
+      const source = {
+        kind: 'captured',
+        runId: started.id,
+        snapshotId: paused.snapshotId,
+        traceIndex: indices[1],
+      };
+      const trials = path + '/behavior-trials';
+      const trial = await rest(trials, 'POST', { source });
+      expect(await mcp(trials, 'POST', { source })).toEqual(trial);
+      expect(trial).toMatchObject({
+        result: {
+          ok: true,
+          initialProperties: initial,
+          properties: first,
+          output: [{ text: scenario.output }],
+          effects: [],
+        },
+      });
+      await expect.poll(current).toEqual(second);
+      expect((await mcp<Run>(controls, 'POST', { kind: 'replay' })).state?.behaviors).toEqual(
+        behavior,
+      );
+    } finally {
+      await request.dispose();
+    }
+  });
+}
 
 test('REST and MCP preserve linked text across chunk edits and replay', async ({
   page,

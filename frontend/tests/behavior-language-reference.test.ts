@@ -115,6 +115,8 @@ const exampleVersions = {
   'sort-stops': 4,
   'read-stop': 4,
   'rank-bids': 4,
+  'player-score': 4,
+  'medal-table': 4,
   'points-id': 4,
   'counter-id': 4,
   'movie-id': 4,
@@ -176,6 +178,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'measure-second' ||
               id === 'read-stop' ||
               id === 'rank-bids' ||
+              id === 'medal-table' ||
               id === 'read-expression' ||
               id === 'edit-titles' ||
               id === 'decimal-places' ||
@@ -953,6 +956,30 @@ describe('published Visual Nerve Script reference', () => {
     const event = defaultStudioBehaviorTrialEvent('movieStarted');
     const { output } = execute('read-stop', {}, event);
     expect(output?.map(({ text }) => text)).toEqual(['true', '#symbol', '2', 'true']);
+  });
+
+  it('updates both player scores across two clicks in the property list example', () => {
+    const event = defaultStudioBehaviorTrialEvent('spriteActivated');
+    const first = execute('player-score', {}, event);
+    const second = execute('player-score', {}, event, { state: first.state });
+    expect(first.output?.map(({ text }) => text)).toEqual([
+      '[#name:"Johan",#score:5,#rounds:[5,"two"]]',
+    ]);
+    expect(second.output?.map(({ text }) => text)).toEqual([
+      '[#name:"Johan",#score:10,#rounds:[10,"two"]]',
+    ]);
+  });
+
+  it('keeps the original medal table when changing the first matching winner', () => {
+    const event = defaultStudioBehaviorTrialEvent('movieStarted');
+    const { output } = execute('medal-table', {}, event);
+    expect(output?.map(({ text }) => text)).toEqual([
+      '[#Gold:["Blue",42],#Gold:["Green",42]]',
+      '[#Gold:["Blue",43],#Gold:["Green",42]]',
+      '#Gold',
+      'Green',
+      'true',
+    ]);
   });
 
   it('edits the ranked copy and allows only a read inside a formula', () => {

@@ -997,6 +997,40 @@ func TestStudioSortedListRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStudioNestedListRoundTrip(t *testing.T) {
+	const values = `{
+        "map":{"kind":"list","ordered":"no","entries":"x"},
+        "player":{"kind":"propList","ordered":false,"entries":[
+            {"key":{"type":"symbol","value":"score"},"item":{"type":"number","value":0}},
+            {"key":{"type":"symbol","value":"score"},"item":{"type":"decimal","value":1.5}},
+            {"key":{"type":"text","value":"score"},"item":{"type":"boolean","value":false}},
+            {"key":{"type":"symbol","value":"rounds"},"item":{"type":"list","value":{"kind":"list","ordered":false,"entries":[
+                {"item":{"type":"text","value":"two"}},
+                {"item":{"type":"symbol","value":"two"}},
+                {"item":{"type":"void","value":"VOID"}},
+                {"item":{"type":"point","value":{"x":-3,"y":0}}},
+                {"item":{"type":"rect","value":{"left":0,"top":0,"right":10,"bottom":20}}},
+                {"item":{"type":"propList","value":{"kind":"propList","ordered":true,"entries":[]}}}
+            ]}}}
+        ]},
+        "empty":{"kind":"list","ordered":true,"entries":[]}
+    }`
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"trace":[],"instanceProperties":[{"instanceId":"254178ca-7c27-4403-a151-3a7be7459b0a","values":`+values+`}],"globals":`+values+`}`), &StudioBehaviorRunProjection{})
+	roundTrip(t, []byte(`{"ok":true,"event":{"kind":"frameEntered","sceneId":"quiz","frame":0,"tick":0,"arrivalOrdinal":1},"parameters":{},"initialProperties":`+values+`,"properties":`+values+`,"effects":[],"handler":{"line":8,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	for _, input := range []string{
+		`{"kind":"unknown","ordered":false,"entries":[]}`,
+		`{"kind":"list","entries":[]}`,
+		`{"kind":"list","ordered":true,"entries":[],"stale":"value"}`,
+		`{"kind":"list","ordered":false,"entries":[{"item":{"type":"unknown","value":1}}]}`,
+		`{"kind":"propList","ordered":false,"entries":[{"key":{"type":"number","value":1},"item":{"type":"number","value":1}}]}`,
+	} {
+		var value StudioBehaviorPropertyValue
+		if err := json.Unmarshal([]byte(input), &value); err == nil {
+			t.Errorf("invalid nested list accepted: %s", input)
+		}
+	}
+}
+
 func TestScheduleAdditionalSpanRoundTrip(t *testing.T) {
 	action := `{"type":"sprite.scheduleAtPlayhead","spriteId":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","spanId":"5046e1bf-19d1-457f-8224-23a5e2896cb0","frame":12`
 	for _, option := range []string{``, `,"allowAdditionalSpan":false`, `,"allowAdditionalSpan":true`} {

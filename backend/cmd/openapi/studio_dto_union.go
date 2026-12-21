@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -31,6 +32,9 @@ func (g *studioDTOGenerator) emitUnion(name string, variants []*studioDTOSchema)
 		return nil
 	}
 	path := studioDTOUnionDiscriminator(branches)
+	hasMap := path == "" && slices.ContainsFunc(branches, func(branch studioDTOUnionVariant) bool {
+		return branch.token == "objectToken" && isStudioDTOMap(branch.resolved)
+	})
 	rules := "rulesFor" + name
 	names := make([]string, len(branches))
 	usedNames := make(map[string]bool, len(branches))
@@ -64,7 +68,22 @@ func (g *studioDTOGenerator) emitUnion(name string, variants []*studioDTOSchema)
 	g.emit("\nvar %s = []variantRule{\n", rules)
 	for _, branch := range branches {
 		g.emit("{token: %s", branch.token)
-		if path == "" && branch.token == "objectToken" {
+		selector := path
+		if hasMap && branch.token == "objectToken" {
+			// A scalar map has no common discriminator with structured list
+			// variants. Require their own tags and array fields so maps with
+			// scalar values named kind, ordered, entries or sorted stay maps.
+			selector = studioDTOUnionDiscriminator([]studioDTOUnionVariant{branch})
+			var arrays []string
+			for _, key := range branch.resolved.Required {
+				field := branch.resolved.Properties[key]
+				if field != nil && field.Type == "array" && !field.Nullable {
+					arrays = append(arrays, key)
+				}
+			}
+			if len(arrays) > 0 {
+				g.emit(", arrayFields: %#v", arrays)
+			}
 			tokens, err := g.untaggedMemberTokens(branch.resolved)
 			if err != nil {
 				return err
@@ -83,8 +102,8 @@ func (g *studioDTOGenerator) emitUnion(name string, variants []*studioDTOSchema)
 				g.emit(", exactFields: true")
 			}
 		}
-		if tag, ok := branch.tags[path]; ok {
-			g.emit(", path: %#v, values: %#v", strings.Split(path, "."), tag.values)
+		if tag, ok := branch.tags[selector]; ok {
+			g.emit(", path: %#v, values: %#v", strings.Split(selector, "."), tag.values)
 			if tag.allowAbsent {
 				g.emit(", allowAbsent: true")
 			}
@@ -117,17 +136,12 @@ func (g *studioDTOGenerator) emitUnion(name string, variants []*studioDTOSchema)
 	return nil
 }
 
-// A scalar map can use any key, including a key used by a closed object
-// variant. Distinguish e.g. {"sorted":"yes"} and {"sorted":[1,2]} by the
-// JSON types allowed for the members, before decoding either Go type.
+func isStudioDTOMap(schema *studioDTOSchema) bool {
+	return len(schema.Properties) == 0 && len(schema.AdditionalProperties) > 0 && schema.AdditionalProperties[0] == '{'
+}
+
 func (g *studioDTOGenerator) untaggedMemberTokens(schema *studioDTOSchema) ([]string, error) {
-	if string(schema.AdditionalProperties) == "false" && len(schema.Required) == 1 && len(schema.Properties) == 1 {
-		field := schema.Properties[schema.Required[0]]
-		if field != nil && field.Type == "array" && !field.Nullable {
-			return []string{"arrayToken"}, nil
-		}
-	}
-	if len(schema.Properties) > 0 || len(schema.AdditionalProperties) == 0 || schema.AdditionalProperties[0] != '{' {
+	if !isStudioDTOMap(schema) {
 		return nil, nil
 	}
 	var value studioDTOSchema

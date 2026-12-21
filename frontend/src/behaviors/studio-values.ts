@@ -1,7 +1,20 @@
 import { SeededRandom } from '../simulation/random';
 import { BEHAVIOR_LIMITS } from './language-contract';
 import { readChunk, textOffset } from './text-chunks';
-
+import {
+  buildList,
+  readList,
+  editList,
+  chargeList,
+  validLingoValue,
+  validLingoList,
+  isLingoListType,
+  validStudioSymbol,
+  STUDIO_COLLECTION_LIMIT,
+  type LingoValue,
+  type LingoList,
+  type LingoListType,
+} from './lingo-lists';
 import {
   isGeometryType,
   validGeometry,
@@ -18,6 +31,18 @@ import {
 } from './geometry-values';
 
 export {
+  isLingoListType,
+  validLingoList,
+  isLingoList,
+  validStudioSymbol,
+  STUDIO_COLLECTION_LIMIT,
+  LINGO_LIST_DEPTH,
+  type LingoValue,
+  type LingoList,
+  type LingoListType,
+} from './lingo-lists';
+
+export {
   isGeometryType,
   validGeometry,
   geometryOperationType,
@@ -31,7 +56,7 @@ export {
 const scalarTypes = ['number', 'text', 'boolean', 'decimal', 'symbol'] as const;
 export type StudioScalar = (typeof scalarTypes)[number];
 export type CollectionType = `list of ${StudioScalar}` | `map of ${StudioScalar}`;
-export type StudioValueType = StudioScalar | CollectionType | GeometryType;
+export type StudioValueType = StudioScalar | CollectionType | GeometryType | LingoListType;
 type ScalarValue = string | number | boolean;
 type StudioList = readonly ScalarValue[];
 // A list sorted by the sort command remembers how to handle future add commands.
@@ -39,9 +64,7 @@ type StudioList = readonly ScalarValue[];
 type SortedStudioList = { readonly sorted: StudioList };
 type StudioMap = Readonly<Record<string, ScalarValue>>;
 export type CollectionValue = StudioList | SortedStudioList | StudioMap;
-export type StudioValue = ScalarValue | CollectionValue;
-
-export const STUDIO_COLLECTION_LIMIT = 64;
+export type StudioValue = ScalarValue | CollectionValue | LingoList;
 
 const collections = scalarTypes.map((scalar) => ({
   scalar,
@@ -51,16 +74,6 @@ const collections = scalarTypes.map((scalar) => ({
 
 export function isCollectionType(type: string): type is CollectionType {
   return collections.some(({ list, map }) => type === list || type === map);
-}
-
-// Symbols use the same spelling as identifiers. Their declaration carries the
-// type through JSON snapshots, so their stored name omits the display prefix.
-export function validStudioSymbol(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length <= BEHAVIOR_LIMITS.parameterNameLength &&
-    /^[\p{L}_][\p{L}\p{N}_]*$/u.test(value)
-  );
 }
 
 function validScalar(type: StudioScalar, value: unknown): value is ScalarValue {
@@ -135,6 +148,57 @@ export function validCollection(type: CollectionType, input: unknown): input is 
   return true;
 }
 
+type ListInput = { type: string; value: StudioValue };
+
+// Normalize homogeneous lists once, at the boundary. Runtime positions in a
+// mixed list carry their own type, even for integral decimals and symbols.
+export function lingoListValue(input: ListInput): LingoValue {
+  if (validLingoValue(input)) return input;
+  const type = Object.getOwnPropertyDescriptor(input, 'type')?.value;
+  const value = Object.getOwnPropertyDescriptor(input, 'value')?.value;
+  const collection = collections.find(({ list }) => list === type);
+  if (collection && validCollection(collection.list, value)) {
+    const items = studioListItems(value);
+    if (Object.getPrototypeOf(items) !== Array.prototype)
+      throw new TypeError('Expected a plain list.');
+    return {
+      type: 'list',
+      value: {
+        kind: 'list',
+        ordered: !Array.isArray(value),
+        entries: items.map((item) => ({
+          item: { type: collection.scalar, value: item } as LingoValue,
+        })),
+      },
+    };
+  }
+  throw new TypeError('Expected a scalar, geometry, list, property list or VOID.');
+}
+
+export function makeLingoList(kind: LingoListType, args: readonly ListInput[]): LingoList {
+  if (args.length > STUDIO_COLLECTION_LIMIT * (kind === 'propList' ? 2 : 1))
+    throw new RangeError(`A list can have at most ${STUDIO_COLLECTION_LIMIT} total entries.`);
+  return buildList(kind, args.map(lingoListValue));
+}
+
+export function readLingoList(
+  name: string,
+  list: LingoList,
+  args: readonly ListInput[],
+  step: () => void,
+): LingoValue {
+  return readList(name, list, args.map(lingoListValue), step);
+}
+
+export function editLingoList(
+  name: string,
+  list: LingoList,
+  args: readonly ListInput[],
+  step: () => void,
+): LingoList {
+  return editList(name, list, args.map(lingoListValue), step);
+}
+
 export const studioIlkNames = [
   'integer',
   'float',
@@ -172,7 +236,7 @@ function hasIlk(type: StudioValueType, name: string) {
     case 'linearlist':
       return type.startsWith('list');
     case 'list':
-      return isCollectionType(type) || isGeometryType(type);
+      return isCollectionType(type) || isGeometryType(type) || isLingoListType(type);
     default:
       return ilk(type).toLowerCase() === expected;
   }
@@ -299,6 +363,8 @@ function signature(result: StudioValueType, ...args: StudioValueType[]) {
 const originalSignatures = {
   count: [
     signature('number', 'text'),
+    signature('number', 'list'),
+    signature('number', 'propList'),
     ...collections.flatMap(({ list, map }) => [
       signature('number', list),
       signature('number', map),
@@ -316,6 +382,8 @@ const originalSignatures = {
   upper: [signature('text', 'text')],
   asText: [
     ...scalarTypes.map((type) => signature('text', type)),
+    signature('text', 'list'),
+    signature('text', 'propList'),
     signature('text', 'point'),
     signature('text', 'rect'),
   ],
@@ -330,6 +398,8 @@ const originalSignatures = {
 export const studioReservedBuiltinNames: readonly string[] = Object.keys(originalSignatures);
 export const studioValueTypes: readonly StudioValueType[] = [
   ...scalarTypes,
+  'list',
+  'propList',
   'point',
   'rect',
   ...collections.flatMap(({ list, map }) => [list, map]),
@@ -351,7 +421,11 @@ const signatures = {
   getPos: listPosition,
   getOne: listPosition,
   findPosNear: listPosition,
-  duplicate: collections.map(({ list }) => signature(list, list)),
+  duplicate: [
+    ...collections.map(({ list }) => signature(list, list)),
+    signature('list', 'list'),
+    signature('propList', 'propList'),
+  ],
   symbol: [signature('symbol', 'text')],
   symbolP: studioValueTypes.map((type) => signature('boolean', type)),
   ilk: studioValueTypes.flatMap((type) => [
@@ -425,6 +499,7 @@ export function studioBuiltinType(
 
 function validValue(type: StudioValueType, value: StudioValue) {
   if (isGeometryType(type)) return validGeometry(type, value);
+  if (isLingoListType(type)) return validLingoList(type, value);
   return isCollectionType(type) ? validCollection(type, value) : validScalar(type, value);
 }
 
@@ -479,6 +554,22 @@ export function studioValueText(
   type?: string,
   readPrecision?: () => number | undefined,
 ): string {
+  if (type && isLingoListType(type)) {
+    if (!validLingoList(type, value)) throw new TypeError('Expected a valid list.');
+    function format(item: LingoValue): string {
+      return item.type === 'text'
+        ? JSON.stringify(item.value)
+        : studioValueText(item.value, item.type, readPrecision);
+    }
+    if (!value.entries.length && type === 'propList') return '[:]';
+    return (
+      '[' +
+      value.entries
+        .map(({ key, item }) => (key ? format(key) + ':' : '') + format(item))
+        .join(',') +
+      ']'
+    );
+  }
   if (type === 'symbol') return '#' + value;
   if (type?.startsWith('list of ')) value = studioListItems(value);
   if (type === 'list of symbol')
@@ -526,6 +617,11 @@ function evaluate(
   random?: (limit: number) => number,
   readPrecision?: () => number | undefined,
 ): StudioValue {
+  if (isLingoListType(firstArgType)) {
+    const input = first as LingoList;
+    if (name === 'count' || name === 'duplicate') return readList(name, input, [], step).value;
+    if (name === 'string' || name === 'asText') chargeList(input, step);
+  }
   const list = firstArgType.startsWith('list of ') ? studioListItems(first) : undefined;
   const sorted = !!list && !Array.isArray(first);
   // Charge for copied elements, independent of the JS engine's sort algorithm.

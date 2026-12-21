@@ -396,6 +396,7 @@ export interface StudioBridgeProjection {
     studioTextChunks?: boolean;
     studioRichTextChunks?: boolean;
     studioListCommands?: boolean;
+    studioPropertyLists?: boolean;
     studioFieldScroll?: boolean;
     studioFieldMetrics?: boolean;
     studioTextPoints?: boolean;
@@ -745,6 +746,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioTextChunks: true,
       studioRichTextChunks: true,
       studioListCommands: true,
+      studioPropertyLists: true,
       studioFieldScroll: true,
       studioFieldMetrics: true,
       studioTextPoints: true,

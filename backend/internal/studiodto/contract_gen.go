@@ -1322,6 +1322,7 @@ type StudioAuthoringCapabilities struct {
 	StudioPlaySequences             *bool     `json:"studioPlaySequences,omitempty"`
 	StudioPointerEvents             *bool     `json:"studioPointerEvents,omitempty"`
 	StudioPrimaryScripts            *bool     `json:"studioPrimaryScripts,omitempty"`
+	StudioPropertyLists             *bool     `json:"studioPropertyLists,omitempty"`
 	StudioRandom                    *bool     `json:"studioRandom,omitempty"`
 	StudioRichPaste                 *bool     `json:"studioRichPaste,omitempty"`
 	StudioRichTextChunks            *bool     `json:"studioRichTextChunks,omitempty"`
@@ -1443,19 +1444,21 @@ type StudioBehaviorMessageTrace struct {
 
 type StudioBehaviorProperties map[string]StudioBehaviorPropertyValue
 
-// StudioBehaviorPropertyValue. A Studio property or global. The script declaration distinguishes number from decimal and text from symbol. Symbols serialize as identifier strings without the leading #. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar.
+// StudioBehaviorPropertyValue. A Studio property or global. The script declaration distinguishes number from decimal and text from symbol. Symbols serialize as identifier strings without the leading #. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Typed lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A typed list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar. Mixed lists and property lists use tagged entries that preserve the key and value types, nesting and duplicate property names.
 type StudioBehaviorPropertyValue struct {
 	Value StudioBehaviorPropertyValueVariant
 }
 
 type StudioBehaviorPropertyValueVariant interface{ isStudioBehaviorPropertyValueVariant() }
 
-func (*StudioBehaviorPropertyValueString) isStudioBehaviorPropertyValueVariant()  {}
-func (*StudioBehaviorPropertyValueNumber) isStudioBehaviorPropertyValueVariant()  {}
-func (*StudioBehaviorPropertyValueBoolean) isStudioBehaviorPropertyValueVariant() {}
-func (*StudioBehaviorPropertyValueArray) isStudioBehaviorPropertyValueVariant()   {}
-func (*StudioBehaviorPropertyValueObject) isStudioBehaviorPropertyValueVariant()  {}
-func (*StudioBehaviorPropertyValueSorted) isStudioBehaviorPropertyValueVariant()  {}
+func (*StudioBehaviorPropertyValueString) isStudioBehaviorPropertyValueVariant()       {}
+func (*StudioBehaviorPropertyValueNumber) isStudioBehaviorPropertyValueVariant()       {}
+func (*StudioBehaviorPropertyValueBoolean) isStudioBehaviorPropertyValueVariant()      {}
+func (*StudioBehaviorPropertyValueArray) isStudioBehaviorPropertyValueVariant()        {}
+func (*StudioBehaviorPropertyValueObject) isStudioBehaviorPropertyValueVariant()       {}
+func (*StudioBehaviorPropertyValueSorted) isStudioBehaviorPropertyValueVariant()       {}
+func (*StudioBehaviorPropertyValueMixedList) isStudioBehaviorPropertyValueVariant()    {}
+func (*StudioBehaviorPropertyValuePropertyList) isStudioBehaviorPropertyValueVariant() {}
 
 var rulesForStudioBehaviorPropertyValue = []variantRule{
 	{token: stringToken},
@@ -1463,7 +1466,9 @@ var rulesForStudioBehaviorPropertyValue = []variantRule{
 	{token: boolToken},
 	{token: arrayToken},
 	{token: objectToken, memberTokens: []jsonToken{stringToken, numberToken, boolToken}},
-	{token: objectToken, memberTokens: []jsonToken{arrayToken}, required: []string{"sorted"}, exactFields: true},
+	{token: objectToken, arrayFields: []string{"sorted"}, required: []string{"sorted"}, exactFields: true},
+	{token: objectToken, arrayFields: []string{"entries"}, required: []string{"kind", "ordered", "entries"}, exactFields: true, path: []string{"kind"}, values: []string{"list"}},
+	{token: objectToken, arrayFields: []string{"entries"}, required: []string{"kind", "ordered", "entries"}, exactFields: true, path: []string{"kind"}, values: []string{"propList"}},
 }
 
 func (value *StudioBehaviorPropertyValue) UnmarshalJSON(data []byte) error {
@@ -1485,6 +1490,10 @@ func (value *StudioBehaviorPropertyValue) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorPropertyValueObject)
 	case 5:
 		decoded = new(StudioBehaviorPropertyValueSorted)
+	case 6:
+		decoded = new(StudioBehaviorPropertyValueMixedList)
+	case 7:
+		decoded = new(StudioBehaviorPropertyValuePropertyList)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorPropertyValue: %w", err)
@@ -1508,6 +1517,10 @@ func (value StudioBehaviorPropertyValue) MarshalJSON() ([]byte, error) {
 		expected = 4
 	case *StudioBehaviorPropertyValueSorted:
 		expected = 5
+	case *StudioBehaviorPropertyValueMixedList:
+		expected = 6
+	case *StudioBehaviorPropertyValuePropertyList:
+		expected = 7
 	default:
 		return nil, fmt.Errorf("StudioBehaviorPropertyValue needs a variant")
 	}
@@ -3509,6 +3522,164 @@ type StudioKeyframe struct {
 	Value     StudioKeyframeValue `json:"value"`
 }
 
+type StudioListItem struct{ Value StudioListItemVariant }
+
+type StudioListItemVariant interface{ isStudioListItemVariant() }
+
+func (*StudioListItemNumber) isStudioListItemVariant()   {}
+func (*StudioListItemDecimal) isStudioListItemVariant()  {}
+func (*StudioListItemText) isStudioListItemVariant()     {}
+func (*StudioListItemSymbol) isStudioListItemVariant()   {}
+func (*StudioListItemBoolean) isStudioListItemVariant()  {}
+func (*StudioListItemVoid) isStudioListItemVariant()     {}
+func (*StudioListItemPoint) isStudioListItemVariant()    {}
+func (*StudioListItemRect) isStudioListItemVariant()     {}
+func (*StudioListItemList) isStudioListItemVariant()     {}
+func (*StudioListItemPropList) isStudioListItemVariant() {}
+
+var rulesForStudioListItem = []variantRule{
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"number"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"decimal"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"text"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"symbol"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"boolean"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"void"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"point"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"rect"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"list"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"propList"}},
+}
+
+func (value *StudioListItem) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioListItem)
+	if err != nil {
+		return fmt.Errorf("StudioListItem: %w", err)
+	}
+	var decoded StudioListItemVariant
+	switch index {
+	case 0:
+		decoded = new(StudioListItemNumber)
+	case 1:
+		decoded = new(StudioListItemDecimal)
+	case 2:
+		decoded = new(StudioListItemText)
+	case 3:
+		decoded = new(StudioListItemSymbol)
+	case 4:
+		decoded = new(StudioListItemBoolean)
+	case 5:
+		decoded = new(StudioListItemVoid)
+	case 6:
+		decoded = new(StudioListItemPoint)
+	case 7:
+		decoded = new(StudioListItemRect)
+	case 8:
+		decoded = new(StudioListItemList)
+	case 9:
+		decoded = new(StudioListItemPropList)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioListItem: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioListItem) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioListItemNumber:
+		expected = 0
+	case *StudioListItemDecimal:
+		expected = 1
+	case *StudioListItemText:
+		expected = 2
+	case *StudioListItemSymbol:
+		expected = 3
+	case *StudioListItemBoolean:
+		expected = 4
+	case *StudioListItemVoid:
+		expected = 5
+	case *StudioListItemPoint:
+		expected = 6
+	case *StudioListItemRect:
+		expected = 7
+	case *StudioListItemList:
+		expected = 8
+	case *StudioListItemPropList:
+		expected = 9
+	default:
+		return nil, fmt.Errorf("StudioListItem needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioListItem)
+	if err != nil {
+		return nil, fmt.Errorf("StudioListItem: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioListItem variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+type StudioListKey struct{ Value StudioListKeyVariant }
+
+type StudioListKeyVariant interface{ isStudioListKeyVariant() }
+
+func (*StudioListKeyText) isStudioListKeyVariant()   {}
+func (*StudioListKeySymbol) isStudioListKeyVariant() {}
+
+var rulesForStudioListKey = []variantRule{
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"text"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"symbol"}},
+}
+
+func (value *StudioListKey) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioListKey)
+	if err != nil {
+		return fmt.Errorf("StudioListKey: %w", err)
+	}
+	var decoded StudioListKeyVariant
+	switch index {
+	case 0:
+		decoded = new(StudioListKeyText)
+	case 1:
+		decoded = new(StudioListKeySymbol)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioListKey: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioListKey) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioListKeyText:
+		expected = 0
+	case *StudioListKeySymbol:
+		expected = 1
+	default:
+		return nil, fmt.Errorf("StudioListKey needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioListKey)
+	if err != nil {
+		return nil, fmt.Errorf("StudioListKey: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioListKey variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
 type StudioMarker struct {
 	Frame   int64  `json:"frame"`
 	ID      string `json:"id"`
@@ -3725,6 +3896,13 @@ func (value StudioMessagePayload) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("StudioMessagePayload variant does not match its JSON discriminator")
 	}
 	return data, nil
+}
+
+// StudioMixedList. A VNS 4 list in positional order. The entire tree allows 64 entries, eight list levels including the root and 16,384 UTF-16 code units across text, keys and symbol names.
+type StudioMixedList struct {
+	Entries []StudioMixedListEntriesItem `json:"entries"`
+	Kind    string                       `json:"kind"`
+	Ordered bool                         `json:"ordered"`
 }
 
 type StudioMotionTake struct {
@@ -4293,6 +4471,13 @@ func (value StudioPropertyBindingTarget) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("StudioPropertyBindingTarget variant does not match its JSON discriminator")
 	}
 	return data, nil
+}
+
+// StudioPropertyList. A VNS 4 list in positional order. The entire tree allows 64 entries, eight list levels including the root and 16,384 UTF-16 code units across text, keys and symbol names.
+type StudioPropertyList struct {
+	Entries []StudioPropertyListEntriesItem `json:"entries"`
+	Kind    string                          `json:"kind"`
+	Ordered bool                            `json:"ordered"`
 }
 
 // StudioPuppetChannel. The saved placement pinned across Score gaps and replacements. Frame is the zero-based frame within the scene where the pose was sampled. Physics and property bindings retain ownership.
@@ -6055,6 +6240,10 @@ type StudioBehaviorPropertyValueObject map[string]StudioBehaviorScalar
 type StudioBehaviorPropertyValueSorted struct {
 	Sorted []StudioBehaviorScalar `json:"sorted"`
 }
+
+type StudioBehaviorPropertyValueMixedList StudioMixedList
+
+type StudioBehaviorPropertyValuePropertyList StudioPropertyList
 
 type StudioBehaviorRunProjectionInstancePropertiesItem struct {
 	InstanceID string                   `json:"instanceId"`
@@ -7870,6 +8059,66 @@ func (value StudioKeyframeValue) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
+type StudioListItemNumber struct {
+	Type  string `json:"type"`
+	Value int64  `json:"value"`
+}
+
+type StudioListItemDecimal struct {
+	Type  string  `json:"type"`
+	Value float64 `json:"value"`
+}
+
+type StudioListItemText struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+type StudioListItemSymbol struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+type StudioListItemBoolean struct {
+	Type  string `json:"type"`
+	Value bool   `json:"value"`
+}
+
+type StudioListItemVoid struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+type StudioListItemPoint struct {
+	Type  string                   `json:"type"`
+	Value StudioListItemPointValue `json:"value"`
+}
+
+type StudioListItemRect struct {
+	Type  string                  `json:"type"`
+	Value StudioListItemRectValue `json:"value"`
+}
+
+type StudioListItemList struct {
+	Type  string          `json:"type"`
+	Value StudioMixedList `json:"value"`
+}
+
+type StudioListItemPropList struct {
+	Type  string             `json:"type"`
+	Value StudioPropertyList `json:"value"`
+}
+
+type StudioListKeyText struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+type StudioListKeySymbol struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
 type StudioMediaAssetMetadataAudio struct {
 	ByteLength    int64  `json:"byteLength"`
 	DurationMs    int64  `json:"durationMs"`
@@ -7924,6 +8173,10 @@ type StudioMessagePayloadDecimal struct {
 type StudioMessagePayloadBoolean struct {
 	Type  string `json:"type"`
 	Value bool   `json:"value"`
+}
+
+type StudioMixedListEntriesItem struct {
+	Item StudioListItem `json:"item"`
 }
 
 type StudioMotionTakePositionsItem struct {
@@ -8285,6 +8538,11 @@ type StudioPropertyBindingTargetOpacity struct {
 	From float64 `json:"from"`
 	Kind string  `json:"kind"`
 	To   float64 `json:"to"`
+}
+
+type StudioPropertyListEntriesItem struct {
+	Item StudioListItem `json:"item"`
+	Key  StudioListKey  `json:"key"`
 }
 
 type StudioRunControlPlayOrPauseOrResetOrStopOrHoldOrResumeOrNextOrLeavePreview struct {
@@ -9556,6 +9814,18 @@ type StudioKeyframeValueString string
 type StudioKeyframeValueXPxYPx struct {
 	XPx float64 `json:"xPx"`
 	YPx float64 `json:"yPx"`
+}
+
+type StudioListItemPointValue struct {
+	X int64 `json:"x"`
+	Y int64 `json:"y"`
+}
+
+type StudioListItemRectValue struct {
+	Bottom int64 `json:"bottom"`
+	Left   int64 `json:"left"`
+	Right  int64 `json:"right"`
+	Top    int64 `json:"top"`
 }
 
 type StudioMovieBindingParametersValueString string

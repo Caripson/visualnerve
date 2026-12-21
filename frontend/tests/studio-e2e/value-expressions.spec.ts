@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { expect, test, type Locator } from '@playwright/test';
 import type { StudioEnvelope } from '../../src/studio/document';
 import { interactiveExample } from '../../src/studio/interactive-example';
+import { coastGame } from '../fixtures/studio/coast-game';
 import { wordGame } from '../fixtures/studio/word-game';
 import { openWorkspace } from './fixtures';
 import { button, openExport, review } from './player-preview-fixtures';
@@ -147,22 +148,14 @@ async function editCaption(stage: Locator) {
   ).toHaveText('Visit old map');
 }
 
-async function playWords(stage: Locator) {
+async function playGuesses(stage: Locator, initial: string, steps: string[][]) {
   const input = stage.getByRole('textbox', { name: 'Svar', exact: true });
   const result = stage
     .locator('[data-sprite-id]')
     .filter({ has: button(stage.page(), 'Activate Resultat') });
   await expect(input).toBeEditable();
-  await expect(result).toHaveText('Kontrollera ordet');
-  for (const [guess, display] of [
-    ['sol', 'SOL'],
-    ['SOL', 'Redan hittat'],
-    ['x-y', 'Försök igen'],
-    ['sko', 'SKO · SOL'],
-    ['lok', 'Alla rätt! LOK · SKO · SOL'],
-    ['', 'Spela igen'],
-    ['sol', 'SOL'],
-  ]) {
+  await expect(result).toHaveText(initial);
+  for (const [guess, display] of steps) {
     if (guess) {
       await input.click();
       await input.selectText();
@@ -174,7 +167,34 @@ async function playWords(stage: Locator) {
   }
 }
 
+async function playWords(stage: Locator) {
+  await playGuesses(stage, 'Kontrollera ordet', [
+    ['sol', 'SOL'],
+    ['SOL', 'Redan hittat'],
+    ['x-y', 'Försök igen'],
+    ['sko', 'SKO · SOL'],
+    ['lok', 'Alla rätt! LOK · SKO · SOL'],
+    ['', 'Spela igen'],
+    ['sol', 'SOL'],
+  ]);
+}
+
 for (const scenario of [
+  {
+    name: 'keeps nested game state across guesses and replay in Studio and the offline HTML Player',
+    build: coastGame,
+    run: (stage: Locator) =>
+      playGuesses(stage, '0 p · Jag lyser för fartyg i mörkret.', [
+        ['hus', 'Igen! 0 p · Jag lyser för fartyg i mörkret.'],
+        ['fyr', '10 p · Jag fångar vinden på båten.'],
+        ['fyr', 'Igen! 10 p · Jag fångar vinden på båten.'],
+        ['segel', '20 p · Jag håller båten på plats.'],
+        ['ANKARE', 'Alla rätt! 30 p · Spela igen'],
+        ['', '0 p · Jag lyser för fartyg i mörkret.'],
+        ['FYR', '10 p · Jag fångar vinden på båten.'],
+      ]),
+    sprite: 'Resultat',
+  },
   {
     name: 'sorts collected words across guesses and replay in Studio and the offline HTML Player',
     build: wordGame,

@@ -163,6 +163,20 @@ export const studioMathProperties = { randomSeed: 'number', floatPrecision: 'num
 export const STUDIO_DEFAULT_FLOAT_PRECISION = 4;
 export const STUDIO_MAX_FLOAT_PRECISION = 15;
 export const studioTextChunks = ['char', 'word', 'item', 'line'] as const;
+export const studioPropertyReaders = [
+  'getProp',
+  'getaProp',
+  'getAProp',
+  'getPropAt',
+  'findPos',
+] as const;
+export const studioPropertyCommands = [
+  'setProp',
+  'setaProp',
+  'setAProp',
+  'addProp',
+  'deleteProp',
+] as const;
 export const studioListReaders = [
   'count',
   'getAt',

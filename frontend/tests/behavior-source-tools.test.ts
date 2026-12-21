@@ -488,6 +488,139 @@ on startMovie
     );
   });
 
+  it('offers mixed and property lists only in Studio declarations that can store them', () => {
+    for (const prefix of [
+      'property player as ',
+      'global player as ',
+      'on startMovie\n  local player as ',
+    ]) {
+      expect(suggestions(prefix, 4)).toEqual(
+        expect.arrayContaining(['list', 'list of', 'propList']),
+      );
+    }
+    expect(suggestions('parameter player as ', 4)).not.toContain('propList');
+    for (const version of [1, 2, 3]) {
+      expect(suggestions('property player as ', version)).not.toContain('propList');
+      expect(suggestions('on startMovie\n  put getP', version)).not.toContain('getProp()');
+    }
+    expect(suggestions('global players as list = ', 4)).toEqual(['[]']);
+    expect(suggestions('property player as propList = ', 4)).toEqual(['[:]']);
+    expect(suggestions('property player as propList = [', 4)).toEqual(['#ready', '""']);
+    expect(suggestions('property player as propList = [#name ', 4)).toEqual([':']);
+    expect(suggestions('property player as propList = [#stats:', 4)).toEqual(
+      expect.arrayContaining(['[]', '[:]', '#ready', '""', '0']),
+    );
+    const body = 'on startMovie\n  pos = 4\n  local items as list = [#red, ';
+    expect(suggestions(body, 4)).toEqual(expect.arrayContaining(['pos', '""', '[:]']));
+  });
+
+  it('follows property keys through mixed, nested and indexed Studio lists', () => {
+    const body = `property player as propList = [#name:"Johan", #score:100, #stats:[[#amount:3]], "full name":"Johan"]
+on startMovie
+  person = [#age:4]
+  mixed = [1,#red,"blue"]
+  pos = 3
+  `;
+    const choices = (line: string) => suggestions(body + line, 4);
+    expect(choices('put player.')).toEqual(
+      expect.arrayContaining([
+        'name',
+        'score',
+        'stats',
+        'getProp()',
+        'getPropAt()',
+        'getaProp()',
+        'getAProp()',
+        'findPos()',
+        'count',
+        'duplicate()',
+      ]),
+    );
+    expect(choices('put player.')).not.toContain('setProp()');
+    expect(choices('put person.ag')).toEqual(['age']);
+    expect(choices('put getProp(')).toContain('person');
+    expect(choices('put getProp(')).not.toContain('mixed');
+    expect(choices('put mixed.')).toContain('getAt()');
+    expect(choices('put mixed.')).not.toContain('getProp()');
+    expect(choices('put [#age:3].ag')).toEqual(['age']);
+    for (const expr of ['player.stats[1]', 'player[#stats][1]', 'player[3][1]']) {
+      expect(choices('put ' + expr + '.am')).toEqual(['amount']);
+      expect(choices('put ' + expr + '.amount.')).toContain('abs');
+    }
+    expect(choices('put player.name.')).toContain('length');
+    expect(choices('put player.getProp(#name).')).toContain('length');
+    expect(choices('put player.getProp(')).toContain('"full name"');
+    expect(choices('put player.')).not.toContain('full name');
+    expect(choices('set player.')).toEqual(['name', 'score', 'stats']);
+    expect(choices('put player[')).toEqual(expect.arrayContaining(['#score', '1', 'pos', '""']));
+    expect(choices('put mixed[')).not.toContain('#score');
+    for (const expr of ['player.getAt(', 'player.getPropAt(', 'getPropAt(player, ']) {
+      expect(choices('put ' + expr)).toEqual(expect.arrayContaining(['1', 'pos']));
+      expect(choices('put ' + expr)).not.toContain('0');
+    }
+    const partial = body + 'put player.sc';
+    const source = partial + 'X.float';
+    const fix = behaviorCompletions(source, 4, partial.length).find(
+      ({ label }) => label === 'score',
+    )!;
+    expect(source.slice(0, fix.from) + fix.label + source.slice(fix.to)).toBe(
+      body + 'put player.score.float',
+    );
+  });
+
+  it('distinguishes property list commands, names, positions and values', () => {
+    const body = `property player as propList = [#score:100]
+on startMovie
+  mixed = [1,#red,"blue"]
+  pos = 3
+  `;
+    const choices = (line: string) => suggestions(body + line, 4);
+    expect(choices('player.')).toEqual(
+      expect.arrayContaining([
+        'score',
+        'setProp()',
+        'setaProp()',
+        'setAProp()',
+        'addProp()',
+        'deleteProp()',
+        'setAt()',
+        'deleteOne()',
+        'sort()',
+      ]),
+    );
+    expect(choices('player.')).not.toContain('append()');
+    expect(choices('setProp ')).toEqual(['player']);
+    expect(choices('append ')).toEqual(['mixed']);
+    for (const line of [
+      'put getProp(player, ',
+      'put player.getaProp(',
+      'player.setAProp(',
+      'setProp player, ',
+      'deleteProp player, ',
+    ]) {
+      expect(choices(line)).toEqual(expect.arrayContaining(['#score', '""']));
+      expect(choices(line)).not.toContain('pos');
+    }
+    for (const line of [
+      'player.score = ',
+      'player[#score] = ',
+      'player.setProp(#score, ',
+      'setAt mixed, 1, ',
+    ]) {
+      expect(choices(line)).toEqual(expect.arrayContaining(['pos', '""', '[:]']));
+    }
+    const source =
+      body +
+      'player.setProp(#score, 3)\n  addProp player, #next, #ready\n  put player.getProp(#score)';
+    const lines = highlightBehaviorSource(source, 4);
+    expect(lines.map((line) => line.map((token) => token.text).join('')).join('\n')).toBe(source);
+    expect(lines[0]).toContainEqual({ kind: 'type', text: 'propList' });
+    expect(lines[0]).toContainEqual({ kind: 'string', text: '#score' });
+    expect(lines.at(-3)).toContainEqual({ kind: 'keyword', text: 'setProp' });
+    expect(lines.at(-2)).toContainEqual({ kind: 'keyword', text: 'addProp' });
+    expect(lines.at(-1)).toContainEqual({ kind: 'function', text: 'getProp' });
+  });
+
   it('resolves command arguments from the writable list and keeps add body available', () => {
     const body = `property modes as list of symbol = []
 property modesByKey as map of symbol = {}
@@ -513,6 +646,10 @@ on startMovie
       'deleteAt modes, ',
       'setAt modes, ',
       'modes.addAt(',
+      'modes.deleteProp(',
+      'deleteProp scores, ',
+      'put modes.getAProp(',
+      'put getaProp(scores, ',
     ]) {
       expect(choices(line)).toEqual(expect.arrayContaining(['1', 'pos']));
       expect(choices(line)).not.toContain('selected');

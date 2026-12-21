@@ -1616,6 +1616,29 @@ Read `result.output` separately from `result.effects`. A trial returns only valu
 
 A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
+### Track a player score
+
+Check `capabilities.studioPropertyLists`. Create a read-only text sprite on a waiting Score. Save and approve this Studio v4 sprite script.
+
+```text
+property player as propList = [#name:"Johan", #score:0, #rounds:[1,"two"]]
+on spriteActivated
+  player.score = player.score + 5
+  player.rounds[1] = player.score
+  put player
+end
+```
+
+Play and send two `sprite-activate` requests. Find this instance in `state.behaviors.instanceProperties[]`. Its `values.player` is a `propList` with three entries. Both the score and the first round change on each activation.
+
+| Path from `values.player` | On Play | First click | Second click |
+| --- | --- | --- | --- |
+| `entries[1].item.value` | 0 | 5 | 10 |
+| `entries[2].item.value.entries[0].item.value` | 1 | 5 | 10 |
+| `entries[2].item.value.entries[1].item.value` | `"two"` | `"two"` | `"two"` |
+
+JSON array indices start at zero. In the script, `player.rounds[1]` addresses the first round. Pause and submit the second captured activation to `behavior-trials`. Each trial starts from the declaration, so `result.output[0].text` is `[#name:"Johan",#score:5,#rounds:[5,"two"]]`. Check `result.properties.player` against the first click. The live score stays at 10. Verify replay to repeat both clicks.
+
 ### Sort a list of symbols
 
 Check `capabilities.studioListCommands`. Add a text sprite with **Playback editing** set to **Read-only** on a waiting Score. Save and approve this Studio v4 sprite script.

@@ -183,7 +183,7 @@ it('isolates malformed viewer expressions, handler calls and statements from the
     '7\nput 8',
     '1/0',
     '1.0 + "bad"',
-    '[1,"text"]',
+    '[1,"text":]',
     'random(1) bad',
     'random(6) / 0',
     'put 1',

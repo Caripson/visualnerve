@@ -1907,7 +1907,7 @@ func TestStudioSharedScriptsAreDefinitionsOnly(t *testing.T) {
 func TestStudioFunctionsExposeFlatTypedProperties(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)
-	for _, name := range []string{"studioFunctions", "studioListCommands"} {
+	for _, name := range []string{"studioFunctions", "studioListCommands", "studioPropertyLists"} {
 		if capabilities["properties"].(object)[name].(object)["type"] != "boolean" ||
 			slices.Contains(capabilities["required"].([]any), any(name)) {
 			t.Fatalf("%s must be discoverable and optional on older browsers", name)
@@ -1937,6 +1937,43 @@ func TestStudioFunctionsExposeFlatTypedProperties(t *testing.T) {
 		if !slices.Equal(types, []string{"string", "number", "boolean"}) {
 			t.Fatal("collection members must share a scalar type", types)
 		}
+	}
+}
+
+func TestStudioNestedListSchemas(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	variants := schemas["StudioBehaviorPropertyValue"].(object)["oneOf"].([]any)
+	for _, spec := range []struct {
+		kind, name string
+		fields     []any
+	}{
+		{"list", "StudioMixedList", []any{"item"}},
+		{"propList", "StudioPropertyList", []any{"key", "item"}},
+	} {
+		if !slices.ContainsFunc(variants, func(v any) bool { return reflect.DeepEqual(v, ref(spec.name)) }) {
+			t.Fatalf("Missing property value %s", spec.name)
+		}
+		props := schemas[spec.name].(object)["properties"].(object)
+		entries := props["entries"].(object)
+		entry := entries["items"].(object)
+		fields := entry["properties"].(object)
+		if !reflect.DeepEqual(props["kind"].(object)["enum"], []any{spec.kind}) ||
+			props["ordered"].(object)["type"] != "boolean" || entries["maxItems"] != float64(64) ||
+			entry["additionalProperties"] != false || !reflect.DeepEqual(entry["required"], spec.fields) ||
+			!reflect.DeepEqual(fields["item"], ref("StudioListItem")) ||
+			(spec.kind == "propList" && !reflect.DeepEqual(fields["key"], ref("StudioListKey"))) {
+			t.Fatalf("Incorrect %s schema: %v", spec.name, props)
+		}
+	}
+	values := map[string]any{}
+	for _, v := range schemas["StudioListItem"].(object)["oneOf"].([]any) {
+		fields := v.(object)["properties"].(object)
+		tag := fields["type"].(object)["enum"].([]any)[0].(string)
+		values[tag] = fields["value"]
+	}
+	if !reflect.DeepEqual(values["list"], ref("StudioMixedList")) ||
+		!reflect.DeepEqual(values["propList"], ref("StudioPropertyList")) {
+		t.Errorf("Nested entries must use the same list schemas as top-level properties: %v", values)
 	}
 }
 

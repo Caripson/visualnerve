@@ -88,7 +88,7 @@ export function* scanBehaviorLine(
       ...(allowDecimals ? [/#[\p{L}_][\p{L}\p{N}_]*/u.source] : []),
       /\s+|#.*|"(?:[^"\\\x00-\x1f]|\\.)*"/.source,
       (allowDecimals ? /-?\d+(?:\.\d+)?/ : /-?\d+/).source,
-      ...(allowDecimals ? [/&&?|\.\.|[()[\]{},.*/%-]/.source] : []),
+      ...(allowDecimals ? [/&&?|\.\.|[()[\]{},:.*/%-]/.source] : []),
       // A range can start immediately after a name, as in notes.word[i..n].
       (allowDecimals ? /[\p{L}_](?:[\p{L}\p{N}_]|\.(?!\.))*/u : /[\p{L}_][\p{L}\p{N}_.]*/u).source,
       /==|!=|<=|>=|[=<>+]/.source,
@@ -118,7 +118,7 @@ export function* scanBehaviorLine(
         allowDecimals &&
         behaviorIdentifierStart.test(text.slice(1)) &&
         ((!previous && formula) ||
-          ['(', '[', ',', '=', '==', '!=', '&', '&&'].includes(previous) ||
+          ['(', '[', ',', ':', '=', '==', '!=', '&', '&&'].includes(previous) ||
           (first === 'set' && previous === 'to' && count >= 3) ||
           (['and', 'or', 'not'].includes(previous) && (count > 2 || formula || first === 'if')) ||
           (count === 1 && ['put', 'return', 'if'].includes(first)))

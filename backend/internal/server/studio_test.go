@@ -519,6 +519,18 @@ func TestStudioListCommandsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioPropertyListsMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioPropertyLists", `property player as propList = [#name:"Johan", #score:0, #rounds:[1,"two"]]`,
+		"player.score = player.score + 5", "player.rounds[1] = player.score", "result.properties.player",
+		`{"type":"symbol","value":"score"}`, "Preserve duplicate keys",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing property list guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioTextChunksMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioTextChunks", "char 1 to 3 of label", "label.char[1..3]", "the number of words in label", "label.word.count",
