@@ -1297,6 +1297,7 @@ type StudioAuthoringCapabilities struct {
 	StudioKeyboardEvents            *bool     `json:"studioKeyboardEvents,omitempty"`
 	StudioLifecycle                 *bool     `json:"studioLifecycle,omitempty"`
 	StudioLingoClock                *bool     `json:"studioLingoClock,omitempty"`
+	StudioListCommands              *bool     `json:"studioListCommands,omitempty"`
 	StudioMath                      *bool     `json:"studioMath,omitempty"`
 	StudioMediaCueReads             *bool     `json:"studioMediaCueReads,omitempty"`
 	StudioMediaCues                 *bool     `json:"studioMediaCues,omitempty"`
@@ -1442,7 +1443,7 @@ type StudioBehaviorMessageTrace struct {
 
 type StudioBehaviorProperties map[string]StudioBehaviorPropertyValue
 
-// StudioBehaviorPropertyValue. A Studio property or global. Both number and decimal declarations serialize as JSON numbers. The script declaration determines their type, even for whole-valued decimals. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.
+// StudioBehaviorPropertyValue. A Studio property or global. The script declaration distinguishes number from decimal and text from symbol. Symbols serialize as identifier strings without the leading #. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar.
 type StudioBehaviorPropertyValue struct {
 	Value StudioBehaviorPropertyValueVariant
 }
@@ -1454,13 +1455,15 @@ func (*StudioBehaviorPropertyValueNumber) isStudioBehaviorPropertyValueVariant()
 func (*StudioBehaviorPropertyValueBoolean) isStudioBehaviorPropertyValueVariant() {}
 func (*StudioBehaviorPropertyValueArray) isStudioBehaviorPropertyValueVariant()   {}
 func (*StudioBehaviorPropertyValueObject) isStudioBehaviorPropertyValueVariant()  {}
+func (*StudioBehaviorPropertyValueSorted) isStudioBehaviorPropertyValueVariant()  {}
 
 var rulesForStudioBehaviorPropertyValue = []variantRule{
 	{token: stringToken},
 	{token: numberToken},
 	{token: boolToken},
 	{token: arrayToken},
-	{token: objectToken},
+	{token: objectToken, memberTokens: []jsonToken{stringToken, numberToken, boolToken}},
+	{token: objectToken, memberTokens: []jsonToken{arrayToken}, required: []string{"sorted"}, exactFields: true},
 }
 
 func (value *StudioBehaviorPropertyValue) UnmarshalJSON(data []byte) error {
@@ -1480,6 +1483,8 @@ func (value *StudioBehaviorPropertyValue) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorPropertyValueArray)
 	case 4:
 		decoded = new(StudioBehaviorPropertyValueObject)
+	case 5:
+		decoded = new(StudioBehaviorPropertyValueSorted)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorPropertyValue: %w", err)
@@ -1501,6 +1506,8 @@ func (value StudioBehaviorPropertyValue) MarshalJSON() ([]byte, error) {
 		expected = 3
 	case *StudioBehaviorPropertyValueObject:
 		expected = 4
+	case *StudioBehaviorPropertyValueSorted:
+		expected = 5
 	default:
 		return nil, fmt.Errorf("StudioBehaviorPropertyValue needs a variant")
 	}
@@ -6044,6 +6051,10 @@ type StudioBehaviorPropertyValueBoolean bool
 type StudioBehaviorPropertyValueArray []StudioBehaviorScalar
 
 type StudioBehaviorPropertyValueObject map[string]StudioBehaviorScalar
+
+type StudioBehaviorPropertyValueSorted struct {
+	Sorted []StudioBehaviorScalar `json:"sorted"`
+}
 
 type StudioBehaviorRunProjectionInstancePropertiesItem struct {
 	InstanceID string                   `json:"instanceId"`

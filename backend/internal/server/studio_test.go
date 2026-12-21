@@ -507,6 +507,18 @@ func TestStudioTextPointsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioListCommandsMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioListCommands", "property words as list of symbol = []",
+		"append words, #red", "words.addAt(1, #blue)", "getAt(words, 1)", "words[1]",
+		"sort words", "add words, #green", `{"sorted":["blue","green","red"]}`,
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing list command guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioTextChunksMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioTextChunks", "char 1 to 3 of label", "label.char[1..3]", "the number of words in label", "label.word.count",

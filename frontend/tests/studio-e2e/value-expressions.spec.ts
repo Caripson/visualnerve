@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { expect, test, type Locator } from '@playwright/test';
 import type { StudioEnvelope } from '../../src/studio/document';
 import { interactiveExample } from '../../src/studio/interactive-example';
+import { wordGame } from '../fixtures/studio/word-game';
 import { openWorkspace } from './fixtures';
 import { button, openExport, review } from './player-preview-fixtures';
 import { approveScriptedStageSource } from './scripted-stage';
@@ -146,7 +147,40 @@ async function editCaption(stage: Locator) {
   ).toHaveText('Visit old map');
 }
 
+async function playWords(stage: Locator) {
+  const input = stage.getByRole('textbox', { name: 'Svar', exact: true });
+  const result = stage
+    .locator('[data-sprite-id]')
+    .filter({ has: button(stage.page(), 'Activate Resultat') });
+  await expect(input).toBeEditable();
+  await expect(result).toHaveText('Kontrollera ordet');
+  for (const [guess, display] of [
+    ['sol', 'SOL'],
+    ['SOL', 'Redan hittat'],
+    ['x-y', 'Försök igen'],
+    ['sko', 'SKO · SOL'],
+    ['lok', 'Alla rätt! LOK · SKO · SOL'],
+    ['', 'Spela igen'],
+    ['sol', 'SOL'],
+  ]) {
+    if (guess) {
+      await input.click();
+      await input.selectText();
+      await input.pressSequentially(guess);
+      await expect(input).toHaveValue(guess);
+    }
+    await button(stage, 'Activate Resultat').click();
+    await expect(result).toHaveText(display);
+  }
+}
+
 for (const scenario of [
+  {
+    name: 'sorts collected words across guesses and replay in Studio and the offline HTML Player',
+    build: wordGame,
+    run: playWords,
+    sprite: 'Resultat',
+  },
   {
     name: 'evaluates typed Stage expressions and recovers after invalid input in Studio and the offline HTML Player',
     build: calculator,

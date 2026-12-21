@@ -1616,6 +1616,33 @@ Read `result.output` separately from `result.effects`. A trial returns only valu
 
 A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
+### Sort a list of symbols
+
+Check `capabilities.studioListCommands`. Add a text sprite with **Playback editing** set to **Read-only** on a waiting Score. Save and approve this Studio v4 sprite script.
+
+```text
+property words as list of symbol = []
+on spriteActivated
+  if count(words) == 0 then
+    append words, #red
+    words.addAt(1, #blue)
+    sort words
+  else
+    add words, #green
+  end if
+  put words
+end
+```
+
+Play and send two `sprite-activate` requests for this sprite. Read `state.behaviors.instanceProperties[].values.words` for its instance. Look at **Window → Message** for the printed list.
+
+| Activation | JSON value | Message |
+| --- | --- | --- |
+| First | `{"sorted":["blue","red"]}` | `[#blue,#red]` |
+| Second | `{"sorted":["blue","green","red"]}` | `[#blue,#green,#red]` |
+
+Pause and try the second captured activation through `behavior-trials`. Each trial starts from the declaration, so `result.initialProperties.words` is `[]` and `result.properties.words` is the first row. The live list still has all three symbols. Verify replay to repeat both activations in order. For an empty list in ordered mode the value is `{"sorted":[]}`. A scalar map entry such as `{"sorted":"yes"}` still represents an ordinary map.
+
 ### Try text chunks
 
 Check `capabilities.studioTextChunks`. Save this Studio v4 movie script and run a `movieStarted` trial with `"itemDelimiter": "|"` next to `source`.

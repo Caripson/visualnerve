@@ -112,6 +112,9 @@ const exampleVersions = {
   'lift-sun': 4,
   'move-and-resize': 4,
   'score-quiz': 4,
+  'sort-stops': 4,
+  'read-stop': 4,
+  'rank-bids': 4,
   'points-id': 4,
   'counter-id': 4,
   'movie-id': 4,
@@ -171,6 +174,8 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
               id === 'measure-second' ||
+              id === 'read-stop' ||
+              id === 'rank-bids' ||
               id === 'read-expression' ||
               id === 'edit-titles' ||
               id === 'decimal-places' ||
@@ -919,6 +924,49 @@ describe('published Visual Nerve Script reference', () => {
     );
     expect(reading.output?.map(({ text }) => text)).toEqual(['60', '1000', '60', '0']);
     expect(reading.actions).toMatchObject([{ kind: 'resetElapsedTimer' }]);
+  });
+
+  it('keeps sorted symbol stops between clicks and displays the plain stop name on Stage', () => {
+    const event = defaultStudioBehaviorTrialEvent('spriteActivated');
+    if (event.kind !== 'spriteActivated') throw Error('Expected spriteActivated');
+    let options: BehaviorRunOptions = {};
+    for (const [stops, nextStop] of [
+      [['Bay', 'Pier'], 'Pier'],
+      [['Bay', 'Lake', 'Pier'], 'Lake'],
+      [['Bay', 'Lake', 'Pier'], 'Lake'],
+    ] as const) {
+      const { state, globals, actions, output } = execute('sort-stops', {}, event, options);
+      expect(state).toEqual({ stops: { sorted: stops } });
+      expect(globals).toEqual({ nextStop });
+      expect(actions).toMatchObject([
+        { kind: 'setFieldText', spriteId: event.spriteId, text: nextStop },
+      ]);
+      expect(output?.map(({ text }) => text)).toEqual([
+        '[#' + stops.join(',#') + ']',
+        '#' + nextStop,
+      ]);
+      options = JSON.parse(JSON.stringify({ state, globals }));
+    }
+  });
+
+  it('infers a symbol list on insertion and preserves the symbol type through a formula', () => {
+    const event = defaultStudioBehaviorTrialEvent('movieStarted');
+    const { output } = execute('read-stop', {}, event);
+    expect(output?.map(({ text }) => text)).toEqual(['true', '#symbol', '2', 'true']);
+  });
+
+  it('edits the ranked copy and allows only a read inside a formula', () => {
+    const event = defaultStudioBehaviorTrialEvent('movieStarted');
+    const { actions, output } = execute('rank-bids', {}, event);
+    expect(actions).toEqual([]);
+    expect(output?.map(({ text }) => text)).toEqual([
+      '[12,31,12]',
+      '[18,31]',
+      '18 31',
+      '31',
+      'true',
+      '2',
+    ]);
   });
 
   it('reads the published expressions in scope, checks VOID and prints both forms of list', () => {

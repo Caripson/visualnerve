@@ -38,9 +38,9 @@ Version 4 has `text`, `number`, `decimal` and `boolean` parameters. A Stage, bod
 
 ## Source and identifiers
 
-Write one declaration, handler delimiter or statement per line. Indentation helps readability. The parser accepts LF, CRLF and CR line breaks. Blank lines are ignored. A `#` outside a quoted string starts a comment that runs through the end of the line.
+Write one declaration, handler delimiter or statement per line. Indentation helps readability. The parser accepts LF, CRLF and CR line breaks. Blank lines are ignored. Use `#` followed by a space for a comment through the end of the line. In Studio v4, `#Lake` in an expression is a [symbol](#sort-stops-on-a-sign). A `#` at the start of a script line or after a complete expression still starts a comment. A quoted `"#Lake"` is text.
 
-Names and keywords are case-sensitive. Identifiers start with a Unicode letter or underscore and can continue with Unicode letters, numbers or underscores. Dots qualify event fields, calls through a Studio script alias and [numeric operations](#draw-a-dot-on-a-circle). A parameter, property or local name cannot use the language's reserved words. Version 1 reserves the type names, plus `parameter`, `as`, `on`, `end`, `if`, `then`, `and`, `rename`, `to`, `send`, `open`, `reserve`, `slot`, `using`, `true`, `false`, `event` and `queue`. Version 2 also reserves `local`, `else`, `set`, `property`, `repeat` and `after`. Version 3 adds `run`, `diagram`, `create`, `named`, `at`, `connect`, `draw`, `line`, `rectangle`, `from`, `color`, `width`, `export` and `video`.
+Names and keywords are case-sensitive. Identifiers start with a Unicode letter or underscore and can continue with Unicode letters, numbers or underscores. Dots qualify event fields, calls through a Studio script alias, [list operations](#change-a-list-and-keep-the-original) and [numeric operations](#draw-a-dot-on-a-circle). A parameter, property or local name cannot use the language's reserved words. Version 1 reserves the type names, plus `parameter`, `as`, `on`, `end`, `if`, `then`, `and`, `rename`, `to`, `send`, `open`, `reserve`, `slot`, `using`, `true`, `false`, `event` and `queue`. Version 2 also reserves `local`, `else`, `set`, `property`, `repeat` and `after`. Version 3 adds `run`, `diagram`, `create`, `named`, `at`, `connect`, `draw`, `line`, `rectangle`, `from`, `color`, `width`, `export` and `video`.
 
 ## Types, literals and parameters
 
@@ -757,7 +757,7 @@ For a single recipient use `send "bump" to sprite left with 2`. A group contains
 | `false` | `"boolean"` | `event.booleanValue` |
 | Omit `with` | `"none"` | `event.argumentCount` is 0. |
 
-The fields above read the first argument even when several arrive together. A message accepts up to 16 scalar arguments. All text arguments together can contain 16,384 UTF-16 code units. Points, rectangles, lists and maps stay in script state. To send a point, pass `locH(p), locV(p)` as two numbers.
+The fields above read the first argument even when several arrive together. A message accepts up to 16 arguments of type `text`, `number`, `decimal` or `boolean`. All text arguments together can contain 16,384 UTF-16 code units. To send a symbol name as text, use `string(#Lake)`. Points, rectangles, lists and maps stay in script state. To send a point, pass `locH(p), locV(p)` as two numbers.
 
 ## Broadcast typed arguments to active sprites
 
@@ -2183,7 +2183,7 @@ end
 
 Declare a function before the first handler. Give each argument and the result a type. Every path must `return` a result of that type. A function can use its arguments, its own locals, built-ins, previously declared functions and itself. Pass event fields and properties as arguments. Keep changes to the sprite and its properties in the event handler. Press **Ctrl+Space** in the editor for suggestions.
 
-Use a `list of` or `map of` one element type, chosen from `number`, `decimal`, `text` and `boolean`. Map keys are text. Initialize a collection property with `[]` or `{}`. Assign the result of a change back to the variable. Existing copies keep their values. An attachment has its own properties and **Reset** starts it over.
+Use a `list of` or `map of` one element type, chosen from `number`, `decimal`, `text`, `boolean` and `symbol`. Map keys are text. Initialize a list property with `[]` or a list of matching literals. Use `{}` for a map. Assign the result of a function to a variable or use a [list command](#change-a-list-and-keep-the-original) to update it. Existing copies keep their values. An attachment has its own properties and **Reset** starts it over.
 
 | Task | Functions and rules |
 | --- | --- |
@@ -2196,6 +2196,129 @@ Use a `list of` or `map of` one element type, chosen from `number`, `decimal`, `
 | Draw a random number | `random(limit)` advances a shared sequence. `sample(seed, limit)` gives the same draw for the same two integers and leaves that sequence alone. [Repeat a die roll](#repeat-a-die-roll). |
 
 Studio allows up to 64 entries and 16,384 UTF-16 code units of keys and text per collection. A function accepts up to 16 arguments. Expressions can nest 16 levels deep. A handler can make 32 calls including built-ins, with at most eight active user functions. Each `repeat` accepts 0–32 iterations. Statements, conditions, iterations, arithmetic operations, calls and entries copied by collection operations share the 128-instruction handler budget. A missing key, invalid position, division by zero or exceeded limit stops the handler and discards its pending effects and property changes.
+
+### Sort stops on a sign
+
+Use a symbol for a named choice such as `#Pier`. A symbol keeps its spelling when displayed. Equality, sorting and lookup ignore case, so `#Pier == #PIER` gives `true`. For text comparisons the usual text rules apply.
+
+In Cast, create a text member reading **Next stop**. Place it on Stage at frame 0, select **Read-only** under **Playback editing** and add a **Wait for signal** cue named `finish` at frame 0. Attach this Studio v4 script to the text sprite. Review and allow the script, open **Window → Message**, then choose **Preview Stage → Play**.
+
+<!-- vn-script: sort-stops v4 -->
+```text
+property stops as list of symbol = [#Pier, #Bay]
+global nextStop as symbol = #Bay
+
+function secondStop(route as list of symbol) as symbol
+  return route.getAt(2)
+end function
+
+on spriteActivated
+  if stops[1] == #Pier then
+    sort stops
+  else
+    if stops.count == 2 then
+      stops.add(#Lake)
+    end if
+  end if
+  set nextStop to secondStop(stops)
+  set fieldText of sprite to string(nextStop)
+  put stops
+  put nextStop
+end
+```
+
+| Click the sign | What happens | Stage | Message |
+| --- | --- | --- | --- |
+| First click | `sort` puts Bay first and remembers the ordering for later clicks. | Pier | `[#Bay,#Pier]` then `#Pier` |
+| Second click | `add` inserts Lake between Bay and Pier. | Lake | `[#Bay,#Lake,#Pier]` then `#Lake` |
+| Further clicks | The list already has three stops, so the script leaves it alone. | Lake | The same two lines again |
+
+The `stops` property belongs to this sprite attachment. The global `nextStop` can be read by another script that declares the same global with the same initial value. The function takes a list and returns one symbol. `put nextStop` prints the symbol with its `#`. `string(nextStop)` gives the sign its plain text.
+
+| Try this in a handler | Result |
+| --- | --- |
+| `put symbol("Lake")` or `put "Lake".symbol` | `#Lake` |
+| `put symbolP(#Lake)` or `put #Lake.symbolP` | `true` |
+| `put stringP(#Lake)` | `false` |
+| `put ilk(#Lake)` or `put #Lake.ilk` | `#symbol` |
+| `put ilk([#Lake], #linearList)` | `true` |
+| `put ilk(VOID)` | `#void` |
+
+Start a symbol name with a letter or underscore, then use letters, numbers or underscores. The name can use up to 200 UTF-16 code units. For a label with spaces, use text. To turn a label like `"Lake"` into a symbol, leave out the `#` in the string passed to `symbol`.
+
+### Read a symbol from a formula
+
+In a new Studio v4 movie script, try this shorter way to create a route.
+
+<!-- vn-script: read-stop v4 -->
+```text
+on startMovie
+  route = []
+  append route, #Bay
+  route.addAt(2, "Pier".symbol)
+  local label as symbol = value("route[2]")
+  put label.symbolP
+  put label.ilk
+  put route.getPos(#PIER)
+  put ilk(route, #linearList)
+end
+```
+
+**Message** shows `true`, `#symbol`, `2` and `true`. The first insertion gives the new local `route` its type, `list of symbol`. This works with `route = []` or `route = list()` when the next statement inserts a value of a known type. Otherwise the empty list defaults to `list of number`. To start with a different type and add entries later, write an explicit declaration such as `local route as list of symbol = []`.
+
+The formula reads the second stop with its symbol type intact. The search for `#PIER` finds `#Pier` at position 2.
+
+### Change a list and keep the original
+
+Attach this Studio v4 script to the movie. Review and allow it, open **Window → Message** and press **Play**.
+
+<!-- vn-script: rank-bids v4 -->
+```text
+on startMovie
+  local bids as list of number = list(12, 31, 12)
+  local ranked as list of number = sorted(bids)
+  ranked.deleteOne(12)
+  ranked[1] = 18
+  put bids
+  put ranked
+  put min(ranked) && max(ranked)
+  put value("ranked[2]")
+  put voidP(value("deleteAt ranked, 1"))
+  put ranked.count
+end
+```
+
+The first two lines show `[12,31,12]` and `[18,31]`. The function `sorted(bids)` returns a new list. The command `ranked.deleteOne(12)` removes just the first 12 from that copy. The next line replaces the remaining 12 with 18.
+
+The next lines show `18 31` and `31`. The formula in `value` can read an entry. It cannot run the command `deleteAt`, so `voidP` prints `true` and the last line still shows `2`.
+
+Use either `list(12, 31, 12)` or `[12, 31, 12]`. In a handler, `bids = [12, 31, 12]` can introduce a local with an inferred type. Use an explicit type for a formula result, as in `local bids as list of number = value("[12,31]")`.
+
+Positions start at **1**. In the following examples `items` is a list of numbers and `n` is a position.
+
+| Task | Command | Equivalent form |
+| --- | --- | --- |
+| Add 9 at the end, or in order after sorting | `add items, 9` | `items.add(9)` |
+| Always add 9 at the end | `append items, 9` | `items.append(9)` |
+| Insert before the current entry | `addAt items, n, 9` | `items.addAt(n, 9)` |
+| Replace an entry | `setAt items, n, 9` | `items[n] = 9` or `items.setAt(n, 9)` |
+| Remove an entry at a position | `deleteAt items, n` | `items.deleteAt(n)` |
+| Remove the first 9 if present | `deleteOne items, 9` | `items.deleteOne(9)` |
+| Enable ordered insertion | `sort items` | `items.sort()` |
+
+A command updates the named variable. For example, `append items, 9` changes `items`. The function `append(items, 9)` returns a new list, so you can keep both versions. `sort items` enables ordered insertion by `add`. `sorted(items)` returns an ordinary list in ascending order. `append`, `addAt` and `setAt` turn off ordered insertion. Deleting entries preserves the setting.
+
+| What to read | Expressions |
+| --- | --- |
+| Count and entries | `items.count`, `count(items)`, `items[n]`, `getAt(items, n)`, `items.getLast()` |
+| First matching position, or 0 if missing | `getPos(items, 9)`, `items.getOne(9)` |
+| Where 9 would go after `sort items` | `findPosNear(items, 9)` gives the first position with a value at least 9, or the next position after the last entry. |
+| Smallest and largest values in a list of numbers, decimals or text | `items.min()`, `max(items)` |
+| Copy including the ordering setting | `duplicate(items)` or `items.duplicate()` |
+
+`getLast`, `min` and `max` give `VOID` on an empty list. Reading or deleting a position outside the list stops the handler. Writing beyond the end with `setAt` or `addAt` fills intervening positions with zero, `false` or empty text according to the element type. A symbol list cannot have gaps.
+
+Studio keeps one element type per list. For named entries use a text-keyed map with `put(table, key, value)`. Lingo property list literals such as `[#Pier: 12]`, mixed lists and nested lists are unsupported.
 
 ## Share code between scripts
 
@@ -2300,11 +2423,11 @@ If a single receiver lacks the method, the handler fails. A bracketed list skips
 
 Use a property for each instance's private state. Use a global for information shared across attachments in one run. Declare each global at the top of every script that reads or writes it, using the same case, type and initial value. Conflicting declarations prevent playback. Handlers and parent methods can use globals. Modules stay stateless.
 
-One run can share 16 distinct global names. Initialize `number`, `decimal`, `text` or `boolean` with a literal. For example, a sprite or parent script can keep its own distance with `property distance as decimal = 0.0` and share a speed with `global speed as decimal = 1.5`. For geometry use `point(0, 0)` or `rect(0, 0, 10, 10)`. Start a typed list or map with `[]` or `{}`.
+One run can share 16 distinct global names. Initialize `number`, `decimal`, `text`, `boolean` or `symbol` with a literal. For example, a sprite or parent script can keep its own distance with `property distance as decimal = 0.0` and share a speed with `global speed as decimal = 1.5`. For geometry use `point(0, 0)` or `rect(0, 0, 10, 10)`. Start a typed list with `[]` or matching literals such as `[#Bay, #Pier]`. Use `{}` for a map.
 
 A fresh run or **Reset** starts from the declared values. Use `clearGlobals` on its own line in a handler or parent method to restore **all** globals during playback. Private properties keep their current values.
 
-If you're coming from Director, Lingo could share globals across movies and `clearGlobals` set them to `VOID`. Studio limits globals to the current run and restores their typed defaults. Select a saved base with `parent extends` instead of assigning an ancestor at runtime. Use a quoted method name such as `"bump"` where Lingo used a symbol such as `#bump`. In Visual Nerve Script, `#` starts a comment.
+If you're coming from Director, Lingo could share globals across movies and `clearGlobals` set them to `VOID`. Studio limits globals to the current run and restores their typed defaults. Select a saved base with `parent extends` instead of assigning an ancestor at runtime. Use a quoted method name such as `"bump"` in a `call` statement. Studio v4 supports [symbols](#sort-stops-on-a-sign) such as `#bump` in expressions.
 
 ## Studio property ownership
 
@@ -2393,7 +2516,7 @@ In classic Director, `7 / 2` gave the integer `3`. Studio v4 returns the decimal
 | `float("7.5")` | A decimal. Both `float` and `integer` accept numbers, decimals and complete numeric text. |
 | `integer(-2.5)` | `-3`. This rounds to the nearest integer with ties away from zero. The existing `round(-2.5)` gives `-2` because ties go toward positive infinity. |
 | `floatP(7.0)` and `integerP(7.0)` | `true` and `false`. These check the expression's type. For `7` the results reverse. For `"7"` both give `false`. |
-| `string(value)` | The text you would see with `put`. This also works for points, rectangles, lists and maps. |
+| `string(value)` | For a symbol, the name without `#`. For other values, the text you would see with `put`, including points, rectangles, lists and maps. |
 
 Use a decimal point in numeric text. Leading and trailing spaces, a sign and an exponent are allowed. For `float` and `integer`, empty text, trailing units such as `"7 kg"` and values outside the supported range cause a diagnostic and discard that handler's pending output and changes.
 
@@ -2426,7 +2549,7 @@ The first two lines show `11` and `1.4142`. The formula can read the local varia
 
 The next three lines are `VOID`, `true` and `true`. Test for a missing result with `voidP` or `== VOID`. Quoted `"VOID"` is text. Studio requires one complete expression, so `7 trailing` gives `VOID`. Classic Director could keep the valid part before a syntax error.
 
-The script builds the text `["cat", "dog"]` and reads it as a list. **Message** shows `["cat","dog"]`, then `cat` and its length `3` separated by a tab, then `[1,2,3]`. You can write a list directly in a script or read it from text. Use up to 64 values of the same type in a list. Choose integers, decimals, text or booleans. An empty `[]` needs a declared list type.
+The script builds the text `["cat", "dog"]` and reads it as a list. **Message** shows `["cat","dog"]`, then `cat` and its length `3` separated by a tab, then `[1,2,3]`. You can write a list directly in a script or read it from text. Use up to 64 values of the same type in a list. Choose integers, decimals, text, booleans or [symbols](#sort-stops-on-a-sign). For an empty list, supply a type or [insert the first entry immediately](#read-a-symbol-from-a-formula).
 
 | Expression | Meaning |
 | --- | --- |

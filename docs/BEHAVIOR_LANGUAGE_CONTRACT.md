@@ -46,9 +46,41 @@ Studio v4 accepts signed decimal literals with digits on both sides of the point
 
 Studio accepts typed `function name(arg as TYPE) as TYPE` blocks before handlers. Close with `end function`. Ordinary functions see their arguments and locals. Parent methods can also use instance properties and declared globals. A function can call built-ins, imported module functions, earlier functions or itself. All paths must return the declared type. Function calls and parenthesized expressions work inside expressions. A signed literal following the first physics coordinate still denotes the second coordinate. Parenthesize subtraction in the first coordinate to remove ambiguity. Versions 1–3 keep their original grammar.
 
-Properties, locals and function arguments and results can hold a homogeneous list or text-keyed map of a scalar type. Collections are immutable, with a maximum of 64 entries and 16,384 UTF-16 code units across keys and text values. The empty initializers are `[]` and `{}`. Collection updates return new values. The language reference lists [built-ins, arithmetic and a runnable quiz](../hugo/content/help/visual-nerve-script.md#studio-functions-and-collections). Parameters remain scalar.
+Properties, globals, locals and function arguments and results can hold a homogeneous list or text-keyed map of a scalar type. Collections have value semantics, with a maximum of 64 entries and 16,384 UTF-16 code units across keys, text and symbol names. The empty initializers are `[]` and `{}`. Commands assign a new value to the named variable. Functions return a value. The language reference lists [built-ins, arithmetic and a runnable quiz](../hugo/content/help/visual-nerve-script.md#studio-functions-and-collections). Attachment parameters accept `text`, `number`, `decimal` and `boolean`.
 
 Studio caps each handler at 32 calls including built-ins and eight simultaneous user function frames. Each function accepts at most 16 arguments. Parentheses and calls can nest 16 levels in an expression. The 128-instruction handler limit covers calls, arithmetic and each copied collection entry in addition to the statement, condition and loop costs. Failure discards all staged writes and proposals. `sample(seed, limit)` uses a fresh `studio.sample` stream with the supplied integer seed and returns an integer from 1 through limit. It does not consume simulation randomness.
+
+### Symbols and linear list commands
+
+With `capabilities.studioListCommands`, Studio v4 accepts `symbol` as a type for locals, properties, globals, function arguments and results, and values in typed lists and maps. A symbol literal such as `#Bay` starts with a hash and a Unicode letter or underscore. The rest of the name can include Unicode letters, numbers and underscores. The name is limited to 200 UTF-16 code units. A script line starting with `#` is a comment, as is a hash after a complete expression. Write `# comment` for an unambiguous comment. In an expression position, `#Bay` denotes a symbol and `"#Bay"` denotes text. [Runnable example on a Stage sign](../hugo/content/help/visual-nerve-script.md#sort-stops-on-a-sign)
+
+- `symbol("Bay")` and `"Bay".symbol` convert a valid name to a symbol. `put #Bay` displays `#Bay`. `string(#Bay)` returns `"Bay"`. Symbol comparison, lookup and ordering use lowercase names. Their spelling is preserved for display. Send `string(#Bay)` to pass the name through a text message argument.
+- `symbolP(x)` and `x.symbolP` test the type. The result is false for text and `VOID`. `ilk(x)` or `x.ilk` returns the type symbol. Studio uses `#integer` for a number, `#float` for a decimal, `#string` for text, `#boolean` for a boolean, `#symbol` for a symbol, `#void` for `VOID`, `#list` for a linear list, `#propList` for a map, `#point` for a point and `#rect` for a rectangle.
+- `ilk(x, #symbol)` and other type tests return a boolean. `#number` accepts either numeric type. `#linearList` accepts a linear list. `#list` also accepts maps, points and rectangles. Maps use text keys. Lingo property list literals such as `[#Bay: 1]` and symbol-keyed reads are unsupported.
+
+Use `[12, 31]` or `list(12, 31)` in an expression. In a handler, `bids = [12, 31]` and `set bids = [12, 31]` can introduce a local when the compiler knows the result type. A subsequent assignment preserves that type. For a dynamic expression use a declaration such as `local bids as list of number = value("[12, 31]")`. `put … into` assigns display text. A list property or global can start with `[]` or a bracketed sequence of matching literals. An empty list in an expression takes its expected list type. For a new local introduced with `route = []` or `route = list()`, the immediately following `add`, `append`, `addAt`, `setAt` or indexed write to that local can infer the element type from its first value. The value needs a known scalar type. Inference does not cross a branch or loop boundary. Otherwise the default is `list of number`. [Symbol example with type inference](../hugo/content/help/visual-nerve-script.md#read-a-symbol-from-a-formula) [Runnable example with a formula and a copy](../hugo/content/help/visual-nerve-script.md#change-a-list-and-keep-the-original)
+
+List commands update a writable variable, including a function's own argument. Other copies keep their values. Each command accepts prefix or method syntax, for example `add bids, 12` and `bids.add(12)`. Positions start at one. Use an integer for each position and the list's declared element type for each value.
+
+| Command | Effect |
+| --- | --- |
+| `sort bids` | Sort ascending and enable ordered insertion across later commands and events. Numbers sort numerically, text by UTF-16 code unit, symbols by lowercase name, and booleans with false first. |
+| `add bids, 9` | Insert before the first equal or greater element if ordered insertion is enabled. Otherwise append. |
+| `append bids, 9` | Append at the end and disable ordered insertion. |
+| `addAt bids, n, 9` | Insert at position `n` and disable ordered insertion. |
+| `setAt bids, n, 9` | Replace at position `n` and disable ordered insertion. Equivalent forms include `bids[n] = 9` and `set bids[n] to 9`. |
+| `deleteAt bids, n` | Delete the entry at position `n`. The position must exist. |
+| `deleteOne bids, 9` | Remove the first match. Leave the list unchanged if the value is absent. |
+
+Both deletion commands preserve ordered insertion. `addAt` and `setAt` can extend a list. Intervening positions receive zero for numbers or decimals, empty text for text and false for booleans. A symbol list cannot have gaps. Each command charges one instruction per existing entry plus one per intervening position it fills.
+
+- Read with `getAt(bids, n)`, `bids.getAt(n)`, `bids[n]` or `at(bids, n)`. A missing position raises a diagnostic. Use `count(bids)` or `bids.count` for the size. `getLast(bids)` returns the last value. `min(bids)` and `max(bids)` accept a list of numbers, decimals or text. All three return `VOID` on an empty list of a supported type.
+- `getOne(bids, 9)` and `getPos(bids, 9)` return the first matching position or zero. `findPosNear(bids, 9)` requires ordered insertion and returns the position that `add` would use, including one past the end. Each reader has a method form such as `bids.getPos(9)`.
+- `duplicate(bids)` copies the entries and ordering setting. `sorted(bids)` and `append(bids, 9)` produce ordinary lists with ordered insertion disabled. They leave the source variable unchanged. The expression reader `value(text)` can call these functions and read list entries. It cannot execute a list command.
+
+In a run or trial, the declaration distinguishes a symbol from a text value. JSON stores a symbol as its name without `#`. A list with ordered insertion enabled is represented as `{"sorted":["Bay","Pier"]}`. Other lists use arrays. A map may have a scalar value for a key named `sorted`. The Message window displays either list form as `[#Bay,#Pier]`. Captured trials start from declared values. Replay repeats the commands, including the `sort` that enabled ordered insertion.
+
+The *Director MX Lingo Dictionary* covers `add`, `addAt` and `append` on pp. 60–61 and 76, deletions on pp. 181–182 and 185, lookup on pp. 239, 260, 270–271 and 273, type tests on pp. 303–304, `list` on p. 346, `setAt` on p. 590, `sort` on pp. 606–607 and symbol conversion on pp. 642 and 646–647. Studio's typed values, list copies, gap defaults and display rules above describe the Studio implementation.
 
 ### Numeric conversions and division
 
@@ -59,7 +91,7 @@ Studio v4 accepts the function spellings in the *Director MX Lingo Dictionary* (
 | `float(value)` | `decimal` | Convert a `number`, `decimal` or complete numeric text to a finite decimal. |
 | `integer(value)` | `number` | Accept the same inputs and round to the nearest safe integer. Halfway cases round away from zero, so `integer(-2.5)` gives `-3`. The existing `round(-2.5)` gives `-2`. |
 | `floatP(value)`, `integerP(value)` | `boolean` | Test the expression's declared or inferred type against `decimal` or `number`, respectively. `floatP(7.0)` is true even when the host stores the value as 7. Both predicates return false for text. |
-| `string(value)` | `text` | Use the same representation as `put` for scalar values, points, rectangles, lists and maps. Collection formatting charges one instruction per entry. |
+| `string(value)` | `text` | Return the name without `#` for a symbol. For other scalars, points, rectangles, lists and maps use the same representation as `put`. Collection formatting charges one instruction per entry. |
 
 Numeric text allows surrounding whitespace, an optional sign, a decimal point and an optional base-ten exponent. The entire trimmed input must be numeric. Empty text, trailing units and non-finite results produce a type diagnostic. Conversion beyond the safe integer range produces a limit diagnostic. A failed direct conversion discards the handler's pending output and changes. To handle invalid expression text in a script, use [`value` and `voidP`](#studio-expressions-in-text).
 
@@ -75,7 +107,7 @@ Across one handler, `value` accepts up to 16,384 UTF-16 code units in total. Eac
 
 The operators `&` and `&&` join displayed values from left to right, after arithmetic and before comparisons. Only `&&` inserts a space. The text constants are `QUOTE` (double quote), `EMPTY` (empty text), `SPACE` (one space), `TAB` (horizontal tab) and `RETURN` (LF). `TRUE` and `FALSE` are boolean literals. `length(text)` counts UTF-16 code units. `stringP` tests for text and `listP` accepts lists, maps, points and rectangles. Both return false for `VOID`.
 
-Expressions in source and in `value` support nonempty list literals such as `[1, 2, 3]`. Each list contains up to 64 scalars of one type (`number`, `decimal`, `text` or `boolean`). An empty `[]` needs a declared list type. [Runnable movie script](../hugo/content/help/visual-nerve-script.md#evaluate-an-expression-in-text)
+Expressions in source and in `value` support [linear lists](#symbols-and-linear-list-commands) such as `[1, 2, 3]` and `list(#Bay, #Pier)`. Each list contains up to 64 scalars of one type (`number`, `decimal`, `text`, `boolean` or `symbol`). [Runnable movie script](../hugo/content/help/visual-nerve-script.md#evaluate-an-expression-in-text)
 
 ### Studio text chunks
 
@@ -168,7 +200,7 @@ Event handlers can also issue `call "bump", left, 1` or `callAncestor "bump", [l
 
 ### Globals and diagnostics
 
-A declaration such as `global hits as number = 0` is local to the source for name resolution and shared by name across the enabled scripts in one run. Handlers and parent methods can read and write globals declared in their own source. Each declaration requires a `text`, `number`, `decimal` or `boolean` literal, a `point` or `rect` with literal coordinates, or the empty initializer for a typed list or map. The compiler checks the imported declarations together. The host checks the full run before dispatch. All same-name declarations must match in type and initial value. A run allows 16 distinct names, separate from the per-attachment property budget.
+A declaration such as `global hits as number = 0` is local to the source for name resolution and shared by name across the enabled scripts in one run. Handlers and parent methods can read and write globals declared in their own source. Each declaration requires a `text`, `number`, `decimal`, `symbol` or `boolean` literal, a `point` or `rect` with literal coordinates, a list literal matching its declared element type, or `{}` for a typed map. The compiler checks the imported declarations together. The host checks the full run before dispatch. All same-name declarations must match in type and initial value. A run allows 16 distinct names, separate from the per-attachment property budget.
 
 With `capabilities.studioDecimalState`, v4 scripts including parents can store a finite decimal in a property or global. For example, `property distance as decimal = 0.0` keeps each instance's distance and `global speed as decimal = 1.5` shares a speed across the run. Use a decimal literal even for an initial whole value.
 
@@ -869,7 +901,7 @@ end
 
 ## Syntax and types
 
-Source is case-sensitive and line-based. LF, CRLF and CR delimit lines. The parser ignores blank lines and `#` comments. Parameter names start with a Unicode letter or underscore and continue with letters, numbers or underscores. Reserved names and dots are excluded from parameter names. Double-quoted strings use JSON escapes. `number` is a signed safe integer, and `boolean` uses `true` or `false`.
+Source is case-sensitive and line-based. LF, CRLF and CR delimit lines. The parser ignores blank lines and `#` comments. In a Studio v4 expression, `#name` can be a [symbol](#symbols-and-linear-list-commands). Parameter names start with a Unicode letter or underscore and continue with letters, numbers or underscores. Reserved names and dots are excluded from parameter names. Double-quoted strings use JSON escapes. `number` is a signed safe integer, and `boolean` uses `true` or `false`.
 
 - Declare parameters with `parameter NAME as TYPE` and an optional `= LITERAL` before the handlers. A definition needs at least one handler. Names within the parameter declarations and event handlers must be unique in their respective scopes.
 - Versions 1–3 accept `text`, `number`, `boolean`, `node` and `resource`. The host resolves node and resource parameters from stable IDs supplied per binding. Text, number and boolean accept source defaults. Studio v4 accepts those three scalar types and `decimal`, all with optional defaults. Missing, unavailable or wrongly typed values yield binding diagnostics at the declaration. Undeclared entries in a binding do not become variables.

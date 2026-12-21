@@ -42013,6 +42013,10 @@
             "description": "VNS 4 reads the frame, the milliseconds, the ticks, the timer and local date and time. Use startTimer to reset the elapsed timer.",
             "type": "boolean"
           },
+          "studioListCommands": {
+            "description": "VNS 4 supports symbols and typed linear list commands add, append, addAt, setAt, deleteAt, deleteOne and sort. Positions start at one. Use getAt(words, 1) or words[1] to read a value. After sort, add maintains the order across events. Symbol values in properties and globals omit the leading # in JSON.",
+            "type": "boolean"
+          },
           "studioMath": {
             "description": "VNS 4 supports arithmetic with numbers and decimals, integer mod, PI, sqrt, power, sin, cos, tan, atan, exp and log.",
             "type": "boolean"
@@ -43087,7 +43091,7 @@
         "type": "object"
       },
       "StudioBehaviorPropertyValue": {
-        "description": "A Studio property or global. Both number and decimal declarations serialize as JSON numbers. The script declaration determines their type, even for whole-valued decimals. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.",
+        "description": "A Studio property or global. The script declaration distinguishes number from decimal and text from symbol. Symbols serialize as identifier strings without the leading #. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar.",
         "oneOf": [
           {
             "type": "string"
@@ -43150,6 +43154,42 @@
               }
             ],
             "maxProperties": 64,
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "sorted": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "items": {
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "items": {
+                      "type": "boolean"
+                    },
+                    "type": "array"
+                  }
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/StudioBehaviorScalar"
+                },
+                "maxItems": 64,
+                "type": "array"
+              }
+            },
+            "required": [
+              "sorted"
+            ],
             "type": "object"
           }
         ]

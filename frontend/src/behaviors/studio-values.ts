@@ -28,14 +28,17 @@ export {
   type StudioRect,
 } from './geometry-values';
 
-const scalarTypes = ['number', 'text', 'boolean', 'decimal'] as const;
+const scalarTypes = ['number', 'text', 'boolean', 'decimal', 'symbol'] as const;
 export type StudioScalar = (typeof scalarTypes)[number];
 export type CollectionType = `list of ${StudioScalar}` | `map of ${StudioScalar}`;
 export type StudioValueType = StudioScalar | CollectionType | GeometryType;
 type ScalarValue = string | number | boolean;
 type StudioList = readonly ScalarValue[];
+// A list sorted by the sort command remembers how to handle future add commands.
+// An ordinary array can have the same ordering without this behavior.
+type SortedStudioList = { readonly sorted: StudioList };
 type StudioMap = Readonly<Record<string, ScalarValue>>;
-export type CollectionValue = StudioList | StudioMap;
+export type CollectionValue = StudioList | SortedStudioList | StudioMap;
 export type StudioValue = ScalarValue | CollectionValue;
 
 export const STUDIO_COLLECTION_LIMIT = 64;
@@ -50,6 +53,16 @@ export function isCollectionType(type: string): type is CollectionType {
   return collections.some(({ list, map }) => type === list || type === map);
 }
 
+// Symbols use the same spelling as identifiers. Their declaration carries the
+// type through JSON snapshots, so their stored name omits the display prefix.
+export function validStudioSymbol(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= BEHAVIOR_LIMITS.parameterNameLength &&
+    /^[\p{L}_][\p{L}\p{N}_]*$/u.test(value)
+  );
+}
+
 function validScalar(type: StudioScalar, value: unknown): value is ScalarValue {
   switch (type) {
     case 'number':
@@ -60,12 +73,44 @@ function validScalar(type: StudioScalar, value: unknown): value is ScalarValue {
       return typeof value === 'boolean';
     case 'text':
       return typeof value === 'string' && value.length <= BEHAVIOR_LIMITS.sourceLength;
+    case 'symbol':
+      return validStudioSymbol(value);
   }
 }
 
+function compareItems(a: ScalarValue, b: ScalarValue, type: StudioValueType) {
+  if (type === 'list of symbol') {
+    a = (a as string).toLowerCase();
+    b = (b as string).toLowerCase();
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function sortedItems(value: unknown): StudioList | undefined {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    ![null, Object.prototype].includes(Object.getPrototypeOf(value)) ||
+    Reflect.ownKeys(value).length !== 1
+  )
+    return;
+  const field = Object.getOwnPropertyDescriptor(value, 'sorted');
+  if (field?.enumerable && Array.isArray(field.value)) return field.value;
+}
+
+/** Callers validate the declared list type before reading any elements. */
+export function studioListItems(value: StudioValue): StudioList {
+  if (Array.isArray(value)) return value;
+  const sorted = sortedItems(value);
+  if (!sorted) throw new TypeError('Expected a linear list.');
+  return sorted;
+}
+
 /** Snapshot values must round-trip through JSON, including maps with arbitrary text keys. */
-export function validCollection(type: CollectionType, value: unknown): value is CollectionValue {
-  if (!value || typeof value !== 'object') return false;
+export function validCollection(type: CollectionType, input: unknown): input is CollectionValue {
+  if (!input || typeof input !== 'object') return false;
+  const sorted = type.startsWith('list') && !Array.isArray(input) ? sortedItems(input) : undefined;
+  const value = sorted ?? input;
   const isList = Array.isArray(value);
   const entry = collections.find(({ list, map }) => (isList ? list : map) === type);
   if (!entry) return false;
@@ -74,17 +119,176 @@ export function validCollection(type: CollectionType, value: unknown): value is 
   if (isList && (keys.pop() !== 'length' || keys.length !== value.length)) return false;
   if (keys.length > STUDIO_COLLECTION_LIMIT) return false;
   let textLength = 0;
+  let previous: ScalarValue | undefined;
   for (const [index, key] of keys.entries()) {
     if (typeof key !== 'string' || (isList && key !== String(index))) return false;
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor?.enumerable) return false;
     const item = descriptor.value;
     if (!validScalar(entry.scalar, item)) return false;
+    if (sorted && previous !== undefined && compareItems(previous, item, type) > 0) return false;
+    previous = item;
     if (!isList) textLength += key.length;
     if (typeof item === 'string') textLength += item.length;
     if (textLength > BEHAVIOR_LIMITS.sourceLength) return false;
   }
   return true;
+}
+
+export const studioIlkNames = [
+  'integer',
+  'float',
+  'number',
+  'boolean',
+  'string',
+  'symbol',
+  'list',
+  'linearList',
+  'propList',
+  'point',
+  'rect',
+  'void',
+] as const;
+
+function ilk(type: StudioValueType): (typeof studioIlkNames)[number] {
+  if (isCollectionType(type)) return type.startsWith('list') ? 'list' : 'propList';
+  switch (type) {
+    case 'number':
+      return 'integer';
+    case 'decimal':
+      return 'float';
+    case 'text':
+      return 'string';
+    default:
+      return type;
+  }
+}
+
+function hasIlk(type: StudioValueType, name: string) {
+  const expected = name.toLowerCase();
+  switch (expected) {
+    case 'number':
+      return type === 'number' || type === 'decimal';
+    case 'linearlist':
+      return type.startsWith('list');
+    case 'list':
+      return isCollectionType(type) || isGeometryType(type);
+    default:
+      return ilk(type).toLowerCase() === expected;
+  }
+}
+
+export const studioListCommands = [
+  'add',
+  'append',
+  'addAt',
+  'setAt',
+  'deleteAt',
+  'deleteOne',
+  'sort',
+] as const;
+export type StudioListCommand = (typeof studioListCommands)[number];
+
+export function isStudioListCommand(name: string): name is StudioListCommand {
+  return studioListCommands.some((command) => name === command);
+}
+
+export function studioListCommandArgs(
+  name: StudioListCommand,
+  type: CollectionType,
+): readonly StudioScalar[] {
+  const entry = collections.find(({ list }) => list === type);
+  if (!entry) throw new TypeError('Expected a linear list.');
+  switch (name) {
+    case 'sort':
+      return [];
+    case 'addAt':
+    case 'setAt':
+      return ['number', entry.scalar];
+    case 'deleteAt':
+      return ['number'];
+    case 'add':
+    case 'append':
+    case 'deleteOne':
+      return [entry.scalar];
+  }
+}
+
+function insertionIndex(list: StudioList, value: ScalarValue, type: StudioValueType) {
+  const i = list.findIndex((item) => compareItems(item, value, type) >= 0);
+  return i < 0 ? list.length : i;
+}
+
+/** Stage a new value so a failed handler can discard every change together. */
+export function runStudioListCommand(
+  name: string,
+  type: CollectionType,
+  values: StudioValue,
+  args: readonly StudioValue[],
+  step: () => void,
+): StudioValue {
+  if (!isStudioListCommand(name)) throw new TypeError(`Unknown list command "${name}".`);
+  const expected = studioListCommandArgs(name, type);
+  if (
+    !validCollection(type, values) ||
+    args.length !== expected.length ||
+    !expected.every((arg, i) => validScalar(arg, args[i]))
+  )
+    throw new TypeError(`Invalid argument values for ${name}.`);
+  const items = studioListItems(values);
+  const [first, second] = args as readonly ScalarValue[];
+  // Charge one step for each existing item, independent of host sort or search strategy.
+  for (let i = 0; i < items.length; i++) step();
+  const next = [...items];
+  let sorted = !Array.isArray(values);
+  switch (name) {
+    case 'sort':
+      next.sort((a, b) => compareItems(a, b, type));
+      sorted = true;
+      break;
+    case 'add':
+      if (sorted) next.splice(insertionIndex(next, first, type), 0, first);
+      else next.push(first);
+      break;
+    case 'append':
+      next.push(first);
+      sorted = false;
+      break;
+    case 'setAt':
+    case 'addAt': {
+      const position = first as number;
+      if (position < 1 || position > STUDIO_COLLECTION_LIMIT)
+        throw new RangeError('List position is out of range.');
+      // Typed blanks are zero, false or empty text. There is no blank symbol.
+      if (position > items.length + 1 && type === 'list of symbol')
+        throw new RangeError('A list of symbols cannot contain blank positions.');
+      const blank = type === 'list of text' ? '' : type === 'list of boolean' ? false : 0;
+      while (next.length < position - 1) {
+        step();
+        next.push(blank);
+      }
+      next.splice(position - 1, name === 'addAt' ? 0 : 1, second);
+      sorted = false;
+      break;
+    }
+    case 'deleteAt': {
+      const position = first as number;
+      if (position < 1 || position > next.length)
+        throw new RangeError('List position is out of range.');
+      next.splice(position - 1, 1);
+      break;
+    }
+    case 'deleteOne': {
+      const index = next.findIndex((item) => compareItems(item, first, type) === 0);
+      if (index >= 0) next.splice(index, 1);
+      break;
+    }
+  }
+  if (!validCollection(type, next))
+    throw new RangeError(
+      `${name} exceeded the limit of ${STUDIO_COLLECTION_LIMIT} entries or ${BEHAVIOR_LIMITS.sourceLength} text characters.`,
+    );
+  return sorted ? { sorted: next } : next;
 }
 
 function signature(result: StudioValueType, ...args: StudioValueType[]) {
@@ -133,8 +337,27 @@ export const studioValueTypes: readonly StudioValueType[] = [
 const numericTypes = ['number', 'decimal'] as const;
 const numericInputs = [...numericTypes, 'text'] as const;
 const decimalMath = numericTypes.map((type) => signature('decimal', type));
+const extrema = [
+  signature('text', 'text', 'text'),
+  ...numericInputs.map((type) => signature(type, `list of ${type}`)),
+];
+const listPosition = collections.map(({ list, scalar }) => signature('number', list, scalar));
 const signatures = {
   ...originalSignatures,
+  min: [...originalSignatures.min, ...extrema],
+  max: [...originalSignatures.max, ...extrema],
+  getAt: originalSignatures.at,
+  getLast: collections.map(({ list, scalar }) => signature(scalar, list)),
+  getPos: listPosition,
+  getOne: listPosition,
+  findPosNear: listPosition,
+  duplicate: collections.map(({ list }) => signature(list, list)),
+  symbol: [signature('symbol', 'text')],
+  symbolP: studioValueTypes.map((type) => signature('boolean', type)),
+  ilk: studioValueTypes.flatMap((type) => [
+    signature('symbol', type),
+    signature('boolean', type, 'symbol'),
+  ]),
   float: numericInputs.map((type) => signature('decimal', type)),
   integer: numericInputs.map((type) => signature('number', type)),
   stringP: studioValueTypes.map((type) => signature('boolean', type)),
@@ -256,6 +479,21 @@ export function studioValueText(
   type?: string,
   readPrecision?: () => number | undefined,
 ): string {
+  if (type === 'symbol') return '#' + value;
+  if (type?.startsWith('list of ')) value = studioListItems(value);
+  if (type === 'list of symbol')
+    return '[' + (value as StudioList).map((name) => '#' + name).join(',') + ']';
+  if (type === 'map of symbol') {
+    const map = value as StudioMap;
+    return (
+      '{' +
+      Object.keys(map)
+        .sort()
+        .map((key) => JSON.stringify(key) + ':#' + map[key])
+        .join(',') +
+      '}'
+    );
+  }
   if (type === 'decimal' || type === 'list of decimal' || type === 'map of decimal') {
     const precision = readPrecision?.();
     if (precision !== undefined) {
@@ -288,21 +526,35 @@ function evaluate(
   random?: (limit: number) => number,
   readPrecision?: () => number | undefined,
 ): StudioValue {
+  const list = firstArgType.startsWith('list of ') ? studioListItems(first) : undefined;
+  const sorted = !!list && !Array.isArray(first);
   // Charge for copied elements, independent of the JS engine's sort algorithm.
   if (
     name === 'append' ||
     name === 'sorted' ||
+    name === 'duplicate' ||
+    name === 'getOne' ||
+    name === 'getPos' ||
+    name === 'findPosNear' ||
+    (list && (name === 'min' || name === 'max')) ||
     name === 'put' ||
     name === 'keys' ||
     (name === 'string' && isCollectionType(firstArgType))
   ) {
-    for (const _key of Object.keys(first)) step();
+    for (const _key of Object.keys(list ?? first)) step();
   }
   switch (name) {
+    case 'symbol':
+      if (!validStudioSymbol(first)) throw new TypeError('Expected a valid symbol name.');
+      return first;
+    case 'symbolP':
+      return firstArgType === 'symbol';
+    case 'ilk':
+      return second === undefined ? ilk(firstArgType) : hasIlk(firstArgType, second as string);
     case 'stringP':
       return firstArgType === 'text';
     case 'listP':
-      return isCollectionType(firstArgType) || isGeometryType(firstArgType);
+      return hasIlk(firstArgType, 'list');
     case 'length':
       return (first as string).length;
     case 'floatP':
@@ -324,18 +576,32 @@ function evaluate(
       return Math.sign(value) * Math.round(Math.abs(value)) + 0;
     }
     case 'count':
-      return typeof first === 'string' || Array.isArray(first)
-        ? first.length
-        : Object.keys(first).length;
+      return list?.length ?? (typeof first === 'string' ? first.length : Object.keys(first).length);
     case 'append':
-      return [...(first as StudioList), second as ScalarValue];
+      return [...list!, second as ScalarValue];
     case 'sorted':
-      return [...(first as StudioList)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      return [...list!].sort((a, b) => compareItems(a, b, firstArgType));
+    case 'duplicate':
+      return sorted ? { sorted: [...list!] } : [...list!];
+    case 'findPosNear':
+      if (!sorted) throw new TypeError('findPosNear requires a sorted list.');
+      return insertionIndex(list!, second as ScalarValue, firstArgType) + 1;
+    case 'getPos':
+    case 'getOne':
+      return (
+        list!.findIndex((item) => compareItems(item, second as ScalarValue, firstArgType) === 0) + 1
+      );
+    case 'getLast':
+    case 'getAt':
     case 'at': {
-      const index = second as number;
-      const list = first as StudioList;
-      if (index < 1 || index > list.length) throw new RangeError('List position is out of range.');
-      return list[index - 1];
+      const index = name === 'getLast' ? list!.length : (second as number);
+      if (index < 1 || index > list!.length) {
+        // A bad getAt or bracket index in value(text) is invalid viewer input.
+        // Keep the existing at() range diagnostic for saved scripts.
+        const ErrorType = name === 'getAt' ? TypeError : RangeError;
+        throw new ErrorType('List position is out of range.');
+      }
+      return list![index - 1];
     }
     case 'put':
       return { ...(first as StudioMap), [second as string]: third as ScalarValue };
@@ -403,11 +669,20 @@ function evaluate(
       );
     case 'asText':
     case 'string':
-      return studioValueText(first, firstArgType, readPrecision);
+      return firstArgType === 'symbol'
+        ? first
+        : studioValueText(first, firstArgType, readPrecision);
     case 'min':
-      return Math.min(first as number, second as number);
-    case 'max':
-      return Math.max(first as number, second as number);
+    case 'max': {
+      const items = list ?? [first, second];
+      if (!items.length) throw new RangeError(`${name} requires a nonempty list.`);
+      if (typeof items[0] === 'string') {
+        // Use the same code-unit order as sorted(), independent of browser locale.
+        const words = items as readonly string[];
+        return words.reduce((a, b) => ((name === 'min' ? a < b : a > b) ? a : b));
+      }
+      return Math[name](...(items as readonly number[]));
+    }
     case 'abs':
       return Math.abs(first as number);
     case 'round':

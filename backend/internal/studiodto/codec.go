@@ -69,12 +69,13 @@ const (
 )
 
 type variantRule struct {
-	token       jsonToken
-	path        []string
-	values      []string
-	required    []string
-	exactFields bool
-	allowAbsent bool
+	token        jsonToken
+	memberTokens []jsonToken
+	path         []string
+	values       []string
+	required     []string
+	exactFields  bool
+	allowAbsent  bool
 }
 
 func selectVariant(data []byte, rules []variantRule) (int, error) {
@@ -121,6 +122,13 @@ func (rule variantRule) matches(token jsonToken, properties map[string]json.RawM
 	}
 	if rule.exactFields && len(properties) != len(rule.required) {
 		return false
+	}
+	if len(rule.memberTokens) != 0 {
+		for _, raw := range properties {
+			if !slices.Contains(rule.memberTokens, leadingToken(raw[0])) {
+				return false
+			}
+		}
 	}
 	for _, field := range rule.required {
 		if _, exists := properties[field]; !exists {

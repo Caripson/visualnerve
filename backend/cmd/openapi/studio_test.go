@@ -1907,11 +1907,18 @@ func TestStudioSharedScriptsAreDefinitionsOnly(t *testing.T) {
 func TestStudioFunctionsExposeFlatTypedProperties(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)
-	if capabilities["properties"].(object)["studioFunctions"].(object)["type"] != "boolean" ||
-		slices.Contains(capabilities["required"].([]any), "studioFunctions") {
-		t.Fatal("Studio functions must be discoverable and optional on older browsers")
+	for _, name := range []string{"studioFunctions", "studioListCommands"} {
+		if capabilities["properties"].(object)[name].(object)["type"] != "boolean" ||
+			slices.Contains(capabilities["required"].([]any), any(name)) {
+			t.Fatalf("%s must be discoverable and optional on older browsers", name)
+		}
 	}
 	variants := schemas["StudioBehaviorPropertyValue"].(object)["oneOf"].([]any)
+	ordered := variants[5].(object)
+	if !reflect.DeepEqual(ordered["required"], []any{"sorted"}) || ordered["additionalProperties"] != false ||
+		!reflect.DeepEqual(ordered["properties"], object{"sorted": variants[3]}) {
+		t.Fatal("The sort command must wrap exactly one list with the same limits and element types", ordered)
+	}
 	for _, spec := range []struct {
 		shape         object
 		member, limit string

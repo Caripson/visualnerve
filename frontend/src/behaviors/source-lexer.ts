@@ -59,9 +59,10 @@ export function splitStudioNumericSuffixes(
   while (
     index > 0 &&
     (studioNumericSuffixes.some((name) => name === parts[index]) ||
-      parts[index] === 'length' ||
-      studioTextChunks.some((name) => name === parts[index]) ||
-      (parts[index] === 'count' && studioTextChunks.some((name) => name === parts[index - 1])))
+      ['length', 'symbol', 'symbolP', 'ilk', 'count', 'getLast', 'min', 'max'].includes(
+        parts[index],
+      ) ||
+      studioTextChunks.some((name) => name === parts[index]))
   )
     index--;
   if (index === parts.length - 1) return [token];
@@ -80,9 +81,11 @@ export function splitStudioNumericSuffixes(
 export function* scanBehaviorLine(
   line: string,
   allowDecimals = false,
+  formula = false,
 ): Generator<BehaviorSourceToken> {
   const pattern = new RegExp(
     [
+      ...(allowDecimals ? [/#[\p{L}_][\p{L}\p{N}_]*/u.source] : []),
       /\s+|#.*|"(?:[^"\\\x00-\x1f]|\\.)*"/.source,
       (allowDecimals ? /-?\d+(?:\.\d+)?/ : /-?\d+/).source,
       ...(allowDecimals ? [/&&?|\.\.|[()[\]{},.*/%-]/.source] : []),
@@ -92,6 +95,9 @@ export function* scanBehaviorLine(
     ].join('|'),
     'uy',
   );
+  let first = '';
+  let previous = '';
+  let count = 0;
   while (pattern.lastIndex < line.length) {
     const start = pattern.lastIndex;
     const match = pattern.exec(line);
@@ -104,7 +110,20 @@ export function* scanBehaviorLine(
     }
     const text = match[0];
     let kind: BehaviorSourceToken['kind'] = 'symbol';
-    if (text.startsWith('#')) {
+    // A hash still starts a comment at the beginning of a script line or
+    // after a complete expression. Only an operand can start with #name.
+    if (
+      text.startsWith('#') &&
+      !(
+        allowDecimals &&
+        behaviorIdentifierStart.test(text.slice(1)) &&
+        ((!previous && formula) ||
+          ['(', '[', ',', '=', '==', '!=', '&', '&&'].includes(previous) ||
+          (first === 'set' && previous === 'to' && count >= 3) ||
+          (['and', 'or', 'not'].includes(previous) && (count > 2 || formula || first === 'if')) ||
+          (count === 1 && ['put', 'return', 'if'].includes(first)))
+      )
+    ) {
       yield { kind: 'comment', text: line.slice(start), column: start + 1 };
       return;
     }
@@ -112,6 +131,11 @@ export function* scanBehaviorLine(
     else if (text.startsWith('"')) kind = 'string';
     else if (/^-?\d/u.test(text)) kind = 'number';
     else if (behaviorIdentifierStart.test(text)) kind = 'word';
+    if (kind !== 'space') {
+      count++;
+      first ||= text;
+      previous = text;
+    }
     yield { kind, text, column: start + 1 };
   }
 }

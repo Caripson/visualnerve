@@ -981,6 +981,22 @@ func TestStudioBehaviorCollectionsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStudioSortedListRoundTrip(t *testing.T) {
+	const values = `{"words":{"sorted":["blue","green","red"]},"selected":"green","empty":{"sorted":[]},"scores":{"sorted":[-1,2.5]},"flags":{"sorted":[false,true]},"map":{"sorted":"yes"},"options":{"sorted":false,"other":true}}`
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"trace":[],"instanceProperties":[{"instanceId":"254178ca-7c27-4403-a151-3a7be7459b0a","values":`+values+`}],"globals":`+values+`}`), &StudioBehaviorRunProjection{})
+	roundTrip(t, []byte(`{"ok":true,"event":{"kind":"frameEntered","sceneId":"quiz","frame":0,"tick":0,"arrivalOrdinal":1},"parameters":{},"initialProperties":{"words":[]},"properties":`+values+`,"effects":[],"handler":{"line":8,"column":1}}`), &StudioBehaviorTrialSuccess{})
+
+	for _, input := range []string{
+		`{"sorted":[[]]}`, `{"sorted":[null]}`, `{"sorted":{}}`, `{"sorted":null}`,
+		`{"other":["red"]}`, `{"sorted":[],"extra":"value"}`, `{"sorted":[],"other":[]}`,
+	} {
+		var value StudioBehaviorPropertyValue
+		if err := json.Unmarshal([]byte(input), &value); err == nil {
+			t.Errorf("invalid sorted list accepted: %s", input)
+		}
+	}
+}
+
 func TestScheduleAdditionalSpanRoundTrip(t *testing.T) {
 	action := `{"type":"sprite.scheduleAtPlayhead","spriteId":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","spanId":"5046e1bf-19d1-457f-8224-23a5e2896cb0","frame":12`
 	for _, option := range []string{``, `,"allowAdditionalSpan":false`, `,"allowAdditionalSpan":true`} {

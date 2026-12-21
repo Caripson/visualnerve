@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -63,6 +64,15 @@ func (g *studioDTOGenerator) emitUnion(name string, variants []*studioDTOSchema)
 	g.emit("\nvar %s = []variantRule{\n", rules)
 	for _, branch := range branches {
 		g.emit("{token: %s", branch.token)
+		if path == "" && branch.token == "objectToken" {
+			tokens, err := g.untaggedMemberTokens(branch.resolved)
+			if err != nil {
+				return err
+			}
+			if len(tokens) > 0 {
+				g.emit(", memberTokens: []jsonToken{%s}", strings.Join(tokens, ", "))
+			}
+		}
 		if len(branch.resolved.Required) > 0 {
 			g.emit(", required: %#v", branch.resolved.Required)
 			// Closed selectors and tag-only variants must match their full
@@ -105,6 +115,41 @@ func (g *studioDTOGenerator) emitUnion(name string, variants []*studioDTOSchema)
 	g.emit("if index != expected { return nil, fmt.Errorf(%q) }\n", name+" variant does not match its JSON discriminator")
 	g.emit("return data, nil\n}\n\n")
 	return nil
+}
+
+// A scalar map can use any key, including a key used by a closed object
+// variant. Distinguish e.g. {"sorted":"yes"} and {"sorted":[1,2]} by the
+// JSON types allowed for the members, before decoding either Go type.
+func (g *studioDTOGenerator) untaggedMemberTokens(schema *studioDTOSchema) ([]string, error) {
+	if string(schema.AdditionalProperties) == "false" && len(schema.Required) == 1 && len(schema.Properties) == 1 {
+		field := schema.Properties[schema.Required[0]]
+		if field != nil && field.Type == "array" && !field.Nullable {
+			return []string{"arrayToken"}, nil
+		}
+	}
+	if len(schema.Properties) > 0 || len(schema.AdditionalProperties) == 0 || schema.AdditionalProperties[0] != '{' {
+		return nil, nil
+	}
+	var value studioDTOSchema
+	if err := json.Unmarshal(schema.AdditionalProperties, &value); err != nil {
+		return nil, err
+	}
+	resolved, err := g.resolve(&value)
+	if err != nil || value.Nullable || resolved.Nullable {
+		return nil, err
+	}
+	branches, err := g.studioDTOUnionVariants(resolved.OneOf)
+	if err != nil {
+		return nil, err
+	}
+	var tokens []string
+	for _, branch := range branches {
+		if branch.resolved.Nullable {
+			return nil, nil
+		}
+		tokens = append(tokens, branch.token)
+	}
+	return tokens, nil
 }
 
 func (g *studioDTOGenerator) studioDTOUnionVariants(variants []*studioDTOSchema) ([]studioDTOUnionVariant, error) {

@@ -390,6 +390,174 @@ on frameEntered
     expect(suggestions(source + '  set names to append(names, "co', 4)).toEqual([]);
   });
 
+  it('distinguishes Studio symbols from comments, types and similarly named variables', () => {
+    const body = 'property status as symbol = #Ready\non startMovie\n  ';
+    const choices = (line: string) => suggestions(body + line, 4);
+    for (const prefix of [
+      'property status as ',
+      'global status as ',
+      'function pick(tag as ',
+      body + 'local state as ',
+      'property states as list of ',
+      'global flags as map of ',
+    ])
+      expect(suggestions(prefix, 4)).toContain('symbol');
+    expect(suggestions('parameter status as ', 4)).not.toContain('symbol');
+    expect(suggestions('property state as symbol = ', 4)).toContain('#ready');
+    expect(suggestions('property tags as list of symbol = [', 4)).toContain('#ready');
+    expect(choices('local state as symbol = sy')).toEqual(['symbol()']);
+    expect(choices('put symbol(')).toContain('""');
+    expect(choices('put symbol(')).not.toContain('status');
+    expect(choices('put symbolP(')).toEqual(expect.arrayContaining(['status', 'VOID']));
+    expect(choices('put "hello".sym')).toContain('symbol');
+    expect(choices('put #Ready.sym')).toEqual(['symbolP']);
+    expect(choices('put status.il')).toEqual(['ilk']);
+    expect(choices('if status == #R')).toContain('#Ready');
+    expect(choices('put ilk(status, #s')).toEqual(expect.arrayContaining(['#string', '#symbol']));
+    expect(choices('if ilk(status, #symbol) ')).toContain('then');
+    expect(choices('if status.symbolP ')).toContain('then');
+    expect(choices('put status #comment')).toEqual([]);
+    const source = body + '#comment\n  local symbol as symbol = #Åska\n  put symbol.symbolP #ok';
+    const lines = highlightBehaviorSource(source, 4);
+    expect(lines.map((line) => line.map(({ text }) => text).join('')).join('\n')).toBe(source);
+    expect(lines[2]).toContainEqual({ kind: 'comment', text: '#comment' });
+    expect(lines[3]).toContainEqual({ kind: 'word', text: 'symbol' });
+    expect(lines[3]).toContainEqual({ kind: 'type', text: 'symbol' });
+    expect(lines[3]).toContainEqual({ kind: 'string', text: '#Åska' });
+    expect(lines[4]).toContainEqual({ kind: 'function', text: 'symbolP' });
+    expect(lines[4]).toContainEqual({ kind: 'comment', text: '#ok' });
+  });
+
+  it('offers typed readers, one-based indices and assignments for linear lists', () => {
+    const body = `property scores as list of number = []
+global modes as list of symbol = [#fast,#slow]
+on startMovie
+  selected = #fast
+  set names = list("Bee","Ant")
+  chosen = modes[1]
+  local pos as number = 1
+  `;
+    const choices = (line: string) => suggestions(body + line, 4);
+    expect(choices('scores = li')).toContain('list()');
+    expect(choices('local flags as list of symbol = li')).toContain('list()');
+    expect(choices('local flags as list of symbol = [#fast, ')).toContain('selected');
+    expect(choices('set scores to [')).not.toContain('selected');
+    expect(choices('put list(#fast, ')).toContain('selected');
+    expect(choices('put list(#fast, ')).not.toContain('pos');
+    expect(choices('put scores.')).toEqual(
+      expect.arrayContaining([
+        'getLast',
+        'getAt()',
+        'getPos()',
+        'getOne()',
+        'count',
+        'duplicate()',
+        'findPosNear()',
+        'max',
+        'min()',
+      ]),
+    );
+    expect(choices('put modes.')).not.toContain('max');
+    expect(choices('put scores.')).not.toContain('deleteAt()');
+    expect(choices('put names.')).toContain('getLast');
+    expect(choices('put [1,2].ge')).toContain('getOne()');
+    expect(choices('put list(1,2).co')).toContain('count');
+    for (const expr of ['getAt(modes, ', 'modes.getAt(', 'modes[']) {
+      expect(choices('put ' + expr)).toEqual(expect.arrayContaining(['pos', '1']));
+      expect(choices('put ' + expr)).not.toContain('0');
+    }
+    expect(choices('put modes[pos ')).toEqual([']']);
+    expect(choices('put modes.getPos(')).toEqual(expect.arrayContaining(['selected', 'chosen']));
+    expect(choices('put modes.getPos(')).not.toContain('pos');
+    expect(choices('put getOne([#fast,#slow], ')).toContain('selected');
+    expect(choices('if modes[1] == ')).toContain('selected');
+    expect(choices('if modes.getLast == ')).toContain('selected');
+    expect(choices('if modes.getAt(2).symbolP ')).toContain('then');
+    expect(choices('if scores.count ')).toContain('>');
+    expect(choices('if scores.max() ')).toContain('>');
+    expect(choices('if scores.min ')).toContain('>');
+    expect(choices('put min(1, 2, ')).toContain('pos');
+    expect(choices('put min(1, 2, ')).not.toContain('selected');
+    const partial = body + 'put scores.ge';
+    const source = partial + 'X(2)';
+    const fix = behaviorCompletions(source, 4, partial.length).find(
+      ({ label }) => label === 'getAt',
+    )!;
+    expect(source.slice(0, fix.from) + fix.label + source.slice(fix.to)).toBe(
+      body + 'put scores.getAt(2)',
+    );
+  });
+
+  it('resolves command arguments from the writable list and keeps add body available', () => {
+    const body = `property modes as list of symbol = []
+property modesByKey as map of symbol = {}
+on startMovie
+  selected = #fast
+  scores = [2,3]
+  pos = 2
+  `;
+    const choices = (line: string) => suggestions(body + line, 4);
+    const commands = ['add', 'addAt', 'append', 'setAt', 'sort', 'deleteOne', 'deleteAt'];
+    expect(choices('modes.')).toEqual(expect.arrayContaining(commands.map((name) => name + '()')));
+    expect(choices('modes.')).not.toContain('getAt()');
+    for (const name of commands) {
+      expect(choices(name + ' ')).toEqual(expect.arrayContaining(['modes', 'scores']));
+      expect(choices(name + ' ')).not.toContain('modesByKey');
+    }
+    expect(choices('add ')).toContain('body');
+    expect(choices('add body ')).toContain('""');
+    expect(choices('modes[pos ')).toEqual([']']);
+    for (const line of [
+      'modes[',
+      'set modes[',
+      'deleteAt modes, ',
+      'setAt modes, ',
+      'modes.addAt(',
+    ]) {
+      expect(choices(line)).toEqual(expect.arrayContaining(['1', 'pos']));
+      expect(choices(line)).not.toContain('selected');
+    }
+    for (const line of [
+      'modes[2] = ',
+      'set modes[2] to ',
+      'set modes[2] = ',
+      'add modes, ',
+      'setAt modes, 2, ',
+      'modes.addAt(max(1,2), ',
+      'modes.append(',
+      'deleteOne modes, ',
+    ]) {
+      expect(choices(line)).toContain('selected');
+      expect(choices(line)).not.toContain('pos');
+    }
+    const lines = highlightBehaviorSource(
+      body + 'sort scores\n  scores.addAt(2, 4)\n  put scores.getLast',
+      4,
+    );
+    expect(lines.at(-3)).toContainEqual({ kind: 'keyword', text: 'sort' });
+    expect(lines.at(-2)).toContainEqual({ kind: 'keyword', text: 'addAt' });
+    expect(lines.at(-1)).toContainEqual({ kind: 'function', text: 'getLast' });
+  });
+
+  it('preserves qualified calls, shadowed functions and pre-Studio comments', () => {
+    const body =
+      'function getAt(item as text) as text\n  return item\nend function\non startMovie\n  nums = [1,2]\n  ';
+    expect(suggestions(body + 'put getAt(', 4)).not.toContain('nums');
+    expect(suggestions(body + 'put nums.getAt(', 4)).toContain('1');
+    expect(highlightBehaviorSource(body + 'put tools.getAt("abc")', 4).at(-1)).toContainEqual({
+      kind: 'function',
+      text: 'tools.getAt',
+    });
+    for (const v of [1, 2, 3]) {
+      expect(suggestions('property flag as ', v)).not.toContain('symbol');
+      expect(suggestions('on queueChanged\n  ad', v)).not.toContain('addAt');
+      expect(highlightBehaviorSource('put #sample', v)[0]).toContainEqual({
+        kind: 'comment',
+        text: '#sample',
+      });
+    }
+  });
+
   it('keeps existing arguments and follows calls in conditions and Studio actions', () => {
     const source = `parameter destination as text
 parameter label as text = "ready"

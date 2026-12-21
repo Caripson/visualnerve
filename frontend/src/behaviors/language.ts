@@ -28,6 +28,7 @@ import {
   studioTextConstants,
   studioBooleanConstants,
   studioNumericSuffixes,
+  studioListReaders,
   studioTextChunks,
   studioStateReaders,
   studioMediaReaders,
@@ -143,6 +144,12 @@ import {
   geometryOperationType,
   isCollectionType,
   isGeometryType,
+  isStudioListCommand,
+  runStudioListCommand,
+  studioListCommandArgs,
+  studioListItems,
+  validStudioSymbol,
+  type StudioListCommand,
   runStudioBuiltin,
   STUDIO_COLLECTION_LIMIT,
   sameGeometry,
@@ -1062,6 +1069,7 @@ type ComputedExpression = BehaviorLocation & {
     | { op: 'require'; type: ExpressionType; alternative?: BehaviorParameterType }
     | { op: 'builtin'; type: 'dynamic' | StudioValueType; name: string }
     | { op: 'list'; type: CollectionType | 'dynamic' }
+    | { op: 'listCommand'; type: CollectionType; name: StudioListCommand }
     | { op: 'join'; type: 'text'; spaces: boolean[] }
   );
 type Expression =
@@ -1556,7 +1564,7 @@ function tokenize(
     if (chargeFormula && tokens.length % 4 === 0) chargeFormula();
     tokens.push(token);
   }
-  for (const { kind, text, column } of scanBehaviorLine(line, allowDecimals)) {
+  for (const { kind, text, column } of scanBehaviorLine(line, allowDecimals, !!chargeFormula)) {
     if (kind === 'comment') {
       if (chargeFormula)
         fail('syntax', { line: lineNumber, column }, 'A formula cannot contain a comment.');
@@ -2006,6 +2014,12 @@ function studioBindingId(value: BehaviorValue, where: BehaviorLocation, message:
 }
 
 function literal(token: Token, studioConstants = false): Operand | undefined {
+  // Only Studio's expression lexer can produce a #name token.
+  if (token.kind === 'symbol' && token.text.startsWith('#')) {
+    const value = token.text.slice(1);
+    if (!validStudioSymbol(value)) fail('type', token, 'Expected a valid symbol name.');
+    return { ...location(token), kind: 'literal', type: 'symbol', value };
+  }
   if (studioConstants && token.kind === 'word' && Object.hasOwn(studioBooleanConstants, token.text))
     return {
       ...location(token),
@@ -2100,6 +2114,8 @@ function checkPlayDonePosition(body: readonly Statement[], canFinish = true): vo
   }
 }
 
+const listReaders = new Set<string>(studioListReaders);
+
 class Parser {
   private index = 0;
   private readonly spriteGeometryParameters = new Set<string>();
@@ -2146,6 +2162,9 @@ class Parser {
   private currentFunction?: StudioFunction;
   private locals = new Map<string, LocalVariable>();
   private nextLocal = 0;
+  // An implicit [] can take its element type from the next insertion.
+  // Never infer across control flow or override an explicit local type.
+  private pendingEmpty?: { slot: number; initial: Extract<Operand, { kind: 'empty' }> };
   private readingFormula = false;
 
   constructor(
@@ -2535,6 +2554,7 @@ class Parser {
       token.text === 'number' ||
       token.text === 'text' ||
       token.text === 'decimal' ||
+      token.text === 'symbol' ||
       token.text === 'boolean'
     )
       return token.text;
@@ -2608,7 +2628,8 @@ class Parser {
     const typeToken = line.peek();
     const declared = this.studio ? this.readStudioType(line) : line.take().text;
     const type =
-      this.studio && (isCollectionType(declared) || isGeometryType(declared))
+      this.studio &&
+      (isCollectionType(declared) || isGeometryType(declared) || declared === 'symbol')
         ? declared
         : contract.types.find((type) => type === declared);
     if (!type) fail('type', typeToken, 'Properties require text, number or boolean.');
@@ -2622,13 +2643,26 @@ class Parser {
     if (isCollectionType(type)) {
       const list = type.startsWith('list');
       line.expect(list ? '[' : '{');
+      const items: BehaviorValue[] = [];
+      if (list && line.peek().text !== ']') {
+        do {
+          const token = line.take();
+          const item = literal(token, true);
+          if (item?.kind !== 'literal' || type !== 'list of ' + item.type)
+            fail('type', token, 'Expected a literal matching the declared list type.');
+          items.push(item.value);
+          if (items.length > STUDIO_COLLECTION_LIMIT)
+            fail('limit', token, 'Too many list entries.');
+        } while (line.accept(','));
+        if (!validCollection(type, items)) fail('limit', name, 'Invalid or oversized list.');
+      }
       line.expect(list ? ']' : '}');
       line.finish();
       declarations.set(name.text, {
         ...location(name),
         name: name.text,
         type,
-        initialValue: list ? [] : {},
+        initialValue: list ? items : {},
       });
       return;
     }
@@ -2813,6 +2847,8 @@ class Parser {
     depth: number,
   ): Statement {
     const where = location(start);
+    const pending = this.pendingEmpty;
+    this.pendingEmpty = undefined;
     if (this.studio && (start.text === 'pass' || start.text === 'stopEvent')) {
       if (
         this.currentFunction ||
@@ -2844,6 +2880,48 @@ class Parser {
       (start.text === 'call' || start.text === 'callAncestor')
     )
       return this.parseInvocation(line, start, event);
+    if (this.studio) {
+      // A comma distinguishes Lingo's add command from adding a physics body.
+      if (
+        isStudioListCommand(start.text) &&
+        (start.text !== 'add' || line.peek(1).text === ',') &&
+        line.peek().text !== '=' &&
+        line.peek().text !== '['
+      ) {
+        return this.parseListCommand(
+          line,
+          event,
+          start,
+          line.take(),
+          start.text,
+          'prefix',
+          pending,
+        );
+      }
+      const [receiver, method, extra] = start.text.split('.');
+      if (method && extra === undefined && isStudioListCommand(method) && line.peek().text === '(')
+        return this.parseListCommand(
+          line,
+          event,
+          start,
+          { ...start, text: receiver },
+          method,
+          'method',
+          pending,
+        );
+      const set = start.text === 'set';
+      const variable = set ? line.peek() : start;
+      const next = line.peek(set ? 1 : 0).text;
+      if (variable.kind === 'word' && next === '[' && this.hasVariable(variable.text)) {
+        if (set) line.take();
+        return this.parseListCommand(line, event, start, variable, 'setAt', 'index', pending);
+      }
+      if (variable.kind === 'word' && next === '=') {
+        if (set) line.take();
+        line.expect('=');
+        return this.parseEqualsAssignment(line, event, start, variable);
+      }
+    }
     if (this.studio && start.text === 'put') return this.parsePut(line, start, event);
     // Keep the existing vector command "delete point N of path ..." separate.
     if (
@@ -3944,7 +4022,11 @@ class Parser {
         if (args.length >= BEHAVIOR_LIMITS.spriteMessageArguments)
           fail('limit', line.peek(), 'Too many sprite message arguments.');
         const argument = this.parseExpression(line, event);
-        if (isCollectionType(argument.type) || isGeometryType(argument.type))
+        if (
+          isCollectionType(argument.type) ||
+          isGeometryType(argument.type) ||
+          argument.type === 'symbol'
+        )
           fail(
             'type',
             argument,
@@ -3997,6 +4079,95 @@ class Parser {
     if (delimiter.kind === 'literal') checkedDelimiter(delimiter.value, delimiter);
     line.finish();
     return { ...location(start), kind: 'setItemDelimiter', delimiter };
+  }
+
+  private writeVariable(start: Token, target: Operand, value: Expression): Statement {
+    if (target.kind === 'local')
+      return { ...location(start), kind: 'writeLocal', slot: target.slot, value };
+    if (target.kind === 'property' || target.kind === 'global')
+      return {
+        ...location(start),
+        kind: target.kind === 'global' ? 'writeGlobal' : 'writeProperty',
+        name: target.name,
+        value,
+      };
+    fail('context', target, 'Expected a writable variable.');
+  }
+
+  private parseEqualsAssignment(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    start: Token,
+    name: Token,
+  ): Statement {
+    if (this.hasVariable(name.text)) {
+      const target = this.parseOperand(line, event, name);
+      const value = this.parseExpression(line, event, target.type);
+      line.finish();
+      return this.writeVariable(start, target, value);
+    }
+    this.checkAvailableLocal(name);
+    const value = this.parseExpression(line, event);
+    line.finish();
+    if (value.type === 'dynamic')
+      fail('type', value, 'Declare a type with local before assigning a dynamic value.');
+    const slot = this.nextLocal++;
+    this.locals.set(name.text, { slot, type: value.type });
+    if (value.kind === 'empty' && value.type.startsWith('list'))
+      this.pendingEmpty = { slot, initial: value };
+    return { ...location(start), kind: 'writeLocal', slot, value };
+  }
+
+  private parseListCommand(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    start: Token,
+    variable: Token,
+    name: StudioListCommand,
+    syntax: 'prefix' | 'method' | 'index',
+    pending: Parser['pendingEmpty'],
+  ): Statement {
+    const target = this.parseOperand(line, event, variable);
+    let type = target.type;
+    if (!isCollectionType(type) || !type.startsWith('list'))
+      fail('type', variable, 'Expected a linear list variable.');
+    const args: Expression[] = [target];
+    if (syntax === 'method') line.expect('(');
+    if (syntax === 'index') line.expect('[');
+    const signature = studioListCommandArgs(name, type);
+    for (const [index, expected] of signature.entries()) {
+      if (syntax === 'index') {
+        if (index === 1) {
+          line.expect(']');
+          if (start.text !== 'set' || !line.accept('to')) line.expect('=');
+        }
+      } else if (syntax === 'prefix' || index > 0) line.expect(',');
+      if (
+        target.kind === 'local' &&
+        target.slot === pending?.slot &&
+        index === signature.length - 1 &&
+        name !== 'deleteAt' &&
+        name !== 'deleteOne'
+      ) {
+        const first = this.parseExpression(line, event);
+        const inferred = 'list of ' + first.type;
+        if (!isCollectionType(inferred))
+          fail('type', first, 'An empty list needs a first item of a known scalar type.');
+        pending.initial.type = target.type = type = inferred;
+        this.locals.set(variable.text, { slot: target.slot, type });
+        args.push(first);
+      } else args.push(this.parseExpression(line, event, expected));
+    }
+    if (syntax === 'method') line.expect(')');
+    line.finish();
+    return this.writeVariable(start, target, {
+      ...location(start),
+      kind: 'computed',
+      op: 'listCommand',
+      name,
+      type,
+      args,
+    });
   }
 
   private parsePut(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
@@ -5096,6 +5267,62 @@ class Parser {
     };
   }
 
+  private listLiteral(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    depth: number,
+    token: Token,
+    expected?: ExpressionType,
+  ): Expression {
+    const close = token.text === '[' ? ']' : ')';
+    const items: Expression[] = [];
+    if (line.accept(close)) {
+      const type =
+        expected && isCollectionType(expected) && expected.startsWith('list')
+          ? expected
+          : 'list of number';
+      return { ...location(token), kind: 'empty', type };
+    }
+    do {
+      if (items.length >= STUDIO_COLLECTION_LIMIT) fail('limit', token, 'Too many list entries.');
+      items.push(this.parseStudioExpression(line, event, depth + 1));
+    } while (line.accept(','));
+    line.expect(close);
+    return this.listExpression(token, items);
+  }
+
+  private listExpression(token: Token, items: Expression[]): ComputedExpression {
+    let type: CollectionType | 'dynamic' = 'dynamic';
+    for (const item of items) {
+      if (item.type !== 'dynamic') {
+        const listType = `list of ${item.type}`;
+        if (!isCollectionType(listType) || (type !== 'dynamic' && type !== listType))
+          fail('type', item, 'List items need the same scalar type.');
+        type = listType;
+      }
+    }
+    return { ...location(token), kind: 'computed', op: 'list', type, args: items };
+  }
+
+  private listReader(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    depth: number,
+    token: Token,
+    receiver: Expression,
+  ): Expression {
+    const args = [receiver];
+    if (line.accept('(')) {
+      if (!line.accept(')')) {
+        args.push(this.parseStudioExpression(line, event, depth + 1));
+        line.expect(')');
+      }
+    } else if (!['count', 'getLast', 'min', 'max'].includes(token.text)) {
+      fail('syntax', token, 'Expected parentheses after the list method.');
+    }
+    return this.lateBuiltin(token, args);
+  }
+
   private parsePrimary(
     line: SourceLine,
     event: BehaviorEvent['kind'],
@@ -5104,7 +5331,16 @@ class Parser {
     followedByCoordinate = false,
   ): Expression {
     let value = this.parseAtom(line, event, depth, expected, followedByCoordinate);
-    while (line.accept('.')) {
+    while (line.peek().text === '.' || line.peek().text === '[') {
+      const operator = line.take();
+      if (operator.text === '[') {
+        if (++depth > STUDIO_FUNCTION_LIMITS.expressionDepth)
+          fail('limit', operator, 'Expressions are nested too deeply.');
+        const position = this.parseStudioExpression(line, event, depth, 'number');
+        line.expect(']');
+        value = this.lateBuiltin({ ...operator, text: 'getAt' }, [value, position]);
+        continue;
+      }
       const suffix = line.take();
       if (++depth > STUDIO_FUNCTION_LIMITS.expressionDepth)
         fail('limit', suffix, 'Expressions are nested too deeply.');
@@ -5113,10 +5349,13 @@ class Parser {
         const mode = line.accept('.') ? 'count' : 'range';
         if (mode === 'count') line.expect('count');
         value = this.chunkExpression(line, event, depth, suffix, chunk, mode, value);
+      } else if (listReaders.has(suffix.text)) {
+        value = this.listReader(line, event, depth, suffix, value);
       } else {
         if (
           suffix.kind !== 'word' ||
-          (suffix.text !== 'length' && !studioNumericSuffixes.some((name) => name === suffix.text))
+          (!['length', 'symbol', 'symbolP', 'ilk'].includes(suffix.text) &&
+            !studioNumericSuffixes.some((name) => name === suffix.text))
         )
           fail(
             'syntax',
@@ -5238,29 +5477,42 @@ class Parser {
       line.take();
       return { ...location(token), kind: 'computed', op: 'void', type: 'dynamic', args: [] };
     }
-    if (token.text === '[' && line.peek(1).text !== ']') {
+    if (
+      token.text === '[' ||
+      (token.text === 'list' &&
+        line.peek(1).text === '(' &&
+        !this.functions.has('list') &&
+        !findMethod(this.base, 'list'))
+    ) {
       line.take();
-      const items: Expression[] = [];
-      let type: CollectionType | 'dynamic' = 'dynamic';
-      do {
-        if (items.length >= STUDIO_COLLECTION_LIMIT) fail('limit', token, 'Too many list entries.');
-        const item = this.parseStudioExpression(line, event, depth + 1);
-        if (item.type !== 'dynamic') {
-          const listType = `list of ${item.type}`;
-          if (!isCollectionType(listType) || (type !== 'dynamic' && type !== listType))
-            fail('type', item, 'List items need the same scalar type.');
-          type = listType;
-        }
-        items.push(item);
-      } while (line.accept(','));
-      line.expect(']');
-      return { ...location(token), kind: 'computed', op: 'list', type, args: items };
+      if (token.text === 'list') line.expect('(');
+      return this.listLiteral(line, event, depth, token, expected);
     }
-    if (expected && isCollectionType(expected) && (token.text === '[' || token.text === '{')) {
-      const list = expected.startsWith('list');
-      line.expect(list ? '[' : '{');
-      line.expect(list ? ']' : '}');
+    if (
+      expected &&
+      isCollectionType(expected) &&
+      expected.startsWith('map') &&
+      token.text === '{'
+    ) {
+      line.take();
+      line.expect('}');
       return { ...location(token), kind: 'empty', type: expected };
+    }
+    // A qualified script call is a single token. Only a variable receiver
+    // can name a list here, so imports keep their original dispatch.
+    if (token.kind === 'word' && line.peek(1).text === '(' && token.text.includes('.')) {
+      const [base, method, extra] = token.text.split('.');
+      if (extra === undefined && this.hasVariable(base) && listReaders.has(method)) {
+        line.take();
+        const receiver = this.parseOperand(line, event, { ...token, text: base });
+        return this.listReader(
+          line,
+          event,
+          depth,
+          { ...token, text: method, column: token.column + base.length + 1 },
+          receiver,
+        );
+      }
     }
     if (
       token.kind !== 'word' ||
@@ -5302,6 +5554,10 @@ class Parser {
       } while (line.accept(','));
       line.expect(')');
     }
+    if (!definition && (token.text === 'min' || token.text === 'max') && args.length > 2) {
+      // Use the same homogeneous type check and work budget as a literal list.
+      return this.lateBuiltin(token, [this.listExpression(token, args)]);
+    }
     if (!definition && token.text === 'value') {
       if (args.length !== 1 || (args[0].type !== 'text' && args[0].type !== 'dynamic'))
         fail('type', token, 'Expected one text expression for value.');
@@ -5325,6 +5581,7 @@ class Parser {
     if (
       !definition &&
       (token.text === 'voidP' ||
+        (args.length === 1 && ['getLast', 'min', 'max'].includes(token.text)) ||
         (studioBuiltinNames.includes(token.text) && args.some((arg) => arg.type === 'dynamic')))
     )
       return this.lateBuiltin(token, args);
@@ -5625,8 +5882,11 @@ class Parser {
     };
   }
 
-  private parseOperand(line: SourceLine, event: BehaviorEvent['kind']): Operand {
-    const token = line.take();
+  private parseOperand(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    token = line.take(),
+  ): Operand {
     const expressionConstant =
       token.text === 'PI' ||
       Object.hasOwn(studioTextConstants, token.text) ||
@@ -6223,6 +6483,7 @@ function copyInstanceState(
     const value = Object.hasOwn(state, property.name) ? state[property.name] : undefined;
     if (
       value === undefined ||
+      (property.type === 'symbol' && !validStudioSymbol(value)) ||
       (isCollectionType(property.type)
         ? !validCollection(property.type, value)
         : isGeometryType(property.type)
@@ -7459,6 +7720,22 @@ export function runBehavior(
           fail('type', expression, `Expected a ${expression.type} value, received ${result.type}.`);
         return result;
       }
+      case 'listCommand': {
+        chargeCall(expression);
+        const [target, ...inputs] = args;
+        const list = evaluate(target);
+        const values = inputs.map(evaluate);
+        try {
+          return {
+            type: expression.type,
+            value: runStudioListCommand(expression.name, expression.type, list, values, () =>
+              step(expression),
+            ),
+          };
+        } catch (error) {
+          valueFailure(error, expression);
+        }
+      }
       case 'list': {
         const items = [];
         let type = expression.type;
@@ -7524,7 +7801,21 @@ export function runBehavior(
         if (name === 'voidP') return { type: 'boolean', value: values[0].type === 'void' };
         if (values.some((v) => v.type === 'void')) {
           if (name === 'string' || name === 'asText') return { type: 'text', value: 'VOID' };
-          if (name === 'floatP' || name === 'integerP' || name === 'listP' || name === 'stringP')
+          if (name === 'ilk' && values[0].type === 'void') {
+            if (values.length === 1) return { type: 'symbol', value: 'void' };
+            if (values[1].type === 'symbol')
+              return {
+                type: 'boolean',
+                value: (values[1].value as string).toLowerCase() === 'void',
+              };
+          }
+          if (
+            name === 'floatP' ||
+            name === 'integerP' ||
+            name === 'listP' ||
+            name === 'stringP' ||
+            name === 'symbolP'
+          )
             return { type: 'boolean', value: false };
           fail('type', expression, `Cannot use VOID in ${name}.`);
         }
@@ -7534,6 +7825,12 @@ export function runBehavior(
             values.map((v) => v.type as StudioValueType),
           );
           if (!type) fail('type', expression, 'Unknown expression function.');
+          if (
+            values.length === 1 &&
+            (name === 'getLast' || name === 'min' || name === 'max') &&
+            !studioListItems(values[0].value).length
+          )
+            return noValue;
           return {
             type,
             value: runStudioBuiltin(
@@ -7663,6 +7960,7 @@ export function runBehavior(
   function test(condition: Condition): boolean {
     step(condition.left);
     if (
+      condition.left.type === 'symbol' ||
       condition.left.type === 'dynamic' ||
       (condition.kind === 'comparison' && condition.right.type === 'dynamic')
     ) {
@@ -7681,6 +7979,11 @@ export function runBehavior(
       if (operator === '==' || operator === '!=') {
         if (left.type === 'void' || right.type === 'void')
           return (left.type === right.type) === (operator === '==');
+        if (left.type === 'symbol' && right.type === 'symbol')
+          return (
+            ((left.value as string).toLowerCase() === (right.value as string).toLowerCase()) ===
+            (operator === '==')
+          );
         if (left.type === right.type && isGeometryType(left.type))
           return sameGeometry(left.value, right.value) === (operator === '==');
       }
