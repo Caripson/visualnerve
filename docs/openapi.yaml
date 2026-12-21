@@ -42117,6 +42117,10 @@
             "description": "Include runs on stage-field insert with input paste to preserve inline styles and links. Offsets refer to the pasted text.",
             "type": "boolean"
           },
+          "studioRichTextChunks": {
+            "description": "VNS 4 put and delete preserve inline styles and internal links when editing a range of fieldText(event.spriteId). Use delete on a chunk of a text variable or field. A missing chunk has no effect on deletion. Trials propose setFieldText with the complete result and optional runs.",
+            "type": "boolean"
+          },
           "studioRuntimeBitmaps": {
             "description": "Studio v4 handlers can create named RGBA bitmaps, draw or fill shapes, set and read pixels with getPixel, copy pixels with an optional alpha mask and share the image across runtime sprites. A trial starts with an empty collection.",
             "type": "boolean"
@@ -44416,7 +44420,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Replace the event sprite's field text. VNS 4 fieldHTML and fieldRTF assignments produce decoded text and optional inline runs with styles or internal link names. Plain text omits runs. The field keeps its base style. No raw markup is applied.",
+            "description": "Replace the event sprite's field text and move the caret to the end. VNS 4 fieldHTML and fieldRTF assignments produce decoded text and optional inline runs with styles or internal link names. With studioRichTextChunks, partial edits by put and delete return the complete text with updated runs. Using put into or set fieldText for the whole field clears inline formatting. Plain text omits runs. The field keeps its base style. No raw markup is applied.",
             "properties": {
               "column": {
                 "maximum": 9007199254740991,

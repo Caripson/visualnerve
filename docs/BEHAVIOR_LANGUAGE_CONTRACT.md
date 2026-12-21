@@ -96,9 +96,23 @@ The text operators `contains` and `starts` compare at the same precedence as `==
 
 `put expression into target` replaces the target with the displayed value. `before` and `after` insert at the two boundaries. The target can be a writable text variable or any nested chunk in it. A new bare name after `into` creates a block-scoped text local. Functions can write their locals and arguments. Parent methods can also write instance properties and declared globals. A numeric variable requires a typed assignment with `set`.
 
-Studio appends missing characters and words, adding a space before a missing word when needed. It extends missing lines and items with separators. A nonpositive or reversed destination or a result exceeding 16,384 UTF-16 code units fails the handler and discards pending changes.
+For `put`, Studio appends missing characters and words, adding a space before a missing word when needed. It extends missing lines and items with separators. A nonpositive or reversed destination or a result exceeding 16,384 UTF-16 code units fails the handler and discards pending changes.
 
-In handlers that support `set fieldText of sprite`, a field destination must be `fieldText(event.spriteId)` or a chunk of it. Each edit emits a whole-field `setFieldText` action, clearing inline styles and links and moving the caret to the end. Successive destination edits build on the proposed text. Ordinary `fieldText(id)` reads continue to observe the handler-entry snapshot.
+### Deletion and formatted text chunks
+
+With `capabilities.studioRichTextChunks`, VNS 4 supports `delete chunk` and preserves inline attributes during partial edits to Stage fields. Use a character, word, item or line in a writable text variable or the current sprite's field. A range or nested target works in either syntax, such as `delete word 1 of line 3 of address` or `delete address.line[3].word[1]`. Deleting a missing chunk leaves the text untouched and emits no action. Use `put EMPTY into address` to clear a whole variable.
+
+The *Director MX Lingo Dictionary* (p. 181) describes the command. Studio uses these rules for adjacent separators, bounded by the immediate enclosing chunk.
+
+| Target | Text removed by `delete` |
+| --- | --- |
+| Character | Only the specified code points. |
+| Word | The words and any contiguous horizontal whitespace immediately after them, or the preceding whitespace if none follows. Adjacent line breaks stay in place. |
+| Item or line | The range and one following separator, or the preceding separator at the end. A CRLF pair counts as one separator. |
+
+In handlers that support `set fieldText of sprite`, the field destination is `fieldText(event.spriteId)` or a chunk of it. Successive destination edits use the proposed text and formatting. Ordinary `fieldText(id)` reads observe the handler-entry snapshot. Each applied `put` or `delete` on a field emits `setFieldText` with the complete resulting text and optional `runs`, and collapses the caret at the end of the field. Inline ranges use zero-based, half-open UTF-16 offsets.
+
+Partial edits preserve unaffected styles and internal link names, shifting their offsets with the change in length. Replacing a nonempty chunk inherits the first replaced character's attributes. Inserting text inherits the character on the left, or the first character at offset zero. Whole-field `put value into fieldText(event.spriteId)` and `set fieldText of sprite to value` clear all inline styles and links and retain the field's base style. [Runnable example with a link](../hugo/content/help/visual-nerve-script.md#delete-a-word-and-keep-a-link)
 
 ### Studio decimal display
 
@@ -514,7 +528,7 @@ The worker starts each field with the authored text and a collapsed caret at off
 | `set editable of member to enabled` | Change the default for all placements of the event sprite's Cast member for this run. |
 | `set fieldSelection of sprite to start, end` | Select a valid half-open range on the event sprite. Equal offsets place the caret. Focus stays unchanged. |
 | `set selectedText of sprite to text` | Replace just the current range and collapse the selection after the insertion. An empty string deletes the selected text. |
-| `set fieldText of sprite to text` | Replace the event sprite's field, reset inline styles and links and collapse the selection at the end of the new text. |
+| `set fieldText of sprite to text` | Replace the event sprite's field, reset inline styles and links and collapse the selection at the end of the new text. Use [chunk edits](#deletion-and-formatted-text-chunks) to preserve formatting. |
 | `set fieldHTML of sprite to text`, `set fieldRTF of sprite to text` | Parse text and inline formatting for the event sprite. Replace its text and collapse the selection at the end. |
 | `contains(text, part)` | Case-sensitive substring test. A saved helper with the same name takes precedence. |
 

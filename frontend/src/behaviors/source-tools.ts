@@ -593,6 +593,7 @@ export function highlightBehaviorSource(source: string, version: number) {
           'global',
           'clearGlobals',
           'put',
+          'delete',
           'call',
           'callAncestor',
           'pass',
@@ -1835,6 +1836,7 @@ function candidateList(
       choice(block ? `end ${block.kind}` : fn ? 'end function' : 'end'),
       ...(fn ? [choice('return', fn.result)] : []),
       ...(studio ? [choice('put', fn ? 'Write text' : 'Display a value or write text')] : []),
+      ...(studio ? [choice('delete', 'Remove a character, word, item or line')] : []),
       ...(studio &&
       !fn &&
       (isStudioMessageEvent(event) ||
@@ -1863,10 +1865,13 @@ function candidateList(
     ];
   }
 
+  // Keep the registered vector command on its own argument path.
+  const deleting = studio && first === 'delete' && (second !== 'point' || third === '.');
   const writing =
-    studio &&
-    first === 'put' &&
-    tokens.some((token) => token.kind === 'symbol' && putPositions.includes(token.text));
+    deleting ||
+    (studio &&
+      first === 'put' &&
+      tokens.some((token) => token.kind === 'symbol' && putPositions.includes(token.text)));
   const writeField =
     writing &&
     event &&
@@ -1880,18 +1885,41 @@ function candidateList(
   if (chunkHint === '..') return [choice(']'), choice('..')];
   if (chunkHint && chunkHint !== 'source')
     return writing && chunkHint === 'count' ? [] : [choice(chunkHint)];
-  if (writing && (chunkHint === 'source' || (last && putPositions.includes(last)))) {
+  const deleteStart = deleting && !second;
+  if (writing && (deleteStart || chunkHint === 'source' || (last && putPositions.includes(last)))) {
+    // A bare container is valid after 'of'. At the start of delete, prompt
+    // for a dotted slice to complete the required range.
+    if (last && chunkReads.get(last) === 'number') return [];
+    const vectorPoint = contract.actions.deleteVectorPoint;
     return [
-      ...[...assignable].flatMap(([name, type]) => (type === 'text' ? [choice(name, type)] : [])),
+      ...(deleteStart && vectorPoint && actions.includes(vectorPoint)
+        ? [choice('point', vectorPoint.syntax)]
+        : []),
+      ...[...assignable].flatMap(([name, type]) =>
+        type === 'text' ? [choice(deleteStart ? name + '.' : name, type)] : [],
+      ),
       ...chunks('text'),
       ...(writeField
-        ? [{ label: 'fieldText()', detail: 'Stage text field', cursor: 'fieldText('.length }]
+        ? [
+            deleteStart
+              ? choice('fieldText(event.spriteId).', 'Current field sprite')
+              : { label: 'fieldText()', detail: 'Stage text field', cursor: 'fieldText('.length },
+          ]
         : []),
     ];
   }
   if (chunkHint === 'source') return operands('text');
   if (studio && isConcatenation(tokens.at(-1))) return operands();
   if (studio && last === '.') {
+    if (writing) {
+      const currentField =
+        writeField &&
+        tokens
+          .slice(-5, -1)
+          .map(({ text }) => text)
+          .join('') === 'fieldText(event.spriteId)';
+      if (!currentField && assignable.get(tokens.at(-2)!.text) !== 'text') return [];
+    }
     const type = termType(tokens, tokens.length - 2, scope, operandType);
     const options = [...suffixes].flatMap((name) => {
       if (writing) return [];

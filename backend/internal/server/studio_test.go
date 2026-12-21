@@ -512,6 +512,9 @@ func TestStudioTextChunksMCPGuide(t *testing.T) {
 		"capabilities.studioTextChunks", "char 1 to 3 of label", "label.char[1..3]", "the number of words in label", "label.word.count",
 		"the last line of label", "item 2 of label", `set the itemDelimiter to "|"`, `put "box" into word 2 of label`,
 		"chars(label, 1, 3)", `offset("box", label)`, "Unicode code points", `put "red pen" into label`, `put "!" after fieldText(event.spriteId)`,
+		"capabilities.studioRichTextChunks", "delete word 1 of label", "delete label.line[2].word[1]",
+		"delete char 1 of fieldText(event.spriteId)", `put "Open" into word 2 of fieldText(event.spriteId)`,
+		"setFieldText with the complete text and updated runs", "clears the inline runs",
 	} {
 		if !strings.Contains(mcpAPIGuide, phrase) {
 			t.Errorf("Missing text chunk guidance for %q", phrase)

@@ -2490,7 +2490,33 @@ end
 
 The sign now says `Open Café Luna!`. A second click leaves it alone because it starts with `Open`. As in Director on Macintosh, the operators `starts` and `contains` and the text function `offset` ignore case and accents. For an exact match within a string, use `contains("Café", "cafe")`, which returns `false`.
 
-Use `fieldText(event.spriteId)` as a destination only for the current sprite's field. You can also edit a chunk such as `word 2 of fieldText(event.spriteId)`. Studio replaces the whole field on each edit, clears inline formatting and links, and places the caret at the end. To keep formatting, [replace the selected text](#select-and-replace-a-word).
+Use `fieldText(event.spriteId)` as a destination only for the current sprite's field. Insertions inherit the style and link name of the character on the left, or the first character at the start. Replacing a chunk inherits the first replaced character's style and link name.
+
+### Delete a word and keep a link
+
+In Cast, create a text member containing `Draft View map`. Select `View` and choose **Italic selection**. Select `map`, choose **Bold selection** and enter `Route` in **Link name**. Save the member and place it on Stage at frame 0. In Inspector, set **Playback editing** to **Read-only**. Add a **Wait for signal** cue at frame 0 with the signal name `finish` to keep the sign on screen.
+
+Attach this Studio v4 script to the sprite. Review and allow it, then choose **Preview Stage → Play** and click the sign.
+
+<!-- vn-script: publish-sign v4 -->
+```text
+on spriteActivated
+  if fieldText(event.spriteId) starts "Draft " then
+    delete word 1 of fieldText(event.spriteId)
+    put "directions" into word 2 of fieldText(event.spriteId)
+  end if
+end
+```
+
+The first edit removes `Draft` and its following space. The second edit uses the updated text, so word 2 is now `map`. The sign reads *View* **directions**. The first word stays italic and the new word stays bold and underlined. Its internal link name is still `Route`. You can [read that name at a point](#find-a-link-at-a-fixed-point). A second click leaves the published sign unchanged.
+
+Use `delete` on a chunk of a text variable or field. With the default comma separator and `red,green,blue` in `colors`, `delete colors.item[2]` gives `red,blue`. Starting from the same text, `put EMPTY into colors.item[2]` gives `red,,blue`, keeping the empty slot.
+
+- Deleting a character removes only that character. Deleting a word also removes adjacent spaces or tabs on the right, or on the left if none follow. Adjacent line breaks stay in place.
+- Deleting an item or line removes one following separator, or the preceding separator for the final item or line. Deleting a missing chunk does nothing.
+- Field edits with `put` and `delete` move the caret to the end of the field. To leave it just after the inserted text, [replace the selection](#select-and-replace-a-word).
+
+Replacing the entire field with `put "New sign" into fieldText(event.spriteId)` or `set fieldText of sprite to "New sign"` clears inline formatting and links. The base style stays in place.
 
 ### Choose how many decimal places to show
 

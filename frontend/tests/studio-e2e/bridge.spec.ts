@@ -4811,6 +4811,122 @@ end`;
   }
 });
 
+test('REST and MCP preserve linked text across chunk edits and replay', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { spriteId, definition } = fixture;
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  const castId = project.sprites.find((s) => s.id === spriteId)!.castId;
+  // The repeated word makes plain-text diffing ambiguous. Only the second link survives.
+  const style = { color: '#156655' };
+  const heading = { start: 0, end: 2, fontWeight: 'bold' } as const;
+  const link = { start: 6, end: 8, fontStyle: 'italic', link: 'Details' } as const;
+  const original = {
+    kind: 'text',
+    editable: false,
+    text: '🪐\nGo Go',
+    style,
+    runs: [heading, { start: 3, end: 5, link: 'Intro' }, link],
+  } as const;
+  project.cast.find((member) => member.id === castId)!.content = original;
+  definition.source = `on spriteActivated
+  local caption as text = line 2 of fieldText(event.spriteId)
+  delete word 99 of fieldText(event.spriteId)
+  if caption == "Go Go" then
+    delete fieldText(event.spriteId).line[2].char[1..3]
+  end if
+  if caption == "Go" then
+    put "Open" into word 2 of fieldText(event.spriteId)
+  end if
+  if caption == "Open" then
+    put "!" after word 2 of fieldText(event.spriteId)
+  end if
+  if caption == "Open!" then
+    put "Plain" into fieldText(event.spriteId)
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    const { capabilities, baseVersion } = await mcp<StudioDocument>(path);
+    expect(capabilities.studioRichTextChunks).toBe(true);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const current = async () => (await rest<Run>(run)).state?.behaviors?.fields?.values;
+    const edits = [
+      ...['🪐\nGo', '🪐\nOpen', '🪐\nOpen!'].map((text) => ({
+        text,
+        runs: [heading, { ...link, start: 3, end: text.length }],
+      })),
+      { text: 'Plain' },
+    ];
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect.poll(current).toMatchObject([{ text: original.text, runs: original.runs }]);
+    for (const edit of edits) {
+      await mcp(controls, 'POST', { kind: 'sprite-activate', spriteId });
+      const caret = edit.text.length;
+      await expect
+        .poll(current)
+        .toEqual([{ spriteId, editable: false, style, start: caret, end: caret, ...edit }]);
+    }
+    const paused = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    const indices = paused.state!.behaviors!.trace.flatMap(({ event, outcome }, i) =>
+      event.kind === 'spriteActivated' && outcome === 'handled' ? [i] : [],
+    );
+    expect(indices).toHaveLength(edits.length);
+    const trials = path + '/behavior-trials';
+    for (const [i, traceIndex] of indices.entries()) {
+      const source = {
+        kind: 'captured',
+        runId: started.id,
+        snapshotId: paused.snapshotId,
+        traceIndex,
+      };
+      const trial = await rest<{ result: { ok: boolean; effects: object[] } }>(trials, 'POST', {
+        source,
+      });
+      expect(await mcp(trials, 'POST', { source })).toEqual(trial);
+      expect(trial.result.ok).toBe(true);
+      // The missing word produces no edit. Each partial edit carries exact UTF-16 runs.
+      expect(trial.result.effects).toEqual([
+        {
+          kind: 'setFieldText',
+          spriteId,
+          ...edits[i],
+          line: expect.any(Number),
+          column: expect.any(Number),
+        },
+      ]);
+    }
+    expect((await mcp<Run>(controls, 'POST', { kind: 'replay' })).state?.behaviors).toEqual(
+      paused.state!.behaviors,
+    );
+    const doc = await rest<StudioDocument>(path);
+    expect(doc.project?.cast.find((item) => item.id === castId)?.content).toEqual(original);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Studio, REST and MCP preserve keyboard holds on Stage across releases, focus changes and trials', async ({
   page,
   playwright,

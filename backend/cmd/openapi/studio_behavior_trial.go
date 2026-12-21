@@ -464,7 +464,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	replaceField := effect("setFieldText", []string{"spriteId", "text"}, object{
 		"spriteId": explicitID, "text": fieldText, "runs": ref("StudioTextRuns"),
 	})
-	replaceField["description"] = "Replace the event sprite's field text. VNS 4 fieldHTML and fieldRTF assignments produce decoded text and optional inline runs with styles or internal link names. Plain text omits runs. The field keeps its base style. No raw markup is applied."
+	replaceField["description"] = "Replace the event sprite's field text and move the caret to the end. VNS 4 fieldHTML and fieldRTF assignments produce decoded text and optional inline runs with styles or internal link names. With studioRichTextChunks, partial edits by put and delete return the complete text with updated runs. Using put into or set fieldText for the whole field clears inline formatting. Plain text omits runs. The field keeps its base style. No raw markup is applied."
 	replaceSelection := effect("setSelectedText", []string{"spriteId", "text"}, object{"spriteId": explicitID, "text": fieldText})
 	replaceSelection["description"] = "Replace just the selection, preserving surrounding formatting. Empty text deletes a selection. An empty selection inserts at the caret."
 	spriteEditable := effect("setSpriteEditable", []string{"spriteId", "editable"}, object{"spriteId": explicitID, "editable": boolean})

@@ -1635,6 +1635,27 @@ The two messages are `|blue box!` and `2`. The first three statements edit the p
 
 For a Stage field, [capture a text hit](#select-field-text-under-the-pointer) and try the handler on the recorded event. An item read uses the captured delimiter unless you override it. Trial properties and globals start at their declared values. In a sprite handler, `put "!" after fieldText(event.spriteId)` proposes a whole-field text replacement. The trial leaves the live field unchanged.
 
+### Edit linked text
+
+Check `capabilities.studioRichTextChunks`. Set up a Stage text sprite with the text `Visit old map`. Give the word `map` the internal link name `Guide` and italic style. The corresponding run is `{"start":10,"end":13,"fontStyle":"italic","link":"Guide"}`. Bind and approve this Studio v4 sprite script.
+
+```text
+on spriteActivated
+  delete word 99 of fieldText(event.spriteId)
+  delete word 2 of fieldText(event.spriteId)
+  put "guide" into fieldText(event.spriteId).word[2]
+end
+```
+
+Play, activate the sprite once and pause. Run a captured Behavior trial for that activation. Inspect the two `setFieldText` entries in `result.effects`. Word 99 was missing, so that statement has no effect.
+
+| Text | Run start | Run end | Style | Link |
+| --- | --- | --- | --- | --- |
+| Visit map | 6 | 9 | italic | Guide |
+| Visit guide | 6 | 11 | italic | Guide |
+
+The second edit uses the result of the first. A call to `fieldText(event.spriteId)` as a value still reads the original `Visit old map` in this handler. Replay checks both changes without rewriting the Cast member. To clear all local styles and links, replace the whole field with plain text.
+
 ### Evaluate text in a trial
 
 Check `capabilities.studioValueExpressions` and `capabilities.studioDecimalState`. Save this Studio v4 movie script, set its text parameter `formula` to `3 + 2 * 4` and run a `movieStarted` trial.

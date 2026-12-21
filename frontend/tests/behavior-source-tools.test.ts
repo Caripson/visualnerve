@@ -995,6 +995,79 @@ on spriteActivated
     }
   });
 
+  it('distinguishes deleting writable text chunks from deleting vector points', () => {
+    const body = `parameter source as text
+property label as text = ""
+global notes as text = ""
+on spriteActivated
+  local pos as number = 1
+  put source into draft
+  `;
+    const options = (line: string) => suggestions(body + line, 4);
+    expect(options('del')).toEqual(expect.arrayContaining(['delete', 'delete point']));
+    expect(options('delete ')).toEqual(
+      expect.arrayContaining([
+        'point',
+        'char',
+        'word',
+        'item',
+        'line',
+        'the last char of',
+        'label.',
+        'draft.',
+        'notes.',
+        'fieldText(event.spriteId).',
+      ]),
+    );
+    for (const name of ['label', 'source.', 'pos.', 'the number of words in'])
+      expect(options('delete ')).not.toContain(name);
+    expect(options('delete word ')).toEqual(expect.arrayContaining(['1', 'pos']));
+    expect(options('delete word 1 to 2 ')).toEqual(['of']);
+    expect(options('delete word 1 of ')).toEqual(
+      expect.arrayContaining(['label', 'notes', 'draft', 'fieldText()']),
+    );
+    expect(options('delete word 1 of ')).not.toContain('source');
+    expect(options('delete the last char of fieldText(')).toEqual(['event.spriteId']);
+    expect(options('delete fieldText(event.spriteId).ch')).toEqual(['char[]']);
+    expect(options('delete fieldText(source).ch')).toEqual([]);
+    expect(options('delete label.line[2].')).toEqual(['char[]', 'word[]', 'item[]', 'line[]']);
+    expect(options('delete label.line[2].word[1..')).toContain('pos');
+    expect(options('delete source.')).toEqual([]);
+    expect(options('delete label.word.')).toEqual([]);
+    expect(options('delete point 1 of ')).toEqual(['path']);
+    expect(options('delete point 1 of path 1 of ')).toEqual(['vector']);
+    expect(options('local point as text = "a b"\n  delete point.wo')).toEqual(['word[]']);
+    const lines = highlightBehaviorSource(
+      body +
+        [
+          'delete word 1 of label',
+          'delete label.line[2].word[1]',
+          'delete the last char of fieldText(event.spriteId)',
+          'delete point 1 of path 1 of vector "V"',
+        ].join('\n'),
+      4,
+    ).slice(-4);
+    for (const line of lines) expect(line).toContainEqual({ kind: 'keyword', text: 'delete' });
+    expect(lines[1]).toContainEqual({ kind: 'keyword', text: 'word' });
+    expect(lines[2]).toContainEqual({ kind: 'field', text: 'event.spriteId' });
+    expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'point' });
+  });
+
+  it('keeps delete targets in the current Studio scope', () => {
+    const fn = 'function trim(title as text) as text\n  ';
+    expect(suggestions(fn + 'delete ', 4)).toContain('title.');
+    expect(suggestions(fn + 'delete ', 4)).not.toContain('point');
+    expect(suggestions(fn + 'delete word 1 of ', 4)).not.toContain('fieldText()');
+    expect(suggestions('on startMovie\n  delete char 1 of ', 4)).not.toContain('fieldText()');
+    for (const version of [1, 2, 3]) {
+      expect(suggestions('on queueChanged\n  del', version)).toEqual([]);
+      expect(highlightBehaviorSource('delete word 1 of label', version)[0]).toContainEqual({
+        kind: 'word',
+        text: 'delete',
+      });
+    }
+  });
+
   it('offers play marker within blocks, play done at exits and only required text marker parameters', () => {
     const source = `parameter destination as text
 parameter play as text = "ready"

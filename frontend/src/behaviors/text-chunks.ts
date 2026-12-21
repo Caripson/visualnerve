@@ -96,35 +96,81 @@ function padding(text: string, { kind, first }: ChunkRange, count: number, delim
   return separator.repeat(needed);
 }
 
-/** Path is ordered from the enclosing container to the innermost chunk. */
+type EditPosition = 'into' | 'before' | 'after' | 'delete';
+
+// Operate inside the immediate parent of the selected chunk. Deleting the
+// last word of a line, for example, must leave the line break in place.
+function deletionSpan(
+  text: string,
+  { start, end }: Span,
+  kind: TextChunk,
+  delimiter: string,
+): Span {
+  if (kind === 'word') {
+    const space = /[^\S\r\n\u2028\u2029]/u;
+    if (end < text.length && space.test(text[end])) {
+      while (end < text.length && space.test(text[end])) end++;
+    } else {
+      while (start > 0 && space.test(text[start - 1])) start--;
+    }
+  } else if (kind === 'line' || kind === 'item') {
+    if (end < text.length) {
+      end += kind === 'item' ? delimiter.length : text.startsWith('\r\n', end) ? 2 : 1;
+    } else if (start > 0) {
+      start -= kind === 'item' ? delimiter.length : text.endsWith('\r\n', start) ? 2 : 1;
+    }
+  }
+  return { start, end };
+}
+
+/** Resolve the path from the outer container inwards. Offsets refer to the
+ * original text, including when a write must create several missing chunks. */
+export function planChunkEdit(
+  text: string,
+  path: readonly ChunkRange[],
+  delimiter: string,
+  position: EditPosition,
+  value: string,
+): (Span & { insert: string }) | undefined {
+  if (!path.every(validRange)) throw new RangeError('Expected a positive, ordered chunk range.');
+  let start = 0;
+  let end = text.length;
+  let prefix = '';
+  for (const [index, range] of path.entries()) {
+    const container = text.slice(start, end);
+    const found = locate(container, range, delimiter);
+    if (typeof found === 'number') {
+      if (position === 'delete') return;
+      const gap = padding(container, range, found, delimiter);
+      checkSize(text.length + prefix.length + gap.length);
+      prefix += gap;
+      start = end;
+    } else {
+      const target =
+        position === 'delete' && index === path.length - 1
+          ? deletionSpan(container, found, range.kind, delimiter)
+          : found;
+      end = start + target.end;
+      start += target.start;
+    }
+  }
+  if (position === 'delete') return { start, end, insert: '' };
+  if (position === 'before') end = start;
+  if (position === 'after') start = end;
+  checkSize(text.length - (end - start) + prefix.length + value.length);
+  return { start, end, insert: prefix + value };
+}
+
 export function putChunk(
   text: string,
   path: readonly ChunkRange[],
   delimiter: string,
-  position: 'into' | 'before' | 'after',
+  position: EditPosition,
   value: string,
 ): string {
-  let start = 0;
-  let end = text.length;
-  for (const range of path) {
-    if (!validRange(range)) throw new RangeError('Expected a positive, ordered chunk range.');
-    const container = text.slice(start, end);
-    const found = locate(container, range, delimiter);
-    if (typeof found === 'number') {
-      const gap = padding(container, range, found, delimiter);
-      checkSize(text.length + gap.length);
-      text = text.slice(0, end) + gap + text.slice(end);
-      end += gap.length;
-      start = end;
-    } else {
-      end = start + found.end;
-      start += found.start;
-    }
-  }
-  if (position === 'before') end = start;
-  if (position === 'after') start = end;
-  checkSize(text.length - (end - start) + value.length);
-  return text.slice(0, start) + value + text.slice(end);
+  const edit = planChunkEdit(text, path, delimiter, position, value);
+  if (!edit) return text;
+  return text.slice(0, edit.start) + edit.insert + text.slice(edit.end);
 }
 
 function fold(text: string) {

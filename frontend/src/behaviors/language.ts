@@ -106,7 +106,12 @@ import {
   textPointValue,
   validTextQuad,
 } from './text-points';
-import { mouseFieldRange, readSelectionStyle, selectionAttributes } from './field-text';
+import {
+  mouseFieldRange,
+  readSelectionStyle,
+  replaceFieldRange,
+  selectionAttributes,
+} from './field-text';
 import { formattedSelection } from './text-fragment';
 import { studioTextFromHtml, studioTextToHtml } from './text-html';
 import { studioTextFromRtf, studioTextToRtf } from './text-rtf';
@@ -125,6 +130,7 @@ import {
 } from './source-lexer';
 import {
   countChunks,
+  planChunkEdit,
   putChunk,
   readChunk,
   textOffset,
@@ -1052,7 +1058,7 @@ type ComputedExpression = BehaviorLocation & {
     | { op: 'value'; type: 'dynamic'; scope: ValueScope }
     | { op: 'void'; type: 'dynamic' }
     | { op: 'chunk'; type: 'text' | 'number'; chunk: TextChunk; mode: 'range' | 'count' | 'last' }
-    | { op: 'editText'; type: 'text'; position: 'into' | 'before' | 'after' }
+    | { op: 'editText'; type: 'text'; position: 'into' | 'before' | 'after' | 'delete' }
     | { op: 'require'; type: ExpressionType; alternative?: BehaviorParameterType }
     | { op: 'builtin'; type: 'dynamic' | StudioValueType; name: string }
     | { op: 'list'; type: CollectionType | 'dynamic' }
@@ -2839,6 +2845,18 @@ class Parser {
     )
       return this.parseInvocation(line, start, event);
     if (this.studio && start.text === 'put') return this.parsePut(line, start, event);
+    // Keep the existing vector command "delete point N of path ..." separate.
+    if (
+      this.studio &&
+      start.text === 'delete' &&
+      (line.peek().text !== 'point' || line.peek(1).text === '.')
+    )
+      return this.parseTextWrite(line, start, event, 'delete', {
+        ...where,
+        kind: 'literal',
+        type: 'text',
+        value: '',
+      });
     if (this.currentFunction) {
       if (start.text === 'return') {
         const value = this.parseExpression(line, event, this.currentFunction.result);
@@ -4018,12 +4036,25 @@ class Parser {
       return { ...where, kind: 'writeLocal', slot, value: text };
     }
 
+    return this.parseTextWrite(line, start, event, position, text);
+  }
+
+  private parseTextWrite(
+    line: SourceLine,
+    start: Token,
+    event: BehaviorEvent['kind'],
+    position: 'into' | 'before' | 'after' | 'delete',
+    text: Expression,
+  ): Statement {
+    const where = location(start);
     const target = this.parsePrimary(line, event, 0);
     line.finish();
     let base = target;
     while (base.kind === 'computed' && base.op === 'chunk' && base.mode !== 'count')
       base = base.args[0];
-    if (base.type !== 'text') fail('type', base, 'A text insertion needs a text destination.');
+    if (position === 'delete' && base === target)
+      fail('syntax', target, 'Choose a character, word, item or line to delete.');
+    if (base.type !== 'text') fail('type', base, 'A text edit needs a text destination.');
     const value: Expression =
       position === 'into' && base === target
         ? text
@@ -6733,7 +6764,7 @@ export function runBehavior(
 
   // Validate text and selection writes in order so an invalid later selection
   // cannot leave earlier changes on Stage. Reads stay at entry.
-  let proposedField: Pick<StudioFieldValue, 'text' | 'start' | 'end'> | undefined;
+  let proposedField: StudioFieldValue | undefined;
   let pointSamples: Map<string, StudioFieldValue | undefined> | undefined;
   function fieldCall(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     if (expression.name === 'fieldFocus') {
@@ -7184,7 +7215,7 @@ export function runBehavior(
         ? proposedField
         : entry;
     const range = mouseFieldRange(current.text, charIndex, chunk, currentDelimiter);
-    if (range) return { ...range, spriteId, text: current.text };
+    if (range) return { ...range, spriteId, field: current };
   }
 
   function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
@@ -7366,7 +7397,11 @@ export function runBehavior(
     return { kind, first: index(args[1]), ...(args[2] && { last: index(args[2]) }) };
   }
 
-  function editText(expression: Extract<ComputedExpression, { op: 'editText' }>): string {
+  function editText(expression: Extract<ComputedExpression, { op: 'editText' }>): {
+    text: string;
+    runs?: StudioTextRun[];
+    skipped?: true;
+  } {
     const text = read(expression.args[0]) as string;
     let base = expression.args[1];
     const chunks: Extract<ComputedExpression, { op: 'chunk' }>[] = [];
@@ -7377,12 +7412,25 @@ export function runBehavior(
       chunks.unshift(base);
       base = base.args[0];
     }
-    const original =
-      base.kind === 'call' && proposedField ? proposedField.text : (read(base) as string);
+    // A field destination is always fieldText(event.spriteId). Resolve the
+    // entry value once, then apply later edits to this handler's staged field.
+    let field: StudioFieldValue | undefined;
+    if (base.kind === 'call') {
+      if (!proposedField) chargeCall(base);
+      field = proposedField ?? fieldAtEntry(read(base.args[0]), base.args[0]);
+    }
+    const original = field?.text ?? (read(base) as string);
     const path = chunks.map(chunkRange);
     const delimiter = path.some(({ kind }) => kind === 'item') ? currentDelimiter() : ',';
     try {
-      return putChunk(original, path, delimiter, expression.position, text);
+      if (!field) return { text: putChunk(original, path, delimiter, expression.position, text) };
+      const edit = planChunkEdit(original, path, delimiter, expression.position, text);
+      if (!edit) return { text: original, skipped: true };
+      const { start, end, insert } = edit;
+      // Use the addressed span, not a string diff. Identical neighboring
+      // characters can carry different styles or internal link names.
+      const next = replaceFieldRange(field, start, end, insert);
+      return { text: fieldText(next.text, expression), ...(next.runs && { runs: [...next.runs] }) };
     } catch (error) {
       valueFailure(error, expression);
     }
@@ -7394,7 +7442,7 @@ export function runBehavior(
       case 'void':
         return noValue;
       case 'editText':
-        return { type: 'text', value: editText(expression) };
+        return { type: 'text', value: editText(expression).text };
       case 'chunk': {
         step(expression);
         const source = observe(args[0]);
@@ -8318,9 +8366,9 @@ export function runBehavior(
         case 'selectMouse': {
           const hit = fieldUnderPointer(where, statement.chunk, true);
           if (!hit) break;
-          const { spriteId, text, start, end } = hit;
+          const { spriteId, field, start, end } = hit;
           if ('spriteId' in event && event.spriteId === spriteId)
-            proposedField = { text, start, end };
+            proposedField = { ...field, start, end };
           actions.push({ ...where, kind: 'setFieldSelection', spriteId, start, end });
           break;
         }
@@ -8351,7 +8399,7 @@ export function runBehavior(
               where,
               'Choose an ordered selection within the field without splitting a Unicode character.',
             );
-          proposedField = { text: current.text, start, end };
+          proposedField = { ...current, start, end };
           actions.push({ ...where, kind: 'setFieldSelection', spriteId, start, end });
           break;
         }
@@ -8360,25 +8408,29 @@ export function runBehavior(
           if (!('spriteId' in event) || !event.spriteId)
             fail('context', where, 'Field text requires a Stage sprite.');
           const { spriteId } = event;
-          const source = read(statement.text);
-          const fragment =
-            statement.kind === 'setFieldText' && statement.format
-              ? decodeField(source, statement.format, statement.text)
-              : { text: fieldText(source, statement.text) };
-          const { text } = fragment;
+          const input = statement.text;
           if (statement.kind === 'setSelectedText') {
+            const text = fieldText(read(input), input);
             const current = proposedField ?? fieldAtEntry(spriteId, where);
-            const caret = current.start + text.length;
-            proposedField = {
-              text: fieldText(
-                current.text.slice(0, current.start) + text + current.text.slice(current.end),
-                where,
-              ),
-              start: caret,
-              end: caret,
-            };
-          } else proposedField = { text, start: text.length, end: text.length };
-          actions.push({ ...where, kind: statement.kind, spriteId, ...fragment });
+            proposedField = replaceFieldRange(current, current.start, current.end, text);
+            fieldText(proposedField.text, where);
+            actions.push({ ...where, kind: 'setSelectedText', spriteId, text });
+            break;
+          }
+          let fragment: { text: string; runs?: StudioTextRun[] };
+          if (input.kind === 'computed' && input.op === 'editText') {
+            const change = editText(input);
+            if (change.skipped) break;
+            fragment = change;
+          } else {
+            const source = read(input);
+            fragment = statement.format
+              ? decodeField(source, statement.format, input)
+              : { text: fieldText(source, input) };
+          }
+          const end = fragment.text.length;
+          proposedField = { spriteId, ...fragment, start: end, end };
+          actions.push({ ...where, kind: 'setFieldText', spriteId, ...fragment });
           break;
         }
         case 'setSpriteColor':

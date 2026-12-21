@@ -1323,6 +1323,7 @@ type StudioAuthoringCapabilities struct {
 	StudioPrimaryScripts            *bool     `json:"studioPrimaryScripts,omitempty"`
 	StudioRandom                    *bool     `json:"studioRandom,omitempty"`
 	StudioRichPaste                 *bool     `json:"studioRichPaste,omitempty"`
+	StudioRichTextChunks            *bool     `json:"studioRichTextChunks,omitempty"`
 	StudioRuntimeBitmaps            *bool     `json:"studioRuntimeBitmaps,omitempty"`
 	StudioRuntimeGifs               *bool     `json:"studioRuntimeGifs,omitempty"`
 	StudioRuntimeSprites            *bool     `json:"studioRuntimeSprites,omitempty"`
@@ -6296,7 +6297,7 @@ type StudioBehaviorTrialEffectSetFieldFocus struct {
 	TargetID string `json:"targetId"`
 }
 
-// StudioBehaviorTrialEffectSetFieldText. Replace the event sprite's field text. VNS 4 fieldHTML and fieldRTF assignments produce decoded text and optional inline runs with styles or internal link names. Plain text omits runs. The field keeps its base style. No raw markup is applied.
+// StudioBehaviorTrialEffectSetFieldText. Replace the event sprite's field text and move the caret to the end. VNS 4 fieldHTML and fieldRTF assignments produce decoded text and optional inline runs with styles or internal link names. With studioRichTextChunks, partial edits by put and delete return the complete text with updated runs. Using put into or set fieldText for the whole field clears inline formatting. Plain text omits runs. The field keeps its base style. No raw markup is applied.
 type StudioBehaviorTrialEffectSetFieldText struct {
 	Column   int64           `json:"column"`
 	Kind     string          `json:"kind"`

@@ -3140,7 +3140,7 @@ func TestStudioTextHitAndChunkContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)
-	for _, name := range []string{"studioTextHits", "studioTextChunks"} {
+	for _, name := range []string{"studioTextHits", "studioTextChunks", "studioRichTextChunks"} {
 		field, ok := capabilities["properties"].(object)[name].(object)
 		if !ok || field["type"] != "boolean" || field["nullable"] == true || slices.Contains(capabilities["required"].([]any), any(name)) {
 			t.Fatalf("Expected optional boolean capability %s, got %v", name, field)

@@ -12,6 +12,7 @@ import {
   type BehaviorEvent,
   type BehaviorRunOptions,
   type BehaviorStudioEvent,
+  type StudioFieldValue,
 } from '../src/behaviors/language';
 import {
   behaviorLanguageContract,
@@ -121,6 +122,7 @@ const exampleVersions = {
   'read-expression': 4,
   'edit-titles': 4,
   'open-sign': 4,
+  'publish-sign': 4,
   'decimal-places': 4,
   'circle-dot': 4,
   'repeat-roll': 4,
@@ -949,21 +951,55 @@ describe('published Visual Nerve Script reference', () => {
     }
   });
 
-  it('edits a read-only sign twice on the first click and leaves it alone on the next', () => {
+  function clickSign(
+    id: 'open-sign' | 'publish-sign',
+    text: string,
+    runs?: StudioFieldValue['runs'],
+  ) {
     const event = defaultStudioBehaviorTrialEvent('spriteActivated');
     if (event.kind !== 'spriteActivated') throw Error('Expected spriteActivated');
     const { spriteId } = event;
-    const click = (text: string) =>
-      execute('open-sign', {}, event, {
-        fields: { focus: 'score', values: [{ spriteId, text, editable: false, start: 0, end: 0 }] },
-      });
-    const { actions, output } = click('Café Luna');
+    const field = { spriteId, text, editable: false, start: 0, end: 0, ...(runs && { runs }) };
+    return { spriteId, ...execute(id, {}, event, { fields: { focus: 'score', values: [field] } }) };
+  }
+
+  it('edits a read-only sign twice on the first click and leaves it alone on the next', () => {
+    const { spriteId, actions, output } = clickSign('open-sign', 'Café Luna');
     expect(actions).toMatchObject([
       { kind: 'setFieldText', spriteId, text: 'Open Café Luna' },
       { kind: 'setFieldText', spriteId, text: 'Open Café Luna!' },
     ]);
     expect(output).toBeUndefined();
-    expect(click('Open Café Luna!').actions).toEqual([]);
+    expect(clickSign('open-sign', 'Open Café Luna!').actions).toEqual([]);
+  });
+
+  it('extends the first and last inline styles when adding the opening and closing text', () => {
+    const { actions } = clickSign('open-sign', 'Café Luna', [
+      { start: 0, end: 4, fontStyle: 'italic' },
+      { start: 5, end: 9, link: 'Luna' },
+    ]);
+    const first = { start: 0, end: 9, fontStyle: 'italic' };
+    const last = { start: 10, end: 14, link: 'Luna' };
+    expect(actions).toMatchObject([
+      { text: 'Open Café Luna', runs: [first, last] },
+      { text: 'Open Café Luna!', runs: [first, { ...last, end: 15 }] },
+    ]);
+  });
+
+  it('deletes the draft label and keeps the remaining style and link on the renamed word', () => {
+    const { spriteId, actions, output } = clickSign('publish-sign', 'Draft View map', [
+      { start: 6, end: 10, fontStyle: 'italic' },
+      { start: 11, end: 14, fontWeight: 'bold', link: 'Route' },
+    ]);
+    const view = { start: 0, end: 4, fontStyle: 'italic' } as const;
+    const map = { start: 5, end: 8, fontWeight: 'bold', link: 'Route' } as const;
+    const runs = [view, { ...map, end: 15 }];
+    expect(actions).toMatchObject([
+      { kind: 'setFieldText', spriteId, text: 'View map', runs: [view, map] },
+      { kind: 'setFieldText', spriteId, text: 'View directions', runs },
+    ]);
+    expect(output).toBeUndefined();
+    expect(clickSign('publish-sign', 'View directions', runs).actions).toEqual([]);
   });
 
   it('prints the documented decimal places without changing the root and restores the setting', () => {

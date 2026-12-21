@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { BEHAVIOR_LIMITS } from '../src/behaviors/language-contract';
 import {
   countChunks,
+  planChunkEdit,
   putChunk,
   readChunk,
   textOffset,
@@ -96,6 +97,92 @@ it('extends missing lines and items locally without overwriting adjoining text',
   expect(putChunk('a', [range('word', 9)], ',', 'into', 'b')).toBe('a b');
   expect(putChunk('a ', [range('word', 9)], ',', 'into', 'b')).toBe('a b');
   expect(putChunk('a', [range('char', 9)], ',', 'into', 'b')).toBe('ab');
+});
+
+it('plans the exact UTF-16 span of repeated text, including an unchanged replacement', () => {
+  const text = '😀fox 😀fox 😀fox';
+  const word = [range('word', 2)];
+  expect(planChunkEdit(text, word, ',', 'into', '😀fox')).toEqual({
+    start: 6,
+    end: 11,
+    insert: '😀fox',
+  });
+  expect(planChunkEdit(text, word, ',', 'before', '!')).toEqual({ start: 6, end: 6, insert: '!' });
+  expect(planChunkEdit(text, word, ',', 'after', '!')).toEqual({ start: 11, end: 11, insert: '!' });
+  expect(planChunkEdit(text, word, ',', 'delete', '')).toEqual({ start: 6, end: 12, insert: '' });
+  const emoji = [...word, range('char', 1)];
+  expect(planChunkEdit(text, emoji, ',', 'delete', '')).toEqual({ start: 6, end: 8, insert: '' });
+  expect(putChunk(text, emoji, ',', 'delete', '')).toBe('😀fox fox 😀fox');
+});
+
+it('includes nested padding in the insertion at the original parent boundary', () => {
+  const text = 'a🟢b\nTail';
+  const path = [range('line', 1), range('item', 3), range('line', 3)];
+  for (const position of ['into', 'before', 'after'] as const) {
+    expect(planChunkEdit(text, path, '🟢', position, 'Desk')).toEqual({
+      start: 4,
+      end: 4,
+      insert: '🟢\n\nDesk',
+    });
+    expect(putChunk(text, path, '🟢', position, 'Desk')).toBe('a🟢b🟢\n\nDesk\nTail');
+  }
+});
+
+it('deletes a word and its adjacent spacing without crossing a line or parent boundary', () => {
+  const address = 'Company\r\nCity\r\nOld   \tStreet\r\nCountry';
+  expect(putChunk(address, [range('line', 3), range('word', 1)], ',', 'delete', '')).toBe(
+    'Company\r\nCity\r\nStreet\r\nCountry',
+  );
+  expect(putChunk(address, [range('word', 4)], ',', 'delete', '')).toBe(
+    'Company\r\nCity\r\nOld\r\nCountry',
+  );
+  expect(putChunk('A\nB\nC', [range('word', 2)], ',', 'delete', '')).toBe('A\n\nC');
+  expect(putChunk('A B C D', [range('word', 2, 3)], ',', 'delete', '')).toBe('A D');
+  expect(putChunk('A B C', [range('word', 2), range('word', 1)], ',', 'delete', '')).toBe('A  C');
+});
+
+it('removes just one whole line break, including a terminal empty line', () => {
+  const text = 'A\r\nB\r\nC';
+  expect(putChunk(text, [range('line', 1)], ',', 'delete', '')).toBe('B\r\nC');
+  expect(putChunk(text, [range('line', 2)], ',', 'delete', '')).toBe('A\r\nC');
+  expect(putChunk(text, [range('line', 'last')], ',', 'delete', '')).toBe('A\r\nB');
+  expect(putChunk(text, [range('line', 2, 9)], ',', 'delete', '')).toBe('A');
+  expect(planChunkEdit('A\r\n', [range('line', 'last')], ',', 'delete', '')).toEqual({
+    start: 1,
+    end: 3,
+    insert: '',
+  });
+  expect(putChunk('A\rB\nC', [range('line', 2)], ',', 'delete', '')).toBe('A\rC');
+});
+
+it('removes a whole item separator even for an empty item or a supplementary delimiter', () => {
+  expect(planChunkEdit('a🟢🟢b', [range('item', 2)], '🟢', 'delete', '')).toEqual({
+    start: 3,
+    end: 5,
+    insert: '',
+  });
+  expect(putChunk('a🟢b🟢c', [range('item', 2, 3)], '🟢', 'delete', '')).toBe('a');
+  expect(putChunk('a,b,', [range('item', 'last')], ',', 'delete', '')).toBe('a,b');
+  expect(putChunk(',b,c', [range('item', 1)], ',', 'delete', '')).toBe('b,c');
+  expect(putChunk('a,b,c', [range('item', 2)], ',', 'delete', '')).toBe('a,c');
+  expect(putChunk('a,b,c', [range('item', 2)], ',', 'into', '')).toBe('a,,c');
+});
+
+it('leaves missing delete targets untouched and rejects invalid write ranges', () => {
+  const text = 'one,two\nthree';
+  for (const path of [
+    [range('line', 3), range('item', 1)],
+    [range('line', 1), range('item', Number.MAX_SAFE_INTEGER)],
+    [range('word', 4)],
+    [range('char', 42)],
+  ]) {
+    expect(planChunkEdit(text, path, ',', 'delete', '')).toBeUndefined();
+    expect(putChunk(text, path, ',', 'delete', '')).toBe(text);
+  }
+  expect(planChunkEdit('', [range('word', 'last')], ',', 'delete', '')).toBeUndefined();
+  expect(() => putChunk(text, [range('line', 0)], ',', 'delete', '')).toThrow(RangeError);
+  expect(() => putChunk(text, [range('item', 3, 1)], ',', 'delete', '')).toThrow(RangeError);
+  expect(putChunk('$12', [range('char', 1)], ',', 'delete', '')).toBe('12');
 });
 
 it('rejects invalid writes and bounds both padding and output before allocation', () => {
