@@ -50,7 +50,7 @@ test('opens a reviewed HTML Player from a local file and plays it offline', asyn
     source: `global lastGate as number = 0
 
 function ticket(gate as number) as text
-  local amount as decimal = float(gate) * 2.5
+  set amount to float(gate) * 2.5
   showLocals
   return string(amount)
 end function

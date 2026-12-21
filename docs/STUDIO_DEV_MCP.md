@@ -1626,7 +1626,7 @@ Check `capabilities.studioShowVariables`. Save the [Inspect globals and locals e
 {"kind":"movieStarted","sceneId":"test-scene","frame":0,"tick":0,"arrivalOrdinal":1}
 ```
 
-The two `showLocals` calls print different variables. The first runs inside `points`. The second runs in the handler after the function returns. `showGlobals` prints the current global score. Look for these four entries in `result.output`.
+Inside `points`, `set answer to visit * 5` creates a local number just as `answer = visit * 5` would. The first `showLocals` prints the argument and this local. In the handler, `set total to score + points(3)` creates a separate local. The second `showLocals` prints only `total`. The global `score` still holds its original value. Look for these four entries in `result.output`.
 
 ```json
 [

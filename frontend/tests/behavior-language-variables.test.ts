@@ -17,6 +17,108 @@ function compile(source: string, imports: Parameters<typeof compileStudioBehavio
 }
 const messages = (...texts: string[]) => texts.map((text) => ({ text }));
 
+it.each(['set vowels to', 'set vowels =', 'vowels ='])(
+  'infers a local from %s and keeps its type on later writes',
+  (form) => {
+    const script = (value: string) => `on startMovie
+  ${form} "aeiou"
+  set vowels to ${value}
+  put vowels
+end`;
+    expect(runBehavior(compile(script('concat(vowels, "y")')), {}, start)).toMatchObject({
+      ok: true,
+      output: messages('aeiouy'),
+    });
+    expect(compileStudioBehavior(script('7'), 4)).toMatchObject({
+      ok: false,
+      error: { code: 'type', line: 3 },
+    });
+  },
+);
+
+it('allows an inferred function local and a list whose next write determines the item type', () => {
+  const program = compile(`function visits(n as number) as number
+  set result to n + 2
+  return result
+end function
+on startMovie
+  set route to []
+  append route, #north
+  set n to 5
+  set n to visits(n)
+  put route[1]
+  put n
+end`);
+  expect(runBehavior(program, {}, start)).toMatchObject({
+    ok: true,
+    output: messages('#north', '7'),
+  });
+});
+
+it('prefers control commands over implicit local assignments', () => {
+  const program = compile(`on startMovie
+  set timeout to 100 ms
+  set editShortCutsEnabled to true
+  set itemDelimiter to "|"
+  showLocals
+end`);
+  const result = runBehavior(program, {}, start);
+  expect(result).toMatchObject({ ok: true });
+  if (!result.ok) throw Error(result.error.message);
+  expect(result.output ?? []).toEqual([]);
+  expect(result.actions).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: 'setTimeout', periodMs: 100 }),
+      expect.objectContaining({ kind: 'setEditShortCutsEnabled', enabled: true }),
+    ]),
+  );
+});
+
+it('prevents out-of-scope reads and writes to parameters and event fields', () => {
+  for (const body of [
+    'set timeout to 100',
+    'set event.frame to 2',
+    'set label to "test"',
+    'if true then\n    set hidden to 2\n  end if\n  put hidden',
+  ])
+    expect(
+      compileStudioBehavior('parameter label as text\non startMovie\n  ' + body + '\nend', 4).ok,
+    ).toBe(false);
+});
+
+it('keeps forbidden movie writes out of ordinary functions', () => {
+  for (const name of [
+    'counted',
+    'label',
+    'timeout',
+    'mouseDownScript',
+    'fieldFocus',
+    'itemDelimiter',
+    'editShortCutsEnabled',
+  ])
+    expect(
+      compileStudioBehavior(
+        `parameter label as text
+global counted as number = 1
+function inspectSet() as number
+  set ${name} to 1
+  return 7
+end function
+on startMovie
+  put inspectSet()
+end`,
+        4,
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'context', line: 4 } });
+});
+
+it('requires a prior declaration for set in older language versions', () => {
+  for (const version of [1, 2, 3])
+    expect(compileBehavior('on connectionAdded\n  set vowels to "aeiou"\nend', version).ok).toBe(
+      false,
+    );
+});
+
 it('displays the current function arguments and visible locals in declaration order, then movie globals', () => {
   const program = compile(`global score as number = 5
 function points(visit as number) as number

@@ -185,6 +185,25 @@ it('rejects invalid bases, conflicting declarations, cycles, and incompatible ov
     ).toMatchObject({ ok: false });
   }
 });
+it('allows a deliberate local next to a linked global without changing the shared value', () => {
+  const program = movie(`local log as text = ""
+  set log to "local"
+  set result to log
+  call "walk", m
+  put result
+  showGlobals`);
+  expect(runBehavior(program, {}, event)).toMatchObject({
+    ok: true,
+    globals: { log: 'walk1' },
+    output: [{ text: 'local' }, { text: 'log = walk1' }],
+  });
+  const child =
+    'parent extends "Man"\nfunction updateLog() as number\n  set log to "missing"\n  return 1\nend function';
+  expect(compileStudioBehavior(child, 4, 'parent', library)).toMatchObject({
+    ok: false,
+    error: { code: 'context', line: 3 },
+  });
+});
 it('requires explicit global scope and limits the union across linked sources', () => {
   for (const source of [
     setup + '\non movieStarted\nset log to "not declared"\nend',

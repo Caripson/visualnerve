@@ -51345,6 +51345,7 @@
             "type": "string"
           },
           "source": {
+            "description": "Studio v4 script. In a handler or function, set total to score + 5 and total = score + 5 both infer a local variable from the expression when total is a new name. An existing writable variable is updated in its own scope.",
             "maxLength": 16384,
             "type": "string"
           },

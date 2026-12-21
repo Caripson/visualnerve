@@ -63,6 +63,7 @@ import {
   studioTimeoutActivities,
   studioPointerButtons,
   studioPrimarySlots,
+  studioSetTargets,
   type StudioPrimarySlot,
   studioPointerPhases,
   studioPointerTypes,
@@ -3165,7 +3166,7 @@ class Parser {
       if (variable.kind === 'word' && next === '=') {
         if (set) line.take();
         line.expect('=');
-        return this.parseEqualsAssignment(line, event, start, variable);
+        return this.parseVariableAssignment(line, event, start, variable);
       }
     }
     if (this.studio && start.text === 'put') return this.parsePut(line, start, event);
@@ -3220,6 +3221,8 @@ class Parser {
             value,
           };
         }
+        if (!variable && this.canInferSetLocal(name) && line.accept('to'))
+          return this.parseVariableAssignment(line, event, start, name);
         if (!variable)
           fail('context', name, 'A function can only assign its own locals and arguments.');
         line.expect('to');
@@ -4374,7 +4377,24 @@ class Parser {
     fail('context', target, 'Expected a writable variable.');
   }
 
-  private parseEqualsAssignment(
+  private canInferSetLocal(name: Token) {
+    // Keep host commands and inaccessible movie state out of implicit "set … to" declarations.
+    if (
+      !this.studio ||
+      name.kind !== 'word' ||
+      studioSetTargets.has(name.text) ||
+      this.globals.has(name.text) ||
+      this.properties.has(name.text) ||
+      this.parameters.has(name.text)
+    )
+      return false;
+    // Linked globals participate in the movie but must be declared in each script using them.
+    for (const { program } of this.imports.values())
+      if (program.globals?.some((global) => global.name === name.text)) return false;
+    return true;
+  }
+
+  private parseVariableAssignment(
     line: SourceLine,
     event: BehaviorEvent['kind'],
     start: Token,
@@ -5225,6 +5245,9 @@ class Parser {
       line.finish();
       return { ...location(start), kind: 'setFieldFocus', target };
     }
+    // Try Studio's dedicated set commands before declaring a new local.
+    if (!mutable && this.canInferSetLocal(name) && line.accept('to'))
+      return this.parseVariableAssignment(line, event, start, name);
     if (!mutable && !timeout)
       fail(
         'syntax',

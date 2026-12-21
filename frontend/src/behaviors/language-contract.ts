@@ -412,6 +412,14 @@ export const studioPrimarySlots = [
   'keyDownScript',
   'keyUpScript',
 ] as const;
+// These commands share the "set name to value" spelling with local assignments.
+export const studioSetTargets: ReadonlySet<string> = new Set([
+  ...studioPrimarySlots,
+  'fieldFocus',
+  'editShortCutsEnabled',
+  'itemDelimiter',
+  'timeout',
+]);
 export type StudioPrimarySlot = (typeof studioPrimarySlots)[number];
 export type StudioPrimaryScripts = Record<StudioPrimarySlot, string>;
 export const defaultPrimaryScripts = {

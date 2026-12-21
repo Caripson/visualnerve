@@ -521,6 +521,7 @@ func TestStudioListCommandsMCPGuide(t *testing.T) {
 
 func TestStudioShowVariablesMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
+		"set answer to visit * 5", "answer = visit * 5",
 		"capabilities.studioShowVariables", "showLocals", "showGlobals", "name = value",
 		"shares the put budget in result.output", "A trial inspects its own variables",
 	} {

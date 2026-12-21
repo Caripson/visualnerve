@@ -320,7 +320,7 @@ end`,
     await prompt.fill(code);
     await prompt.press(key);
   };
-  await submit('points = 99');
+  await submit('set points to 99');
   await prompt.fill('total = 1');
   await prompt.press('End');
   await prompt.press('Shift+Enter');
@@ -334,7 +334,7 @@ end`,
   await expect(prompt).toBeFocused();
   await expect(prompt).toHaveValue('put total');
   await prompt.press('ArrowUp');
-  await expect(prompt).toHaveValue('points = 99');
+  await expect(prompt).toHaveValue('set points to 99');
   await prompt.press('ArrowDown');
   await expect(prompt).toHaveValue('put total');
   await prompt.press('Enter');

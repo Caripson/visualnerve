@@ -428,6 +428,134 @@ on frameEntered
     expect(lines[4]).toContainEqual({ kind: 'comment', text: '#ok' });
   });
 
+  it('infers set-to locals and their list keys exactly like set with an equals sign', () => {
+    const body = (separator: string) => `on startMovie
+  set person ${separator} [#name:"Ada",#score:8]
+  set points ${separator} person.score
+  set winners ${separator} list("Ada","Jo")
+  set mode ${separator} #Active
+  set level ${separator} the traceLoad
+  `;
+    const choices = (line: string) => suggestions(body('to') + line, 4);
+    for (const line of [
+      'put person.',
+      'put winners.',
+      'put ',
+      'set ',
+      'set points to ',
+      'append winners, ',
+    ]) {
+      expect(choices(line), line).toEqual(suggestions(body('=') + line, 4));
+    }
+    expect(choices('put person.')).toEqual(expect.arrayContaining(['name', 'score']));
+    expect(choices('put winners.')).toContain('getLast');
+    expect(choices('local n as number = ')).toEqual(expect.arrayContaining(['level', 'points']));
+    expect(choices('local tag as symbol = ')).toContain('mode');
+    expect(choices('set another to poi')).toContain('points');
+    expect(choices('set another to [#n: ')).toContain('points');
+    expect(highlightBehaviorSource(body('to') + 'put person.score', 4).at(-1)).toEqual(
+      expect.arrayContaining([
+        { kind: 'word', text: 'person' },
+        { kind: 'word', text: 'score' },
+      ]),
+    );
+  });
+
+  it('keeps new set-to variables in their function or handler block and out of older versions', () => {
+    const helper = 'function twice(n as number) as number\n  set doubled to n + n\n  ';
+    expect(suggestions(helper + 'return dou', 4)).toEqual(['doubled']);
+    const handler = helper + 'return doubled\nend function\non frameEntered\n  ';
+    expect(suggestions(handler + 'put dou', 4)).not.toContain('doubled');
+    const block = handler + 'if true then\n    set temporary to event.frame\n    ';
+    expect(suggestions(block + 'put temp', 4)).toContain('temporary');
+    expect(suggestions(block + 'else\n  put temp', 4)).not.toContain('temporary');
+    expect(suggestions(block + 'end if\n  put temp', 4)).not.toContain('temporary');
+    for (const version of [1, 2, 3]) {
+      const source = 'on connectionAdded\n  set fresh to 1\n  set fr';
+      expect(suggestions(source, version)).not.toContain('fresh');
+    }
+  });
+
+  it('keeps Studio command targets out of implicit set-to declarations', () => {
+    const body = `on startMovie
+  set mouseDownScript to "tap"
+  set mouseUpScript to "release"
+  set keyDownScript to "press"
+  set keyUpScript to "release"
+  set fieldFocus to "score"
+  set editShortCutsEnabled to FALSE
+  set itemDelimiter to "|"
+  set timeout to 1000 ms using keyboard
+  set the floatPrecision to 2
+  set the trace to TRUE
+  set control "speed" to 4
+  `;
+    const reads = suggestions(body + 'put ', 4);
+    for (const name of [
+      'mouseDownScript',
+      'mouseUpScript',
+      'keyDownScript',
+      'keyUpScript',
+      'fieldFocus',
+      'editShortCutsEnabled',
+      'itemDelimiter',
+      'timeout',
+      'the',
+      'control',
+    ])
+      expect(reads, name).not.toContain(name);
+    const existing = 'on startMovie\n  local fieldFocus as number = 2\n  set fieldFocus to 4\n  ';
+    expect(suggestions(existing + 'local n as number = field', 4)).toContain('fieldFocus');
+    expect(suggestions(existing + 'local title as text = field', 4)).not.toContain('fieldFocus');
+  });
+
+  it('keeps movie declarations out of functions while preserving argument and local types', () => {
+    const body = `property balance as number = 0
+global rate as number = 1
+parameter input as number
+function compute(amount as number) as number
+  set balance to 4
+  set rate to 6
+  set input to 9
+  set timeout to 10
+  set itemDelimiter to "|"
+  set keyUpScript to "release"
+  set fieldFocus to "score"
+  set editShortCutsEnabled to FALSE
+  local mouseDownScript as number = 1
+  set mouseDownScript to 2
+  set total to amount + mouseDownScript
+  `;
+    const assignable = suggestions(body + 'set ', 4);
+    expect(assignable.sort()).toEqual(['amount', 'mouseDownScript', 'the', 'total']);
+    const reads = suggestions(body + 'return ', 4);
+    expect(reads).toEqual(expect.arrayContaining(['mouseDownScript', 'total', 'amount']));
+    for (const name of ['balance', 'rate', 'input', 'timeout']) expect(reads).not.toContain(name);
+  });
+
+  it('does not infer set-to locals for globals in linked parent scripts', () => {
+    const definitions = [
+      { id: 'Base', version: 4, source: 'parent\nglobal log as text = ""' },
+      { id: 'Child', version: 4, source: 'parent extends "Base"' },
+    ];
+    const labels = (source: string, kind: 'movie' | 'parent') =>
+      behaviorCompletions(source, 4, source.length, kind, definitions).map(({ label }) => label);
+    const parent = 'parent extends "Child"\nfunction readLog() as text\n  ';
+    expect(labels(parent + 'set log to "missing"\n  return lo', 'parent')).not.toContain('log');
+    const instance = 'instance child = new "Child"\n';
+    const handler = instance + 'on startMovie\n  ';
+    expect(labels(handler + 'set log to "missing"\n  put lo', 'movie')).not.toContain('log');
+    for (const assignment of [
+      'log = ""',
+      'set log = ""',
+      'local log as text = ""\n  set log to "ok"',
+    ])
+      expect(labels(handler + assignment + '\n  put lo', 'movie')).toContain('log');
+    expect(
+      labels(instance + 'global log as text = ""\non startMovie\n  put lo', 'movie'),
+    ).toContain('log');
+  });
+
   it('offers typed readers, one-based indices and assignments for linear lists', () => {
     const body = `property scores as list of number = []
 global modes as list of symbol = [#fast,#slow]

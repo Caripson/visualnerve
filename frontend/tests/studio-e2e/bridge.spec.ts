@@ -5326,8 +5326,14 @@ test('REST and MCP inspect globals and function locals in an isolated trial', as
       event: JSON.parse(event.split('\n```')[0]),
     };
     const trials = path + '/behavior-trials';
-    const trial = await rest<{ result: { output: unknown[] } }>(trials, 'POST', body);
+    const trial = await rest<{ source: { source: string }; result: { output: unknown[] } }>(
+      trials,
+      'POST',
+      body,
+    );
     expect(await mcp(trials, 'POST', body)).toEqual(trial);
+    expect(trial.source.source).toContain('set answer to visit * 5');
+    expect(trial.source.source).toContain('set total to score + points(3)');
     expect(trial.result).toMatchObject({
       ok: true,
       initialGlobals: { score: 5 },

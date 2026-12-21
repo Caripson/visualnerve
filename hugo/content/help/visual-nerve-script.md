@@ -2292,7 +2292,7 @@ The first two lines show `[12,31,12]` and `[18,31]`. The function `sorted(bids)`
 
 The next lines show `18 31` and `31`. The formula in `value` can read an entry. It cannot run the command `deleteAt`, so `voidP` prints `true` and the last line still shows `2`.
 
-Use either `list(12, 31, 12)` or `[12, 31, 12]`. In a handler, `bids = [12, 31, 12]` can introduce a local with an inferred type. Use an explicit type for a formula result, as in `local bids as list of number = value("[12,31]")`.
+Use either `list(12, 31, 12)` or `[12, 31, 12]`. In a handler or function, `set bids to [12, 31, 12]` can introduce a local with an inferred type. Use an explicit type for a formula result, as in `local bids as list of number = value("[12,31]")`.
 
 Positions start at **1**. In the following examples `items` is a list of numbers and `n` is a position.
 
@@ -2531,13 +2531,13 @@ Try this Studio v4 movie script in a new movie. Review and allow the script, ope
 global score as number = 5
 
 function points(visit as number) as number
-  local answer as number = visit * 5
+  set answer to visit * 5
   showLocals
   return answer
 end function
 
 on startMovie
-  local total as number = score + points(3)
+  set total to score + points(3)
   showLocals
   showGlobals
 end
@@ -2624,10 +2624,12 @@ Open **Window → Message → Console**. Enter `2 + 3` and press **Enter** to se
 
 <!-- vn-console: laps v4 -->
 ```text
-laps = 2
-distance = float(7) / 2
+set laps to 2
+set distance = float(7) / 2
 put laps * distance
 ```
+
+In Studio v4 you can write `set laps to 2`, `set laps = 2` or `laps = 2`. The first assignment creates a local in the current block and infers its type. In the console you can reuse top-level variables in later commands. Dedicated commands such as `set timeout to 100 ms` keep their usual meaning. If an imported script uses a global called `laps`, declare the same global to share it. Use `local laps as number = 2` in your handler to keep a separate count.
 
 Try `(3 - laps) * distance` as a separate command. One lap remains, so the result is 3.5. A single expression prints its value automatically. Use `put` to print from a longer block. Type the body of a Studio v4 movie handler here. Use **Code** to define a handler, function or import.
 

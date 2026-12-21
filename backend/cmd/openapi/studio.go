@@ -600,8 +600,10 @@ func addStudioSchemas(schemas object) {
 	segmentCurvature["nullable"] = true
 	segmentCurvature["description"] = "Set an outgoing position segment's curvature, or send null to inherit the track setting."
 	schemas["StudioPositionSegmentEdit"] = strictObject([]string{"keyframeId", "curvature"}, object{"keyframeId": id, "curvature": segmentCurvature})
+	scriptSource := behaviorText(16384)
+	scriptSource["description"] = "Studio v4 script. In a handler or function, set total to score + 5 and total = score + 5 both infer a local variable from the expression when total is a new name. An existing writable variable is updated in its own scope."
 	schemas["StudioDefinitionInput"] = strictObject([]string{"id", "name", "version", "source"}, object{
-		"id": behaviorID(), "name": behaviorText(120), "version": object{"type": "integer", "enum": []int{4}}, "source": behaviorText(16384),
+		"id": behaviorID(), "name": behaviorText(120), "version": object{"type": "integer", "enum": []int{4}}, "source": scriptSource,
 	})
 	schemas["StudioDefinitionRecord"] = object{"allOf": []any{
 		ref("BehaviorDefinition"), object{"properties": object{"version": object{"type": "integer", "enum": []int{4}}}},

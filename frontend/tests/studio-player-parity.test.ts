@@ -239,9 +239,10 @@ end`,
     source: `global halfVisits as number = 0
 
 function half(n as number) as decimal
+  set divided to float(n) / 2
   showLocals
   put n
-  return float(n) / 2
+  return divided
 end function
 on frameEntered
   put the time
@@ -312,6 +313,7 @@ end`,
           '3.5',
           '3.5',
           'n = 7',
+          'divided = 3.5',
           '7',
           '3.5',
         ]);

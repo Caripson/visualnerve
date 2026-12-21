@@ -518,7 +518,7 @@ With `capabilities.behaviorTrials`, use `visual_nerve_request` to post to `/diag
 
 When `capabilities.studioMessageOutput` is true, use `put event.frame` in a Studio v4 handler to inspect a value. The trial returns its own ordered entries in `result.output` with `line`, `column` and `text`. Check `result.outputTruncated` before relying on the full text or entry count. The workspace keeps live Message history local.
 
-When `capabilities.studioShowVariables` is true, [inspect variables in a trial](STUDIO_DEV_MCP.md#inspect-variables-in-a-trial) with `showLocals` or `showGlobals` in the saved script. Each `name = value` line uses one of the trial’s 32 printed entries. Read `result.output` for that evaluation only.
+In a Studio v4 handler or function, use `set answer to visit * 5` to introduce a local with the same inferred type as `answer = visit * 5`. When `capabilities.studioShowVariables` is true, [inspect variables in a trial](STUDIO_DEV_MCP.md#inspect-variables-in-a-trial) with `showLocals` or `showGlobals` in the saved script. Each `name = value` line uses one of the trial’s 32 printed entries. Read `result.output` for that evaluation only.
 
 When `capabilities.studioScriptTrace` is true, [trace an isolated handler](STUDIO_DEV_MCP.md#trace-one-handler) with `traceSettings` and inspect its ordered `result.output`. A `statement` entry shows source. An entry without a category shows a printed value. Check `result.nextTraceSettings` for script changes. A log name labels output. Only a user in the local Message window can start a log download.
 

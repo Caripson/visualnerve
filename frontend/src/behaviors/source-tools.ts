@@ -34,6 +34,7 @@ import {
   studioMessageReaders,
   studioPointerButtons,
   studioPrimarySlots,
+  studioSetTargets,
   defaultPrimaryScripts,
   studioPointerPhases,
   studioPointerTypes,
@@ -272,6 +273,20 @@ function variableType(scope: Scope, name: string) {
 
 function hasVariable(scope: Scope, name: string) {
   return variableType(scope, name) !== undefined;
+}
+
+function introducesLocal(scope: Scope, target: BehaviorSourceToken, operator: string) {
+  if (target?.kind !== 'word' || target.text.includes('.') || hasVariable(scope, target.text))
+    return false;
+  // An inaccessible movie variable cannot be introduced by "set … to".
+  return (
+    operator === '=' ||
+    (operator === 'to' &&
+      !studioSetTargets.has(target.text) &&
+      !scope.parameters.has(target.text) &&
+      !scope.properties.has(target.text) &&
+      !scope.importedGlobals.has(target.text))
+  );
 }
 
 function isList(type?: string): type is `list of ${StudioScalar}` {
@@ -1018,6 +1033,7 @@ interface Scope {
   bindingTargets: string[];
   instances: string[];
   properties: Map<string, SourceType>;
+  importedGlobals: Set<string>;
   lists: WeakMap<Map<string, SourceType>, Map<string, ListHint>>;
   symbols: Set<string>;
 }
@@ -1101,6 +1117,8 @@ function readImport(
   for (const script of studioScriptLineage(saved, definitions)) {
     for (const line of script.source.split(behaviorLineBreak)) {
       const parts = words(line, true);
+      if (parts[0]?.text === 'global' && parts[1]?.kind === 'word' && parts[2]?.text === 'as')
+        scope.importedGlobals.add(parts[1].text);
       if (reference.inherited && parts[0]?.text === 'property' && parts[2]?.text === 'as') {
         const declaration = declaredType(parts, 3, contract);
         if (declaration) scope.properties.set(parts[1].text, declaration.type);
@@ -1131,6 +1149,7 @@ function readScope(
     bindingTargets: [],
     instances: [],
     properties: new Map(),
+    importedGlobals: new Set(),
     lists: new WeakMap(),
     symbols: new Set(),
   },
@@ -1243,12 +1262,11 @@ function readScope(
     } else if (
       contract.version === BEHAVIOR_STUDIO_VERSION &&
       (scope.event || scope.currentFunction) &&
-      (second === '=' || (head === 'set' && separator === '='))
+      (second === '=' || (head === 'set' && (separator === '=' || separator === 'to')))
     ) {
       const name = tokens[head === 'set' ? 1 : 0];
-      if (name?.kind !== 'word' || name.text.includes('.') || hasVariable(scope, name.text))
-        continue;
-      // Reuse postfix and list inference for both implicit assignment forms.
+      if (!introducesLocal(scope, name, head === 'set' ? separator : second)) continue;
+      // Include the separator so postfix and list inference can see the first operand.
       const rhs = tokens
         .slice(head === 'set' ? 2 : 1)
         .flatMap((token) => splitStudioMembers(token, line, scope));
@@ -2449,6 +2467,8 @@ function candidateList(
     if (listOptions) return last === '.' ? [...memberNames(), ...listOptions] : listOptions;
     const target = first === 'set' ? 1 : 0;
     const targetType = assignable.get(tokens[target]?.text);
+    const newSetLocal =
+      first === 'set' && third === 'to' && introducesLocal(scope, tokens[1], third);
     if (tokens[target]?.hint && !targetType) {
       if (tokens.length === target + 1)
         return first === 'set' ? [choice('to'), choice('=')] : [choice('=')];
@@ -2466,7 +2486,7 @@ function candidateList(
     }
     if (
       tokens.length === target + 2 &&
-      last === '=' &&
+      (last === '=' || newSetLocal) &&
       (fn || !scope.parameters.has(tokens[target].text))
     )
       return operands(targetType);
@@ -2476,7 +2496,7 @@ function candidateList(
       const start = declared ? declared.end + 1 : target + 2;
       if (
         (type && isLingoListType(type)) ||
-        (!type && (first === 'put' || tokens[start - 1]?.text === '='))
+        (!type && (first === 'put' || tokens[start - 1]?.text === '=' || newSetLocal))
       ) {
         const options = listLiteralChoices(tokens, type ?? 'list', () => operands());
         if (options) return options;
