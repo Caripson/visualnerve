@@ -66,6 +66,8 @@ export interface StudioQueueSignals {
 }
 
 export interface StudioRunCapture {
+  /** Title captured at startup for local level-two Cast diagnostics. */
+  movieName?: string;
   project: StudioProjectV1;
   model: SimulationModel;
   options: ExecutionOptions;

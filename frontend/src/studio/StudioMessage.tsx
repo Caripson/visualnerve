@@ -1,4 +1,4 @@
-import { Copy, Download, Trash2 } from 'lucide-react';
+import { Copy, Download, FileDown, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { download } from '../export/semantic';
 import type { StudioSimulationView } from '../simulation/service';
@@ -6,20 +6,67 @@ import type { StudioMessageLine } from './behavior-runtime';
 import { StudioDockPanelVisibility } from './StudioDock';
 import './message.css';
 
-function source(line: StudioMessageLine) {
-  return `${line.name} · ${line.event} · Frame ${line.frame} · Tick ${line.tick} · Line ${line.line}:${line.column}`;
+function category(line: StudioMessageLine) {
+  return line.category === 'statement' ? 'Trace' : line.category === 'load' ? 'Cast load' : 'Put';
+}
+
+function source(line: StudioMessageLine, sources: StudioSimulationView['behaviorSources']) {
+  const imported =
+    line.sourceId && line.sourceId !== line.definitionId
+      ? (sources?.find(({ id }) => id === line.sourceId)?.name ?? line.sourceId)
+      : undefined;
+  return [
+    line.name,
+    line.category !== 'load' && line.event,
+    `Frame ${line.frame}`,
+    line.arrivalOrdinal != null && `Visit ${line.arrivalOrdinal}`,
+    `Tick ${line.tick}`,
+    imported,
+    line.functionName && `${line.functionName}()`,
+    line.category !== 'load' && `Line ${line.line}:${line.column}`,
+    line.logFile,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+// Script names identify groups of retained rows. Only the user's click
+// creates a download, with no path or executable extension from the script.
+function traceDownloadName(logFile: string) {
+  const base = logFile
+    .normalize('NFKC')
+    .split(/[\\/:]/u)
+    .at(-1)!
+    .trim()
+    .replace(/\.txt$/iu, '')
+    .replace(/[^\p{L}\p{N}_-]+/gu, '-')
+    .replace(/^-+|-+$/gu, '');
+  const name = [...base].slice(0, 56).join('') || 'Trace';
+  return (/^(?:con|prn|aux|nul|com\d|lpt\d)$/iu.test(name) ? '_' : '') + name + '.txt';
+}
+
+function outputNotice(lines: StudioMessageLine[], omitted: boolean) {
+  return [
+    omitted && 'Older messages were removed.',
+    lines.some((line) => line.truncated) && 'Some handler output was shortened.',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export function StudioMessage({ run }: { run?: StudioSimulationView }) {
   const visible = useContext(StudioDockPanelVisibility);
   const last = useRef<
-    Pick<StudioSimulationView, 'id' | 'resetRevision'> & { lines: StudioMessageLine[] }
+    Pick<StudioSimulationView, 'id' | 'resetRevision' | 'behaviorSources'> & {
+      lines: StudioMessageLine[];
+    }
   >(undefined);
   useLayoutEffect(() => {
     if (run?.state)
       last.current = {
         id: run.id,
         resetRevision: run.resetRevision,
+        behaviorSources: run.behaviorSources,
         lines: run.state.behaviors?.output ?? [],
       };
   }, [run]);
@@ -29,6 +76,7 @@ export function StudioMessage({ run }: { run?: StudioSimulationView }) {
     <MessageLog
       key={capture ? `${capture.id}:${capture.resetRevision}` : ''}
       lines={lines ?? []}
+      sources={capture?.behaviorSources}
       visible={visible}
       ended={!run}
     />
@@ -37,10 +85,12 @@ export function StudioMessage({ run }: { run?: StudioSimulationView }) {
 
 function MessageLog({
   lines,
+  sources,
   visible,
   ended,
 }: {
   lines: StudioMessageLine[];
+  sources: StudioSimulationView['behaviorSources'];
   visible: boolean;
   ended: boolean;
 }) {
@@ -48,6 +98,7 @@ function MessageLog({
   const follow = useRef(true);
   const [cleared, setCleared] = useState(0);
   const [status, setStatus] = useState('');
+  const [selected, setSelected] = useState('');
   const latest = lines.at(-1)?.sequence ?? 0;
   useLayoutEffect(() => {
     const element = list.current;
@@ -56,15 +107,16 @@ function MessageLog({
   if (!visible) return null;
   const shown = lines.filter((line) => line.sequence > cleared);
   const omitted = (shown[0]?.sequence ?? 0) > cleared + 1;
-  const shortened = shown.some((line) => line.truncated);
-  const notice = [
-    omitted && 'Older messages were removed.',
-    shortened && 'Some handler output was shortened.',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const asText = () =>
-    [notice, ...shown.map((line) => source(line) + '\n' + line.text)].filter(Boolean).join('\n');
+  const files = [...new Set(shown.flatMap((line) => (line.logFile ? [line.logFile] : [])))];
+  const file = files.includes(selected) ? selected : files[0];
+  const notice = outputNotice(shown, omitted);
+  const asText = (rows = shown) =>
+    [
+      outputNotice(rows, omitted),
+      ...rows.map((line) => `${category(line)} · ${source(line, sources)}\n${line.text}`),
+    ]
+      .filter(Boolean)
+      .join('\n');
   async function copy() {
     try {
       await navigator.clipboard.writeText(asText());
@@ -81,6 +133,40 @@ function MessageLog({
           {ended && latest ? 'Last run · ' : ''}
           {shown.length} {shown.length === 1 ? 'message' : 'messages'}
         </span>
+        {file && (
+          <div className="studio-message-file">
+            <label>
+              Trace log
+              <select
+                aria-label="Trace log file"
+                title={file}
+                value={file}
+                onChange={(event) => setSelected(event.currentTarget.value)}
+              >
+                {files.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="studio-action-icon"
+              onClick={() =>
+                download(
+                  traceDownloadName(file),
+                  asText(shown.filter((line) => line.logFile === file)),
+                  'text/plain;charset=utf-8',
+                )
+              }
+              aria-label="Save trace log"
+              title={`Save retained entries as ${traceDownloadName(file)}`}
+            >
+              <FileDown size={15} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <button
           type="button"
           className="studio-action-icon"
@@ -107,6 +193,7 @@ function MessageLog({
           disabled={!shown.length}
           onClick={() => {
             setCleared(latest);
+            setSelected('');
             follow.current = true;
             setStatus('');
           }}
@@ -139,7 +226,10 @@ function MessageLog({
         )}
         {shown.map((line) => (
           <div key={line.sequence}>
-            <span>{source(line)}</span>
+            <span className="studio-message-kind" data-kind={line.category ?? 'put'}>
+              {category(line)}
+            </span>
+            <span>{source(line, sources)}</span>
             <pre>{line.text}</pre>
           </div>
         ))}

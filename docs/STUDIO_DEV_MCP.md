@@ -972,6 +972,8 @@ Read `capabilities.studioMediaRanges`. Use the [two-second video and sound examp
 
 ### Wait for input or a timer
 
+When a frame waits for a signal or Stage input with no timer or media deadline on that frame, the suggested run lasts at least 60 seconds. An explicit `durationSeconds` takes precedence, followed by the simulation model's default duration. Switching off the Cues track removes these waits from the calculation.
+
 A title card can stay on screen until the viewer responds or five seconds pass. With `capabilities.studioInputWaits`, create two cues on the same frame. Give each a different UUID. Replace `baseVersion` and both copies of `sceneId` with values from `GET /diagrams/{diagramId}/studio`. Use a scene with at least two frames and an empty opening frame on the Cues track.
 
 ```json
@@ -1612,9 +1614,38 @@ With `capabilities.studioMessageOutput`, try a saved movie handler containing `p
 {"output":[{"line":2,"column":3,"text":"17"}]}
 ```
 
-Read `result.output` separately from `result.effects`. A trial returns only values it evaluated, in order. With no values, the field is absent. Each trial returns up to 32 entries with 1,024 UTF-16 code units per entry and 4,096 in total. A clipped value ends with `…`. The optional `result.outputTruncated` flag is true if the trial clipped a value or dropped an entry. Reading a run or trying a captured event leaves the workspace's live Message history private.
+Read `result.output` separately from `result.effects`. The field is absent when there are no printed values or traced statements. Each trial returns up to 32 printed values with 1,024 UTF-16 code units per entry and 4,096 in total. A clipped value ends with `…`. The optional `result.outputTruncated` flag is true if the trial clipped a value or dropped an entry. Reading a run or trying a captured event leaves the workspace's live Message history private.
 
 A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
+
+### Trace one handler
+
+Check `capabilities.studioScriptTrace`. Save this Studio v4 movie script and run a trial for `movieStarted`.
+
+```text
+on startMovie
+  the traceLogFile = "Run.txt"
+  the trace = TRUE
+  put 7
+  the trace = FALSE
+  the traceLogFile = EMPTY
+  the traceLoad = 2
+end
+```
+
+The trial starts with `{"trace":false,"traceLoad":0,"traceLogFile":""}`. The three rows in `result.output` have `logFile` set to `Run.txt`.
+
+| Line | Category | Text |
+| --- | --- | --- |
+| 4 | `statement` | `put 7` |
+| 4 | omitted | `7` |
+| 5 | `statement` | `the trace = FALSE` |
+
+The interpreter traces a statement just before executing it. Line 5 switches tracing off. The remaining assignments close the log and set the next Cast load level. Check `result.nextTraceSettings` for `{"trace":false,"traceLoad":2,"traceLogFile":""}`. No host effects are proposed.
+
+Use the same event in a captured trial. It inherits the entry settings. To trace the whole start of the handler, supply `"traceSettings":{"trace":true,"traceLoad":1,"traceLogFile":"Trial.txt"}` alongside `source`. The first statement now appears with the label `Trial.txt`. A supplied object needs all three fields. Use a boolean, a level of 0, 1 or 2 and a string of up to 128 UTF-16 code units without C0 controls. Neither operation changes the live movie.
+
+A trial has no Cast placement history. The live Message panel additionally shows first placements at level 1 by name and at level 2 with frame and movie name. A script cannot initiate a download. In **Window → Message**, select a label and choose **Save trace log** to download the matching retained lines as a local text file.
 
 ### Track a player score
 

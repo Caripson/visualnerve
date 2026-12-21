@@ -617,6 +617,8 @@ Keep a title card on screen until the viewer responds or five seconds pass. This
 3. Open frame 0 on **Tempo** again. Choose **Wait cue → Wait for duration**. Enter **5** under **Wait duration (seconds)** and add the cue. For a shorter test, enter **1.25**. The allowed range is 0.001 to 3,600 seconds.
 4. Choose **Preview Stage → Play**. Click or tap the Stage background, or tab to the Stage and press a letter. Try again without responding. After five seconds, the first frame resumes its usual timing. For an immediate jump, choose a marker under **Cue destination** on the cue that should trigger the jump.
 
+For a game or presentation, you can leave out the timer. If a frame waits for a signal, click or key without a timer or media deadline, Studio suggests at least one minute for the whole run. A duration you set or one from a simulation model takes priority. For a longer session, increase the duration before exporting the Player.
+
 The **Cues** row holds both waits. Edit a cue there or choose the same **Wait cue** on **Tempo** to reopen it. Each frame can have one input wait, one timer and one media wait alongside signal waits. The first release cancels the other cue waits for that visit. Switch off **Cues** to bypass them.
 
 **Pause** freezes the countdown. **Hold Score** lets the timer advance and keeps ordinary frame progression on hold after the wait ends. A destination marker still takes effect. Use Play to test an input wait. Scrubbing shows the saved frame. While typing in a field or using a control, your input stays with that element.

@@ -22,7 +22,25 @@ The template library stores built-in and workspace-local source revisions. Copyi
 
 ## Studio version 4 Message output
 
-In an event handler, `put expression` evaluates the expression once and emits a value with its own source line and column. The statement proposes no action. Only event handlers can print. The [text editing forms](#studio-text-chunks) take a destination and emit no message. A map update still uses `put(map, key, value)`. A failed evaluation discards its pending output. Each successful evaluation emits up to 32 lines, 1,024 UTF-16 code units per line and 4,096 in total. `outputTruncated` indicates shortening or omission. Studio keeps the most recent 128 messages in sequence with their event, script and Score position. Clearing the view leaves replay unchanged. The live bridge omits this local history. Isolated trials return only their own output. See [Message in Studio](../hugo/content/help/visual-nerve-script.md#print-values-with-put).
+A Studio v4 handler or function can print a value with `put expression`. The interpreter evaluates the expression once, then emits its value with the statement’s source line and column. If a function prints while calculating that value, the function’s output comes first. The [text editing forms](#studio-text-chunks) take a destination and emit no message. The function `put(map, key, value)` returns a new map. See [Message in Studio](../hugo/content/help/visual-nerve-script.md#print-values-with-put).
+
+### Statement and Cast load tracing
+
+With `capabilities.studioScriptTrace`, Studio exposes three movie-wide settings. Read them with `the trace`, `the traceLoad` and `the traceLogFile`. A new run or reset restores the defaults. Write a setting with either `the trace = TRUE` or `set the trace to TRUE`. Later handlers see changes made by successful evaluations. [Trace three visits to the same frame](../hugo/content/help/visual-nerve-script.md#trace-three-visits-to-one-frame)
+
+| Setting | Default | Behavior |
+| --- | --- | --- |
+| `the trace` | `FALSE` | `the trace = TRUE` starts statement tracing. The interpreter emits the trimmed source line before executing a statement in a handler or function. It reports the executed branch and each execution of a loop body. Blank lines, standalone comments and block endings produce no entries. The trace includes `the trace = FALSE` when that line turns tracing off. |
+| `the traceLoad` | `0` | Level 0 disables load output. Level 1 reports the Cast member name. Level 2 includes the current frame and the movie name captured at the start of the run. |
+| `the traceLogFile` | `EMPTY` | A nonempty string labels new output. Use up to 128 UTF-16 code units without C0 controls. Assign `EMPTY` to stop labeling entries. A label never opens a file or triggers a download. |
+
+A Cast load means the first placement of an authored Cast member in the run. This includes untimed placements at startup, Score spans and placements from code. The first placement counts even when tracing is off. Reusing the member or revisiting the frame does not cause a second load record. Browser playback has no disk offsets. A handler trial has no live placement history and emits no load records.
+
+Each successful handler evaluation, including its function calls, has separate budgets for `put` values and statement traces. Each category permits up to 32 entries, 1,024 UTF-16 code units per entry and 4,096 units in total. The combined output can therefore contain 64 entries. `outputTruncated` indicates shortening or omission. A failed evaluation discards pending output and setting changes. Printing and tracing propose no effects.
+
+The Message window keeps the latest 128 entries per run across all categories. A visit number identifies the Score arrival, including another visit to the same frame. Clearing the view leaves replay unchanged. A user can select a log name and click **Save trace log** to download only the retained, uncleared entries with that label. Studio derives a safe local `.txt` filename. The standalone Player uses the same settings and records internally while keeping the log hidden from the audience.
+
+REST and MCP omit live Message history. Run state exposes current `traceSettings` when in use, and an event trace row can carry the settings at handler entry. An isolated trial can supply `traceSettings` to override captured settings. A successful result can return `traceSettings`, `nextTraceSettings` and its own ordered `output`. A statement entry has `category: "statement"`. A `put` entry omits `category`. Entries can include `logFile`, `functionName` and a module’s `sourceId`.
 
 ## Studio version 4 Explore input
 
@@ -723,7 +741,7 @@ Use `event.spriteId` to read the current sprite or bind a required text paramete
 
 ### Points and rectangles
 
-Studio v4 accepts `point` and `rect` for locals, globals, properties, function arguments and results. Attachment parameters, collection entries and sprite message payloads remain scalar. A point stores `x` and `y`. A rectangle stores `left`, `top`, `right` and `bottom` with ordered edges. Every component must be a safe integer. State and named overrides on parent instances accept `point(1, 2)`, `rect(1, 2, 3, 4)` or `rect(point(1, 2), point(3, 4))` with literal integers only. No script or helper executes during initialization. In expressions, existing user functions can shadow the added built-ins.
+Studio v4 accepts `point` and `rect` for locals, globals, properties, function arguments and results. Mixed lists and property lists also accept points and rectangles. Attachment parameters, entries in `list of` or `map of` collections, and sprite message payloads remain scalar. A point stores `x` and `y`. A rectangle stores `left`, `top`, `right` and `bottom` with ordered edges. Every component must be a safe integer. State and named overrides on parent instances accept `point(1, 2)`, `rect(1, 2, 3, 4)` or `rect(point(1, 2), point(3, 4))` with literal integers only. No script or helper executes during initialization. In expressions, existing user functions can shadow the added built-ins.
 
 Equality and inequality compare corresponding components of like types. Ordering is unavailable. Two points support componentwise addition and subtraction. A point on the left accepts `+`, `-`, `*` and `/` with an integer. An integer on the left accepts `+` and `*` with a point. Division and `map` round to the nearest integer with ties away from zero. Each operation consumes the normal arithmetic instruction. Invalid geometry, overflow or division by zero discards the handler’s pending changes.
 

@@ -50,6 +50,8 @@ import {
 import {
   studioBehaviorLanguageContract,
   studioBehaviorScopes,
+  isStudioTraceSettings,
+  type StudioTraceSettings,
   STUDIO_PLACEMENT_LIMIT,
   STUDIO_SCORE_CHANNEL_LIMIT,
   STUDIO_CUE_NAME_LIMIT,
@@ -125,6 +127,7 @@ export interface StudioBehaviorTrialInput {
   timerStartTick?: unknown;
   randomSeed?: unknown;
   floatPrecision?: unknown;
+  traceSettings?: unknown;
   frameTempo?: unknown;
   authoredFrameTempo?: unknown;
   timers?: unknown;
@@ -158,6 +161,7 @@ export interface StudioBehaviorTrialSeed {
   timerStartTick?: number;
   randomSeed?: number;
   floatPrecision?: number;
+  traceSettings?: StudioTraceSettings;
   frameTempo?: number;
   authoredFrameTempo?: number;
   timers?: readonly StudioTimerSnapshot[];
@@ -210,6 +214,7 @@ export function studioBehaviorTraceTrialSeed(
     ...(row.clock && { clock: row.clock }),
     ...(row.randomSeed !== undefined && { randomSeed: row.randomSeed }),
     ...(row.floatPrecision !== undefined && { floatPrecision: row.floatPrecision }),
+    ...(row.traceSettings && { traceSettings: row.traceSettings }),
     ...(row.timerStartTick !== undefined && { timerStartTick: row.timerStartTick }),
     ...(row.frameTempo !== undefined && {
       frameTempo: row.frameTempo,
@@ -247,6 +252,8 @@ export type StudioBehaviorTrialResult =
       nextRandomSeed?: number;
       floatPrecision?: number;
       nextFloatPrecision?: number;
+      traceSettings?: StudioTraceSettings;
+      nextTraceSettings?: StudioTraceSettings;
       frameTempo?: number;
       authoredFrameTempo?: number;
       timers?: readonly StudioTimerSnapshot[];
@@ -1130,6 +1137,7 @@ export function evaluateStudioBehaviorTrial(
   let timerStartTick: number | undefined;
   let randomSeed: number | undefined;
   let floatPrecision: number | undefined;
+  let traceSettings: StudioTraceSettings | undefined;
   let frameTempo: number | undefined;
   let authoredFrameTempo: number | undefined;
   function trialTempo(field: 'frameTempo' | 'authoredFrameTempo') {
@@ -1153,6 +1161,14 @@ export function evaluateStudioBehaviorTrial(
       !!(program.usesInputState || child?.usesPointer || child?.usesKeyActivity),
     );
     timers = readTimers(input.timers);
+    if (input.traceSettings !== undefined) {
+      if (!isStudioTraceSettings(input.traceSettings))
+        throw new TrialInputError(
+          'traceSettings',
+          'Use a boolean trace flag, a traceLoad level of 0, 1 or 2 and a traceLogFile name of at most 128 UTF-16 units without control characters.',
+        );
+      traceSettings = input.traceSettings;
+    }
     if (input.floatPrecision !== undefined) {
       if (!isStudioFloatPrecision(input.floatPrecision))
         throw new TrialInputError(
@@ -1325,6 +1341,10 @@ export function evaluateStudioBehaviorTrial(
     onReadFloatPrecision: (precision) => {
       floatPrecision = precision;
     },
+    traceSettings,
+    onReadTraceSettings: (settings) => {
+      traceSettings = settings;
+    },
     randomSeed,
     onReadRandomSeed: (seed) => {
       randomSeed = seed;
@@ -1489,6 +1509,8 @@ export function evaluateStudioBehaviorTrial(
     ...(result.nextFloatPrecision !== undefined && {
       nextFloatPrecision: result.nextFloatPrecision,
     }),
+    ...(traceSettings && { traceSettings }),
+    ...(result.nextTraceSettings && { nextTraceSettings: result.nextTraceSettings }),
     ...(frameTempo !== undefined && { frameTempo }),
     ...(authoredFrameTempo !== undefined && { authoredFrameTempo }),
     ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),

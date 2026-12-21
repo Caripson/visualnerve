@@ -91,6 +91,8 @@ import {
   type StudioPrimarySlot,
   STUDIO_DRAWING_LIMIT,
   STUDIO_DEFAULT_FLOAT_PRECISION,
+  type StudioTraceSettings,
+  STUDIO_OUTPUT_LIMITS,
   isStudioKeyEvent,
   isStudioMediaEvent,
   isStudioPanoramaEvent,
@@ -534,6 +536,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   timerStartTick?: number;
   randomSeed?: number;
   floatPrecision?: number;
+  traceSettings?: StudioTraceSettings;
   frameTempo?: number;
   authoredFrameTempo?: number;
   instanceId: string;
@@ -612,8 +615,9 @@ export type StudioDrawing = Exclude<StudioDrawingAction, { kind: 'eraseDrawing' 
 export interface StudioMessageLine extends BehaviorOutput {
   sequence: number;
   name: string;
-  definitionId: string;
-  instanceId: string;
+  definitionId?: string;
+  instanceId?: string;
+  arrivalOrdinal?: number;
   event: BehaviorStudioEvent['kind'];
   sceneId: string;
   frame: number;
@@ -658,6 +662,7 @@ export interface StudioBehaviorSnapshot {
   timerStartTick?: number;
   randomSeed?: number;
   floatPrecision?: number;
+  traceSettings?: StudioTraceSettings;
   trace: StudioBehaviorTrace[];
 }
 
@@ -760,6 +765,8 @@ export class StudioBehaviorRuntime {
   private timerStartTick = 0;
   private randomSeed?: number;
   private floatPrecision?: number;
+  private traceSettings?: StudioTraceSettings;
+  private unseenCast?: Map<string, string>;
   private readClock?: StudioClockReader;
   private hitTextRevision?: number;
   readonly fields: StudioFields;
@@ -846,10 +853,13 @@ export class StudioBehaviorRuntime {
     private readonly videoSourceTick?: (spanId: string, tick: number, base: number) => number,
     private clock?: StudioClock,
     private readonly initialRandomSeed = 1,
+    private readonly movieName = 'Untitled',
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     for (const scene of project.scenes) this.sceneLengths.set(scene.id, scene.frameCount);
     const plan = compileStudioBehaviorPlan(project, sources);
+    if (plan.bindings.some(({ program }) => program.usesTraceLoad))
+      this.unseenCast = new Map(project.cast.map(({ id, name }) => [id, name]));
     if (plan.bindings.some(({ program }) => program.usesFloatPrecision))
       this.floatPrecision = STUDIO_DEFAULT_FLOAT_PRECISION;
     this.fields = new StudioFields(
@@ -1143,8 +1153,47 @@ export class StudioBehaviorRuntime {
     return this.activeCastFrame(spriteId, spanId, frame)?.castId ?? this.castBySprite.get(spriteId);
   }
 
-  private updateRuntimeSprite(action: StudioPlacementAction, tick: number, originalId?: string) {
+  // A browser has no observable file seek offset. Treat the first Score
+  // activation or script placement as loading that member for this run.
+  private observeCastLoad(castId: string | undefined, tick: number, settings = this.traceSettings) {
+    if (!this.unseenCast || !castId) return;
+    const name = this.unseenCast.get(castId);
+    if (name === undefined) return;
+    this.unseenCast.delete(castId);
+    if (!this.unseenCast.size) this.unseenCast = undefined;
+    if (!settings?.traceLoad) return;
+    const message =
+      settings.traceLoad === 1 ? name : `${name} · Frame ${this.liveFrame} · ${this.movieName}`;
+    const truncated = message.length > STUDIO_OUTPUT_LIMITS.entryLength;
+    const text = truncated
+      ? message.slice(0, STUDIO_OUTPUT_LIMITS.entryLength - 1).replace(/[\uD800-\uDBFF]$/u, '') +
+        '…'
+      : message;
+    this.output.push({
+      sequence: ++this.outputSequence,
+      category: 'load',
+      name: 'Cast',
+      event: 'framePrepared',
+      sceneId: this.liveSceneId,
+      frame: this.liveFrame,
+      tick,
+      arrivalOrdinal: this.liveOrdinal,
+      line: 0,
+      column: 0,
+      text,
+      ...(truncated && { truncated: true }),
+      ...(settings.traceLogFile && { logFile: settings.traceLogFile }),
+    });
+  }
+
+  private updateRuntimeSprite(
+    action: StudioPlacementAction,
+    tick: number,
+    originalId?: string,
+    settings?: StudioTraceSettings,
+  ) {
     const { before, after } = this.runtimeSprites.apply(action, originalId);
+    if (after?.visible) this.observeCastLoad(after.castId, tick, settings);
     this.gifs?.changePlacement(before, after, tick, this.liveFrame);
     const placed =
       action.kind === 'placeSprite' ||
@@ -1337,6 +1386,7 @@ export class StudioBehaviorRuntime {
       ...(this.timerStartTick > 0 && { timerStartTick: this.timerStartTick }),
       ...(this.randomSeed !== undefined && { randomSeed: this.randomSeed }),
       ...(this.floatPrecision !== undefined && { floatPrecision: this.floatPrecision }),
+      ...(this.traceSettings && { traceSettings: { ...this.traceSettings } }),
       ...(this.keyboard && {
         keyTargets: this.currentKeyTargets(opening),
         keyboard: structuredClone(this.keyboard),
@@ -2149,6 +2199,18 @@ export class StudioBehaviorRuntime {
     if (this.framePreparations.size || this.childOwners.size) {
       const fault = positionEvent('framePrepared', this.framePreparations.get(key));
       if (fault) return { signals: [], fault };
+    }
+    if (this.unseenCast) {
+      // Unscored sprites appear at startup. Sequences can change member
+      // between arrivals even when their Score span remains active.
+      if (arrival.via === 'start') {
+        for (const { id, castId } of this.project.sprites)
+          if (!this.scheduledSprites.has(id)) this.observeCastLoad(castId, tick);
+      }
+      for (const id of this.sequenceSprites.size ? activeSpanIds : enteredSpanIds) {
+        const { spriteId } = this.spans.get(id)!;
+        this.observeCastLoad(this.activeCast(spriteId, id), tick);
+      }
     }
     for (const id of enteredSpanIds) {
       const fault = spriteEvent('spriteEntered', this.spans.get(id)!.spriteId, id);
@@ -3067,6 +3129,7 @@ export class StudioBehaviorRuntime {
       let timerStartTick: number | undefined;
       let randomSeed: number | undefined;
       let floatPrecision: number | undefined;
+      let traceSettings: StudioTraceSettings | undefined;
       let tempoSample: TempoSample | undefined;
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
       let spriteHits: StudioBehaviorTrace['spriteHits'];
@@ -3116,6 +3179,7 @@ export class StudioBehaviorRuntime {
           ...(timerStartTick !== undefined && { timerStartTick }),
           ...(randomSeed !== undefined && { randomSeed }),
           ...(floatPrecision !== undefined && { floatPrecision }),
+          ...(traceSettings && { traceSettings }),
           ...tempoSample,
           ...(fields && { fields }),
           event,
@@ -3153,11 +3217,23 @@ export class StudioBehaviorRuntime {
         return fail(handler, message, message);
       }
       const tempo = entry.program.usesFrameTempo ? (exitTempo ?? this.readTempo?.()) : undefined;
+      let placements:
+        | Map<StudioPlacementAction, { count: number; settings: StudioTraceSettings }>
+        | undefined;
       const evaluation = runBehavior(entry.program, entry.parameters, event, {
+        onProposePlacement: this.unseenCast
+          ? (action, count, settings) => {
+              (placements ??= new Map()).set(action, { count, settings });
+            }
+          : undefined,
         clock: (tick, kind, format) => {
           clock = this.clock ??= captureStudioClock();
           this.readClock ??= studioClockReader(clock);
           return this.readClock(tick, kind, format);
+        },
+        traceSettings: this.traceSettings,
+        onReadTraceSettings: (settings) => {
+          traceSettings = settings;
         },
         floatPrecision: this.floatPrecision,
         onReadFloatPrecision: (precision) => {
@@ -3332,18 +3408,28 @@ export class StudioBehaviorRuntime {
           }[]
         | undefined;
       const evaluated = record('handled', continuation ?? handler);
-      evaluation.output?.forEach((line, index, output) => {
-        this.output.push({
-          ...identity,
-          ...line,
-          sequence: ++this.outputSequence,
-          event: event.kind,
-          sceneId: event.sceneId,
-          frame: event.frame,
-          tick: event.tick,
-          ...(evaluation.outputTruncated && index === output.length - 1 && { truncated: true }),
-        });
-      });
+      // Placement actions carry the output position and settings from the
+      // exact source line. A later assignment must not rename an earlier load.
+      const output = evaluation.output;
+      let printed = 0;
+      const flushOutput = (end: number) => {
+        if (!output) return;
+        while (printed < end) {
+          const line = output[printed++];
+          this.output.push({
+            ...identity,
+            ...line,
+            sequence: ++this.outputSequence,
+            arrivalOrdinal: event.arrivalOrdinal,
+            event: event.kind,
+            sceneId: event.sceneId,
+            frame: event.frame,
+            tick: event.tick,
+            ...(evaluation.outputTruncated && printed === output.length && { truncated: true }),
+          });
+        }
+      };
+      if (!placements) flushOutput(output?.length ?? 0);
       const beforeSpans = this.liveSpanIds;
       const leftSpan = () =>
         event.kind === 'spriteExited' ||
@@ -3614,6 +3700,8 @@ export class StudioBehaviorRuntime {
           }
         } else if ('channel' in effect) {
           try {
+            const placement = placements?.get(effect);
+            if (placement) flushOutput(placement.count);
             this.updateRuntimeSprite(
               effect,
               event.tick,
@@ -3622,6 +3710,7 @@ export class StudioBehaviorRuntime {
                 : effect.kind === 'placeVector'
                   ? vectors?.castId(effect.vector)
                   : undefined,
+              placement?.settings,
             );
             record('applied', effect, `Runtime channel ${effect.channel} · ${effect.kind}`);
           } catch (error) {
@@ -3952,12 +4041,14 @@ export class StudioBehaviorRuntime {
           }
         }
       }
+      if (placements) flushOutput(output?.length ?? 0);
       // The next handler sees these writes only once the host has accepted all effects.
       if (appliedPixels) pixels?.commit();
       if (appliedVectors) vectors?.commit();
       appliedPixels = undefined;
       appliedVectors = 0;
       if (randomSeed !== undefined) this.randomSeed = evaluation.nextRandomSeed ?? randomSeed;
+      if (evaluation.nextTraceSettings) this.traceSettings = evaluation.nextTraceSettings;
       if (evaluation.nextFloatPrecision !== undefined)
         this.floatPrecision = evaluation.nextFloatPrecision;
       if (evaluation.state) entry.state = evaluation.state;

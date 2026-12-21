@@ -322,9 +322,22 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialLocation"] = strictObject([]string{"line", "column"}, object{
 		"line": ordinal, "column": ordinal,
 	})
+	logName := func(minimum int) object {
+		return object{"type": "string", "minLength": minimum, "maxLength": 128, "pattern": `^[^\x00-\x1f]*$`, "description": "A browser-local log name using up to 128 UTF-16 code units without C0 controls. An empty traceLogFile disables logging by name. No file system access."}
+	}
+	schemas["StudioScriptTraceSettings"] = strictObject([]string{"trace", "traceLoad", "traceLogFile"}, object{
+		"trace":        object{"type": "boolean", "description": "Print the source of each statement before execution."},
+		"traceLoad":    object{"type": "integer", "enum": []int{0, 1, 2}, "description": "Movie load tracing level. Load records stay in the browser and are omitted from isolated trials."},
+		"traceLogFile": logName(0),
+	})
+	schemas["StudioScriptTraceSettings"].(object)["description"] = "Movie-wide script tracing settings. Defaults are false, zero and an empty log name. Run state reports current settings. A trace row records the settings at handler entry. In a trial, provide traceSettings to override that entry state. The result can include the entry settings and nextTraceSettings after execution."
 	schemas["StudioBehaviorTrialOutput"] = strictObject([]string{"line", "column", "text"}, object{
 		"line": ordinal, "column": ordinal,
-		"text": object{"type": "string", "maxLength": 1024, "description": "Value displayed by put at this source location, up to 1,024 UTF-16 code units."},
+		"text":         object{"type": "string", "maxLength": 1024, "description": "Displayed put value or traced source statement, up to 1,024 UTF-16 code units."},
+		"category":     object{"type": "string", "enum": []string{"statement"}, "description": "A statement appears before it executes. Omitted for a put value."},
+		"logFile":      logName(1),
+		"functionName": behaviorText(200),
+		"sourceId":     object{"type": "string", "maxLength": 200, "description": "Source module ID for a statement inside imported code."},
 	})
 	schemas["StudioTimerPeriod"] = object{"type": "integer", "minimum": 1, "maximum": 86400000, "description": "Milliseconds on the run clock. One millisecond is three Studio ticks."}
 	schemas["StudioTrialTimerSnapshot"] = studioTimerSnapshot(explicitID, optionalID)
@@ -419,6 +432,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"clock":                ref("StudioClock"),
 		"timerStartTick":       studioTimerStartTick(),
 		"randomSeed":           studioRandomSeed("Script random seed at handler entry for this trial. Omit to use the captured seed or 1 if none was recorded. Zero is a valid seed."),
+		"traceSettings":        ref("StudioScriptTraceSettings"),
 		"floatPrecision":       studioFloatPrecision("Override decimal display precision at handler entry. Omit to use the captured value or the movie default. Scripts that use the property start with 4 places. Movies without it keep compact formatting."),
 		"authoredFrameTempo":   studioFrameTempo("Saved tempo to restore on puppetTempo 0. Defaults to the captured rate or 30 fps."),
 		"itemDelimiter":        studioItemDelimiter("Override the delimiter at handler entry for this trial. Omit to use the recorded value or a comma."),
@@ -653,15 +667,17 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"timerStartTick":       studioTimerStartTick(),
 		"randomSeed":           studioRandomSeed("Script random seed at handler entry. Use this seed to repeat the trial."),
 		"nextRandomSeed":       studioRandomSeed("Final script random seed when the handler draws a random number or sets the seed. Pass this as randomSeed to continue the stream in another trial."),
+		"traceSettings":        ref("StudioScriptTraceSettings"),
 		"floatPrecision":       studioFloatPrecision("Decimal display precision at handler entry, included when used or supplied."),
+		"nextTraceSettings":    ref("StudioScriptTraceSettings"),
 		"nextFloatPrecision":   studioFloatPrecision("Final decimal display precision when the handler assigns the property. Pass it as floatPrecision to continue in another trial."),
 		"authoredFrameTempo":   studioFrameTempo("Saved frames per second at handler entry."),
 		"spriteGeometry":       ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 		"inputState":  ref("StudioInputState"),
 		"propagation": behaviorChoice("pass", "stopEvent"),
 		"output": object{
-			"type": "array", "minItems": 1, "maxItems": 32, "items": ref("StudioBehaviorTrialOutput"),
-			"description": "Values from put statements in this trial in evaluation order, up to 4,096 UTF-16 code units in total. Absent when the handler produced no output.",
+			"type": "array", "minItems": 1, "maxItems": 64, "items": ref("StudioBehaviorTrialOutput"),
+			"description": "Trial output in execution order. Each category has its own limit of 32 entries and 4,096 UTF-16 code units, for up to 32 put values and 32 statement traces. Absent when the handler produced no output. Excludes load records and live logs.",
 		},
 		"outputTruncated": object{"type": "boolean", "enum": []bool{true}, "description": "Present when a value was clipped or an output entry was omitted."},
 		"initialGlobals":  ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),

@@ -341,7 +341,7 @@ function bonus(value as number, amount as number) as number
     expect(suggestions('', 3)).not.toContain('function');
     expect(suggestions('function bonus(value as ', 4)).toContain('number');
     expect(suggestions('function bonus(value as number) ', 4)).toEqual(['as']);
-    expect(suggestions(source + '  set ', 4)).toEqual(['value', 'amount', 'total']);
+    expect(suggestions(source + '  set ', 4)).toEqual(['the', 'value', 'amount', 'total']);
     expect(suggestions(source + '  ', 4)).toContain('return');
     expect(suggestions(source + '  ', 4)).not.toContain('signal score');
     expect(suggestions(source + '  return am', 4)).toEqual(['amount']);
@@ -785,12 +785,14 @@ on spriteActivated
       'sqrt of',
       'ticks',
       'timer',
+      'traceLoad',
     ];
     const formats = ['short', 'long', 'abbreviated', 'abbrev', 'abbr'];
     const dates = ['date', 'time', ...formats.flatMap((form) => [form + ' date', form + ' time'])];
     const texts = [
       ...dates,
       'itemDelimiter',
+      'traceLogFile',
       'last char of',
       'last word of',
       'last item of',
@@ -1087,8 +1089,16 @@ on frameEntered
   it('suggests both seed writes in handlers and only reads the seed in expressions', () => {
     const body = 'on startMovie\n  ';
     const choices = (expression: string) => suggestions(body + expression, 4);
-    expect(choices('the ').sort()).toEqual(['floatPrecision', 'itemDelimiter', 'randomSeed']);
-    expect(choices('set the ').sort()).toEqual(['floatPrecision', 'itemDelimiter', 'randomSeed']);
+    const writes = [
+      'floatPrecision',
+      'itemDelimiter',
+      'randomSeed',
+      'trace',
+      'traceLoad',
+      'traceLogFile',
+    ];
+    expect(choices('the ').sort()).toEqual(writes);
+    expect(choices('set the ').sort()).toEqual(writes);
     expect(choices('the randomSeed ')).toEqual(['=']);
     expect(choices('set the randomSeed ')).toEqual(['to']);
     for (const form of ['the randomSeed = ', 'set the randomSeed to ']) {
@@ -1101,7 +1111,51 @@ on frameEntered
     }
     expect(choices('put the r')).toEqual(['randomSeed']);
     expect(choices('put ran')).toEqual(['random()']);
-    expect(suggestions('function f() as number\n  the ', 4)).toEqual([]);
+    expect(suggestions('function f() as number\n  the ', 4)).not.toContain('randomSeed');
+  });
+
+  it('completes typed trace reads and both write forms in Studio handlers and user functions', () => {
+    for (const body of ['on startMovie\n  ', 'function f() as number\n  ']) {
+      const choices = (expression: string) => suggestions(body + expression, 4);
+      const names = ['trace', 'traceLoad', 'traceLogFile'];
+      expect(choices('put the tra').sort()).toEqual(names);
+      expect(choices('local enabled as boolean = the tra')).toContain('trace');
+      expect(choices('local level as number = the tra')).toEqual(['traceLoad']);
+      expect(choices('local name as text = the tra')).toEqual(['traceLogFile']);
+      expect(choices('the tra').sort()).toEqual(names);
+      expect(choices('set the tra').sort()).toEqual(names);
+      for (const prefix of ['', 'set ']) {
+        const operator = prefix ? 'to' : '=';
+        for (const name of names) {
+          expect(choices(prefix + 'the ' + name + ' ')).toEqual([operator]);
+          const assignment = prefix + 'the ' + name + ' ' + operator + ' ';
+          const values = choices(assignment);
+          if (name === 'trace') expect(values).toEqual(expect.arrayContaining(['TRUE', 'FALSE']));
+          if (name === 'traceLoad') {
+            expect(values).toEqual(expect.arrayContaining(['0', '1', '2']));
+            expect(values).not.toContain('0.5');
+          }
+          if (name === 'traceLogFile') {
+            expect(values).toEqual(expect.arrayContaining(['"Run.txt"', 'EMPTY']));
+            expect(values).not.toContain('TAB');
+            expect(values).not.toContain('RETURN');
+          }
+          const lines = highlightBehaviorSource(body + assignment + 'the ' + name, 4);
+          expect(lines[1].filter(({ text }) => text === name)).toEqual([
+            { kind: 'keyword', text: name },
+            { kind: 'keyword', text: name },
+          ]);
+        }
+      }
+    }
+    const local = 'on startMovie\n  local trace as number = 1\n  put tra';
+    expect(suggestions(local, 4)).toContain('trace');
+    expect(highlightBehaviorSource(local + 'ce', 4)[2]).toContainEqual({
+      kind: 'word',
+      text: 'trace',
+    });
+    for (const version of [1, 2, 3])
+      expect(suggestions('on connectionAdded\n  set the tra', version)).toEqual([]);
   });
 
   it('completes signed display precision and highlights its two Studio command forms', () => {

@@ -133,9 +133,18 @@ it('keeps printing contextual to Studio handlers and rejects incomplete text edi
       error: { line: 2 },
     });
   }
-  expect(
-    compileStudioBehavior(
-      'function f() as number\n  put 2\n  return 2\nend function\non frameEntered\nend',
-    ),
-  ).toMatchObject({ ok: false, error: { code: 'context', line: 2 } });
+});
+
+it('keeps helper output before the put of the returned value', () => {
+  const program = compile(
+    'function f() as number\n  put 2\n  return 3\nend function\non frameEntered\n  put f()\nend',
+  );
+  expect(runBehavior(program, {}, frame)).toEqual({
+    ok: true,
+    actions: [],
+    output: [
+      { text: '2', line: 2, column: 3, functionName: 'f' },
+      { text: '3', line: 6, column: 3 },
+    ],
+  });
 });

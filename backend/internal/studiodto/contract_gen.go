@@ -1334,6 +1334,7 @@ type StudioAuthoringCapabilities struct {
 	StudioScorePuppets              *bool     `json:"studioScorePuppets,omitempty"`
 	StudioScoreTransport            *bool     `json:"studioScoreTransport,omitempty"`
 	StudioScriptInheritance         *bool     `json:"studioScriptInheritance,omitempty"`
+	StudioScriptTrace               *bool     `json:"studioScriptTrace,omitempty"`
 	StudioSharedScripts             *bool     `json:"studioSharedScripts,omitempty"`
 	StudioSoundMix                  *bool     `json:"studioSoundMix,omitempty"`
 	StudioSpriteBackdropInk         *bool     `json:"studioSpriteBackdropInk,omitempty"`
@@ -1573,6 +1574,7 @@ type StudioBehaviorRunProjection struct {
 	TimerStartTick       *int64                                              `json:"timerStartTick,omitempty"`
 	Timers               *[]StudioTimerSnapshot                              `json:"timers,omitempty"`
 	Trace                []StudioBehaviorRunProjectionTraceItem              `json:"trace"`
+	TraceSettings        *StudioScriptTraceSettings                          `json:"traceSettings,omitempty"`
 }
 
 type StudioBehaviorScalar struct{ Value StudioBehaviorScalarVariant }
@@ -2514,6 +2516,7 @@ type StudioBehaviorTrialInput struct {
 	SpriteHits           *StudioSpriteHits                                   `json:"spriteHits,omitempty"`
 	TimerStartTick       *int64                                              `json:"timerStartTick,omitempty"`
 	Timers               *StudioTrialTimers                                  `json:"timers,omitempty"`
+	TraceSettings        *StudioScriptTraceSettings                          `json:"traceSettings,omitempty"`
 }
 
 type StudioBehaviorTrialLocation struct {
@@ -2522,9 +2525,13 @@ type StudioBehaviorTrialLocation struct {
 }
 
 type StudioBehaviorTrialOutput struct {
-	Column int64  `json:"column"`
-	Line   int64  `json:"line"`
-	Text   string `json:"text"`
+	Category     *string `json:"category,omitempty"`
+	Column       int64   `json:"column"`
+	FunctionName *string `json:"functionName,omitempty"`
+	Line         int64   `json:"line"`
+	LogFile      *string `json:"logFile,omitempty"`
+	SourceID     *string `json:"sourceId,omitempty"`
+	Text         string  `json:"text"`
 }
 
 type StudioBehaviorTrialPhysics struct {
@@ -2626,6 +2633,7 @@ type StudioBehaviorTrialSuccess struct {
 	ListenerSpriteIDs    *StudioMessageListeners                              `json:"listenerSpriteIds,omitempty"`
 	NextFloatPrecision   *int64                                               `json:"nextFloatPrecision,omitempty"`
 	NextRandomSeed       *int64                                               `json:"nextRandomSeed,omitempty"`
+	NextTraceSettings    *StudioScriptTraceSettings                           `json:"nextTraceSettings,omitempty"`
 	Ok                   bool                                                 `json:"ok"`
 	Output               *[]StudioBehaviorTrialOutput                         `json:"output,omitempty"`
 	OutputTruncated      *bool                                                `json:"outputTruncated,omitempty"`
@@ -2638,6 +2646,7 @@ type StudioBehaviorTrialSuccess struct {
 	SuspendedAtLine      *int64                                               `json:"suspendedAtLine,omitempty"`
 	TimerStartTick       *int64                                               `json:"timerStartTick,omitempty"`
 	Timers               *StudioTrialTimers                                   `json:"timers,omitempty"`
+	TraceSettings        *StudioScriptTraceSettings                           `json:"traceSettings,omitempty"`
 }
 
 type StudioBindingInput struct {
@@ -4984,6 +4993,13 @@ type StudioScoreTraceRow struct {
 	Via             *string                             `json:"via,omitempty"`
 }
 
+// StudioScriptTraceSettings. Movie-wide script tracing settings. Defaults are false, zero and an empty log name. Run state reports current settings. A trace row records the settings at handler entry. In a trial, provide traceSettings to override that entry state. The result can include the entry settings and nextTraceSettings after execution.
+type StudioScriptTraceSettings struct {
+	Trace        bool   `json:"trace"`
+	TraceLoad    int64  `json:"traceLoad"`
+	TraceLogFile string `json:"traceLogFile"`
+}
+
 // StudioShapeIntrinsicSize. Original dimensions of a reusable Cast shape, vector, text or button. Required for vectors. Each new placement uses the Cast width or height when that dimension is omitted. Individual sprite resizing leaves the Cast dimensions intact. Older members without intrinsicSize keep their existing placement defaults.
 type StudioShapeIntrinsicSize struct {
 	HeightPx float64 `json:"heightPx"`
@@ -6319,6 +6335,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	TimerOutcome               *string                            `json:"timerOutcome,omitempty"`
 	TimerStartTick             *int64                             `json:"timerStartTick,omitempty"`
 	Timers                     *[]StudioTimerSnapshot             `json:"timers,omitempty"`
+	TraceSettings              *StudioScriptTraceSettings         `json:"traceSettings,omitempty"`
 }
 
 type StudioBehaviorScalarString string

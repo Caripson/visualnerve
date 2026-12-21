@@ -714,6 +714,7 @@ export class SimulationService {
       );
     const capture: StudioRunCapture = structuredClone({
       project,
+      movieName: graph.diagram.name,
       model,
       options: {
         durationSeconds,

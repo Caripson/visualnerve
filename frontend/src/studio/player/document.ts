@@ -1408,6 +1408,7 @@ export function createStudioPlayerCapture(
   return structuredClone({
     project,
     model,
+    movieName: graph.diagram.name,
     options: {
       runId,
       seed: options.seed,

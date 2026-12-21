@@ -1065,6 +1065,7 @@ func addStudioSchemas(schemas object) {
 		"studioTimers":              object{"type": "boolean", "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity."},
 		"studioMessagePropagation":  object{"type": "boolean", "description": "Custom messages reach sprite scripts, the Cast member, the current frame and the movie. Use pass or stopEvent to control forwarding. Trace and trial results report explicit propagation."},
 		"studioMessageOutput":       object{"type": "boolean", "description": "Studio v4 event handlers can use put expression. A successful behavior trial can return its own output. Bridge run snapshots omit local Message history."},
+		"studioScriptTrace":         object{"type": "boolean", "description": "Studio v4 supports the trace, traceLoad and traceLogFile properties. Trial output can include traced statements. Live Message history, trace files and load records stay in the connected browser."},
 		"studioMessageBroadcast":    object{"type": "boolean", "description": "Studio v4 can send to all active sprite listeners in Score order. An optional into clause reports whether any targeted sprite currently listens."},
 		"studioMessageGroups":       object{"type": "boolean", "description": "Studio v4 can send one message to an ordered group of 1–16 saved sprite parameters."},
 		"studioMessages":            object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock."},
@@ -1387,6 +1388,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"timerStartTick":       studioTimerStartTick(),
 		"randomSeed":           studioRandomSeed("Current movie-wide script random seed, included once used. The script stream starts from the run seed and advances independently of simulation draws."),
 		"floatPrecision":       studioFloatPrecision("Current movie-wide decimal display precision when enabled. The initial value is 4. Movies that never use the property keep compact formatting."),
+		"traceSettings":        ref("StudioScriptTraceSettings"),
 		"inactivity":           ref("StudioInactivitySnapshot"),
 		"keyTargets":           object{"type": "array", "items": spriteReference, "description": "Explicit Stage keyboard targets. An empty string represents the Stage background."},
 		"fields":               ref("StudioFieldSnapshot"),
@@ -1421,6 +1423,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"timerStartTick":             studioTimerStartTick(),
 			"randomSeed":                 studioRandomSeed("Script random seed at handler entry. Captured trials use it to repeat the same draws."),
 			"floatPrecision":             studioFloatPrecision("Decimal display precision at handler entry, recorded when used so captured trials can reproduce the output."),
+			"traceSettings":              ref("StudioScriptTraceSettings"),
 			"authoredFrameTempo":         studioFrameTempo("Saved Score rate in frames per second at handler entry."),
 			"editShortCutsEnabled":       studioEditShortCutsSample(),
 			"message":                    ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "fields": ref("StudioFieldState"),
@@ -1500,7 +1503,6 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"behaviors": ref("StudioBehaviorRunProjection"), "physics": ref("StudioPhysicsRunProjection"),
 		"explore": ref("StudioExploreRunState"), "behaviorFault": ref("StudioBehaviorFault"),
 	})
-	duration := studioDuration()
 	schemas["StudioReplayVerification"] = strictObject([]string{"version", "tick", "commandCount", "inputCount"}, object{
 		"version":      object{"type": "integer", "enum": []int{1}},
 		"tick":         count,
@@ -1510,7 +1512,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioReplayVerification"].(object)["description"] = "The run reconstructed the captured state at this logical tick with the same model, Score, physics, Behavior, sprite trails and input history."
 	schemas["StudioRun"] = strictObject([]string{"id", "diagramId", "baseVersion", "seed", "durationSeconds", "status"}, object{
 		"id": id, "diagramId": id, "baseVersion": ordinal, "status": behaviorChoice("paused", "running", "completed", "failed", "stopped"),
-		"seed": count, "durationSeconds": duration, "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,
+		"seed": count, "durationSeconds": studioDuration(), "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,
 		"physicsScenarioId":   id,
 		"snapshotId":          object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Identifies the published state in this response for a Stage frame export, Score preview replacement or Ready Score replacement."},
 		"resetRevision":       object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "The published reset generation of this live run. Read it with snapshotId for an exact Ready replacement, state.score.waits for an observed signal, or state.score.inputWait for a wait-input control."},
@@ -1535,6 +1537,8 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"oneOf":       []any{strictObject([]string{"markerId"}, object{"markerId": id}), ref("StudioPosition")},
 		"description": "Saved starting marker or exact scene and frame. The new model and physics start at tick zero. Reset returns to this Score position.",
 	}
+	duration := studioDuration()
+	duration["description"] = "Run duration in seconds. An explicit duration takes precedence over the simulation model default. If both are absent, Studio estimates the duration from the Score. This estimate is at least 60 seconds when an active wait or waitInput cue has no timer or media deadline on the same frame in the same scene."
 	runInput := strictObject([]string{"baseVersion"}, object{
 		"baseVersion": ordinal, "seed": count,
 		"durationSeconds": duration, "scenarioId": studioScenarioID(),

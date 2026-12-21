@@ -2,6 +2,8 @@ import { Plus, X } from 'lucide-react';
 import {
   STUDIO_DEFAULT_FLOAT_PRECISION,
   STUDIO_FIELD_SCROLL_LIMIT,
+  STUDIO_DEFAULT_TRACE_SETTINGS,
+  type StudioTraceSettings,
 } from '../behaviors/language-contract';
 import { initialFieldValue } from '../behaviors/field-text';
 import { editTextRunsForChange } from '../behaviors/text-runs';
@@ -631,6 +633,73 @@ function GlobalVariables({ capture, live }: RunCapture) {
   );
 }
 
+const traceLoadLabels = ['Off', 'Cast member names', 'Names, frame and movie'] as const;
+
+function describeTrace(settings: StudioTraceSettings) {
+  const { trace, traceLoad, traceLogFile } = settings;
+  return [trace ? 'Statements on' : 'Statements off', 'Loads ' + traceLoad, traceLogFile]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function TrialTraceSettings({
+  settings,
+  onChange,
+}: {
+  settings: StudioTraceSettings;
+  onChange: (settings: StudioTraceSettings) => void;
+}) {
+  return (
+    <details>
+      <summary>Trace settings at handler entry · {describeTrace(settings)}</summary>
+      <fieldset>
+        <legend>Trace settings</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={settings.trace}
+            onChange={(event) => onChange({ ...settings, trace: event.currentTarget.checked })}
+          />
+          Trace statements
+        </label>
+        <div className="studio-diagnostics-fields">
+          <label>
+            Trace load level
+            <select
+              value={settings.traceLoad}
+              onChange={(event) =>
+                onChange({
+                  ...settings,
+                  traceLoad: Number(event.currentTarget.value) as StudioTraceSettings['traceLoad'],
+                })
+              }
+            >
+              {traceLoadLabels.map((label, level) => (
+                <option key={level} value={level}>
+                  {level} · {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Trace log file name
+            <input
+              type="text"
+              maxLength={128}
+              placeholder="Run.txt"
+              value={settings.traceLogFile}
+              onChange={(event) =>
+                onChange({ ...settings, traceLogFile: event.currentTarget.value })
+              }
+            />
+          </label>
+        </div>
+        <small>Trials keep messages in memory and skip Cast loading.</small>
+      </fieldset>
+    </details>
+  );
+}
+
 function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
   if (!result.ok)
     return (
@@ -652,12 +721,23 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
         <>
           <h4>Message output</h4>
           <ol aria-label="Trial messages">
-            {result.output.map(({ text, line, column }, index) => (
-              <li key={index}>
-                Line {line}, column {column}
-                <pre>{text}</pre>
-              </li>
-            ))}
+            {result.output.map(
+              ({ text, line, column, category, logFile, functionName, sourceId }, index) => (
+                <li key={index}>
+                  <strong>
+                    {category === 'statement' ? 'Statement' : category === 'load' ? 'Load' : 'Put'}
+                  </strong>
+                  {' · '}
+                  <span>
+                    Line {line}, column {column}
+                  </span>
+                  {functionName && ` · ${functionName}()`}
+                  {sourceId && ` · ${sourceId}`}
+                  {logFile && ` · ${logFile}`}
+                  <pre>{text}</pre>
+                </li>
+              ),
+            )}
           </ol>
           {result.outputTruncated && <p>Output shortened for this handler.</p>}
         </>
@@ -665,6 +745,9 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
       {result.nextRandomSeed !== undefined && <p>Next random seed · {result.nextRandomSeed}</p>}
       {result.nextFloatPrecision !== undefined && (
         <p>Next float precision · {result.nextFloatPrecision}</p>
+      )}
+      {result.nextTraceSettings && (
+        <p>Next trace settings · {describeTrace(result.nextTraceSettings)}</p>
       )}
       {result.effects.length > 0 ? (
         <ol aria-label="Proposed effects">
@@ -719,6 +802,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               itemDelimiter: result.itemDelimiter,
               randomSeed: result.randomSeed,
               floatPrecision: result.floatPrecision,
+              traceSettings: result.traceSettings,
               clock: result.clock,
               timerStartTick: result.timerStartTick,
               frameTempo: result.frameTempo,
@@ -779,6 +863,7 @@ function HandlerTrial({
   }>({});
   const [randomSeedEdit, setRandomSeedEdit] = useState<string>();
   const [precisionEdit, setPrecisionEdit] = useState<string>();
+  const [traceEdit, setTraceEdit] = useState<StudioTraceSettings>();
   const [delimiterEdit, setDelimiterEdit] = useState<string>();
   const [clipboardEdit, setClipboardEdit] = useState<boolean>();
   const [timerEdits, setTimerEdits] = useState<StudioTimerSnapshot[]>();
@@ -929,6 +1014,7 @@ function HandlerTrial({
   const keyboard = fromCapture?.event.kind === kind ? fromCapture?.keyboard : undefined;
   const capturedFields = fromCapture?.event.kind === kind ? fromCapture?.fields : undefined;
   const capturedTiming = fromCapture?.event.kind === kind ? fromCapture : undefined;
+  const traceSettings = traceEdit ?? capturedTiming?.traceSettings;
   const floatPrecision =
     kind && (program?.usesFloatPrecision || capturedTiming?.floatPrecision !== undefined)
       ? (precisionEdit ?? String(capturedTiming?.floatPrecision ?? STUDIO_DEFAULT_FLOAT_PRECISION))
@@ -1054,6 +1140,7 @@ function HandlerTrial({
     setFieldEdits(undefined);
     setClipboardEdit(undefined);
     setRandomSeedEdit(undefined);
+    setTraceEdit(undefined);
     setDelimiterEdit(undefined);
     setTempoEdits({});
     setTimerEdits(undefined);
@@ -1102,6 +1189,7 @@ function HandlerTrial({
             randomSeed: randomSeed === undefined ? undefined : trialValue(randomSeed, 'number'),
             floatPrecision:
               floatPrecision === undefined ? undefined : trialValue(floatPrecision, 'number'),
+            traceSettings,
             clock: capturedTiming?.clock,
             timerStartTick: capturedTiming?.timerStartTick,
             ...Object.fromEntries(
@@ -1231,6 +1319,7 @@ function HandlerTrial({
               setFieldEdits(undefined);
               setClipboardEdit(undefined);
               setRandomSeedEdit(undefined);
+              setTraceEdit(undefined);
               setDelimiterEdit(undefined);
               setTempoEdits({});
               setTimerEdits(undefined);
@@ -1369,6 +1458,15 @@ function HandlerTrial({
           }}
         />
       ))}
+      {kind && (
+        <TrialTraceSettings
+          settings={traceSettings ?? STUDIO_DEFAULT_TRACE_SETTINGS}
+          onChange={(settings) => {
+            setTraceEdit(settings);
+            setResult(undefined);
+          }}
+        />
+      )}
       {floatPrecision !== undefined && (
         <ValueField
           label="Float precision at handler entry"
@@ -2069,6 +2167,9 @@ export function StudioBehaviorDiagnostics({
                         <InputTraceDetails inputState={row.inputState} tick={event.tick} />
                       )}
                       {row.fields && <FieldTraceDetails fields={row.fields} />}
+                      {row.traceSettings && (
+                        <p>Trace settings at handler entry · {describeTrace(row.traceSettings)}</p>
+                      )}
                       {row.floatPrecision !== undefined && (
                         <p>Float precision at handler entry · {row.floatPrecision}</p>
                       )}

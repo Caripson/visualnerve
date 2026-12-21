@@ -1775,7 +1775,7 @@ func TestStudioBehaviorTrialOutputSchema(t *testing.T) {
 	}
 	success := props("StudioBehaviorTrialSuccess")
 	output := success["output"].(object)
-	if output["maxItems"] != float64(32) || output["items"].(object)["$ref"] != "#/components/schemas/StudioBehaviorTrialOutput" ||
+	if output["maxItems"] != float64(64) || output["items"].(object)["$ref"] != "#/components/schemas/StudioBehaviorTrialOutput" ||
 		props("StudioBehaviorTrialOutput")["text"].(object)["maxLength"] != float64(1024) ||
 		!reflect.DeepEqual(success["outputTruncated"].(object)["enum"], []any{true}) {
 		t.Fatal("expected bounded, positioned trial output with a truncation flag")
@@ -1783,6 +1783,47 @@ func TestStudioBehaviorTrialOutputSchema(t *testing.T) {
 	for _, name := range []string{"StudioBehaviorTrialInput", "StudioBehaviorTrialFailure", "StudioBehaviorRunProjection"} {
 		if props(name)["output"] != nil || props(name)["outputTruncated"] != nil {
 			t.Errorf("%s must omit handler output", name)
+		}
+	}
+}
+
+func TestStudioScriptTraceSettingsAndOutput(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	props := func(schema object) object { return schema["properties"].(object) }
+	capabilities := schemas["StudioAuthoringCapabilities"].(object)
+	if props(capabilities)["studioScriptTrace"].(object)["type"] != "boolean" || slices.Contains(capabilities["required"].([]any), "studioScriptTrace") {
+		t.Error("Expected an optional script tracing capability")
+	}
+	settings := schemas["StudioScriptTraceSettings"].(object)
+	if !reflect.DeepEqual(settings["required"], []any{"trace", "traceLoad", "traceLogFile"}) || settings["additionalProperties"] != false ||
+		props(settings)["trace"].(object)["type"] != "boolean" || !reflect.DeepEqual(props(settings)["traceLoad"].(object)["enum"], []any{float64(0), float64(1), float64(2)}) {
+		t.Errorf("Expected a complete set of trace settings: %v", settings)
+	}
+	run := schemas["StudioBehaviorRunProjection"].(object)
+	row := props(run)["trace"].(object)["items"].(object)
+	success := schemas["StudioBehaviorTrialSuccess"].(object)
+	for name, schema := range map[string]object{"run": run, "trace row": row, "trial input": schemas["StudioBehaviorTrialInput"].(object), "trial result": success} {
+		if !reflect.DeepEqual(props(schema)["traceSettings"], ref("StudioScriptTraceSettings")) || slices.Contains(schema["required"].([]any), "traceSettings") {
+			t.Errorf("Expected optional trace settings in %s", name)
+		}
+		if name != "trial result" && (props(schema)["nextTraceSettings"] != nil || props(schema)["output"] != nil || props(schema)["outputTruncated"] != nil) {
+			t.Errorf("Trial output or final settings leaked into %s", name)
+		}
+	}
+	if !reflect.DeepEqual(props(success)["nextTraceSettings"], ref("StudioScriptTraceSettings")) || slices.Contains(success["required"].([]any), "nextTraceSettings") {
+		t.Error("Expected optional trace settings after trial execution")
+	}
+	item := schemas["StudioBehaviorTrialOutput"].(object)
+	fields := props(item)
+	if !reflect.DeepEqual(item["required"], []any{"line", "column", "text"}) || !reflect.DeepEqual(fields["category"].(object)["enum"], []any{"statement"}) ||
+		fields["functionName"].(object)["maxLength"] != float64(200) || fields["sourceId"].(object)["maxLength"] != float64(200) {
+		t.Errorf("Unexpected trial output metadata: %v", item)
+	}
+	for minLength, filename := range []object{props(settings)["traceLogFile"].(object), fields["logFile"].(object)} {
+		valid := regexp.MustCompile(filename["pattern"].(string))
+		if filename["minLength"] != float64(minLength) || filename["maxLength"] != float64(128) ||
+			!valid.MatchString("Run.txt") || valid.MatchString("Run\n.txt") || valid.MatchString("Run\x00.txt") {
+			t.Errorf("Unexpected trace log name limits: %v", filename)
 		}
 	}
 }

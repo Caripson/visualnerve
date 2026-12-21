@@ -5279,6 +5279,117 @@ async function approveMovieSource(page: Page, definitionId: string) {
   await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
 }
 
+test('REST and MCP reproduce captured script tracing without exposing live logs', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { definition } = fixture;
+  const project = getStudioProject(graph)!;
+  definition.name = 'Trace the opening';
+  definition.source = `on startMovie
+  the traceLogFile = "Run.txt"
+  the trace = TRUE
+  put 7
+  the trace = FALSE
+  the traceLogFile = EMPTY
+  the traceLoad = 2
+end`;
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioScriptTrace).toBe(true);
+    expect((await mcp<StudioDocument>(path)).capabilities.studioScriptTrace).toBe(true);
+    await approveMovieSource(page, definition.id);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: initial.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const traceSettings = { trace: false, traceLoad: 0, traceLogFile: '' };
+    const nextTraceSettings = { ...traceSettings, traceLoad: 2 };
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.behaviors?.traceSettings)
+      .toEqual(nextTraceSettings);
+    const paused = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    const behavior = paused.state!.behaviors!;
+    expect((await mcp<Run>(run)).state?.behaviors).toEqual(behavior);
+    const traceIndex = behavior.trace.findIndex(
+      (row) => row.outcome === 'handled' && row.event.kind === 'movieStarted',
+    );
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    expect(behavior.trace[traceIndex]).toMatchObject({ traceSettings });
+    // The local log name was cleared before the movie yielded. Only the settings
+    // and event trace are public, including when a client replays the run.
+    expect(behavior).not.toHaveProperty('output');
+    expect(JSON.stringify(behavior)).not.toMatch(
+      /Run\.txt|put 7|"category":"statement"|"logFile":/,
+    );
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    const trial = await rest<{ result: { output: unknown[] } }>(trials, 'POST', { source });
+    expect(await mcp(trials, 'POST', { source })).toEqual(trial);
+    expect(trial.result).toMatchObject({ ok: true, traceSettings, nextTraceSettings, effects: [] });
+    const output = [
+      { line: 4, column: 3, text: 'put 7', category: 'statement', logFile: 'Run.txt' },
+      { line: 4, column: 3, text: '7', logFile: 'Run.txt' },
+      { line: 5, column: 3, text: 'the trace = FALSE', category: 'statement', logFile: 'Run.txt' },
+    ];
+    expect(trial.result.output).toEqual(output);
+    const override = {
+      source,
+      traceSettings: { trace: true, traceLoad: 1, traceLogFile: 'Trial.txt' },
+    };
+    const repeated = await mcp(trials, 'POST', override);
+    expect(await rest(trials, 'POST', override)).toEqual(repeated);
+    expect(repeated).toMatchObject({
+      result: {
+        ok: true,
+        traceSettings: override.traceSettings,
+        nextTraceSettings,
+        effects: [],
+        output: [
+          { text: 'the traceLogFile = "Run.txt"', category: 'statement', logFile: 'Trial.txt' },
+          { text: 'the trace = TRUE', category: 'statement', logFile: 'Run.txt' },
+          ...output,
+        ],
+      },
+    });
+    const invalid = { source, traceSettings: { ...traceSettings, traceLogFile: 'bad\nname' } };
+    expect(await rest(trials, 'POST', invalid)).toMatchObject({
+      result: { ok: false, stage: 'parameters', path: 'traceSettings' },
+    });
+    expect((await rest<Run>(run)).state?.behaviors).toEqual(behavior);
+    const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.state?.behaviors).toEqual(behavior);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP switch named primary pointer and key scripts and replay a captured trial', async ({
   page,
   playwright,

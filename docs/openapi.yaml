@@ -42161,6 +42161,10 @@
             "description": "Studio v4 parent scripts may extend a saved parent by ID, override typed methods and use ancestor, call and callAncestor.",
             "type": "boolean"
           },
+          "studioScriptTrace": {
+            "description": "Studio v4 supports the trace, traceLoad and traceLogFile properties. Trial output can include traced statements. Live Message history, trace files and load records stay in the connected browser.",
+            "type": "boolean"
+          },
           "studioSharedScripts": {
             "description": "Studio v4 accepts reusable module and parent definitions. Save dependencies first. Only event scripts can be attached or tried. Every reachable saved source requires local approval before playback.",
             "type": "boolean"
@@ -43995,6 +43999,9 @@
                   },
                   "maxItems": 128,
                   "type": "array"
+                },
+                "traceSettings": {
+                  "$ref": "#/components/schemas/StudioScriptTraceSettings"
                 }
               },
               "required": [
@@ -44009,6 +44016,9 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "traceSettings": {
+            "$ref": "#/components/schemas/StudioScriptTraceSettings"
           }
         },
         "required": [
@@ -49393,6 +49403,9 @@
           },
           "timers": {
             "$ref": "#/components/schemas/StudioTrialTimers"
+          },
+          "traceSettings": {
+            "$ref": "#/components/schemas/StudioScriptTraceSettings"
           }
         },
         "required": [
@@ -49423,18 +49436,41 @@
       "StudioBehaviorTrialOutput": {
         "additionalProperties": false,
         "properties": {
+          "category": {
+            "description": "A statement appears before it executes. Omitted for a put value.",
+            "enum": [
+              "statement"
+            ],
+            "type": "string"
+          },
           "column": {
             "maximum": 9007199254740991,
             "minimum": 1,
             "type": "integer"
+          },
+          "functionName": {
+            "maxLength": 200,
+            "type": "string"
           },
           "line": {
             "maximum": 9007199254740991,
             "minimum": 1,
             "type": "integer"
           },
+          "logFile": {
+            "description": "A browser-local log name using up to 128 UTF-16 code units without C0 controls. An empty traceLogFile disables logging by name. No file system access.",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f]*$",
+            "type": "string"
+          },
+          "sourceId": {
+            "description": "Source module ID for a statement inside imported code.",
+            "maxLength": 200,
+            "type": "string"
+          },
           "text": {
-            "description": "Value displayed by put at this source location, up to 1,024 UTF-16 code units.",
+            "description": "Displayed put value or traced source statement, up to 1,024 UTF-16 code units.",
             "maxLength": 1024,
             "type": "string"
           }
@@ -49702,6 +49738,9 @@
             "minimum": 0,
             "type": "integer"
           },
+          "nextTraceSettings": {
+            "$ref": "#/components/schemas/StudioScriptTraceSettings"
+          },
           "ok": {
             "enum": [
               true
@@ -49709,11 +49748,11 @@
             "type": "boolean"
           },
           "output": {
-            "description": "Values from put statements in this trial in evaluation order, up to 4,096 UTF-16 code units in total. Absent when the handler produced no output.",
+            "description": "Trial output in execution order. Each category has its own limit of 32 entries and 4,096 UTF-16 code units, for up to 32 put values and 32 statement traces. Absent when the handler produced no output. Excludes load records and live logs.",
             "items": {
               "$ref": "#/components/schemas/StudioBehaviorTrialOutput"
             },
-            "maxItems": 32,
+            "maxItems": 64,
             "minItems": 1,
             "type": "array"
           },
@@ -49775,6 +49814,9 @@
           },
           "timers": {
             "$ref": "#/components/schemas/StudioTrialTimers"
+          },
+          "traceSettings": {
+            "$ref": "#/components/schemas/StudioScriptTraceSettings"
           }
         },
         "required": [
@@ -58008,6 +58050,7 @@
             "type": "integer"
           },
           "durationSeconds": {
+            "description": "Run duration in seconds. An explicit duration takes precedence over the simulation model default. If both are absent, Studio estimates the duration from the Score. This estimate is at least 60 seconds when an active wait or waitInput cue has no timer or media deadline on the same frame in the same scene.",
             "exclusiveMinimum": true,
             "maximum": 315360000,
             "minimum": 0,
@@ -60667,6 +60710,38 @@
           "position",
           "arrivalOrdinal",
           "kind"
+        ],
+        "type": "object"
+      },
+      "StudioScriptTraceSettings": {
+        "additionalProperties": false,
+        "description": "Movie-wide script tracing settings. Defaults are false, zero and an empty log name. Run state reports current settings. A trace row records the settings at handler entry. In a trial, provide traceSettings to override that entry state. The result can include the entry settings and nextTraceSettings after execution.",
+        "properties": {
+          "trace": {
+            "description": "Print the source of each statement before execution.",
+            "type": "boolean"
+          },
+          "traceLoad": {
+            "description": "Movie load tracing level. Load records stay in the browser and are omitted from isolated trials.",
+            "enum": [
+              0,
+              1,
+              2
+            ],
+            "type": "integer"
+          },
+          "traceLogFile": {
+            "description": "A browser-local log name using up to 128 UTF-16 code units without C0 controls. An empty traceLogFile disables logging by name. No file system access.",
+            "maxLength": 128,
+            "minLength": 0,
+            "pattern": "^[^\\x00-\\x1f]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace",
+          "traceLoad",
+          "traceLogFile"
         ],
         "type": "object"
       },

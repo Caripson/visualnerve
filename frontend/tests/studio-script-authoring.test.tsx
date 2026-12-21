@@ -267,7 +267,8 @@ it('suggests inherited methods, explicit ancestor calls and only locally declare
     behaviorCompletions(source, 4, source.length, scope, scripts).map(({ label }) => label);
   const method =
     'parent extends "counter"\nglobal score as number = 1\nfunction read() as number\n  ';
-  expect(labels(method + 'set ', 'parent')).toEqual(['total', 'score']);
+  expect(labels(method + 'set ', 'parent')).toEqual(['the', 'total', 'score']);
+  expect(labels(method + 'set the ', 'parent')).toEqual(['trace', 'traceLoad', 'traceLogFile']);
   expect(labels(method + 'return an', 'parent')).toEqual(['ancestor.bump()']);
   expect(labels(method + 'return bu', 'parent')).toEqual(['bump()']);
   expect(labels(method + 'cl', 'parent')).toEqual(['clearGlobals']);

@@ -519,6 +519,18 @@ func TestStudioListCommandsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioScriptTraceMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioScriptTrace", "the trace = TRUE", `the traceLogFile = "Run.txt"`,
+		"state.behaviors.traceSettings", "result.nextTraceSettings", `category "statement"`,
+		"The bridge never reads live log entries", "Trials omit load records",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing script trace guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioPropertyListsMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioPropertyLists", `property player as propList = [#name:"Johan", #score:0, #rounds:[1,"two"]]`,

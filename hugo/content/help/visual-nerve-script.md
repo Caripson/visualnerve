@@ -2518,11 +2518,71 @@ on frameEntered
 end
 ```
 
-You can print an expression from a movie, scene, Cast, sprite or frame handler. **Message** shows each value with the script name, event, frame, tick and source location. The tick distinguishes visits to a frame repeated with `go to the frame`. **Window → Behavior diagnostics → Trace** shows the events leading up to it. **Handler trial** displays its own output separately.
+You can use `put` in a movie, scene, Cast, sprite or frame handler and inside a function. **Message** shows the script, event, frame, visit, tick and source location. For a function call, it also shows the function name and the source module when available. To [edit text](#read-and-edit-text-chunks), add a destination after `into`, `before` or `after`. The function `put(map, key, value)` returns a new map.
 
-Use **Copy messages** or **Save message log** to keep a local text copy. **Clear messages** clears the view. A new run or reset starts a new log. The window retains the last 128 entries per run. Each handler evaluation prints up to 32 entries with a limit of 1,024 UTF-16 code units per entry and 4,096 in total. A notice identifies shortened output or removed entries. A failed evaluation publishes no partial output. Text can include values entered by viewers. Review the log before sharing it.
+### Trace three visits to one frame
 
-Only event handlers can print. A helper function can return a value for the handler to print. To [edit text](#read-and-edit-text-chunks), add a destination after `into`, `before` or `after`. The function `put(map, key, value)` returns a new map.
+Use this example to see why a line runs more than once. Start with a Studio movie that has at least two frames. Place a Cast member named **Title** at frame 0. Leave frame 0 free of wait cues. Add a **Wait for signal** cue at frame 1 so the movie pauses there.
+
+Attach this Studio v4 script to the movie. It asks for the name of each Cast member the first time it appears, along with the frame and movie name.
+
+<!-- vn-script: trace-loads v4 -->
+```text
+on startMovie
+  the traceLoad = 2
+end
+```
+
+Attach the following script to **frame 0**. Review and allow both scripts, open **Window → Message** and start a fresh run.
+
+<!-- vn-script: trace-visits v4 -->
+```text
+function points(visit as number) as number
+  put visit
+  return visit * 5
+end function
+
+on frameEntered
+  the traceLogFile = "Run.txt"
+  the trace = TRUE
+  put points(event.arrivalOrdinal)
+  the trace = FALSE
+  the traceLogFile = EMPTY
+end
+
+on exitFrame
+  if event.arrivalOrdinal < 3 then
+    go to the frame
+  end if
+end
+```
+
+Look for **Cast load** with `Title`, frame 0 and the movie name. Then find **Frame 0 · Visit 1**. The first visit produces six lines from the frame script.
+
+| Row | Text | What happened |
+| --- | --- | --- |
+| Trace | `put points(event.arrivalOrdinal)` | The handler starts evaluating its expression. |
+| Trace | `put visit` | The function starts printing its argument. |
+| Put | `1` | The argument is the first visit number. |
+| Trace | `return visit * 5` | The function calculates five points per visit. |
+| Put | `5` | The handler prints the returned value. |
+| Trace | `the trace = FALSE` | Tracing stops after this line. |
+
+On the first two exits, `go to the frame` sends the playhead back to frame 0. Look for **Visit 2** with values `2` and `10`, then **Visit 3** with `3` and `15`. The third exit lets the movie advance to frame 1. **Title** produces just one load entry for the run.
+
+**Trace** shows each executed statement just before it runs. The same line can appear again on another visit or loop iteration. Skipped branches, standalone comments and block endings produce no rows. The trace settings apply across the movie. A new run or reset starts with statement tracing off, load level 0 and an empty log name.
+
+**Cast load** is independent of statement tracing. Use `the traceLoad = 1` for names alone or `the traceLoad = 0` to switch it off. Level 2 adds the current frame and the movie name captured at startup. Studio counts the first placement of each authored Cast member, including untimed sprites at startup and members placed by a script. Turn on load tracing in `startMovie` to catch the first placements. Later visits never repeat an earlier load. The browser has no disk offsets to display.
+
+### Save a named trace log
+
+In **Message**, select **Run.txt** under **Trace log** and click **Save trace log**. You get a local text file containing the retained entries labeled `Run.txt`. The **Title** load happened before that label was set. Use **Copy messages** or **Save message log** to include all visible entries.
+
+`the traceLogFile` gives new rows a label. A script cannot choose a disk location or start a download. Use a name of up to 128 UTF-16 code units without control characters such as tabs or line breaks. Assign `EMPTY` to stop labeling new entries. The earlier ones stay available until cleared or removed. Review the log before sharing it because it can contain script source and text entered by viewers.
+
+The window keeps the latest 128 entries. **Clear messages** clears the view. A new run or reset starts a new log. Each handler, including all its function calls, can print 32 values and trace 32 statements. Each group allows 1,024 UTF-16 code units per entry and 4,096 in total. A notice identifies shortened output or removed entries. A failed evaluation publishes no partial output.
+
+Open **Window → Behavior diagnostics → Trace** to inspect the event behind a visit. Choose **Use event in trial**, then expand **Trace settings at handler entry** to change tracing for that trial. **Handler trial** displays its own output separately and omits Cast loads. The standalone Player keeps the same trace settings and entries internally. Viewers never see the Message window.
 
 ### Measure a second in a movie script
 

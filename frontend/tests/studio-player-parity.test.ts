@@ -4,12 +4,18 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Graph } from '../src/model/types';
 import type { StudioRunCapture, StudioWorkerCommand } from '../src/simulation/protocol';
 import { StudioReplayHistory } from '../src/simulation/studio-replay';
+import {
+  evaluateStudioBehaviorTrial,
+  studioBehaviorTraceTrialSeed,
+} from '../src/studio/behavior-diagnostics';
+import type { StudioClock } from '../src/studio/clock';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { studioBehaviorTrialCommand } from '../src/storage/studio-behavior-trial-command';
 import { studioBehaviorBindingLimit } from '../src/studio/behavior-runtime';
 import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioExploreExample } from '../src/studio/explore-examples';
 import { interactiveExample } from '../src/studio/interactive-example';
+import { lapTrace } from './fixtures/studio/lap-trace';
 import { lingoNumberCases } from './fixtures/studio/lingo-numbers';
 import { studioPhysicsLimits } from '../src/studio/physics-definition';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
@@ -151,7 +157,12 @@ async function reopenPlayer(content: StudioPlayerContent) {
   return reopened;
 }
 
-async function comparableRuns(graph: Graph, options: StudioPlayerRunOptions, sceneId: string) {
+async function comparableRuns(
+  graph: Graph,
+  options: StudioPlayerRunOptions,
+  sceneId: string,
+  clock?: StudioClock,
+) {
   const { saved, capture } = await savedEditorCapture(graph, options);
   const { content } = projectStudioPlayer(
     saved,
@@ -166,8 +177,8 @@ async function comparableRuns(graph: Graph, options: StudioPlayerRunOptions, sce
     durationSeconds: capture.options.durationSeconds,
   });
   return {
-    editor: new StudioWorkerRun(capture, StudioPhysicsRuntime),
-    player: new StudioWorkerRun(playerCapture, StudioPhysicsRuntime),
+    editor: new StudioWorkerRun(capture, StudioPhysicsRuntime, clock),
+    player: new StudioWorkerRun(playerCapture, StudioPhysicsRuntime, clock),
     content: reopened,
   };
 }
@@ -202,6 +213,191 @@ function verifyMessageReplay(history: StudioReplayHistory, run: StudioWorkerRun)
   expect(verified).toBe(true);
   expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
 }
+
+it('replays each visit once and reproduces time, numbers and traced statements in captured trials and Player', async () => {
+  const { graph, studio, block } = interactiveExample('First run', 'Opening', {
+    widthPx: 320,
+    heightPx: 240,
+    background: '#fffbfb',
+  });
+  const sceneId = studio.scenes[0].id;
+  block('Slate', '#ffeeee', 0, 0, 320, 120);
+  const movie = {
+    id: crypto.randomUUID(),
+    name: 'Log',
+    version: 4,
+    source: `on startMovie
+  the traceLogFile = "Visits.txt"
+  the traceLoad = 2
+  the trace = TRUE
+end`,
+  };
+  const frame = {
+    id: crypto.randomUUID(),
+    name: 'Lap',
+    version: 4,
+    source: `function half(n as number) as decimal
+  put n
+  return float(n) / 2
+end function
+on frameEntered
+  put the time
+  put event.arrivalOrdinal
+  put 7 / 2
+  put float(7) / 2
+  put half(7)
+end
+on exitFrame
+  if event.arrivalOrdinal < 3 then
+    go to the frame
+  else
+    the trace = FALSE
+    the traceLogFile = EMPTY
+  end if
+end`,
+  };
+  const definitions = [movie, frame];
+  graph.diagram.settings.behaviors = { definitions, bindings: [] };
+  const binding = (definitionId: string) => ({
+    id: crypto.randomUUID(),
+    definitionId,
+    enabled: true,
+    parameters: {},
+  });
+  studio.movieBehaviors = [binding(movie.id)];
+  studio.frameBehaviors = [{ ...binding(frame.id), sceneId, frame: 0 }];
+  studio.cues = [
+    { id: crypto.randomUUID(), sceneId, frame: 1, action: { kind: 'wait', signal: 'done' } },
+  ];
+  graph.diagram.settings.studio = studio;
+  const { editor, player } = await comparableRuns(
+    graph,
+    { seed: 42, durationSeconds: 5 },
+    sceneId,
+    { epochMs: Date.UTC(2026, 1, 1, 10, 35), locale: 'sv-SE', timeZone: 'UTC' },
+  );
+  const observations = [];
+  for (const run of [editor, player]) {
+    const history = new StudioReplayHistory();
+    try {
+      history.apply(run, { kind: 'studio-play' });
+      const state = through(run, 400);
+      expect(state.behaviorFault).toBeUndefined();
+      const { output, trace, traceSettings } = state.behaviors!;
+      expect(traceSettings).toEqual({ trace: false, traceLoad: 2, traceLogFile: '' });
+      expect(output?.filter((row) => row.category === 'load').map((row) => row.text)).toEqual([
+        'Slate · Frame 0 · First run',
+      ]);
+      expect(
+        output?.filter((row) => row.text === 'go to the frame').map((row) => row.arrivalOrdinal),
+      ).toEqual([1, 2]);
+      const visits = trace.filter(
+        (row) => row.event.kind === 'frameEntered' && row.outcome === 'handled',
+      );
+      expect(visits).toHaveLength(3);
+      for (const row of visits) {
+        const { arrivalOrdinal } = row.event;
+        const live = output!.filter(
+          (item) => item.event === 'frameEntered' && item.arrivalOrdinal === arrivalOrdinal,
+        );
+        expect(live.filter((item) => !item.category).map((item) => item.text)).toEqual([
+          '10:35',
+          String(arrivalOrdinal),
+          '3.5',
+          '3.5',
+          '7',
+          '3.5',
+        ]);
+        const trial = evaluateStudioBehaviorTrial(
+          studioBehaviorTraceTrialSeed(row, frame, 1, {}, definitions),
+        );
+        if (!trial.ok) throw Error(trial.diagnostic.message);
+        expect(live).toHaveLength(trial.output!.length);
+        expect(live).toMatchObject(trial.output!);
+      }
+      expect(output!.every((row) => row.logFile === 'Visits.txt')).toBe(true);
+      observations.push(
+        output!.map(({ text, category, line, tick, arrivalOrdinal }) => [
+          text,
+          category,
+          line,
+          tick,
+          arrivalOrdinal,
+        ]),
+      );
+      verifyMessageReplay(history, run);
+      expect(run.state().behaviors?.output).toEqual(output);
+      run.reset();
+      run.play();
+      const again = through(run, 0).behaviors!;
+      expect(again.output?.[0]).toMatchObject({ sequence: 1, category: 'load', arrivalOrdinal: 1 });
+      expect(again.output!.every((row) => row.arrivalOrdinal === 1)).toBe(true);
+    } finally {
+      run.dispose();
+    }
+  }
+  expect(observations[0]).toEqual(observations[1]);
+});
+
+it('keeps Cast loads, statements and relay results in order through a restart and replay', async () => {
+  const {
+    envelope: { graph },
+  } = lapTrace();
+  const sceneId = getStudioProject(graph)!.scenes[0].id;
+  const { editor, player, content } = await comparableRuns(
+    graph,
+    { seed: 1, durationSeconds: 60 },
+    sceneId,
+  );
+  const spriteId = getStudioProject(content.graph)!.sprites.find(
+    (s) => s.name === 'Stafettpinne – växla',
+  )!.id;
+  const observations = [];
+  for (const run of [editor, player]) {
+    try {
+      const history = new StudioReplayHistory();
+      history.apply(run, { kind: 'studio-play' });
+      through(run, 0);
+      for (let i = 0; i < 4; i++) {
+        const tick = history.apply(run, {
+          kind: 'studio-input',
+          intent: { kind: 'sprite-activate', spriteId, input: 'keyboard' },
+        });
+        expect(through(run, tick + 200).behaviorFault).toBeUndefined();
+      }
+      const output = run.state().behaviors!.output!;
+      const loads = output.filter((row) => row.category === 'load');
+      expect(loads).toHaveLength(34);
+      expect(loads.every((row) => row.logFile === undefined && row.arrivalOrdinal === 1)).toBe(
+        true,
+      );
+      expect(output.filter((row) => row.logFile === 'Stafetten.txt')).toHaveLength(37);
+      expect(
+        output.filter((row) => row.text === 'go to the frame').map((row) => row.arrivalOrdinal),
+      ).toEqual([1, 2]);
+      expect(
+        output
+          .filter((row) => !row.category)
+          .map((row) => [row.frame, row.arrivalOrdinal, row.text]),
+      ).toEqual([
+        [0, 1, 'Start för varv 1'],
+        [0, 1, '1 av 3 varv    ·    3,5 km'],
+        [0, 2, 'Start för varv 2'],
+        [0, 2, '2 av 3 varv    ·    7,0 km'],
+        [0, 3, 'Start för varv 3'],
+        [0, 3, '3 av 3 varv    ·    10,5 km'],
+        [0, 3, 'Laget är i mål!'],
+        [0, 5, 'Start för varv 1'],
+      ]);
+      observations.push(output);
+      verifyMessageReplay(history, run);
+      expect(run.state().behaviors?.output).toEqual(output);
+    } finally {
+      run.dispose();
+    }
+  }
+  expect(observations[0]).toEqual(observations[1]);
+});
 
 it.each(lingoNumberCases)(
   'plays the same $title in Studio and the reopened Player',

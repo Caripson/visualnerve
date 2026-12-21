@@ -219,6 +219,21 @@ it('resolves simultaneous waits in accepted input order, then by media, then tim
   }
 });
 
+it('allows time for interaction when a frame has no automatic release', () => {
+  for (const wait of [waitSignal, waitInput]) {
+    const project = movie(wait, waitTime);
+    expect(suggestedStudioPlaybackSeconds(project)).toBeCloseTo(1.2);
+    project.cues![1].frame = 1;
+    expect(suggestedStudioPlaybackSeconds(project)).toBe(60);
+    project.disabledScoreEffects = ['cues'];
+    expect(suggestedStudioPlaybackSeconds(project)).toBe(1);
+    project.disabledScoreEffects = [];
+    project.scenes[0].frameCount = 3600;
+    expect(suggestedStudioPlaybackSeconds(project)).toBeCloseTo(120.2);
+  }
+  expect(suggestedStudioPlaybackSeconds(movie(waitSignal, waitMedia))).toBeCloseTo(1.2);
+});
+
 it('preserves partial media progress on an earlier timeout and budgets only the first deadline', () => {
   const project = movie(waitInput, waitMedia, { kind: 'waitTime', durationMs: 90 });
   expect(suggestedStudioPlaybackSeconds(project)).toBeCloseTo(1.09);

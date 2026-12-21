@@ -25,6 +25,10 @@ import {
   studioClockModifiers,
   studioClockProperties,
   studioMathProperties,
+  studioTraceProperties,
+  STUDIO_DEFAULT_TRACE_SETTINGS,
+  type StudioTraceSettings,
+  isStudioTraceSettings,
   studioTextConstants,
   studioBooleanConstants,
   studioNumericSuffixes,
@@ -202,6 +206,11 @@ export interface BehaviorLocation {
 
 export interface BehaviorOutput extends BehaviorLocation {
   text: string;
+  /** No category denotes a put value, as in earlier trial responses. */
+  category?: 'statement' | 'load';
+  logFile?: string;
+  functionName?: string;
+  sourceId?: string;
 }
 
 export interface BehaviorDiagnostic extends BehaviorLocation {
@@ -1036,6 +1045,15 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   onReadRandomSeed?: (seed: number) => void;
   floatPrecision?: number;
   onReadFloatPrecision?: (precision: number) => void;
+  traceSettings?: StudioTraceSettings;
+  onReadTraceSettings?: (settings: StudioTraceSettings) => void;
+  /** A proposed Cast placement can interleave with put and settings changes.
+   * The host only publishes a load after accepting this exact proposal. */
+  onProposePlacement?: (
+    action: StudioPlacementAction,
+    outputCount: number,
+    settings: StudioTraceSettings,
+  ) => void;
   clock?: StudioClockReader;
   timerStartTick?: number;
   onReadTimer?: () => void;
@@ -1176,6 +1194,7 @@ type Statement = BehaviorLocation &
       }
     | { kind: 'writeLocal'; slot: number; value: Expression; dynamic?: true }
     | { kind: 'put'; value: Expression }
+    | { kind: 'writeTrace'; property: keyof StudioTraceSettings; value: Expression }
     | { kind: 'return'; value: Expression }
     | { kind: 'writeProperty'; name: string; value: Expression }
     | { kind: 'writeGlobal'; name: string; value: Expression }
@@ -1440,6 +1459,8 @@ export interface BehaviorProgram {
   readonly mediaCueMembers?: readonly StudioMediaCueMember[];
   readonly usesRandom?: true;
   readonly usesFloatPrecision?: true;
+  readonly traceSource?: readonly string[];
+  readonly usesTraceLoad?: true;
   readonly usesFrameTempo?: true;
   readonly usesInputState?: true;
   readonly usesPointer?: true;
@@ -2235,6 +2256,7 @@ class Parser {
   private readonly mediaCueMembers: StudioMediaCueMember[] = [];
   private usesRandom = false;
   private usesFloatPrecision = false;
+  private usesTraceLoad = false;
   private usesFrameTempo = false;
   private parsingAdjustment = false;
   private readonly keyboardReaders = new Set<StateReader>();
@@ -2432,6 +2454,10 @@ class Parser {
     const keyActivity = this.readerEvents(this.keyActivityReaders, 'usesKeyActivity').length > 0;
     return {
       version: this.contract.version,
+      ...(this.studio && { traceSource: this.lines }),
+      ...((this.usesTraceLoad || imports.some(({ program }) => program.usesTraceLoad)) && {
+        usesTraceLoad: true as const,
+      }),
       ...(this.scriptKind && { scriptKind: this.scriptKind }),
       ...(imports.length && { imports, dependencies: [...dependencies] }),
       ...(keyboardReaderEvents.length && {
@@ -3072,6 +3098,23 @@ class Parser {
       }
     }
     if (this.studio && start.text === 'put') return this.parsePut(line, start, event);
+    if (
+      this.studio &&
+      (start.text === 'the' || (start.text === 'set' && line.peek().text === 'the'))
+    ) {
+      const field = line.peek(start.text === 'set' ? 1 : 0);
+      if (field.kind === 'word' && Object.hasOwn(studioTraceProperties, field.text)) {
+        const property = field.text as keyof StudioTraceSettings;
+        if (property === 'traceLoad') this.usesTraceLoad = true;
+        if (start.text === 'set') line.take();
+        line.take();
+        line.expect(start.text === 'set' ? 'to' : '=');
+        const value = this.parseExpression(line, event, studioTraceProperties[property]);
+        line.finish();
+        if (value.kind === 'literal') checkedTraceSetting(property, value.value, value);
+        return { ...where, kind: 'writeTrace', property, value };
+      }
+    }
     // Keep the existing vector command "delete point N of path ..." separate.
     if (
       this.studio &&
@@ -4436,7 +4479,6 @@ class Parser {
     const position = line.peek().text;
     if (position !== 'into' && position !== 'before' && position !== 'after') {
       line.finish();
-      if (this.currentFunction) fail('context', start, 'Print values from an event handler.');
       return { ...where, kind: 'put', value: input };
     }
     line.take();
@@ -5789,6 +5831,12 @@ class Parser {
         line.take();
         return { ...call, name: first.text, type: studioMathProperties[first.text], args: [] };
       }
+      if (first.kind === 'word' && Object.hasOwn(studioTraceProperties, first.text)) {
+        const name = first.text as keyof StudioTraceSettings;
+        line.take();
+        line.take();
+        return { ...call, name, type: studioTraceProperties[name], args: [] };
+      }
       if (first.kind === 'word' && first.text === 'frameTempo') {
         line.take();
         line.take();
@@ -6956,6 +7004,22 @@ function checkedPrecision(value: BehaviorValue, where: BehaviorLocation) {
   );
 }
 
+function checkedTraceSetting(
+  property: keyof StudioTraceSettings,
+  value: BehaviorValue,
+  where: BehaviorLocation,
+  settings = STUDIO_DEFAULT_TRACE_SETTINGS,
+) {
+  const next = { ...settings, [property]: value };
+  if (!isStudioTraceSettings(next)) {
+    if (property === 'traceLoad') fail('type', where, 'Use 0, 1 or 2 for the traceLoad.');
+    if (property === 'traceLogFile')
+      fail('type', where, 'Use a log name up to 128 characters without control characters.');
+    fail('type', where, 'Set the trace to TRUE or FALSE.');
+  }
+  return next;
+}
+
 export function isStudioRandomSeed(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
 }
@@ -6969,6 +7033,7 @@ export function runBehavior(
   actions: BehaviorAction[];
   nextRandomSeed?: number;
   nextFloatPrecision?: number;
+  nextTraceSettings?: StudioTraceSettings;
   output?: readonly BehaviorOutput[];
   outputTruncated?: true;
   continuation?: BehaviorContinuation;
@@ -7053,27 +7118,61 @@ export function runBehavior(
     return nextFloatPrecision ?? entryPrecision;
   }
 
+  const initialTrace = options.traceSettings ?? STUDIO_DEFAULT_TRACE_SETTINGS;
+  let nextTraceSettings: StudioTraceSettings | undefined;
+  let sampledTrace = false;
+  function traceSettings() {
+    if (!sampledTrace) {
+      sampledTrace = true;
+      options.onReadTraceSettings?.(initialTrace);
+    }
+    return nextTraceSettings ?? initialTrace;
+  }
+
   let output: BehaviorOutput[] | undefined;
-  let outputLength = 0;
   let outputTruncated = false;
-  function put(where: BehaviorLocation, expression: Expression) {
-    // Keep evaluating expressions even after the display fills, so replay and
-    // error handling stay independent of the output limits.
-    const result = observe(expression);
+  let functionName: string | undefined;
+  let sourceId: string | undefined;
+  // Tracing a long loop must not displace a handler's own put values.
+  const puts = { count: 0, length: 0 };
+  const statements = { count: 0, length: 0 };
+  function show(where: BehaviorLocation, raw: string, category?: 'statement') {
+    const usage = category ? statements : puts;
     const { entries, entryLength, totalLength } = STUDIO_OUTPUT_LIMITS;
-    const available = Math.min(entryLength, totalLength - outputLength);
-    if (output?.length === entries || !available) {
+    const available = Math.min(entryLength, totalLength - usage.length);
+    if (usage.count === entries || !available) {
       outputTruncated = true;
       return;
     }
-    // Use the declared type so a map with x and y keys stays a map.
-    let text = display(result);
+    let text = raw;
     if (text.length > available) {
       text = text.slice(0, available - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…';
       outputTruncated = true;
     }
-    outputLength += text.length;
-    (output ??= []).push({ ...location(where), text });
+    usage.count++;
+    usage.length += text.length;
+    const logFile = (nextTraceSettings ?? initialTrace).traceLogFile;
+    (output ??= []).push({
+      ...location(where),
+      text,
+      ...(category && { category }),
+      ...(logFile && { logFile }),
+      ...(functionName && { functionName }),
+      ...(sourceId && { sourceId }),
+    });
+  }
+  function put(where: BehaviorLocation, expression: Expression) {
+    // Evaluate even when output is full. A nested call can print, change
+    // tracing or fail, and those effects must occur before the outer put.
+    const result = observe(expression);
+    if (
+      puts.count === STUDIO_OUTPUT_LIMITS.entries ||
+      puts.length === STUDIO_OUTPUT_LIMITS.totalLength
+    ) {
+      outputTruncated = true;
+      return;
+    }
+    show(where, display(result));
   }
 
   // Stage draws in the handler like globals. Failed evaluations never advance
@@ -7101,6 +7200,7 @@ export function runBehavior(
       actions,
       ...(randomStream && { nextRandomSeed: randomStream.seed }),
       ...(nextFloatPrecision !== undefined && { nextFloatPrecision }),
+      ...(nextTraceSettings && { nextTraceSettings }),
       ...(output && { output }),
       ...(outputTruncated && { outputTruncated: true as const }),
       ...(continuation && { continuation }),
@@ -7111,6 +7211,21 @@ export function runBehavior(
     };
   }
   if (!handler) return success([]);
+  if (options.traceSettings !== undefined) {
+    if (
+      program.version !== BEHAVIOR_STUDIO_VERSION ||
+      !isStudioTraceSettings(options.traceSettings)
+    )
+      return {
+        ok: false,
+        error: {
+          ...location(handler),
+          code: 'type',
+          message: 'Expected valid Studio trace settings.',
+        },
+      };
+    traceSettings();
+  }
   if (options.floatPrecision !== undefined && !isStudioFloatPrecision(options.floatPrecision))
     return {
       ok: false,
@@ -7875,6 +7990,8 @@ export function runBehavior(
       return directMode(read(expression.args[0]) as string, expression);
     if (expression.builtin && expression.name === 'itemDelimiter') return currentDelimiter();
     if (expression.builtin && expression.name === 'randomSeed') return currentSeed();
+    if (expression.builtin && Object.hasOwn(studioTraceProperties, expression.name))
+      return traceSettings()[expression.name as keyof StudioTraceSettings];
     if (expression.builtin && expression.name === 'floatPrecision')
       return currentPrecision() ?? STUDIO_DEFAULT_FLOAT_PRECISION;
     if (expression.clock) {
@@ -7991,6 +8108,10 @@ export function runBehavior(
     const caller = locals;
     const callerProgram = activeProgram;
     const callerPrefix = instancePrefix;
+    const callerFunction = functionName;
+    const callerId = sourceId;
+    functionName = definition.name;
+    sourceId = owner.id ?? (owner.program === activeProgram ? callerId : undefined);
     activeProgram = owner.program;
     if (receiver && !receiver.inherited)
       instancePrefix = receiver.program.scriptKind === 'parent' ? receiver.alias + '.' : '';
@@ -8010,6 +8131,8 @@ export function runBehavior(
       callDepth--;
       locals = caller;
       activeProgram = callerProgram;
+      functionName = callerFunction;
+      sourceId = callerId;
       instancePrefix = callerPrefix;
     }
   }
@@ -8479,6 +8602,20 @@ export function runBehavior(
       }
       const statement = current.body[current.next++];
       step(statement);
+      if ((nextTraceSettings ?? initialTrace).trace) {
+        const source = activeProgram.traceSource?.[statement.line - 1];
+        if (source !== undefined) show(statement, source.trim(), 'statement');
+      }
+      if (statement.kind === 'writeTrace') {
+        const value = read(statement.value);
+        nextTraceSettings = checkedTraceSetting(
+          statement.property,
+          value,
+          statement.value,
+          traceSettings(),
+        );
+        continue;
+      }
       if (statement.kind === 'put') {
         put(statement, statement.value);
         continue;
@@ -8908,7 +9045,15 @@ export function runBehavior(
             artworkEffect({ ...box, kind: statement.kind, vector: statement.vector });
           else if (statement.kind === 'placeBitmap')
             artworkEffect({ ...box, kind: statement.kind, bitmap: statement.bitmap });
-          else actions.push({ ...box, kind: statement.kind, member: statement.member });
+          else {
+            const placement = { ...box, kind: statement.kind, member: statement.member };
+            options.onProposePlacement?.(
+              placement,
+              output?.length ?? 0,
+              nextTraceSettings ?? initialTrace,
+            );
+            actions.push(placement);
+          }
           break;
         }
         case 'removeSprite':

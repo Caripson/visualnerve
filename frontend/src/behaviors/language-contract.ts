@@ -159,6 +159,45 @@ export const studioTextConstants = {
   TAB: '\t',
   RETURN: '\n',
 } as const;
+/** Trace is movie state. The file name only labels in-memory rows until a user saves them. */
+export const studioTraceProperties = {
+  trace: 'boolean',
+  traceLoad: 'number',
+  traceLogFile: 'text',
+} as const;
+export interface StudioTraceSettings {
+  trace: boolean;
+  traceLoad: 0 | 1 | 2;
+  traceLogFile: string;
+}
+export const STUDIO_DEFAULT_TRACE_SETTINGS: StudioTraceSettings = Object.freeze({
+  trace: false,
+  traceLoad: 0,
+  traceLogFile: '',
+});
+
+export function isStudioTraceSettings(value: unknown): value is StudioTraceSettings {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    ![null, Object.prototype].includes(Object.getPrototypeOf(value)) ||
+    Reflect.ownKeys(value).length !== 3 ||
+    !Object.keys(studioTraceProperties).every((key) => {
+      const d = Object.getOwnPropertyDescriptor(value, key);
+      return d?.enumerable && 'value' in d;
+    })
+  )
+    return false;
+  const settings = value as Partial<StudioTraceSettings>;
+  return (
+    typeof settings.trace === 'boolean' &&
+    (settings.traceLoad === 0 || settings.traceLoad === 1 || settings.traceLoad === 2) &&
+    typeof settings.traceLogFile === 'string' &&
+    settings.traceLogFile.length <= 128 &&
+    !/[\u0000-\u001f]/u.test(settings.traceLogFile)
+  );
+}
+
 export const studioMathProperties = { randomSeed: 'number', floatPrecision: 'number' } as const;
 export const STUDIO_DEFAULT_FLOAT_PRECISION = 4;
 export const STUDIO_MAX_FLOAT_PRECISION = 15;

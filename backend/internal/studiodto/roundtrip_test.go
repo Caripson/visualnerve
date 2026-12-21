@@ -917,6 +917,18 @@ func TestStudioFloatPrecisionRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"floatPrecision":-15,"trace":[`+row+`]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioScriptTraceRoundTrip(t *testing.T) {
+	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const event = `{"kind":"movieStarted","sceneId":` + id + `,"frame":0,"arrivalOrdinal":1,"tick":0}`
+	const initial = `{"trace":false,"traceLoad":0,"traceLogFile":""}`
+	const active = `{"trace":true,"traceLoad":2,"traceLogFile":"Run.txt"}`
+	const row = `{"instanceId":` + id + `,"definitionId":"debug","name":"Debug","event":` + event + `,"traceSettings":` + initial + `,"line":1,"column":1,"outcome":"handled"}`
+	const output = `[{"line":3,"column":3,"text":"return 7","category":"statement","functionName":"score","sourceId":"scores","logFile":"Run.txt"},{"line":4,"column":3,"text":"7","logFile":"Run.txt"}]`
+	roundTrip(t, []byte(`{"source":{"kind":"captured","runId":`+id+`,"snapshotId":1,"traceIndex":0},"traceSettings":`+initial+`}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"traceSettings":`+initial+`,"nextTraceSettings":`+active+`,"output":`+output+`,"parameters":{},"initialProperties":{},"properties":{},"effects":[],"handler":{"line":1,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"traceSettings":`+active+`,"trace":[`+row+`]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioTimersRoundTrip(t *testing.T) {
 	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const event = `{"kind":"timer","timerName":"pulse","periodMs":20,"iteration":1,"dueTick":60,"repeating":true,"persistent":false,"senderBindingId":` + id + `,"senderSpriteId":"","sceneId":` + id + `,"frame":0,"arrivalOrdinal":1,"tick":60}`

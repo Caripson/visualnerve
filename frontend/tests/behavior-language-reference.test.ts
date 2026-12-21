@@ -123,6 +123,8 @@ const exampleVersions = {
   'tracked-id': 4,
   'count-calls-id': 4,
   'print-frame': 4,
+  'trace-loads': 4,
+  'trace-visits': 4,
   'measure-second': 4,
   'read-expression': 4,
   'edit-titles': 4,
@@ -151,9 +153,14 @@ function compileExample(id: keyof typeof exampleVersions) {
 
 function compileReferenceSource({ source, version, id }: (typeof examples)[number]) {
   if (
-    ['open-glossary', 'wait-for-click', 'repeat-animation', 'print-frame', 'circle-dot'].includes(
-      id,
-    )
+    [
+      'open-glossary',
+      'wait-for-click',
+      'repeat-animation',
+      'print-frame',
+      'trace-visits',
+      'circle-dot',
+    ].includes(id)
   )
     return compileStudioBehavior(source, version, 'frame', examples);
   const scope =
@@ -175,6 +182,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'movie-id' ||
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
+              id === 'trace-loads' ||
               id === 'measure-second' ||
               id === 'read-stop' ||
               id === 'rank-bids' ||
@@ -895,6 +903,46 @@ describe('published Visual Nerve Script reference', () => {
         { text: '10', line: 3, column: 3 },
       ],
     });
+  });
+
+  it('traces the function and handler in order on all three visits to the opening frame', () => {
+    const opening = execute('trace-loads', {}, defaultStudioBehaviorTrialEvent('movieStarted'));
+    const traceSettings = { trace: false, traceLoad: 2, traceLogFile: '' } as const;
+    expect(opening.nextTraceSettings).toEqual(traceSettings);
+    expect(opening.output).toBeUndefined();
+    for (const visit of [1, 2, 3]) {
+      const position = {
+        sceneId: 'intro',
+        frame: 0,
+        tick: 100 * (visit - 1),
+        arrivalOrdinal: visit,
+      };
+      const entered = execute(
+        'trace-visits',
+        {},
+        { kind: 'frameEntered', ...position },
+        { traceSettings },
+      );
+      expect(entered.nextTraceSettings).toEqual(traceSettings);
+      expect(entered.actions).toEqual([]);
+      expect(entered.output).toMatchObject([
+        { category: 'statement', text: 'put points(event.arrivalOrdinal)' },
+        { category: 'statement', functionName: 'points', text: 'put visit' },
+        { functionName: 'points', text: String(visit) },
+        { category: 'statement', functionName: 'points', text: 'return visit * 5' },
+        { text: String(visit * 5) },
+        { category: 'statement', text: 'the trace = FALSE' },
+      ]);
+      expect(entered.output?.every((line) => line.logFile === 'Run.txt')).toBe(true);
+      const exited = execute(
+        'trace-visits',
+        {},
+        { kind: 'frameExited', ...position },
+        { traceSettings: entered.nextTraceSettings },
+      );
+      expect(exited.output).toBeUndefined();
+      expect(exited.actions).toMatchObject(visit < 3 ? [{ kind: 'gotoScoreFrame', frame: 0 }] : []);
+    }
   });
 
   it('prints the documented movie clock readings and conversions after a second', () => {

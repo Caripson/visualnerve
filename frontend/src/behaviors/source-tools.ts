@@ -16,6 +16,7 @@ import {
   studioClockModifiers,
   studioClockProperties,
   studioMathProperties,
+  studioTraceProperties,
   studioNumericSuffixes,
   studioListReaders,
   studioPropertyReaders,
@@ -387,8 +388,15 @@ const propertyHints = new Map([
   ['the randomSeed', 'Current random seed (number)'],
   ['the floatPrecision', 'Decimal display precision (number)'],
   ['the itemDelimiter', 'Separator between items (text)'],
+  ['the trace', 'Trace each executed statement (boolean)'],
+  ['the traceLoad', 'Cast loading detail from 0 to 2 (number)'],
+  ['the traceLogFile', 'Log name up to 128 UTF-16 units without control characters (text)'],
 ]);
-for (const [name, type] of Object.entries({ ...studioClockProperties, ...studioMathProperties })) {
+for (const [name, type] of Object.entries({
+  ...studioClockProperties,
+  ...studioMathProperties,
+  ...studioTraceProperties,
+})) {
   studioProperties.set(`the ${name}`, type);
   if (name === 'time' || name === 'date')
     for (const modifier of Object.keys(studioClockModifiers))
@@ -404,6 +412,16 @@ function groupStudioProperties(
 ) {
   const first = tokens[0]?.text;
   if (['parameter', 'property', 'global', 'function'].includes(first)) return '';
+  const start = first === 'set' ? 1 : 0;
+  if (
+    keywords &&
+    tokens[start]?.text === 'the' &&
+    Object.hasOwn(studioTraceProperties, tokens[start + 1]?.text) &&
+    tokens[start + 2]?.text === (start ? 'to' : '=')
+  ) {
+    keywords.add(tokens[start]);
+    keywords.add(tokens[start + 1]);
+  }
   for (let i = 1; i < tokens.length; i++) {
     const token = tokens[i];
     if (token.text !== 'the') continue;
@@ -2301,6 +2319,8 @@ function candidateList(
     event &&
     contract.actions.playDone?.events.includes(event) &&
     canFinishHandler(scope, afterLine);
+  const traceWrites =
+    studio && !hasVariable(scope, 'the') ? Object.entries(studioTraceProperties) : [];
   const actions = sourceActions(contract).filter(
     (entry) =>
       event &&
@@ -2331,7 +2351,11 @@ function candidateList(
       choice('if', 'Conditional block'),
       choice(block ? `end ${block.kind}` : fn ? 'end function' : 'end'),
       ...(fn ? [choice('return', fn.result)] : []),
-      ...(studio ? [choice('put', fn ? 'Write text' : 'Display a value or write text')] : []),
+      ...(studio ? [choice('put', 'Display a value or write text')] : []),
+      ...traceWrites.flatMap(([name]) => [
+        choice(`the ${name} =`, propertyHints.get('the ' + name)),
+        choice(`set the ${name} to`, propertyHints.get('the ' + name)),
+      ]),
       ...(studio ? [choice('delete', 'Remove a character, word, item or line')] : []),
       ...[...listCommands]
         .filter((name) => lists.some(([, type]) => listSupports(type, name)))
@@ -2570,6 +2594,16 @@ function candidateList(
       predicateStart = 1;
     else if (first === 'local' && tokens[3]?.text === 'boolean' && tokens[4]?.text === '=')
       predicateStart = 5;
+    else if (traceWrites.length && first === 'the' && second === 'trace' && third === '=')
+      predicateStart = 3;
+    else if (
+      traceWrites.length &&
+      first === 'set' &&
+      second === 'the' &&
+      third === 'trace' &&
+      tokens[3]?.text === 'to'
+    )
+      predicateStart = 4;
     else if (first === 'set') {
       const to = tokens.findIndex(({ text }) => text === 'to');
       if (
@@ -3063,6 +3097,30 @@ function candidateList(
       return options;
     });
   });
+  if ((first === 'the' || first === 'set') && !predicate) {
+    for (const [name, type] of traceWrites) {
+      const preferred =
+        name === 'traceLoad'
+          ? [
+              choice('0', 'Off'),
+              choice('1', 'Cast member names'),
+              choice('2', 'Names, frame and movie'),
+            ]
+          : name === 'traceLogFile'
+            ? [choice('"Run.txt"', propertyHints.get('the traceLogFile'))]
+            : [];
+      const prefix = first === 'set' ? ['set', 'the', name, 'to'] : ['the', name, '='];
+      const options = completePattern(tokens, [...prefix, { type, preferred }], operands, extended);
+      matchingActions.push(
+        ...options.filter(
+          ({ label }) =>
+            name !== 'traceLogFile' ||
+            variables.has(label) ||
+            (label !== 'TAB' && label !== 'RETURN'),
+        ),
+      );
+    }
+  }
   if (first === 'set' && !predicate) {
     if (!second)
       return [...matchingActions, ...[...assignable].map(([name, type]) => choice(name, type))];

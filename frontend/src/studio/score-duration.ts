@@ -30,6 +30,13 @@ export function suggestedStudioPlaybackSeconds(project: StudioProjectV1) {
     const key = `${cue.sceneId}:${cue.frame}`;
     deadlines.set(key, Math.min(ticks, deadlines.get(key) ?? Infinity));
   }
+  // A short interactive scene may otherwise finish before the first click.
+  // A palette transition does not release a signal or Stage input wait.
+  const waitsForInteraction = project.cues?.some(
+    ({ sceneId, frame, action }) =>
+      (action.kind === 'wait' || action.kind === 'waitInput') &&
+      !deadlines.has(`${sceneId}:${frame}`),
+  );
   // A palette transition overlaps cue waits. Automatic playback needs both
   // to finish, so budget the longer delay once per visit.
   for (const point of project.palettePoints ?? []) {
@@ -39,5 +46,6 @@ export function suggestedStudioPlaybackSeconds(project: StudioProjectV1) {
   }
   let extra = 0;
   for (const ticks of deadlines.values()) extra += ticks;
-  return ordinary + extra / studioScoreTicksPerSecond;
+  const duration = ordinary + extra / studioScoreTicksPerSecond;
+  return waitsForInteraction ? Math.max(60, duration) : duration;
 }

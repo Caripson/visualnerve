@@ -82,6 +82,36 @@ function movie(source?: string, castSource?: string, regPoint?: StudioRegistrati
   return { run, project, play, history, press, sprites, slot, verify };
 }
 
+it('logs each named Cast load once at its actual position between script messages', () => {
+  const { run, verify } = movie(`on startMovie
+  the traceLogFile = "First.txt"
+  the traceLoad = 1
+  put "before"
+  place sprite 1 from member "Blue vane" at 1, 1 size 40, 50
+  put "between"
+  the traceLogFile = "Second.txt"
+  place sprite 2 from member "Blue vane" at 21, 1 size 40, 50
+  place sprite 3 from member "Red vane" at 61, 1 size 40, 50
+  the traceLoad = 0
+  place sprite 4 from member "Caption" at 61, 1 size 40, 50
+  the traceLoad = 2
+  place sprite 5 from member "Caption" at 55, 55 size 20, 12
+  the traceLogFile = EMPTY
+  put "after"
+end`);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(
+    run.state().behaviors?.output?.map((row) => [row.category ?? 'put', row.text, row.logFile]),
+  ).toEqual([
+    ['put', 'before', 'First.txt'],
+    ['load', 'Blue vane', 'First.txt'],
+    ['put', 'between', 'First.txt'],
+    ['load', 'Red vane', 'Second.txt'],
+    ['put', 'after', undefined],
+  ]);
+  verify();
+});
+
 it('spins two wheels from the same unplaced Cast, then removes and recreates only the second', () => {
   const { run, project, sprites, slot, press, verify } = movie();
   expect(run.state().behaviorFault).toBeUndefined();

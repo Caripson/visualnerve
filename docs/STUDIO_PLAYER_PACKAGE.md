@@ -1,6 +1,6 @@
 # Visual Nerve Studio Player packages
 
-A Player package is a ZIP containing a saved Studio presentation and the Player needed to run it. A viewer can open it in a browser with the author’s editor closed. Playback, scenario changes, and Explore experiments run locally in the viewer’s tab.
+Studio can export a game or presentation as a single offline HTML file or a Player ZIP. Each contains the reviewed Studio content and the Player needed to run it. A viewer can open it in a browser with the author’s editor closed. Playback, scenario changes, and Explore experiments run locally in the viewer’s tab.
 
 ## Review and download
 
@@ -9,10 +9,12 @@ Package authoring is available in the local Studio development preview. Start th
 1. Open **Window → Export Player package**.
 2. Select the Score scenes, Explain steps, and Explore controls to publish. Under **Score start**, choose the start of the selected scenes, a saved marker, or a scene and its zero-based **Start frame**. An explicit start includes its scene in the package. Choose the run seed, duration and optional scenario. Select **Include saved model Behaviors** if the model should run its scripts.
 3. Choose **Review package**. Check the saved revision and starting Score scene, frame, and marker, when present. Review the included and referenced scenes, Explain steps, audience controls, media, physics, and exact versions and text of included Behavior sources. Use **Change selection** to revise the package before sharing it.
-4. Choose **Open audience preview** to open the reviewed package in a separate Player tab. The tab receives the exact ZIP through a one-time local transfer and asks for its own script approval. Close it to return to the review.
+4. To try it first, choose **Open audience preview**. The tab receives the reviewed ZIP through a one-time local transfer and asks for its own script approval. Close it to return to the review.
+5. Choose **Download HTML** for a single `<project>-player.html` file or **Download Player package** for `<project>-player.zip`.
+
+Open the [single HTML file](../hugo/content/help/presentations.md#share-a-game-or-an-interactive-chart-as-one-html-file) directly in a desktop browser. For a scripted game, review each entry under **Behavior sources** and choose **Allow** for the scripts you trust. Choose **Play** to interact with Stage or **Explain** to follow a guided Chart. Both formats contain readable content. Keep the editable project separately.
 
 Player validates the reviewed ZIP, and Studio confirms the review is still active before allowing the audience tab to open it. **Cancel** during validation ends the pending preview. Once authorized to open, the audience tab runs independently and keeps the reviewed revision until you close it or open a different package. If the audience tab rejects the archive, the review shows the reason and keeps the same ZIP available for another preview or download.
-5. Choose **Download Player package** to save the same reviewed ZIP as `<project>-player.zip`.
 
 The export follows saved links from cues, buttons, Charts actions, and Explain steps to their target scenes. It includes the necessary Cast members and local images, referenced Chart objects, the native simulation topology and published scenarios, and the physics world when playback needs it.
 
@@ -37,6 +39,8 @@ Use **Additional Chart content** in the package selection to include nodes and c
 Expand **Chart actions** to see the included nodes with click actions and the destination marker, Score scene and zero-based frame for each one.
 
 Expand **Included Score scenes and timing** to see each published scene's zero-based frame range and the channels in Score order. The review shows how many placements each channel carries, including empty channels. Scenes included through references also appear here. For each scene, inspect its markers, waits, jumps, loops, tempo changes and transitions. The review shows each cue’s frame, the event or duration it waits for, and any destination marker, scene and frame. It lists the Score speed at each tempo point and the start frame, kind and duration of each transition. A published signal wait responds to a matching signal from the packaged model or Behaviors.
+
+When an active frame waits for a signal or Stage input with no timer or media deadline on that frame, Studio suggests at least 60 seconds for the whole run. An explicit duration takes priority, followed by the simulation model's default. Check the duration before exporting. A saved HTML file or ZIP keeps the duration chosen at export.
 
 [Input and timer waits](STUDIO_DEV_CONTRACT.md#score-input-and-timer-waits) work offline without scripts. During Play, click or tap the Stage background or tab to the Stage and press a plain key. The author can limit the wait to one device. Clicking a control or typing in a field keeps that interaction separate. With a timer on the same frame, either input or the timeout can advance playback. Pause freezes the countdown. **Verify replay** uses the recorded input device and visit.
 
