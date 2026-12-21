@@ -955,7 +955,12 @@ export class Workspace {
           } catch (error) {
             if (active()) this.error(error);
           }
-          if (!refresh.dirty && tail === this.queue) return;
+          if (!refresh.dirty && tail === this.queue) {
+            // The read loop is done. A notice during withOperation's final
+            // asynchronous check must start a new refresh.
+            if (this.observedRefresh === refresh) this.observedRefresh = undefined;
+            return;
+          }
         }
       });
     } catch (error) {

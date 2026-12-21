@@ -141,6 +141,27 @@ it('reads again for an external revision committed during an observed refresh', 
   expect(refresh).toHaveBeenCalledTimes(2);
 });
 
+it('keeps a sibling commit received during the final check after a refresh', async () => {
+  const notify = await observeChangesManually();
+  const changed = structuredClone(useEditor.getState().graph!);
+  changed.nodes[0].title = 'Saved in the other tab';
+  const read = workspace.refresh.bind(workspace);
+  const refresh = vi.spyOn(workspace, 'refresh').mockImplementationOnce(async (job) => {
+    await read(job);
+    const check = job!.check.bind(job);
+    vi.spyOn(job!, 'check').mockImplementationOnce(async () => {
+      await repo.saveGraph(changed, changed.diagram.version);
+      notify();
+      await check();
+    });
+  });
+  notify();
+  await vi.waitFor(() =>
+    expect(useEditor.getState().graph!.nodes[0].title).toBe('Saved in the other tab'),
+  );
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
 it('serializes an editor save appended after an MCP read begins waiting for the old queue', async () => {
   const graph = useEditor.getState().graph!;
   const save = vi.spyOn(Repository.prototype, 'saveGraph');
