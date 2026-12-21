@@ -595,7 +595,7 @@ A return is a fresh Score arrival. A plain marker jump preserves pending callers
 
 ### Stage keyboard handlers
 
-During playback, tab to or click a listening Stage or sprite. A focused bitmap with a keyboard binding can receive the same handler as an editable field in Studio. Director MX limits sprite and Cast key delivery to editable text and fields (*Lingo Dictionary*, pp. 329, 333). Preserve that distinction when porting a script. [Keyboard and field example](../frontend/tests/studio-e2e/value-expressions.spec.ts)
+During playback, tab to or click a listening Stage or sprite. Use `spriteKey` or `castKey` to handle keys on a bitmap or shape. The classic Director handlers at those locations require a focused editable text field (*Lingo Dictionary*, pp. 329, 333). [Keyboard and field example](../frontend/tests/studio-e2e/value-expressions.spec.ts)
 
 V4 supports the following delivery order.
 
@@ -606,6 +606,10 @@ V4 supports the following delivery order.
 | `on castKey` | Cast member | After the focused sprite and its span. |
 | `on frameKey` | Score frame | At the current Score position. |
 | `on movieKey` | Movie | After the frame. |
+
+With `capabilities.studioLingoKeyHandlers`, Studio v4 accepts `on keyDown` for presses and repeats and `on keyUp` for releases. Neither receives a focus-loss cancellation. The attachment selects the corresponding sprite, Cast, frame or movie handler in the table. These aliases accept mixed case, a bare `end` or a matching named end. A script can declare each phase once. Declaring the corresponding all-phase handler in the same script creates a conflict. Scene scripts, modules and parent scripts cannot declare these handlers.
+
+`the shiftDown`, `the controlDown`, `the optionDown` and `the commandDown` read key or pointer event flags during delivery and held codes otherwise. Option maps to Alt. Command maps to Meta on Apple platforms and Control elsewhere. Replay preserves the original convention. Set `keyboard.commandModifier` to `meta` or `ctrl` to choose a convention in a [diagnostic trial](STUDIO_DEV_MCP.md#try-classic-keyboard-handlers).
 
 Skip absent locations. A matching location consumes the event by default. Use `pass` to exit the current handler and forward the event. Peer scripts can still run. Use `stopEvent` to stop propagation after the current handler. The Stage background bypasses the sprite and Cast steps. A shape with a key script is focusable without an activation script.
 

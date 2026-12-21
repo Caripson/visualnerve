@@ -1368,6 +1368,8 @@ func TestStudioKeyboardContract(t *testing.T) {
 	}
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)
 	if capabilities["properties"].(object)["studioKeyboardEvents"].(object)["type"] != "boolean" ||
+		capabilities["properties"].(object)["studioLingoKeyHandlers"].(object)["type"] != "boolean" ||
+		slices.Contains(capabilities["required"].([]any), "studioLingoKeyHandlers") ||
 		capabilities["properties"].(object)["studioKeyNavigation"].(object)["type"] != "boolean" ||
 		slices.Contains(capabilities["required"].([]any), "studioKeyNavigation") ||
 		capabilities["properties"].(object)["studioLingoKeys"].(object)["type"] != "boolean" ||
@@ -1381,6 +1383,11 @@ func TestStudioKeyboardContract(t *testing.T) {
 		}
 	}
 	keyboard := schemas["StudioKeyboardState"].(object)
+	modifier := keyboard["properties"].(object)["commandModifier"].(object)
+	if slices.Contains(keyboard["required"].([]any), "commandModifier") || modifier["type"] != "string" ||
+		!reflect.DeepEqual(modifier["enum"], []any{"ctrl", "meta"}) {
+		t.Error("The command key mapping must be optional and restricted to ctrl or meta")
+	}
 	held := keyboard["properties"].(object)["heldCodes"].(object)
 	if held["maxItems"] != float64(32) || held["uniqueItems"] != true {
 		t.Error("Held key set must be unique and bounded")

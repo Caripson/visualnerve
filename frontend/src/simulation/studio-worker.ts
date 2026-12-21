@@ -9,6 +9,7 @@ import {
   type StudioSpriteMessageProposal,
   type StudioSpriteMessageTrace,
 } from '../studio/behavior-runtime';
+import { directorCommandModifier } from '../behaviors/director-keys';
 import { captureStudioClock, type StudioClock } from '../studio/clock';
 import { liveSpriteProjection } from '../studio/live-sprite-projection';
 import {
@@ -220,6 +221,7 @@ export class StudioWorkerRun {
     capture: StudioRunCapture,
     private readonly physicsRuntime?: typeof StudioPhysicsRuntime,
     clock = captureStudioClock(),
+    private readonly commandModifier = directorCommandModifier(),
   ) {
     this.capture = structuredClone(capture);
     this.clock = { ...clock };
@@ -304,7 +306,7 @@ export class StudioWorkerRun {
   }
 
   recreate() {
-    return new StudioWorkerRun(this.capture, this.physicsRuntime, this.clock);
+    return new StudioWorkerRun(this.capture, this.physicsRuntime, this.clock, this.commandModifier);
   }
 
   replayProjection() {
@@ -1408,6 +1410,7 @@ export class StudioWorkerRun {
       this.clock,
       this.capture.options.seed >>> 0,
       this.capture.movieName,
+      this.commandModifier,
     );
   }
 

@@ -2147,6 +2147,75 @@ on spriteMessage
     expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'pass' });
   });
 
+  it('fits classic key handlers to the attachment and keeps their closing names paired', () => {
+    for (const scope of ['sprite', 'cast', 'frame', 'movie'] as const) {
+      const options = (source: string, offset = source.length) =>
+        behaviorCompletions(source, 4, offset, scope).map(({ label }) => label);
+      expect(options('On ke')).toEqual(['keyDown', 'keyUp']);
+      expect(options('on KeYdOwn ')).toEqual([]);
+      const down = 'On KeYdOwn\n  ';
+      expect(options(down + 'if event.')).toEqual(
+        expect.arrayContaining(['event.key', 'event.meta', 'event.code']),
+      );
+      expect(options(down + 'if event.phase = ')).toContain('"down"');
+      expect(options(down + 'if event.phase = ')).not.toContain('"up"');
+      expect(options(down + 'if event.phase = ')).not.toContain('"cancel"');
+      expect(options(down + 'if the key = "a" then go to ')).toContain('marker');
+      expect(options(down + 'if true then\n    put the key\n  end ')).toEqual(['if']);
+      expect(options(down + 'End ')).toEqual(['keyDown']);
+      const pair = down + 'put the key\neNd KEYDOWN\nON KeyUp\n  ';
+      expect(options(pair + 'End ')).toEqual(['keyUp']);
+      expect(options(pair + 'if event.phase = ')).toContain('"up"');
+      expect(options(pair + 'if event.phase = ')).not.toContain('"down"');
+      const script = pair + 'put event.key\nend';
+      expect(compileStudioBehavior(script, 4, scope)).toMatchObject({ ok: true });
+      expect(options(script + '\non ke')).toEqual([]);
+      const lines = highlightBehaviorSource(script, 4, scope);
+      expect(lines[0]).toContainEqual({ kind: 'event', text: 'KeYdOwn' });
+      expect(lines[2]).toContainEqual({ kind: 'event', text: 'KEYDOWN' });
+      expect(lines[3]).toContainEqual({ kind: 'event', text: 'KeyUp' });
+      expect(lines[4]).toContainEqual({ kind: 'field', text: 'event.key' });
+      const single = down + 'pass\nend\non ';
+      expect(options(single + 'ke')).toEqual(['keyUp']);
+      expect(options(single)).not.toContain(scope + 'Key');
+      const native = 'on ' + scope + 'Key\nend';
+      expect(options(native + '\non ke')).toEqual([]);
+      expect(options('on ke\nend\n' + native, 5)).toEqual([]);
+    }
+    expect(suggestions('on primaryKey "gate"\nend\non ke', 4)).toEqual(['keyDown', 'keyUp']);
+    expect(suggestions('on keyUp\nend\non pr', 4)).toContain('primaryKey');
+    for (const scope of ['scene', 'parent', 'module'] as const)
+      expect(behaviorCompletions('on ke', 4, 5, scope)).toEqual([]);
+    for (const version of [1, 2, 3]) {
+      expect(suggestions('on ke', version)).toEqual([]);
+      expect(highlightBehaviorSource('on keyDown', version)[0]).toContainEqual({
+        kind: 'word',
+        text: 'keyDown',
+      });
+    }
+  });
+
+  it('distinguishes modifier reads from writes and ordinary variable names', () => {
+    const body = 'on keyDown\n  ';
+    const options = (line: string) => suggestions(body + line, 4);
+    for (const modifier of ['shiftDown', 'optionDown', 'controlDown', 'commandDown']) {
+      expect(options('local held as boolean = the ')).toContain(modifier);
+      expect(options('if the ' + modifier + ' ')).toContain('then');
+      expect(options('set the ')).not.toContain(modifier);
+      expect(options('local n as number = the ')).not.toContain(modifier);
+      expect(highlightBehaviorSource(body + 'put the ' + modifier, 4)[1]).toContainEqual({
+        kind: 'keyword',
+        text: modifier,
+      });
+      expect(suggestions('on queueChanged\n  if the ' + modifier.slice(0, 3), 3)).toEqual([]);
+    }
+    const old =
+      'on startMovie\n  keyDown = 1\n  keyUp = 2\n  shiftDown = 3\n  put keyDown + keyUp + shiftDown\nend';
+    expect(compileStudioBehavior(old, 4, 'movie')).toMatchObject({ ok: true });
+    for (const text of ['keyDown', 'keyUp', 'shiftDown'])
+      expect(highlightBehaviorSource(old, 4)[4]).toContainEqual({ kind: 'word', text });
+  });
+
   it('completes keyboard handlers and differentiates text, physical codes, and boolean state', () => {
     for (const kind of ['primaryKey', 'spriteKey', 'castKey', 'frameKey', 'movieKey']) {
       const options = (text: string) => suggestions(`on ${kind}\n  ${text}`, 4);
@@ -2618,6 +2687,8 @@ end`;
       'frameCuePassed',
       'frameMediaEnded',
       'exitFrame',
+      'keyDown',
+      'keyUp',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'movie').map(({ label }) => label)).toEqual([
       'moviePrepared',
@@ -2638,6 +2709,8 @@ end`;
       'cuePassed',
       'mediaEnded',
       'startMovie',
+      'keyDown',
+      'keyUp',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'scene').map(({ label }) => label)).toEqual([
       'scenePrepared',

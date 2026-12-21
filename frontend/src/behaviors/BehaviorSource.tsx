@@ -143,8 +143,8 @@ export const BehaviorCodeEditor = forwardRef<BehaviorSourceEditorHandle, SourceE
     const supported = version === BEHAVIOR_STUDIO_VERSION || !!behaviorLanguageContract(version);
     const editorValue = value.replace(/\r\n|\r/gu, '\n');
     const lines = useMemo(
-      () => highlightBehaviorSource(editorValue, version),
-      [editorValue, version],
+      () => highlightBehaviorSource(editorValue, version, studioScope),
+      [editorValue, version, studioScope],
     );
     const options = useMemo(
       () =>

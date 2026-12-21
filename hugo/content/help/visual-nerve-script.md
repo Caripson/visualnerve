@@ -1790,7 +1790,24 @@ end
 | A held position | `keyPressed(0)` or `keyPressed("KeyA")`. Use 36 for Return and 76 for keypad Enter. |
 | A held character | `keyPressed("a")` accepts a single character. ASCII letters match either case. `keyPressed(RETURN)` checks the main Return key. |
 
-**Choose who gets the keys.** Studio can focus a PNG sprite that has a keyboard handler. In Director MX, sprite and Cast handlers for key presses and releases were limited to editable text and fields. When porting a movie, attach a field shortcut only to the field. For a [presentation shortcut](#navigate-a-presentation-with-the-keyboard) that should work on the Stage background, use a movie handler. While editing text, use `pass` for characters the user should be able to type.
+**Handle a press and a release separately.** Attach this script to an editable text sprite. During playback, click the field, hold Shift and type A. The Message window shows the character on the press and the physical key code on release. The `pass` statements let the field receive the text and forward both events.
+
+<!-- vn-script: director-key-handlers v4 -->
+```text
+on keyDown
+  if the shiftDown then put the key
+  pass
+end keyDown
+
+on keyUp
+  put event.code
+  pass
+end keyUp
+```
+
+**Choose who gets the keys.** On a sprite, Score span or Cast member, `on keyDown` and `on keyUp` require a focused editable field. For a shape or PNG, use `on spriteKey` or `on castKey` and check `event.phase`. For a [presentation shortcut](#navigate-a-presentation-with-the-keyboard) that works on the Stage background, attach the script to a frame or the movie. Holding a key can repeat `keyDown`. Check `event.repeat` to skip repeats.
+
+**Check modifiers.** Use `the shiftDown`, `the controlDown` and `the optionDown` for Shift, Control and Option or Alt. For a cross-platform shortcut, `the commandDown` reads Command on Apple devices and Control elsewhere. In a diagnostic trial, choose **Command modifier** to test either keyboard convention.
 
 **Porting a loop.** Every iteration of `repeat` sees the same keyboard state. A loop waiting for a release cannot observe it. Check again in the next `spriteKey` or `spriteStep` handler. A release leaves the last character and position intact.
 

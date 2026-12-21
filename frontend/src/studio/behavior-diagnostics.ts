@@ -5,6 +5,7 @@ import {
   type StudioClock,
   type StudioClockReader,
 } from './clock';
+import { directorCommandModifier } from '../behaviors/director-keys';
 import { studioSystemDateReader } from '../behaviors/date-values';
 import {
   defaultStudioTimeoutState,
@@ -1129,6 +1130,17 @@ export function evaluateStudioBehaviorTrial(
   const { event } = parsed;
   const handler = behaviorHandlerLocation(program, event);
   if (!handler) {
+    if ('code' in event && program.handlers.some((h) => h.kind === event.kind && h.keyPhase))
+      return {
+        ok: false,
+        stage: 'handler',
+        diagnostic: {
+          ...start,
+          code: 'context',
+          message: `This source has no ${event.kind} handler for the ${event.phase} phase.`,
+        },
+        path: 'event.phase',
+      };
     const name = 'handler' in event ? event.handler : undefined;
     return {
       ok: false,
@@ -1266,6 +1278,8 @@ export function evaluateStudioBehaviorTrial(
       event,
       !!(child?.usesKeyboard || program.keyboardReaderEvents?.includes(event.kind)),
     );
+    if (keyboard && program.usesCommandModifier && !keyboard.commandModifier)
+      keyboard = { ...keyboard, commandModifier: directorCommandModifier() };
   } catch (error) {
     if (!(error instanceof TrialInputError)) throw error;
     return { ok: false, stage: 'parameters', diagnostic: error.diagnostic, path: error.path };

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { canRunBehavior } from '../src/behaviors/trust';
 import { blankGraph } from '../src/model/types';
@@ -62,6 +62,8 @@ it('offers only media events in the audio Cast editor and disallows attaching me
   const source = screen.getByLabelText('Visual Nerve Script · v4');
   expect(source).toHaveValue('on castCuePassed\nend');
   expect(screen.queryByRole('option', { name: 'castMessage' })).toBeNull();
+  expect(screen.queryByRole('option', { name: 'keyDown' })).toBeNull();
+  expect(screen.queryByRole('option', { name: 'keyUp' })).toBeNull();
   fireEvent.change(screen.getByLabelText('Starter event'), { target: { value: 'castMediaEnded' } });
   expect(source).toHaveValue('on castMediaEnded\nend');
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Sound' } });
@@ -70,6 +72,112 @@ it('offers only media events in the audio Cast editor and disallows attaching me
   fireEvent.change(source, { target: { value: 'on castMessage\nend' } });
   expect(attach).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Save source' })).toBeEnabled();
+});
+
+it('offers classic key starters only where the attachment can receive keyboard events', () => {
+  render(
+    <StudioBehaviorEditor
+      graph={withStudioProject(blankGraph('Keyboard'), project)}
+      scope="sprite"
+      targetLabel="Cast"
+      bindings={[]}
+      sourceOnly={{ close: vi.fn() }}
+      onSaveDefinition={vi.fn()}
+    />,
+  );
+  const text = screen.getByLabelText('Visual Nerve Script · v4');
+  for (const scope of ['sprite', 'frame', 'movie', 'cast']) {
+    fireEvent.change(screen.getByLabelText('Script scope'), { target: { value: scope } });
+    const starter = screen.getByLabelText('Starter event');
+    for (const value of ['keyDown', 'keyUp']) {
+      fireEvent.change(starter, { target: { value } });
+      expect(text).toHaveValue(`on ${value}\nend`);
+      expect(starter).toHaveValue(value);
+    }
+    expect(within(starter).getByRole('option', { name: scope + 'Key' })).toBeInTheDocument();
+  }
+  fireEvent.change(screen.getByLabelText('Script scope'), { target: { value: 'scene' } });
+  expect(
+    within(screen.getByLabelText('Starter event')).queryByRole('option', { name: /keyDown|keyUp/ }),
+  ).toBeNull();
+});
+
+it('attaches one classic keyboard source to five distinct targets and checks every use on edits', () => {
+  const sprite = {
+    id: crypto.randomUUID(),
+    name: 'Bell',
+    castId: member.id,
+    opacity: 1,
+    transform: { xPx: 0, yPx: 0, widthPx: 80, heightPx: 40, rotationRad: 0 },
+  };
+  const channel = { id: crypto.randomUUID(), sceneId: intro.id, name: 'Bells' };
+  const span = {
+    id: crypto.randomUUID(),
+    channelId: channel.id,
+    spriteId: sprite.id,
+    firstFrame: 0,
+    endFrame: 10,
+  };
+  const start = withStudioProject(blankGraph('Keyboard'), {
+    ...project,
+    sprites: [sprite],
+    channels: [channel],
+    spans: [span],
+  });
+  const script = {
+    id: crypto.randomUUID(),
+    name: 'Keys',
+    version: 4,
+    source: 'on keyDown\n  put the key\nend keyDown\non keyUp\n  put the shiftDown\nend',
+  };
+  let graph = saveStudioBehaviorDefinition(start, 'movie', script);
+  const targets = [
+    { spriteId: sprite.id },
+    { spanId: span.id },
+    { castId: member.id },
+    { sceneId: intro.id, frame: 2 },
+    { movie: true },
+  ] as const;
+  for (const target of targets) graph = attachStudioBehavior(graph, target, script.id).graph;
+  const restored = getStudioProject(graph)!;
+  expect(studioScriptScope(script)).toBe('sprite');
+  const [entry] = studioCastBehaviors(graph, restored);
+  expect(entry.type).toBe('Sprite / Cast / Frame / Movie');
+  expect(entry.attachScopes).toEqual(['sprite', 'cast', 'frame', 'movie']);
+  expect(entry.acceptsAudio).toBe(false);
+  expect(entry.uses).toHaveLength(5);
+  for (const target of targets) {
+    expect(studioBehaviorBindingsForTarget(restored, target)).toEqual([
+      expect.objectContaining({ definitionId: script.id, enabled: false }),
+    ]);
+  }
+  expect(() => attachStudioBehavior(graph, { sceneId: intro.id }, script.id)).toThrow(
+    /keyboard handler/,
+  );
+  const movie = { ...script, source: script.source + '\non startMovie\n  put "intro"\nend' };
+  expect(() => saveStudioBehaviorDefinition(graph, 'movie', movie)).toThrow(/scope/);
+  const film = saveStudioBehaviorDefinition(start, 'movie', movie);
+  expect(studioScriptScope(movie)).toBe('movie');
+  expect(studioCastBehaviors(film, getStudioProject(film))[0].attachScopes).toEqual(['movie']);
+  render(
+    <StudioCastBehaviorAttachment
+      project={restored}
+      name={script.name}
+      scopes={entry.attachScopes}
+      selectedSpanId={span.id}
+      onAttach={vi.fn()}
+      onAttached={vi.fn()}
+      close={vi.fn()}
+    />,
+  );
+  const picker = screen.getByLabelText('Attach target');
+  expect(picker).toHaveValue('span');
+  expect(
+    within(picker)
+      .getAllByRole('option')
+      .filter((opt) => !opt.hasAttribute('disabled'))
+      .map((opt) => opt.textContent),
+  ).toEqual(['Stage sprite', 'Score span', 'Cast member', 'Score frame', 'Movie']);
 });
 
 it.each(scripts)(

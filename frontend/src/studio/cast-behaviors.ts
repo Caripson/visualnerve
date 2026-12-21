@@ -163,13 +163,25 @@ function describeSource(
       : compileBehavior(text, version);
   const active = compile(source);
   const result = !active.ok && draftSource ? compile(draftSource) : active;
-  const contexts = result.ok ? result.program.contexts : [];
+  let contexts = result.ok ? result.program.contexts : [];
   const attachScopes: BehaviorStudioScope[] = [];
   const kind = version === BEHAVIOR_STUDIO_VERSION && studioScriptKind(source);
   if (kind) return { type: studioScriptLabels[kind], contexts, attachScopes };
   if (version === BEHAVIOR_STUDIO_VERSION && active.ok) {
     const scope = scopeFromContexts(active.program.contexts);
-    if (scope) attachScopes.push(scope);
+    if (active.program.handlers.some((handler) => handler.kind !== 'message' && handler.keyPhase)) {
+      // The unbound compiler picks one scope for inspection. A classic key
+      // handler can run at several levels, subject to all the other handlers
+      // and commands in this same definition.
+      for (const candidate of ['sprite', 'cast', 'frame', 'movie'] as const) {
+        if (
+          scope === candidate ||
+          compileStudioBehavior(source, version, candidate, definitions).ok
+        )
+          attachScopes.push(candidate);
+      }
+      contexts = attachScopes.map((candidate) => `studio-${candidate}` as const);
+    } else if (scope) attachScopes.push(scope);
   }
   const names = contexts.map((context) => contextNames[context]);
   if (result.ok && result.program.handlers.some(({ kind }) => kind === 'run'))

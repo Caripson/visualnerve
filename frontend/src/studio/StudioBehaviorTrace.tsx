@@ -110,6 +110,7 @@ export function KeyboardTraceDetails({
     <small>
       Held · {held.join(' + ') || 'None'} · Last press ·{' '}
       {key ? `${key} (${keyboard.lastCode})` : 'None'}
+      {keyboard.commandModifier && ` · Command modifier · ${keyboard.commandModifier}`}
     </small>
   );
 }

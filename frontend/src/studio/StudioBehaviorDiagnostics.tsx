@@ -5,6 +5,7 @@ import {
   STUDIO_DEFAULT_TRACE_SETTINGS,
   type StudioTraceSettings,
 } from '../behaviors/language-contract';
+import { directorCommandModifier } from '../behaviors/director-keys';
 import { initialFieldValue } from '../behaviors/field-text';
 import { editTextRunsForChange } from '../behaviors/text-runs';
 import { timerRemainingMs } from '../behaviors/timer-objects';
@@ -889,7 +890,7 @@ function HandlerTrial({
   const spriteList = useId();
   const panoramaList = useId();
   const [keyboardEdits, setKeyboardEdits] = useState<
-    Partial<Record<'heldCodes' | 'lastKey' | 'lastCode', string>>
+    Partial<Record<'heldCodes' | 'lastKey' | 'lastCode' | 'commandModifier', string>>
   >({});
   const [heldKeyEdits, setHeldKeyEdits] = useState<Record<string, string>>({});
   const [hitEdits, setHitEdits] = useState<StudioSpriteHit[]>();
@@ -917,11 +918,18 @@ function HandlerTrial({
   )
     kinds.push(fromCapture.event.kind);
   const kind = handlerKind && kinds.includes(handlerKind) ? handlerKind : kinds[0];
+  const classicPhases = program?.handlers.flatMap((handler) =>
+    handler.kind !== 'message' && handler.kind === kind && handler.keyPhase
+      ? [handler.keyPhase]
+      : [],
+  );
   const baseEvent = kind
     ? fromCapture?.event.kind === kind
       ? fromCapture.event
       : defaultStudioBehaviorTrialEvent(kind)
     : undefined;
+  if (baseEvent && 'code' in baseEvent && fromCapture?.event.kind !== kind && classicPhases?.length)
+    baseEvent.phase = classicPhases[0];
   const panoramaTrial =
     baseEvent && 'panoramaNode' in baseEvent && fromCapture?.event.kind !== kind;
   const panoramaProject = fromCapture?.project ?? project;
@@ -1101,6 +1109,12 @@ function HandlerTrial({
             (keyboard?.heldCodes ?? (phase === 'down' ? [code] : [])).join(' '),
           lastKey: keyboardEdits.lastKey ?? keyboard?.lastKey ?? key,
           lastCode: keyboardEdits.lastCode ?? keyboard?.lastCode ?? code,
+          ...((program?.usesCommandModifier || keyboard?.commandModifier) && {
+            commandModifier:
+              keyboardEdits.commandModifier ??
+              keyboard?.commandModifier ??
+              directorCommandModifier(),
+          }),
         }
       : undefined;
   const heldCodes = keyboardFields?.heldCodes.split(/[\s,]+/).filter(Boolean) ?? [];
@@ -1406,6 +1420,11 @@ function HandlerTrial({
                 ? 'Use a key such as a and its physical code KeyA.'
                 : 'Text hits use one-based character, word and line indices. Set all three to zero for a miss.'}
               {keyEvent &&
+                !!classicPhases?.length &&
+                (scope === 'sprite' || scope === 'cast') &&
+                ' During playback, these classic handlers run only on a focused, editable text field.'}
+              {keyEvent &&
+                !classicPhases?.length &&
                 (scope === 'movie' || scope === 'frame') &&
                 ' Cancel uses empty target IDs, empty key values and all flags off.'}
             </small>
@@ -1433,7 +1452,9 @@ function HandlerTrial({
                 value={value}
                 options={
                   name === 'phase' && keyEvent
-                    ? studioKeyPhasesFor(keyEvent.kind)
+                    ? classicPhases?.length
+                      ? classicPhases
+                      : studioKeyPhasesFor(keyEvent.kind)
                     : name === 'mediaKind' && scope === 'sprite'
                       ? ['video']
                       : name === 'handler'
@@ -1767,6 +1788,18 @@ function HandlerTrial({
             other held key. A repeat loop sees this same snapshot until the next event.
           </small>
           <div className="studio-diagnostics-fields">
+            {keyboardFields.commandModifier && (
+              <ValueField
+                label="Command modifier"
+                type="text"
+                options={['meta', 'ctrl']}
+                value={keyboardFields.commandModifier}
+                onChange={(commandModifier) => {
+                  setKeyboardEdits((before) => ({ ...before, commandModifier }));
+                  setResult(undefined);
+                }}
+              />
+            )}
             {(['heldCodes', 'lastKey', 'lastCode'] as const).map((field) => (
               <ValueField
                 key={field}

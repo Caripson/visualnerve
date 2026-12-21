@@ -5,6 +5,8 @@ import {
   studioHandlerAliases,
   studioAliasForEvent,
   studioEventForAlias,
+  studioClassicKeyPhase,
+  studioScopedKeyEvent,
   studioBitmapReaders,
   studioVectorReaders,
   studioGeometryReaders,
@@ -91,6 +93,9 @@ export type BehaviorSourceSelection = BehaviorSource & {
 };
 
 type SourceContract = BehaviorLanguageContract<never, BehaviorLanguageEventKind>;
+type EditorScope = BehaviorStudioScope | StudioScriptKind;
+type KeyPhase = ReturnType<typeof studioClassicKeyPhase>;
+export const classicKeyHandlers = { down: 'keyDown', up: 'keyUp' } as const;
 type DeclaredType = BehaviorParameterType | StudioValueType;
 type SourceType = DeclaredType | 'dynamic';
 interface ListHint {
@@ -121,9 +126,19 @@ function words(line: string, allowDecimals = false, caseLabel = false) {
   );
 }
 
-function handlerEvent(token: BehaviorSourceToken | undefined, contract: SourceContract) {
+function keyHandlerEvent(scope?: EditorScope) {
+  if (scope === 'scene' || scope === 'module' || scope === 'parent') return;
+  return studioScopedKeyEvent(scope);
+}
+
+function handlerEvent(
+  token: BehaviorSourceToken | undefined,
+  contract: SourceContract,
+  scope?: EditorScope,
+) {
   if (token?.kind === 'string' && contract.events.message) return 'message';
   if (contract.version === BEHAVIOR_STUDIO_VERSION) {
+    if (studioClassicKeyPhase(token?.text)) return keyHandlerEvent(scope);
     const event = studioEventForAlias(token?.text);
     if (event) return event;
   }
@@ -132,14 +147,26 @@ function handlerEvent(token: BehaviorSourceToken | undefined, contract: SourceCo
 }
 
 function startsAlias(head?: string, second?: string) {
-  return head?.toLowerCase() === 'on' && !!studioEventForAlias(second);
+  return (
+    head?.toLowerCase() === 'on' && !!(studioEventForAlias(second) || studioClassicKeyPhase(second))
+  );
 }
 
-function endsAlias(event?: BehaviorLanguageEventKind, head?: string, second?: string) {
+function handlerAlias(event?: BehaviorLanguageEventKind, phase?: KeyPhase) {
+  return phase ? classicKeyHandlers[phase] : studioAliasForEvent(event);
+}
+
+function recordKeyHeader(handlers: Set<string>, name?: string) {
+  const phase = studioClassicKeyPhase(name);
+  if (phase) handlers.add(classicKeyHandlers[phase]);
+  else if (isStudioKeyEvent(name) && name !== 'primaryKey') handlers.add(name);
+}
+
+function endsAlias(alias?: string, head?: string, second?: string) {
   return (
     head?.toLowerCase() === 'end' &&
-    !!studioAliasForEvent(event) &&
-    (!second || studioEventForAlias(second) === event)
+    !!alias &&
+    (!second || second.toLowerCase() === alias.toLowerCase())
   );
 }
 
@@ -432,6 +459,10 @@ const propertyHints = new Map([
   ['the key', lastCharacterHint],
   ['the keyPressed', lastCharacterHint],
   ['the keyCode', 'Last Director key code (number). Fixed during repeat.'],
+  ['the shiftDown', 'Shift is down (boolean)'],
+  ['the controlDown', 'Control is down (boolean)'],
+  ['the optionDown', 'Option or Alt is down (boolean)'],
+  ['the commandDown', 'Command on macOS, Control on Windows or Linux (boolean)'],
   ['the randomSeed', 'Current random seed (number)'],
   ['the floatPrecision', 'Decimal display precision (number)'],
   ['the itemDelimiter', 'Separator between items (text)'],
@@ -974,7 +1005,11 @@ function logicalWords(tokens: BehaviorSourceToken[], scope: Scope) {
   return operators;
 }
 
-export function highlightBehaviorSource(source: string, version: number) {
+export function highlightBehaviorSource(
+  source: string,
+  version: number,
+  studioScope?: EditorScope,
+) {
   const contract = sourceContract(version);
   if (!contract) return source.split(behaviorLineBreak).map((text) => [{ text }]);
   const types = new Set<string>(contract.parameterTypes);
@@ -1168,8 +1203,12 @@ export function highlightBehaviorSource(source: string, version: number) {
     const content = tokens.filter(({ kind }) => kind !== 'space' && kind !== 'comment');
     const [head, second] = content;
     const opening = head?.text === 'on' || (studio && startsAlias(head?.text, second?.text));
-    if (opening) event = handlerEvent(second, contract);
-    const closing = endsAlias(event, head?.text, second?.text);
+    if (opening) event = handlerEvent(second, contract, studioScope);
+    const closing = endsAlias(
+      handlerAlias(event, logicalScope?.keyPhase),
+      head?.text,
+      second?.text,
+    );
     const context = event ? contract.events[event] : undefined;
     const commandWords = new Set<BehaviorSourceToken>();
     const typeWords = new Set<BehaviorSourceToken>();
@@ -1180,7 +1219,7 @@ export function highlightBehaviorSource(source: string, version: number) {
     parts.forEach((part, index) =>
       highlightPart(part, index === 0 && labelSize > 0, commandWords, typeWords, functionNames),
     );
-    if (logicalScope) readScope([line], contract, [], logicalScope);
+    if (logicalScope) readScope([line], contract, [], studioScope, logicalScope);
     if ((head?.text === 'end' && !second) || closing) event = undefined;
     return tokens.map((token) => {
       const { kind, text } = token;
@@ -1220,6 +1259,8 @@ interface Block {
 
 interface Scope {
   event?: BehaviorLanguageEventKind;
+  keyPhase?: KeyPhase;
+  keyHandlers: Set<string>;
   scoreNames?: { scenes: string[]; placements: string[] };
   scriptKind?: StudioScriptKind;
   hasHandler: boolean;
@@ -1409,6 +1450,7 @@ function readScope(
   lines: string[],
   contract: SourceContract,
   definitions: readonly StudioScriptSource[],
+  studioScope?: EditorScope,
   scope: Scope = {
     hasHandler: false,
     hasDeclaration: false,
@@ -1422,6 +1464,7 @@ function readScope(
     importedGlobals: new Set(),
     lists: new WeakMap(),
     symbols: new Set(),
+    keyHandlers: new Set(),
   },
 ): Scope {
   for (const line of lines) {
@@ -1431,6 +1474,7 @@ function readScope(
     if (!tokens.length) continue;
     for (const token of tokens) if (symbolLiteral(token)) scope.symbols.add(token.text);
     const [head, second, separator] = tokens.map(({ text }) => text);
+    const closing = endsAlias(handlerAlias(scope.event, scope.keyPhase), head, second);
     const inlineIf = scope.inlineIf;
     scope.inlineIf = undefined;
     if (studio && (scope.event || scope.currentFunction)) {
@@ -1491,23 +1535,22 @@ function readScope(
       (contract.version === BEHAVIOR_STUDIO_VERSION && startsAlias(head, second))
     ) {
       scope.hasHandler = true;
-      scope.event = handlerEvent(tokens[1], contract);
+      scope.event = handlerEvent(tokens[1], contract, studioScope);
+      scope.keyPhase = isStudioKeyEvent(scope.event) ? studioClassicKeyPhase(second) : undefined;
+      if (studio) recordKeyHeader(scope.keyHandlers, second);
       scope.scoreNames = scope.event === 'run' ? { scenes: [], placements: [] } : undefined;
       scope.endsWithPlayDone = false;
       scope.currentFunction = undefined;
       scope.blocks = [];
       scope.locals = new Map();
-    } else if (head === 'end' || endsAlias(scope.event, head, second)) {
+    } else if (head === 'end' || closing) {
       if (second && scope.blocks.at(-1)?.kind === second) {
         const closed = scope.blocks.pop();
         if (closed?.playDoneInBranch) scope.endsWithPlayDone = true;
       }
-      if (
-        !second ||
-        endsAlias(scope.event, head, second) ||
-        (scope.currentFunction && second === 'function')
-      ) {
+      if (!second || closing || (scope.currentFunction && second === 'function')) {
         scope.event = undefined;
+        scope.keyPhase = undefined;
         scope.endsWithPlayDone = false;
         scope.currentFunction = undefined;
         scope.blocks = [];
@@ -2505,8 +2548,20 @@ function candidateList(
         return [{ label: '"gate"', detail: 'Named primary handler', cursor: 1 }];
       return [];
     }
+    // Both classic phases may coexist, but the native event covers both.
+    // Also check below the caret when inserting a handler before another one.
+    const keyEvent = studio ? keyHandlerEvent(studioScope) : undefined;
+    const handlers = scope.keyHandlers;
+    if (keyEvent) {
+      for (const line of afterLine.split(behaviorLineBreak)) {
+        const [start, name] = words(line, true);
+        if (start?.text.toLowerCase() === 'on') recordKeyHeader(handlers, name?.text);
+      }
+    }
+    const hasPhase = handlers.has(classicKeyHandlers.down) || handlers.has(classicKeyHandlers.up);
     const options = Object.entries(contract.events)
       .filter(([, entry]) => !studioScope || entry.context === `studio-${studioScope}`)
+      .filter(([name]) => !hasPhase || !isStudioKeyEvent(name) || name === 'primaryKey')
       .map(([event, entry]) =>
         event === 'message' ? messageChoice : choice(event, `${entry.context} event`),
       );
@@ -2518,6 +2573,11 @@ function candidateList(
           )
           .map(({ alias, event }) => choice(alias, `Alias for ${event}`))
       : [];
+    if (keyEvent && ![...handlers].some(isStudioKeyEvent)) {
+      for (const name of Object.values(classicKeyHandlers))
+        if (!handlers.has(name))
+          aliases.push(choice(name, `${keyEvent} · ${studioClassicKeyPhase(name)}`));
+    }
     return first === 'on' ? [...options, ...aliases] : aliases;
   }
   if (first === 'function' && studio && !scope.hasHandler && !fn) {
@@ -2861,7 +2921,8 @@ function candidateList(
       (entry !== contract.actions.setEditShortCutsEnabled ||
         !variables.has('editShortCutsEnabled')),
   );
-  if (!block && !second && endsAlias(event, first)) return [choice(studioAliasForEvent(event)!)];
+  const alias = handlerAlias(event, scope.keyPhase);
+  if (!block && !second && alias && endsAlias(alias, first)) return [choice(alias)];
   if (!first) {
     return [
       ...actions.flatMap((entry) => {
@@ -3857,7 +3918,9 @@ function candidateList(
         const field = condition[0].text;
         const values = isStudioKeyEvent(event)
           ? field === 'event.phase'
-            ? studioKeyPhasesFor(event)
+            ? scope.keyPhase
+              ? [scope.keyPhase]
+              : studioKeyPhasesFor(event)
             : keyValues.get(field)
           : pointerValues.get(field);
         if (values)
@@ -3915,7 +3978,7 @@ export function behaviorCompletions(
   const lineStart = cursor - before.length;
   const line = source.slice(lineStart).split(behaviorLineBreak, 1)[0];
   const allowDecimals = version === BEHAVIOR_STUDIO_VERSION;
-  const scope = readScope(previous, contract, definitions);
+  const scope = readScope(previous, contract, definitions, studioScope);
   const block = scope.blocks.at(-1);
   const inCase = block?.kind === 'case';
   const lineTokens = [...scanBehaviorLine(line, allowDecimals, false, inCase)];

@@ -215,6 +215,259 @@ it.each([
   },
 );
 
+// Director MX Lingo Dictionary pp. 329 and 333. The attachment determines
+// the delivery tier. Use just one shared definition for all requested tiers.
+function bindClassic(
+  capture: ReturnType<typeof fixture>,
+  source: string,
+  ...scopes: ('sprite' | 'cast' | 'frame' | 'movie')[]
+) {
+  const definitionId = 'keys-' + capture.behaviorSources.length;
+  capture.behaviorSources.push({ id: definitionId, name: definitionId, version: 4, source });
+  const { project } = capture;
+  for (const scope of scopes) {
+    const binding = { id: scope + '-' + definitionId, definitionId, enabled: true, parameters: {} };
+    if (scope === 'sprite') project.behaviorInstances!.unshift({ ...binding, spriteId: actor });
+    if (scope === 'cast') project.castBehaviors!.unshift({ ...binding, castId: 'label' });
+    if (scope === 'frame')
+      project.frameBehaviors!.unshift({ ...binding, sceneId: 'scene', frame: 0 });
+    if (scope === 'movie') project.movieBehaviors!.unshift(binding);
+  }
+}
+
+const focus = { kind: 'stage-field', action: 'focus', spriteId: actor, start: 0, end: 0 } as const;
+const pressA = key('A', { spriteId: actor });
+const releaseA = { ...pressA, phase: 'up' } as const;
+
+it('runs each classic phase once per attachment, before and after the edit, and replays it', () => {
+  const capture = fixture({ primary: ['put event.phase\npass'] });
+  capture.project.cast[0].content = { kind: 'text', text: 'bc', editable: true };
+  bindClassic(
+    capture,
+    `on keyDown
+  put fieldText(event.spriteId)
+  pass
+end keyDown
+on keyUp
+  put fieldText(event.spriteId)
+  pass
+end keyUp`,
+    'sprite',
+    'cast',
+    'frame',
+    'movie',
+  );
+  const { run, send, verify } = start(capture);
+  expect(run.state().behaviors?.keyTargets).toEqual(['', actor, twin]);
+  expect(() => send(pressA)).toThrow(/Focus/);
+  send(focus);
+  send(pressA);
+  run.advance(send(releaseA));
+  const state = run.state();
+  expect(state.behaviorFault).toBeUndefined();
+  expect(state.behaviors?.fields?.values.map((v) => v.text)).toEqual(['abc', 'bc']);
+  const output = state.behaviors!.output!;
+  const order = ['primaryKey', 'spriteKey', 'castKey', 'frameKey', 'movieKey'];
+  expect(output.map((row) => row.event)).toEqual([...order, ...order]);
+  expect(output.map((row) => row.text)).toEqual([
+    'down',
+    'bc',
+    'bc',
+    'bc',
+    'bc',
+    'up',
+    'abc',
+    'abc',
+    'abc',
+    'abc',
+  ]);
+  expect(output.map((row) => row.line)).toEqual([3, 2, 2, 2, 2, 3, 6, 6, 6, 6]);
+  verify();
+});
+
+it('lets absent phases pass through to lower tiers and consumes only the handled phase', () => {
+  const capture = fixture({});
+  capture.project.cast[0].content = { kind: 'text', text: '', editable: true };
+  bindClassic(capture, 'on keyUp\n put "released"\n stopEvent\nend', 'sprite');
+  bindClassic(capture, 'on keyDown\n put "pressed"\n if the key = "a" then pass\nend', 'cast');
+  bindClassic(
+    capture,
+    'on keyDown\n put the key\n pass\nend\non keyUp\n put "unexpected"\nend',
+    'movie',
+  );
+  const { run, send, verify } = start(capture);
+  send(focus);
+  for (const letter of ['A', 'B']) {
+    send(key(letter, { spriteId: actor }));
+    send(key(letter, { spriteId: actor, phase: 'up' }));
+  }
+  run.advance(1);
+  const state = run.state().behaviors!;
+  expect(state.output?.map((row) => row.text)).toEqual([
+    'pressed',
+    'a',
+    'released',
+    'pressed',
+    'released',
+  ]);
+  expect(state.fields?.values[0].text).toBe('a');
+  expect(state.trace.filter((row) => row.propagation === 'stopEvent')).toHaveLength(2);
+  verify();
+});
+
+it('honors primary interception before classic navigation and never treats cancel as keyUp', () => {
+  const capture = fixture({
+    primary: ['if event.phase = "down" and event.key = "a" then stopEvent\npass'],
+  });
+  bindClassic(
+    capture,
+    `on keyDown
+  go to frame 3
+end keyDown
+on keyUp
+  go to frame 7
+end keyUp`,
+    'movie',
+  );
+  const { run, send, verify } = start(capture);
+  run.advance(send(key('A')));
+  expect(run.state().score.arrivalOrdinal).toBe(1);
+  run.advance(send(cancel));
+  expect(run.state().score.arrivalOrdinal).toBe(1);
+  run.advance(send(key('B')));
+  expect(run.state().score).toMatchObject({ arrivalOrdinal: 2, position: { frame: 3 } });
+  run.advance(send(key('B', { phase: 'up' })));
+  expect(run.state().score).toMatchObject({ arrivalOrdinal: 3, position: { frame: 7 } });
+  verify();
+});
+
+it.each([
+  { command: `set fieldFocus to "${twin}"`, expectedFocus: twin },
+  { command: 'set editable of sprite to false', expectedFocus: 'score' },
+])(
+  'rechecks the field before the next classic handler after $command',
+  ({ command, expectedFocus }) => {
+    const capture = fixture({ frame: ['put "frame"'] });
+    capture.project.cast[0].content = { kind: 'text', text: 'before', editable: true };
+    bindClassic(capture, `on keyDown\n  ${command}\n  pass\nend`, 'sprite');
+    bindClassic(capture, 'on keyDown\n put "lost focus"\nend', 'cast');
+    const { run, send, verify } = start(capture);
+    send(focus);
+    run.advance(send(pressA));
+    const state = run.state();
+    expect(state.behaviorFault).toBeUndefined();
+    expect(state.behaviors?.fields?.focus).toBe(expectedFocus);
+    expect(state.behaviors?.fields?.values.map((row) => row.text)).toEqual(['before', 'before']);
+    expect(state.behaviors?.output?.map((row) => row.text)).toEqual(['frame']);
+    expect(state.behaviors?.keyboard?.heldCodes).toEqual([]);
+    expect(state.behaviors?.keyTargets?.includes(actor)).toBe(expectedFocus !== 'score');
+    verify();
+  },
+);
+
+const localKeys = 'on keyDown\n put "down"\nend\non keyUp\n put "up"\nend';
+
+it('only enables classic local keys when a read-only placement becomes editable', () => {
+  const capture = fixture({});
+  capture.project.cast[0].content = { kind: 'text', text: 'locked', editable: false };
+  bindClassic(
+    capture,
+    `on spriteActivated
+  set editable of sprite to true
+end
+${localKeys}`,
+    'sprite',
+  );
+  const { run, send, verify } = start(capture);
+  expect(run.state().behaviors?.keyTargets).toEqual([]);
+  expect(() => send(focus)).toThrow(/active/);
+  run.advance(send({ kind: 'sprite-activate', spriteId: actor, input: 'api' }));
+  expect(run.state().behaviors?.keyTargets).toEqual([actor]);
+  send(focus);
+  send(pressA);
+  run.advance(send(releaseA));
+  expect(run.state().behaviors?.output?.map((row) => row.text)).toEqual(['down', 'up']);
+  expect(run.state().behaviors?.fields?.values[0].text).toBe('locked');
+  verify();
+});
+
+function bitmapKeys(options: Parameters<typeof fixture>[0]) {
+  const capture = fixture(options);
+  const data =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+  capture.project.assets.push({
+    id: 'dot',
+    formatVersion: 1,
+    mime: 'image/png',
+    encoding: 'base64',
+    widthPx: 1,
+    heightPx: 1,
+    data,
+    byteLength: atob(data).length,
+    sha256: '5e3d382db4dd83d59aa5742793ad6b7903409e865c83bcbc54835049f043bc15',
+  });
+  capture.project.cast[0].content = { kind: 'asset', assetId: 'dot' };
+  bindClassic(capture, localKeys, 'sprite', 'cast');
+  return capture;
+}
+
+it('skips classic local keys on a bitmap without suppressing broad VNS bindings or the movie', () => {
+  const silent = start(bitmapKeys({}));
+  expect(silent.run.state().behaviors?.keyTargets).toBeUndefined();
+  expect(() => silent.send(pressA)).toThrow(expect.objectContaining({ status: 422 }));
+  const capture = bitmapKeys({ sprite: [pass('S')], cast: [pass('C')] });
+  bindClassic(capture, localKeys, 'movie');
+  const { run, send, verify } = start(capture);
+  expect(run.state().behaviors?.keyTargets).toEqual(['', actor, twin]);
+  send(pressA);
+  run.advance(send(releaseA));
+  const state = run.state().behaviors!;
+  expect(state.globals?.route).toBe('SCSC');
+  expect(state.output?.map((row) => [row.event, row.text])).toEqual([
+    ['movieKey', 'down'],
+    ['movieKey', 'up'],
+  ]);
+  verify();
+});
+
+it('advertises only the Cast sequence frames with a broad keyboard handler', () => {
+  const capture = bitmapKeys({ cast: [append('V')] });
+  const { project } = capture;
+  project.cast.push({
+    id: 'other',
+    name: 'Square',
+    content: { kind: 'shape', shape: 'rectangle' },
+  });
+  project.castBehaviors!.find((binding) => binding.id === 'cast-0')!.castId = 'other';
+  project.channels = [{ id: 'channel', sceneId: 'scene', name: 'Shapes' }];
+  project.spans = [
+    {
+      id: 'visible',
+      channelId: 'channel',
+      spriteId: actor,
+      firstFrame: 0,
+      endFrame: 4,
+      castFrames: [
+        { frame: 1, castId: 'other' },
+        { frame: 2, castId: 'label' },
+      ],
+    },
+  ];
+  const { run, send, verify } = start(capture);
+  expect(run.state().behaviors?.keyTargets).toEqual([]);
+  run.advance(100);
+  expect(run.state().behaviors?.keyTargets).toEqual([actor]);
+  run.advance(send(pressA));
+  run.advance(200);
+  expect(run.state().behaviors?.keyTargets).toEqual([]);
+  run.advance(send(releaseA));
+  const state = run.state().behaviors!;
+  expect(state.globals?.route).toBe('V');
+  expect(state.output).toBeUndefined();
+  expect(state.keyboard?.heldCodes).toEqual([]);
+  verify();
+});
+
 const destination = 'bcd828e5-5eaa-4025-9d33-4cd7ba7c7fea';
 
 it.each(['primary', 'sprite', 'cast', 'frame', 'movie'] as const)(

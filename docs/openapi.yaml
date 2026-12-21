@@ -42025,6 +42025,10 @@
             "description": "VNS 4 reads the frame, the milliseconds, the ticks, the timer and local date and time. Use startTimer to reset the elapsed timer.",
             "type": "boolean"
           },
+          "studioLingoKeyHandlers": {
+            "description": "VNS 4 supports on keyDown and on keyUp in sprite, Cast, frame and movie scripts. Trials keep spriteKey, castKey, frameKey or movieKey and set phase to down or up. Live sprite and Cast delivery of these forms requires an editable text field. Scripts can read the controlDown, the commandDown, the shiftDown and the optionDown.",
+            "type": "boolean"
+          },
           "studioLingoKeys": {
             "description": "VNS 4 reads the latest character with the key, the keyPressed or keyPressed() and the numeric Director code with the keyCode (-1 if unavailable). Test held keys by character, numeric code or physical code with keyPressed(\"a\"), keyPressed(0) or keyPressed(\"KeyA\"). Each handler reads a fixed keyboard snapshot, including inside repeat.",
             "type": "boolean"
@@ -53545,6 +53549,14 @@
         "additionalProperties": false,
         "description": "Physical codes currently held in press order and the latest down key and code. Last values are both empty before a press. Trace and trial snapshots include the current event's change.",
         "properties": {
+          "commandModifier": {
+            "description": "With studioLingoKeyHandlers, a trial can select which modifier the commandDown reads. The default is meta on Apple platforms and ctrl elsewhere. Preserve this value from a trace when repeating a handler on another device.",
+            "enum": [
+              "ctrl",
+              "meta"
+            ],
+            "type": "string"
+          },
           "heldCodes": {
             "items": {
               "maxLength": 32,

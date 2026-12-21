@@ -1,5 +1,12 @@
 import { studioTextConstants } from './language-contract';
 
+/** Choose once at playback start. A replay uses the original device's shortcut modifier. */
+export function directorCommandModifier(
+  platform = globalThis.navigator?.platform ?? '',
+): 'ctrl' | 'meta' {
+  return /Mac|iPad|iPhone|iPod/i.test(platform) ? 'meta' : 'ctrl';
+}
+
 // Director MX Lingo Dictionary pp. 328, 332. Keep the same physical Mac
 // virtual key positions (HIToolbox Events.h, kVK_*) on every host and layout.
 const positions: Record<string, number> = {

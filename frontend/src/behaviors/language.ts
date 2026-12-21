@@ -1,4 +1,9 @@
-import { directorKey, directorKeyCode, isDirectorKeyCode } from './director-keys';
+import {
+  directorCommandModifier,
+  directorKey,
+  directorKeyCode,
+  isDirectorKeyCode,
+} from './director-keys';
 import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_PREVIEW_VERSION,
@@ -59,6 +64,9 @@ import {
   isStudioItemDelimiter,
   isStudioFieldText,
   studioAliasForEvent,
+  studioClassicKeyPhase,
+  studioScopedKeyEvent,
+  isStudioBehaviorScope,
   studioEventForAlias,
   studioKeyPhases,
   isStudioKeyEvent,
@@ -469,6 +477,8 @@ export interface StudioKeyData {
 }
 
 export interface StudioKeyboardState {
+  /** The originating keyboard convention when a handler uses the command key. */
+  commandModifier?: 'ctrl' | 'meta';
   heldCodes: string[];
   /** Layout values in heldCodes order. Omitted when lastKey covers the entire set. */
   heldKeys?: string[];
@@ -645,12 +655,19 @@ export function isStudioKeyData(value: unknown): value is StudioKeyData {
 
 export function isStudioKeyboardState(value: unknown): value is StudioKeyboardState {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const { heldCodes, heldKeys, lastKey, lastCode } = value as Record<string, unknown>;
+  const { heldCodes, heldKeys, lastKey, lastCode, commandModifier } = value as Record<
+    string,
+    unknown
+  >;
+  const hasModifier = Object.hasOwn(value, 'commandModifier');
   const hasKeys = Object.hasOwn(value, 'heldKeys');
   if (
     !Array.isArray(heldCodes) ||
     heldCodes.length > BEHAVIOR_LIMITS.studioHeldKeys ||
-    Object.keys(value).length !== (hasKeys ? 4 : 3) ||
+    (hasModifier
+      ? commandModifier !== 'ctrl' && commandModifier !== 'meta'
+      : commandModifier !== undefined) ||
+    Object.keys(value).length !== 3 + Number(hasKeys) + Number(hasModifier) ||
     !['heldCodes', 'lastKey', 'lastCode'].every((key) => Object.hasOwn(value, key))
   )
     return false;
@@ -1471,7 +1488,12 @@ function canonicalHandlerKind(kind: BehaviorLanguageEventKind): BehaviorLanguage
   return kind === 'spriteContact' ? 'spriteContactBegin' : kind;
 }
 type Handler = BehaviorLocation & { body: readonly Statement[] } & (
-    | { kind: NamedEventKind; timerHandler?: string; primaryHandler?: string }
+    | {
+        kind: NamedEventKind;
+        timerHandler?: string;
+        primaryHandler?: string;
+        keyPhase?: 'down' | 'up';
+      }
     | { kind: 'message'; name: string }
   );
 
@@ -1601,6 +1623,7 @@ export interface BehaviorProgram {
   readonly usesPointer?: true;
   readonly usesKeyActivity?: true;
   readonly usesKeyboard?: true;
+  readonly usesCommandModifier?: true;
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesFields?: true;
   readonly usesFieldScroll?: true;
@@ -2495,6 +2518,7 @@ class Parser {
   private usesFloatPrecision = false;
   private usesTraceLoad = false;
   private usesTimeout = false;
+  private usesCommandModifier = false;
   private usesFrameTempo = false;
   private parsingAdjustment = false;
   private readonly keyboardReaders = new Set<StateReader>();
@@ -2529,6 +2553,7 @@ class Parser {
     private readonly end: BehaviorLocation,
     private readonly contract: CompilerContract,
     private readonly resolveScript?: ResolveScript,
+    private readonly attachment?: BehaviorStudioScope,
   ) {}
 
   // Text supplied by a viewer has no handler, method, import or host-action registry.
@@ -2640,7 +2665,9 @@ class Parser {
       const start = line.take();
       const handler =
         start.text === 'on' ||
-        (this.studio && start.text.toLowerCase() === 'on' && studioEventForAlias(line.peek().text));
+        (this.studio &&
+          start.text.toLowerCase() === 'on' &&
+          (studioEventForAlias(line.peek().text) || studioClassicKeyPhase(line.peek().text)));
       if (this.scriptKind && (start.text === 'parameter' || handler))
         fail(
           'context',
@@ -2732,6 +2759,10 @@ class Parser {
       }),
       ...(this.scriptKind && { scriptKind: this.scriptKind }),
       ...(imports.length && { imports, dependencies: [...dependencies] }),
+      ...((this.usesCommandModifier ||
+        imports.some(({ program }) => program.usesCommandModifier)) && {
+        usesCommandModifier: true as const,
+      }),
       ...(keyboardReaderEvents.length && {
         usesKeyboard: true as const,
         keyboardReaderEvents,
@@ -3123,7 +3154,14 @@ class Parser {
     if (primary && callback === event.text)
       fail('syntax', event, 'Use an unquoted primary handler for the default callback.');
     line.finish();
-    const name = this.studio ? (studioEventForAlias(event.text) ?? event.text) : event.text;
+    const keyPhase = this.studio ? studioClassicKeyPhase(event.text) : undefined;
+    if (keyPhase && this.attachment === 'scene')
+      fail('context', event, 'Attach a keyboard handler to a sprite, Cast member, frame or movie.');
+    const name = keyPhase
+      ? studioScopedKeyEvent(this.attachment)
+      : this.studio
+        ? (studioEventForAlias(event.text) ?? event.text)
+        : event.text;
     if (event.kind === 'word' && name !== 'message' && Object.hasOwn(this.contract.events, name)) {
       const kind = name as NamedEventKind;
       if (
@@ -3131,16 +3169,18 @@ class Parser {
           (handler) =>
             handler.kind !== 'message' &&
             canonicalHandlerKind(handler.kind) === canonicalHandlerKind(kind) &&
+            (!handler.keyPhase || !keyPhase || handler.keyPhase === keyPhase) &&
             (handler.timerHandler ?? handler.primaryHandler ?? kind) === (callback ?? kind),
         )
       ) {
         fail('syntax', event, 'This event already has a handler.');
       }
-      const body = this.parseBlock(kind, 0).body;
+      const body = this.parseBlock(kind, 0, undefined, false, keyPhase).body;
       if (this.studio) checkPlayDonePosition(body);
       this.handlers.push({
         ...location(start),
         kind,
+        ...(keyPhase && { keyPhase }),
         ...(callback && (primary ? { primaryHandler: callback } : { timerHandler: callback })),
         body,
       });
@@ -3173,10 +3213,11 @@ class Parser {
     depth: number,
     endKeyword?: 'if' | 'repeat' | 'function',
     allowElse = false,
+    keyPhase?: 'down' | 'up',
   ): { body: Statement[]; alternative?: SourceLine } {
     const body: Statement[] = [];
     const ending = endKeyword ? `end ${endKeyword}` : 'end';
-    const alias = !endKeyword && this.studio && studioAliasForEvent(event);
+    const alias = !endKeyword && this.studio && (keyPhase || studioAliasForEvent(event));
     const enclosingLocals = this.locals;
     this.locals = new Map(enclosingLocals);
     try {
@@ -3185,7 +3226,13 @@ class Parser {
         const start = line.take();
         if (start.text === 'end' || (alias && start.text.toLowerCase() === 'end')) {
           if (endKeyword) line.expect(endKeyword);
-          if (alias && studioEventForAlias(line.peek().text) === event) line.take();
+          if (
+            alias &&
+            (keyPhase
+              ? studioClassicKeyPhase(line.peek().text) === keyPhase
+              : studioEventForAlias(line.peek().text) === event)
+          )
+            line.take();
           line.finish();
           return { body };
         }
@@ -6496,6 +6543,7 @@ class Parser {
             'Read keyboard state in a handler or helper and capture its value first.',
           );
         const name = first.text as keyof typeof studioKeyboardProperties;
+        if (name === 'commandDown') this.usesCommandModifier = true;
         line.take();
         line.take();
         this.keyboardReaders.add(this.currentFunction ?? event);
@@ -7092,7 +7140,12 @@ export function compileStudioBehavior(
     compiled.set(id, result.program);
     return result.program;
   }
-  const result = compile(source, contract, resolve);
+  const result = compile(
+    source,
+    contract,
+    resolve,
+    isStudioBehaviorScope(scope) ? scope : undefined,
+  );
   if (!scope || !result.ok) return result;
   if (result.program.scriptKind || scope === 'module' || scope === 'parent') {
     if (result.program.scriptKind === scope) return result;
@@ -7128,6 +7181,7 @@ function compile(
   source: string,
   contract: CompilerContract,
   resolve?: ResolveScript,
+  attachment?: BehaviorStudioScope,
 ): Result<{ program: BehaviorProgram }> {
   try {
     if (source.length > contract.limits.sourceLength)
@@ -7137,7 +7191,26 @@ function compile(
       fail('limit', { line: contract.limits.lines + 1, column: 1 }, 'Behavior has too many lines.');
     }
     const end = { line: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 };
-    return { ok: true, program: new Parser(lines, end, contract, resolve).parse() };
+    // Unbound Cast definitions can mix classic keys with e.g. startMovie.
+    // Infer only for source inspection. Actual bindings always pass their scope.
+    if (
+      !attachment &&
+      contract.version === BEHAVIOR_STUDIO_VERSION &&
+      /\bon\s+key(?:down|up)\b/i.test(source)
+    ) {
+      for (const line of lines) {
+        const name = /^\s*on\s+([\w]+)/i.exec(line)?.[1];
+        if (!name) continue;
+        const event = studioEventForAlias(name) ?? name;
+        if (!Object.hasOwn(contract.events, event)) continue;
+        const scope = contract.events[event as BehaviorLanguageEventKind]?.context.slice(7);
+        if (isStudioBehaviorScope(scope)) {
+          attachment = scope;
+          break;
+        }
+      }
+    }
+    return { ok: true, program: new Parser(lines, end, contract, resolve, attachment).parse() };
   } catch (error) {
     return failure(error);
   }
@@ -7287,6 +7360,9 @@ function findHandler(program: BehaviorProgram, event: BehaviorEvent): Handler | 
   return program.handlers.find(
     (handler) =>
       canonicalHandlerKind(handler.kind) === canonicalHandlerKind(event.kind) &&
+      (handler.kind === 'message' ||
+        !handler.keyPhase ||
+        ('phase' in event && handler.keyPhase === event.phase)) &&
       ((event.kind !== 'primaryPointer' && event.kind !== 'primaryKey') ||
         (handler.kind !== 'message' &&
           (handler.primaryHandler ?? handler.kind) === (event.handler ?? event.kind))) &&
@@ -9104,6 +9180,30 @@ function executeBehavior(
     if (expression.media) return mediaCueRead(expression.media, expression.args, expression);
     if (expression.field) return fieldCall(expression);
     if (expression.keyboard) {
+      // Delivered modifier flags also cover chords whose first key was pressed
+      // before Stage gained focus. Other handlers see just the captured held set.
+      if (
+        expression.name === 'commandDown' ||
+        expression.name === 'controlDown' ||
+        expression.name === 'shiftDown' ||
+        expression.name === 'optionDown'
+      ) {
+        const flag =
+          expression.name === 'commandDown'
+            ? (options.keyboard?.commandModifier ?? directorCommandModifier())
+            : expression.name === 'controlDown'
+              ? 'ctrl'
+              : expression.name === 'shiftDown'
+                ? 'shift'
+                : 'alt';
+        if ('shift' in event) return event[flag];
+        const prefix = { ctrl: 'Control', meta: 'Meta', alt: 'Alt', shift: 'Shift' }[flag];
+        return (
+          options.keyboard?.heldCodes.some(
+            (code) => code === prefix + 'Left' || code === prefix + 'Right',
+          ) ?? false
+        );
+      }
       if (expression.name === 'lastKey') return options.keyboard?.lastKey ?? '';
       if (expression.name === 'lastKeyCode') return options.keyboard?.lastCode ?? '';
       const lastCode = options.keyboard?.lastCode ?? '';

@@ -1,3 +1,4 @@
+import { directorCommandModifier } from '../behaviors/director-keys';
 import {
   captureStudioClock,
   studioClockReader,
@@ -680,6 +681,7 @@ interface ActiveBinding extends Omit<CompiledStudioBehavior, 'needsPhysics'> {
   binding: Pick<StudioBehaviorInstance, 'id' | 'spanId'>;
   state: BehaviorInstanceState;
   spriteId?: string;
+  fieldKeysOnly?: true;
 }
 
 function textPointTargets(bindings: CompiledStudioBehaviorBinding[]) {
@@ -765,6 +767,9 @@ export class StudioBehaviorRuntime {
   private readonly primaryKeys: ActiveBinding[] = [];
   private readonly spriteKeys = new Map<string, ActiveBinding[]>();
   private readonly castKeys = new Map<string, ActiveBinding[]>();
+  // Only a broad castKey listener makes arbitrary artwork focusable. Text
+  // fields are already registered independently of their current edit mode.
+  private readonly artworkCastKeys = new Set<string>();
   private readonly frameKeys = new Map<string, ActiveBinding[]>();
   private readonly movieKeys: ActiveBinding[] = [];
   private readonly keyTargets = new Set<string>();
@@ -873,6 +878,7 @@ export class StudioBehaviorRuntime {
     private clock?: StudioClock,
     private readonly initialRandomSeed = 1,
     private readonly movieName = 'Untitled',
+    private readonly commandModifier = directorCommandModifier(),
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     for (const scene of project.scenes) this.sceneLengths.set(scene.id, scene.frameCount);
@@ -969,15 +975,23 @@ export class StudioBehaviorRuntime {
           register(this.listeners, spriteId, active);
         if (program.handlers.some(({ kind }) => kind === 'spritePointer'))
           register(this.spritePointers, spriteId, active);
-        if (program.handlers.some(({ kind }) => kind === 'spriteKey'))
-          register(this.spriteKeys, spriteId, active);
+        const key = program.handlers.find((handler) => handler.kind === 'spriteKey');
+        if (key?.kind === 'spriteKey') {
+          if (key.keyPhase) active.fieldKeysOnly = true;
+          if (!key.keyPhase || this.fields.has(spriteId))
+            register(this.spriteKeys, spriteId, active);
+        }
       } else if (entry.scope === 'cast') {
         if (program.handlers.some(({ kind }) => kind === 'castMessage'))
           register(this.castListeners, entry.binding.castId, active);
         if (program.handlers.some(({ kind }) => kind === 'castPointer'))
           register(this.castPointers, entry.binding.castId, active);
-        if (program.handlers.some(({ kind }) => kind === 'castKey'))
+        const key = program.handlers.find((handler) => handler.kind === 'castKey');
+        if (key?.kind === 'castKey') {
+          if (key.keyPhase) active.fieldKeysOnly = true;
+          else this.artworkCastKeys.add(entry.binding.castId);
           register(this.castKeys, entry.binding.castId, active);
+        }
       } else if (entry.scope === 'frame') {
         const { sceneId, frame } = entry.binding;
         const key = frameKey(sceneId, frame);
@@ -1002,8 +1016,10 @@ export class StudioBehaviorRuntime {
           }
           if (kind === 'frameMessage') register(this.frameListeners, key, active);
           if (kind === 'framePointer') register(this.framePointers, key, active);
-          if (kind === 'frameKey') register(this.frameKeys, key, active);
         }
+        // One binding can handle both keyDown and keyUp at this location.
+        if (program.handlers.some(({ kind }) => kind === 'frameKey'))
+          register(this.frameKeys, key, active);
       } else if (entry.scope === 'scene') register(this.scenes, entry.binding.sceneId, active);
       else {
         this.movie.push(active);
@@ -1094,7 +1110,7 @@ export class StudioBehaviorRuntime {
       if (!castFrames?.length) continue;
       this.sequenceSprites.add(spriteId);
       for (const { castId } of castFrames) {
-        if (this.castKeys.has(castId)) sequenceKeys.add(spriteId);
+        if (this.artworkCastKeys.has(castId)) sequenceKeys.add(spriteId);
         if (this.castReaders.has(castId)) sequenceReaders.add(spriteId);
         if (this.castPointers.has(castId)) sequencePointers.add(spriteId);
       }
@@ -1102,7 +1118,7 @@ export class StudioBehaviorRuntime {
     if (
       this.fields.size ||
       this.spriteKeys.size ||
-      this.castKeys.size ||
+      this.artworkCastKeys.size ||
       this.spriteReaders.size ||
       this.castReaders.size
     ) {
@@ -1110,7 +1126,7 @@ export class StudioBehaviorRuntime {
         const target =
           this.fields.has(id) ||
           this.spriteKeys.has(id) ||
-          this.castKeys.has(castId) ||
+          this.artworkCastKeys.has(castId) ||
           sequenceKeys.has(id);
         if (target) this.keyTargets.add(id);
         if (
@@ -1265,9 +1281,9 @@ export class StudioBehaviorRuntime {
     this.transforms.set(id, runtimeTransform(after));
     if (!after.visible) return;
     if (!this.pointerTargets.has('') && this.castPointers.has(castId)) this.pointerTargets.add(id);
-    if (this.castKeys.has(castId) || this.castReaders.has(castId)) {
+    if (this.artworkCastKeys.has(castId) || this.castReaders.has(castId)) {
       this.keyboard ??= { heldCodes: [], lastKey: '', lastCode: '' };
-      if (this.castKeys.has(castId)) this.keyTargets.add(id);
+      if (this.artworkCastKeys.has(castId)) this.keyTargets.add(id);
       this.keyPlacements.push(id);
     }
   }
@@ -2427,7 +2443,7 @@ export class StudioBehaviorRuntime {
         const castId = this.activeCast(id, spanId, opening?.position.frame)!;
         if (
           this.fields.has(id) ||
-          this.castKeys.has(castId) ||
+          this.artworkCastKeys.has(castId) ||
           this.spriteKeys.get(id)?.some((entry) => matchesSpan(entry, spanId))
         )
           targets.add(id);
@@ -3107,6 +3123,14 @@ export class StudioBehaviorRuntime {
       // released this Score placement. Do not pass an obsolete event onward.
       if (delivery?.navigation && !delivery.navigation.current()) return;
       if (!matchesSpan(entry, 'spanId' in received ? received.spanId : undefined)) continue;
+      // Recheck each local Lingo handler. A preceding handler can pass the
+      // same keystroke after moving focus or locking the original field.
+      if (
+        entry.fieldKeysOnly &&
+        (received.kind === 'spriteKey' || received.kind === 'castKey') &&
+        (this.fields.focus !== received.spriteId || !this.fields.editable(received.spriteId))
+      )
+        continue;
       const event: BehaviorStudioEvent =
         received.kind === 'spriteContactBegin' &&
         entry.program.handlers.some(({ kind }) => kind === 'spriteContact')
@@ -3169,11 +3193,15 @@ export class StudioBehaviorRuntime {
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
       let spriteHits: StudioBehaviorTrace['spriteHits'];
       const child = studioInstanceCallback(entry.program, event)?.definition;
-      const keyboard =
+      const sampleKeyboard =
         (child ? child.usesKeyboard : entry.program.keyboardReaderEvents?.includes(event.kind)) ||
         isStudioKeyEvent(event.kind)
           ? this.keyboard
           : undefined;
+      const keyboard =
+        sampleKeyboard && entry.program.usesCommandModifier
+          ? { ...sampleKeyboard, commandModifier: this.commandModifier }
+          : sampleKeyboard;
       const fieldState = (
         child ? child.usesFields : entry.program.fieldReaderEvents?.includes(event.kind)
       )

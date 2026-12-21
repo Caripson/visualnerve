@@ -107,6 +107,7 @@ const exampleVersions = {
   'point-link': 4,
   'held-keys': 4,
   'director-keys': 4,
+  'director-key-handlers': 4,
   'digits-only': 4,
   'calculate-field': 4,
   'scroll-field': 4,

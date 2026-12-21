@@ -4,6 +4,7 @@ import { useStore } from 'zustand';
 import { BehaviorParameter } from '../behaviors/BehaviorBindings';
 import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
 import { BehaviorCodeEditor } from '../behaviors/BehaviorSource';
+import { classicKeyHandlers } from '../behaviors/source-tools';
 import {
   behaviorDocumentLimits,
   getBehaviorLibrary,
@@ -811,6 +812,7 @@ export function StudioBehaviorEditor({
               event.context === `studio-${scope}` && (!audioCast || isAudioCastEvent(name)),
           )
           .map(([name]) => (name === 'movieStarted' ? 'startMovie' : name))
+          .concat(scope !== 'scene' && !audioCast ? Object.values(classicKeyHandlers) : [])
       : [];
   const starterEvent = starterEvents.find((event) => draft?.source === `on ${event}\nend`);
   const draftForm = draft && (

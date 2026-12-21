@@ -615,6 +615,9 @@ func TestStudioEditShortCutsMCPGuide(t *testing.T) {
 func TestStudioKeyboardMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioKeyboardEvents", "stage-key", "state.behaviors.keyTargets", "heldCodes", "lastKeyCode()",
+		"capabilities.studioLingoKeyHandlers", "on keyDown", "end keyDown", "on keyUp", "end keyUp",
+		"the controlDown", "the commandDown", "the shiftDown", "the optionDown", "editable text fields",
+		"keyboard.commandModifier", "meta on Apple platforms", "ctrl elsewhere",
 		"capabilities.studioKeyNavigation", "primaryKey, spriteKey, castKey, frameKey and movieKey",
 		"case (the keyCode) of", "124: go to frame 15", "gotoScoreFrame", "go to the frame", "go to marker target",
 		"capabilities.studioLingoKeys", "the keyPressed", "keyPressed()", "the keyCode", "keyPressed(0)",

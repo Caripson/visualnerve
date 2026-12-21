@@ -1350,6 +1350,52 @@ An explicit snapshot describes the state after the event. Give up to 32 unique p
 
 Malformed observations and unknown targets return 422. A paused run, a stale active target, a duplicate initial press, an orphan release or repeat, an empty cancellation or insufficient journal capacity returns 409. [Keyboard timing and privacy](STUDIO_DEV_CONTRACT.md#stage-keyboard-input)
 
+### Try classic keyboard handlers
+
+Check `capabilities.studioLingoKeyHandlers`, `capabilities.studioLingoKeys` and `capabilities.studioMessageOutput`. Save this Studio v4 movie script. Each press appends a D to the route. Each release appends a U.
+
+```text
+property route as text = ""
+on keyDown
+  route = route & "D"
+  if the shiftDown then put "Shift"
+  put the controlDown
+  put the commandDown
+  put the optionDown
+  put the key
+end keyDown
+on keyUp
+  route = route & "U"
+  put "Released"
+  put the shiftDown
+end keyUp
+```
+
+In a [saved handler trial](#try-a-studio-behavior-handler) with `scope: "movie"`, add this event alongside `source`. Omit `keyboard` to use the standalone press.
+
+```json
+{
+  "event": {
+    "kind": "movieKey", "sceneId": "opening", "frame": 0, "arrivalOrdinal": 1, "tick": 60,
+    "spriteId": "", "castId": "", "spanId": "", "bodyId": "",
+    "phase": "down", "key": "A", "code": "KeyA", "repeat": false,
+    "shift": true, "ctrl": false, "alt": false, "meta": false
+  }
+}
+```
+
+The `text` values in `result.output` are `Shift`, `false`, `false`, `false` and `A`. Change `event.phase` to `up` and expect `Released`, `true`. Each trial starts from the saved initial properties, so `result.properties.route` is `D` on the press and `U` on the release.
+
+To compare platforms, restore `phase: "down"`, set both `event.ctrl` and `event.alt` to true and include this snapshot alongside `event`.
+
+```json
+{"keyboard":{"heldCodes":["KeyA"],"lastKey":"A","lastCode":"KeyA","commandModifier":"ctrl"}}
+```
+
+Expect `Shift`, `true`, `true`, `true`, `A`. Change only `keyboard.commandModifier` to `"meta"`. The third value becomes `false` because `event.meta` is false. Without an override, `the commandDown` reads Meta on Apple platforms and Control elsewhere. [Modifier rules](STUDIO_DEV_CONTRACT.md#stage-keyboard-input)
+
+In a live run, allow the script and send [Stage key observations](#try-simultaneous-keys) to the background. Press A, repeat it once, release it and press it again. Send a global cancel. The movie's entry in `state.behaviors.instanceProperties` shows `DDUD` for `values.route`. Cancel clears the held keys without calling either handler.
+
 ### Compare a character with a physical key
 
 Check `capabilities.studioLingoKeys`. Save this Studio v4 movie script. For a [saved handler trial](#try-a-studio-behavior-handler), include the event and keyboard snapshot below alongside the source selector. The second key delivers `q` at the physical position named `KeyA`.

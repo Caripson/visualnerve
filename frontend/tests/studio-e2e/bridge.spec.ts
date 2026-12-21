@@ -5411,6 +5411,118 @@ for (const example of [
   });
 }
 
+test('REST and MCP run classic keyboard handlers and reproduce modifier choices', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { definition } = fixture;
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  const guide = (await readFile('../docs/STUDIO_DEV_MCP.md', 'utf8'))
+    .split('### Try classic keyboard handlers')[1]
+    .split('\n### ')[0];
+  definition.name = 'Classic keyboard';
+  definition.source = guide.split('```text\n')[1].split('\n```')[0];
+  const [, press, override] = guide.split('```json\n');
+  const { event } = JSON.parse(press.split('\n```')[0]);
+  const { keyboard } = JSON.parse(override.split('\n```')[0]);
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveMovieSource(page, definition.id);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioLingoKeyHandlers).toBe(true);
+    expect((await mcp<StudioDocument>(path)).capabilities.studioLingoKeyHandlers).toBe(true);
+    const { baseVersion } = initial;
+    const source = { kind: 'saved', baseVersion, definitionId: definition.id, scope: 'movie' };
+    const trials = path + '/behavior-trials';
+    const down = ['Shift', 'false', 'false', 'false', 'A'];
+    const chord = { ...event, ctrl: true, alt: true };
+    for (const [sample, route, output] of [
+      [{ event }, 'D', down],
+      [{ event: { ...event, phase: 'up' } }, 'U', ['Released', 'true']],
+      [{ event: chord, keyboard }, 'D', ['Shift', 'true', 'true', 'true', 'A']],
+      [
+        { event: chord, keyboard: { ...keyboard, commandModifier: 'meta' } },
+        'D',
+        ['Shift', 'true', 'false', 'true', 'A'],
+      ],
+    ] as const) {
+      const body = { source, ...sample };
+      const trial = await rest(trials, 'POST', body);
+      expect(trial).toMatchObject({
+        result: { ok: true, properties: { route }, output: output.map((text) => ({ text })) },
+      });
+      expect(await mcp(trials, 'POST', body)).toEqual(trial);
+    }
+    expect(await rest<StudioDocument>(path)).toEqual(initial);
+    const { id } = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + id;
+    const controls = run + '/controls';
+    const input = {
+      kind: 'stage-key',
+      spriteId: '',
+      phase: 'down',
+      key: 'A',
+      code: 'KeyA',
+      repeat: false,
+      shift: true,
+      ctrl: false,
+      alt: false,
+      meta: false,
+    };
+    await mcp(controls, 'POST', { kind: 'play' });
+    await rest(controls, 'POST', input);
+    await mcp(controls, 'POST', { ...input, repeat: true });
+    await rest(controls, 'POST', { ...input, phase: 'up' });
+    await mcp(controls, 'POST', input);
+    await rest(controls, 'POST', { ...input, phase: 'cancel', key: '', code: '', shift: false });
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.behaviors)
+      .toMatchObject({
+        keyboard: { heldCodes: [] },
+        instanceProperties: [{ values: { route: 'DDUD' } }],
+      });
+    await mcp(controls, 'POST', { kind: 'pause' });
+    const { state, snapshotId } = await rest<Run>(run);
+    const trace = state!.behaviors!.trace;
+    const traceIndex = trace.findIndex(
+      ({ event, outcome }) =>
+        event.kind === 'movieKey' && event.phase === 'down' && outcome === 'handled',
+    );
+    const commandModifier = trace[traceIndex].keyboard?.commandModifier;
+    expect(['ctrl', 'meta']).toContain(commandModifier);
+    const captured = { source: { kind: 'captured', runId: id, snapshotId, traceIndex } };
+    const trial = await mcp(trials, 'POST', captured);
+    expect(trial).toMatchObject({
+      result: { ok: true, keyboard: { commandModifier }, output: down.map((text) => ({ text })) },
+    });
+    expect(await rest(trials, 'POST', captured)).toEqual(trial);
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.state?.behaviors).toEqual(state!.behaviors);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP navigate with the documented Director arrow keys', async ({
   page,
   playwright,

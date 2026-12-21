@@ -54,7 +54,34 @@ export const studioMessageReaders = {
   textArgument: 'text',
   booleanArgument: 'boolean',
 } as const;
+/** Classic key handlers inherit their event tier from the script's attachment. */
+export function studioClassicKeyPhase(name?: string): 'down' | 'up' | undefined {
+  switch (name?.toLowerCase()) {
+    case 'keydown':
+      return 'down';
+    case 'keyup':
+      return 'up';
+  }
+}
+
+export function studioScopedKeyEvent(scope?: BehaviorStudioScope) {
+  switch (scope) {
+    case 'movie':
+      return 'movieKey';
+    case 'frame':
+      return 'frameKey';
+    case 'cast':
+      return 'castKey';
+    default:
+      return 'spriteKey';
+  }
+}
+
 export const studioKeyboardProperties = {
+  shiftDown: 'boolean',
+  controlDown: 'boolean',
+  optionDown: 'boolean',
+  commandDown: 'boolean',
   key: 'text',
   keyPressed: 'text',
   keyCode: 'number',
