@@ -913,6 +913,8 @@ on spriteActivated
       'randomSeed',
       'sqrt of',
       'ticks',
+      'timeoutLapsed',
+      'timeoutLength',
       'timer',
       'traceLoad',
     ];
@@ -923,6 +925,7 @@ on spriteActivated
       'itemDelimiter',
       'key',
       'keyPressed',
+      'timeoutScript',
       'traceLogFile',
       'last char of',
       'last word of',
@@ -1332,6 +1335,12 @@ on frameEntered
       'floatPrecision',
       'itemDelimiter',
       'randomSeed',
+      'timeoutKeyDown',
+      'timeoutLapsed',
+      'timeoutLength',
+      'timeoutMouse',
+      'timeoutPlay',
+      'timeoutScript',
       'trace',
       'traceLoad',
       'traceLogFile',
@@ -2048,8 +2057,94 @@ on timer
     );
     expect(suggestions('on timer ', 4)).toEqual(['"pulse"']);
     expect(suggestions('on spriteTimer ', 4)).toEqual(['"pulse"']);
-    expect(suggestions('on timeOut ', 4)).toEqual([]);
+    expect(suggestions('on timeOut ', 4)).toEqual(['"idle"']);
     expect(suggestions('on run\n  if timerA', 3)).toEqual([]);
+  });
+
+  it('offers typed inactivity reads and writes and keeps script pause separate from media commands', () => {
+    const body = 'on startMovie\n  ';
+    const choices = (line: string) => suggestions(body + line, 4);
+    const flags = ['timeoutMouse', 'timeoutKeyDown', 'timeoutPlay'];
+    expect(choices('local enabled as boolean = the timeo')).toEqual(expect.arrayContaining(flags));
+    expect(choices('local enabled as boolean = the pau')).toEqual(['pauseState']);
+    expect(choices('if the timeoutLength > the timeo').sort()).toEqual([
+      'timeoutLapsed',
+      'timeoutLength',
+    ]);
+    for (const prefix of ['', 'set ']) {
+      const operator = prefix ? 'to' : '=';
+      expect(choices(prefix + 'the pause')).toEqual([]);
+      for (const name of [...flags, 'timeoutLapsed', 'timeoutLength', 'timeoutScript']) {
+        expect(choices(prefix + 'the ' + name + ' ')).toEqual([operator]);
+        const command = prefix + 'the ' + name + ' ' + operator + ' ';
+        const values = choices(command);
+        if (flags.includes(name)) expect(values).toEqual(expect.arrayContaining(['TRUE', 'FALSE']));
+        if (name === 'timeoutLength') {
+          expect(values).toEqual(expect.arrayContaining(['600', '10800']));
+          expect(values).not.toContain('0');
+        }
+        if (name === 'timeoutLapsed') expect(values).toContain('0');
+        if (name === 'timeoutScript') {
+          expect(values).toContain('EMPTY');
+          expect(values).not.toContain('TAB');
+        }
+        const words = highlightBehaviorSource(body + command + 'the ' + name, 4)[1];
+        expect(words.filter(({ text }) => text === name)).toEqual([
+          { kind: 'keyword', text: name },
+          { kind: 'keyword', text: name },
+        ]);
+      }
+    }
+    expect(choices('pau')).toEqual(
+      expect.arrayContaining(['pause', 'pause gif sprite', 'pause sound']),
+    );
+    expect(choices('cont')).toContain('continue');
+    const lines = highlightBehaviorSource(body + 'pause\n  continue\n  put the pauseState', 4);
+    for (const [i, text] of ['pause', 'continue', 'pauseState'].entries())
+      expect(lines[i + 1]).toContainEqual({ kind: 'keyword', text });
+    for (const command of ['pause', 'continue', 'the timeoutLength =']) {
+      expect(suggestions('function delay() as number\n  ', 4)).not.toContain(command);
+      expect(suggestions('on run\n  ', 3)).not.toContain(command);
+    }
+    expect(suggestions('function delay() as number\n  return the timeoutL', 4)).toContain(
+      'timeoutLength',
+    );
+    expect(suggestions('on run\n  put the timeo', 3)).toEqual([]);
+    const shadowed = 'on startMovie\n  local the as number = 1\n  set the ';
+    expect(suggestions(shadowed, 4)).toContain('to');
+    expect(suggestions(shadowed + 'timeo', 4)).toEqual([]);
+    const variables = 'property timeoutLength as number = 0\non startMovie\n  ';
+    expect(suggestions(variables + 'set timeo', 4)).toContain('timeoutLength');
+    expect(highlightBehaviorSource(variables + 'set timeoutLength to 5', 4)[2]).toContainEqual({
+      kind: 'word',
+      text: 'timeoutLength',
+    });
+  });
+
+  it('completes timeoutScript from movie timeout handlers without suggesting other primary handlers', () => {
+    const body = 'on startMovie\n  ';
+    const tail = '\nend\non timeOut "countdown"\nend\non primaryPointer "paint"\nend';
+    const definitions = [{ id: 'other', version: 4, source: 'on timeOut "snooze"\nend' }];
+    for (const line of ['set the timeoutScript to ', 'the timeoutScript = ']) {
+      const choices = behaviorCompletions(
+        body + line + tail,
+        4,
+        body.length + line.length,
+        'movie',
+        definitions,
+      ).map(({ label }) => label);
+      expect(choices).toEqual(expect.arrayContaining(['"countdown"', '"snooze"', 'EMPTY', '""']));
+      expect(choices).not.toContain('"paint"');
+    }
+    const handler = 'on timeOut "snooze"\n  ';
+    expect(suggestions(handler + 'signal score event.h', 4)).toContain('event.handler');
+    expect(suggestions(handler + 'if event.handler == ', 4)).toEqual(
+      expect.arrayContaining(['"timeOut"', '"snooze"']),
+    );
+    expect(suggestions(handler + 'if event.activity == ', 4)).toEqual(
+      expect.arrayContaining(['"both"', '"pointer"', '"keyboard"', '"none"']),
+    );
+    expect(behaviorCompletions('on timeOut ', 4, 11, 'sprite')).toEqual([]);
   });
 
   it('suggests child instance methods only for movie scripts and compatible parameters', () => {

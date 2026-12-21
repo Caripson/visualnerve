@@ -20,6 +20,7 @@ import {
   studioDateParts,
   studioMathProperties,
   studioTraceProperties,
+  studioTimeoutProperties,
   studioVariableCommands,
   studioNumericSuffixes,
   studioListReaders,
@@ -220,6 +221,9 @@ function highlightAction(
   }
 }
 
+// Only the classic switches can turn off both inputs and produce "none" in the event.
+const timeoutFilters = studioTimeoutActivities.filter((activity) => activity !== 'none');
+
 /** Timer words are contextual. In particular, "set timeout to value" can be an assignment. */
 function highlightTimer(tokens: BehaviorSourceToken[], commandWords: Set<BehaviorSourceToken>) {
   const startTimer = tokens[0].text === 'start';
@@ -244,7 +248,7 @@ function highlightTimer(tokens: BehaviorSourceToken[], commandWords: Set<Behavio
   commandWords.add(tokens[index++]);
   if (timeout && tokens[index]?.text === 'using') {
     commandWords.add(tokens[index++]);
-    if (tokens[index] && studioTimeoutActivities.some((item) => item === tokens[index].text))
+    if (tokens[index] && timeoutFilters.some((item) => item === tokens[index].text))
       commandWords.add(tokens[index]);
   }
   if (!startTimer) return;
@@ -402,12 +406,24 @@ for (const name of studioTextChunks) {
   chunkReads.set(`the last ${name} of`, 'text');
 }
 const lastCharacterHint = 'Last character (text). Fixed during repeat.';
+const functionWrites = Object.entries(studioTraceProperties);
+const handlerWrites = [
+  ...functionWrites,
+  ...Object.entries(studioTimeoutProperties).filter(([name]) => name !== 'pauseState'),
+];
 const propertyHints = new Map([
   ['the frameTempo', 'Current Score tempo (decimal)'],
   ['the frame', 'Current Score frame (number)'],
   ['the milliseconds', 'Playback time in milliseconds (number)'],
   ['the ticks', 'Playback time in 1/60 seconds (number)'],
   ['the timer', 'Time since startTimer in 1/60 seconds (number)'],
+  ['the timeoutLength', 'Inactivity interval in 1/60 seconds. Defaults to 10800 (number)'],
+  ['the timeoutLapsed', 'Elapsed inactivity in 1/60 seconds (number)'],
+  ['the timeoutMouse', 'Restart the inactivity clock on a pointer press (boolean)'],
+  ['the timeoutKeyDown', 'Restart the inactivity clock on a key press (boolean)'],
+  ['the timeoutPlay', 'Run the inactivity clock during a script pause (boolean)'],
+  ['the timeoutScript', 'Named movie timeOut handler or EMPTY for the default (text)'],
+  ['the pauseState', 'True during a script pause (boolean, read only)'],
   ['the systemDate', 'Calendar date and seconds in the playback time zone (date)'],
   ['the key', lastCharacterHint],
   ['the keyPressed', lastCharacterHint],
@@ -424,6 +440,7 @@ for (const [name, type] of Object.entries({
   ...studioKeyboardProperties,
   ...studioMathProperties,
   ...studioTraceProperties,
+  ...studioTimeoutProperties,
 })) {
   studioProperties.set(`the ${name}`, type);
   if (name === 'time' || name === 'date')
@@ -444,7 +461,7 @@ function groupStudioProperties(
   if (
     keywords &&
     tokens[start]?.text === 'the' &&
-    Object.hasOwn(studioTraceProperties, tokens[start + 1]?.text) &&
+    handlerWrites.some(([name]) => name === tokens[start + 1]?.text) &&
     tokens[start + 2]?.text === (start ? 'to' : '=')
   ) {
     keywords.add(tokens[start]);
@@ -933,7 +950,13 @@ export function highlightBehaviorSource(source: string, version: number) {
     }
     if (studio) {
       if (opening || closing) commandWords.add(head);
-      if (head && !second && studioVariableCommands.some((name) => name === head.text))
+      if (
+        head &&
+        !second &&
+        (studioVariableCommands.some((name) => name === head.text) ||
+          head.text === 'pause' ||
+          head.text === 'continue')
+      )
         commandWords.add(head);
       if (head && listCommands.has(head.text) && second?.kind === 'word') commandWords.add(head);
       if (content[1]?.text === '.' || content[1]?.text === '[') {
@@ -2188,6 +2211,14 @@ function candidateList(
         studio &&
         first === 'on' &&
         tokens.length === 2 &&
+        second === 'timeOut' &&
+        (!studioScope || studioScope === 'movie')
+      )
+        return [{ label: '"idle"', detail: 'Named movie inactivity handler', cursor: 1 }];
+      if (
+        studio &&
+        first === 'on' &&
+        tokens.length === 2 &&
         (second === 'primaryPointer' || second === 'primaryKey') &&
         (!studioScope || studioScope === 'movie')
       )
@@ -2490,8 +2521,8 @@ function candidateList(
     event &&
     contract.actions.playDone?.events.includes(event) &&
     canFinishHandler(scope, afterLine);
-  const traceWrites =
-    studio && !hasVariable(scope, 'the') ? Object.entries(studioTraceProperties) : [];
+  const propertyWrites =
+    studio && !hasVariable(scope, 'the') ? (currentEvent ? handlerWrites : functionWrites) : [];
   const actions = sourceActions(contract).filter(
     (entry) =>
       event &&
@@ -2533,7 +2564,13 @@ function candidateList(
             ),
           )
         : []),
-      ...traceWrites.flatMap(([name]) => [
+      ...(studio && currentEvent
+        ? [
+            choice('pause', 'Pause the Score and respect the timeoutPlay setting'),
+            choice('continue', 'Resume a script pause'),
+          ]
+        : []),
+      ...propertyWrites.flatMap(([name]) => [
         choice(`the ${name} =`, propertyHints.get('the ' + name)),
         choice(`set the ${name} to`, propertyHints.get('the ' + name)),
       ]),
@@ -2798,13 +2835,16 @@ function candidateList(
       predicateStart = 1;
     else if (first === 'local' && tokens[3]?.text === 'boolean' && tokens[4]?.text === '=')
       predicateStart = 5;
-    else if (traceWrites.length && first === 'the' && second === 'trace' && third === '=')
+    else if (
+      first === 'the' &&
+      third === '=' &&
+      propertyWrites.some(([name, type]) => name === second && type === 'boolean')
+    )
       predicateStart = 3;
     else if (
-      traceWrites.length &&
       first === 'set' &&
       second === 'the' &&
-      third === 'trace' &&
+      propertyWrites.some(([name, type]) => name === third && type === 'boolean') &&
       tokens[3]?.text === 'to'
     )
       predicateStart = 4;
@@ -3168,9 +3208,7 @@ function candidateList(
           return {
             type: 'text',
             identifier: true,
-            preferred: studioTimeoutActivities.map((activity) =>
-              choice(activity, 'Activity filter'),
-            ),
+            preferred: timeoutFilters.map((activity) => choice(activity, 'Activity filter')),
           };
         if (
           studio &&
@@ -3319,26 +3357,39 @@ function candidateList(
     });
   });
   if ((first === 'the' || first === 'set') && !predicate) {
-    for (const [name, type] of traceWrites) {
-      const preferred =
-        name === 'traceLoad'
-          ? [
-              choice('0', 'Off'),
-              choice('1', 'Cast member names'),
-              choice('2', 'Names, frame and movie'),
-            ]
-          : name === 'traceLogFile'
-            ? [choice('"Run.txt"', propertyHints.get('the traceLogFile'))]
-            : [];
+    for (const [name, type] of propertyWrites) {
       const prefix = first === 'set' ? ['set', 'the', name, 'to'] : ['the', name, '='];
-      const options = completePattern(tokens, [...prefix, { type, preferred }], operands, extended);
+      const options = completePattern(tokens, [...prefix, { type }], operands, extended);
+      if (!options.length || tokens.length !== prefix.length) {
+        matchingActions.push(...options);
+        continue;
+      }
+      if (name === 'traceLoad')
+        matchingActions.push(
+          choice('0', 'Off'),
+          choice('1', 'Cast member names'),
+          choice('2', 'Names, frame and movie'),
+        );
+      if (name === 'traceLogFile')
+        matchingActions.push(choice('"Run.txt"', propertyHints.get('the traceLogFile')));
+      if (name === 'timeoutLength')
+        matchingActions.push(choice('600', 'Ten seconds'), choice('10800', 'Three minutes'));
+      if (name === 'timeoutScript')
+        matchingActions.push(
+          ...primaryNames('timeOut'),
+          choice('""', 'Restore the default timeOut handler'),
+        );
       matchingActions.push(
-        ...options.filter(
-          ({ label }) =>
-            name !== 'traceLogFile' ||
-            variables.has(label) ||
-            (label !== 'TAB' && label !== 'RETURN'),
-        ),
+        ...options.filter(({ label }) => {
+          if (name === 'timeoutLength') return label !== '0';
+          if (name !== 'traceLogFile' && name !== 'timeoutScript') return true;
+          if (variables.has(label)) return true;
+          return (
+            label !== 'TAB' &&
+            label !== 'RETURN' &&
+            (name !== 'timeoutScript' || (label !== 'SPACE' && label !== 'QUOTE'))
+          );
+        }),
       );
     }
   }
@@ -3425,6 +3476,21 @@ function candidateList(
           ...(event.startsWith('sprite') ? [] : [choice('"audio"', 'Sound channel')]),
           ...operands('text'),
         ];
+      }
+      if (comparison === 1 && event === 'timeOut') {
+        if (condition[0].text === 'event.activity')
+          return [
+            ...studioTimeoutActivities.map((activity) =>
+              choice(JSON.stringify(activity), 'Activity filter'),
+            ),
+            ...operands('text'),
+          ];
+        if (condition[0].text === 'event.handler')
+          return [
+            ...primaryNames('timeOut'),
+            choice('"timeOut"', 'Default inactivity handler'),
+            ...operands('text'),
+          ];
       }
       if (comparison === 1 && (isStudioPointerEvent(event) || isStudioKeyEvent(event))) {
         const field = condition[0].text;

@@ -92,6 +92,7 @@ export function createMessageConsole() {
         authoredFrameTempo,
         fields: fields && { focus: fields.focus, values: fields.values },
         timers: snapshot?.timers,
+        timeoutState: snapshot?.timeoutState,
         keyboard: snapshot?.keyboard,
         inputState: snapshot?.inputState,
         editShortCutsEnabled: snapshot?.editShortCutsEnabled,

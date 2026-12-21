@@ -65,6 +65,7 @@ import {
   type StudioKeyEventKind,
   studioMessageReaders,
   studioTimeoutActivities,
+  studioTimeoutProperties,
   studioPointerButtons,
   studioPrimarySlots,
   studioSetTargets,
@@ -204,6 +205,15 @@ import {
   type StudioValueType,
 } from './studio-values';
 import { SeededRandom } from '../simulation/random';
+import {
+  defaultStudioTimeoutState,
+  isStudioTimeoutState,
+  isTimeoutValue,
+  timeoutFromMilliseconds,
+  timeoutLimit,
+  type StudioTimeoutState,
+  type TimeoutProperty,
+} from './timeout-state';
 import type { StudioClockFormat, StudioClockReader } from '../studio/clock';
 import { studioScoreTicksPerSecond } from '../studio/score-tempo';
 import type { StudioPhysicsCommand } from '../studio/physics-definition';
@@ -734,7 +744,7 @@ export type BehaviorStudioEvent =
   | StudioPanoramaEvent
   | (StudioNamedTimerEvent & { kind: 'timer'; instance?: string })
   | (StudioNamedTimerEvent & StudioSpritePosition & { kind: 'spriteTimer' })
-  | (StudioClockEvent & { kind: 'timeOut'; activity: StudioTimeoutActivity })
+  | (StudioClockEvent & { kind: 'timeOut'; activity: StudioTimeoutActivity; handler?: string })
   | (StudioEventPosition & { kind: StudioPositionEventKind; instance?: string })
   | (StudioSpritePosition & { kind: 'spriteEntered' | 'spriteStep' | 'spriteExited' })
   | (StudioSpritePosition & { kind: 'spriteActivated'; input: StudioSpriteActivationInput })
@@ -820,6 +830,7 @@ export type StudioTimerAction = BehaviorLocation &
     | { kind: 'cancelTimer'; name: string }
     | { kind: 'setTimerPeriod'; name: string; periodMs: number }
     | { kind: 'setTimerHandler'; name: string; handler: string }
+    | { kind: 'setTimeoutProperty'; property: TimeoutProperty; value: BehaviorValue }
     | { kind: 'setTimeout'; periodMs: number; activity: StudioTimeoutActivity }
     | { kind: 'cancelTimeout' }
   );
@@ -1065,6 +1076,7 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   bitmap?: (operation: StudioBitmapOperation) => string | void;
   vector?: (operation: StudioVectorOperation) => number | boolean | StudioPoint | void;
   keyboard?: StudioKeyboardState;
+  timeoutState?: StudioTimeoutState;
   timers?: readonly StudioTimerSnapshot[] | (() => readonly StudioTimerSnapshot[]);
   /** Read the panorama as it was at handler entry, using Stage coordinates. */
   panorama?: (
@@ -1334,6 +1346,7 @@ type Statement = BehaviorLocation &
     | { kind: 'cancelTimer'; name: Expression }
     | { kind: 'setTimerPeriod'; name: Expression; periodMs: Expression }
     | { kind: 'setTimerHandler'; name: Expression; handler: Expression }
+    | { kind: 'setTimeoutProperty'; property: TimeoutProperty; value: Expression }
     | { kind: 'setTimeout'; periodMs: Expression; activity: StudioTimeoutActivity }
     | { kind: 'cancelTimeout' }
     | { kind: 'openReserve'; resource: Expression }
@@ -1559,6 +1572,7 @@ export interface BehaviorProgram {
   readonly usesFloatPrecision?: true;
   readonly traceSource?: readonly string[];
   readonly usesTraceLoad?: true;
+  readonly usesTimeout?: true;
   readonly usesFrameTempo?: true;
   readonly usesInputState?: true;
   readonly usesPointer?: true;
@@ -2379,6 +2393,7 @@ class Parser {
   private usesRandom = false;
   private usesFloatPrecision = false;
   private usesTraceLoad = false;
+  private usesTimeout = false;
   private usesFrameTempo = false;
   private parsingAdjustment = false;
   private readonly keyboardReaders = new Set<StateReader>();
@@ -2671,6 +2686,9 @@ class Parser {
       }),
       ...((this.usesRandom || imports.some(({ program }) => program.usesRandom)) && {
         usesRandom: true as const,
+      }),
+      ...((this.usesTimeout || imports.some(({ program }) => program.usesTimeout)) && {
+        usesTimeout: true as const,
       }),
       ...((this.usesFrameTempo || imports.some(({ program }) => program.usesFrameTempo)) && {
         usesFrameTempo: true as const,
@@ -2985,10 +3003,17 @@ class Parser {
     const primary = event.text === 'primaryPointer' || event.text === 'primaryKey';
     const callback =
       this.studio &&
-      (primary || event.text === 'timer' || event.text === 'spriteTimer') &&
+      (primary ||
+        event.text === 'timer' ||
+        event.text === 'spriteTimer' ||
+        event.text === 'timeOut') &&
       line.peek().kind !== 'end'
         ? messageName(line.take())
         : undefined;
+    if (event.text === 'timeOut' && callback) {
+      if (callback === 'timeOut') fail('syntax', event, 'Use on timeOut for the default callback.');
+      this.usesTimeout = true;
+    }
     if (primary && callback === event.text)
       fail('syntax', event, 'Use an unquoted primary handler for the default callback.');
     line.finish();
@@ -3273,6 +3298,21 @@ class Parser {
       (start.text === 'the' || (start.text === 'set' && line.peek().text === 'the'))
     ) {
       const field = line.peek(start.text === 'set' ? 1 : 0);
+      if (field.kind === 'word' && Object.hasOwn(studioTimeoutProperties, field.text)) {
+        const property = field.text as TimeoutProperty;
+        if (property === 'pauseState')
+          fail('context', field, 'Use pause or continue to change the movie pause state.');
+        if (this.currentFunction)
+          fail('context', field, 'Change inactivity settings in a Studio event handler.');
+        if (start.text === 'set') line.take();
+        line.take();
+        line.expect(start.text === 'set' ? 'to' : '=');
+        const value = this.parseExpression(line, event, studioTimeoutProperties[property]);
+        line.finish();
+        if (value.kind === 'literal') checkedTimeoutValue(property, value.value, value);
+        this.usesTimeout = true;
+        return { ...where, kind: 'setTimeoutProperty', property, value };
+      }
       if (field.kind === 'word' && Object.hasOwn(studioTraceProperties, field.text)) {
         const property = field.text as keyof StudioTraceSettings;
         if (property === 'traceLoad') this.usesTraceLoad = true;
@@ -3350,6 +3390,16 @@ class Parser {
         noun = line.peek().text;
       const property =
         verb === 'the' ? noun : verb === 'set' && noun === 'the' ? line.peek(1).text : undefined;
+      if ((verb === 'pause' || verb === 'continue') && line.peek().kind === 'end') {
+        this.actionArguments(verb === 'pause' ? 'holdScore' : 'playScore', event, start);
+        this.usesTimeout = true;
+        return {
+          ...where,
+          kind: 'setTimeoutProperty',
+          property: 'pauseState',
+          value: { ...where, kind: 'literal', type: 'boolean', value: verb === 'pause' },
+        };
+      }
       if (property === 'itemDelimiter') {
         if (verb === 'set') line.take();
         line.take();
@@ -5377,7 +5427,7 @@ class Parser {
       if (value.kind === 'literal') timerPeriodMs(value.value, value);
       const input = line.accept('using') ? line.take() : undefined;
       const activity = input ? studioTimeoutActivities.find((mode) => mode === input.text) : 'both';
-      if (!activity)
+      if (!activity || activity === 'none')
         fail('syntax', input ?? start, 'Choose keyboard, pointer or both for a timeout.');
       line.finish();
       return { ...location(start), kind: 'setTimeout', periodMs: value, activity };
@@ -6061,6 +6111,15 @@ class Parser {
         line.take();
         line.take();
         return { ...call, name: first.text, type: studioMathProperties[first.text], args: [] };
+      }
+      if (first.kind === 'word' && Object.hasOwn(studioTimeoutProperties, first.text)) {
+        if (this.readingFormula === 'value')
+          fail('context', first, 'Read inactivity settings directly in a handler or helper.');
+        const name = first.text as TimeoutProperty;
+        line.take();
+        line.take();
+        this.usesTimeout = true;
+        return { ...call, name, type: studioTimeoutProperties[name], args: [] };
       }
       if (first.kind === 'word' && Object.hasOwn(studioKeyboardProperties, first.text)) {
         if (this.readingFormula)
@@ -6864,7 +6923,7 @@ function findHandler(program: BehaviorProgram, event: BehaviorEvent): Handler | 
       ((event.kind !== 'primaryPointer' && event.kind !== 'primaryKey') ||
         (handler.kind !== 'message' &&
           (handler.primaryHandler ?? handler.kind) === (event.handler ?? event.kind))) &&
-      ((event.kind !== 'timer' && event.kind !== 'spriteTimer') ||
+      ((event.kind !== 'timer' && event.kind !== 'spriteTimer' && event.kind !== 'timeOut') ||
         (handler.kind !== 'message' &&
           (handler.timerHandler ?? handler.kind) === (event.handler ?? event.kind))) &&
       (handler.kind !== 'message' || (event.kind === 'message' && handler.name === event.name)),
@@ -7068,7 +7127,7 @@ function eventFields(
               'event.dueTick': event.dueTick,
               'event.iteration': event.iteration,
               ...(event.kind === 'timeOut'
-                ? { 'event.activity': event.activity }
+                ? { 'event.activity': event.activity, 'event.handler': event.handler ?? event.kind }
                 : {
                     'event.timerName': event.timerName,
                     'event.handler': event.handler ?? event.kind,
@@ -7261,6 +7320,7 @@ interface DebugSnapshot {
     BehaviorRunOptions,
     | 'floatPrecision'
     | 'itemDelimiter'
+    | 'timeoutState'
     | 'timerStartTick'
     | 'frameTempo'
     | 'randomSeed'
@@ -7379,6 +7439,24 @@ function checkedPrecision(value: BehaviorValue, where: BehaviorLocation) {
     'Float precision',
     -STUDIO_MAX_FLOAT_PRECISION,
   );
+}
+
+function checkedTimeoutValue(
+  property: TimeoutProperty,
+  value: BehaviorValue,
+  where: BehaviorLocation,
+) {
+  if (property === 'timeoutScript' && value === 'timeOut')
+    fail('type', where, 'Set the timeoutScript to EMPTY to use the default on timeOut handler.');
+  if (!isTimeoutValue(property, value))
+    fail(
+      'type',
+      where,
+      property === 'timeoutScript'
+        ? 'Choose EMPTY or a printable timeOut handler name up to 80 characters.'
+        : `Use whole ticks from ${property === 'timeoutLength' ? 1 : 0} through ${timeoutLimit} for ${property}.`,
+    );
+  return value;
 }
 
 function checkedTraceSetting(
@@ -7722,6 +7800,15 @@ function executeBehavior(
         message: 'Use a whole float precision from -15 through 15.',
       },
     };
+  if (options.timeoutState !== undefined && !isStudioTimeoutState(options.timeoutState))
+    return {
+      ok: false,
+      error: { ...location(handler), code: 'type', message: 'Invalid movie inactivity settings.' },
+    };
+  let timeoutState = options.timeoutState;
+  function timeoutSettings() {
+    return (timeoutState ??= defaultStudioTimeoutState());
+  }
   if (options.randomSeed !== undefined && !isStudioRandomSeed(options.randomSeed))
     return {
       ok: false,
@@ -7884,6 +7971,7 @@ function executeBehavior(
           floatPrecision: nextFloatPrecision ?? entryPrecision,
           itemDelimiter,
           timerStartTick,
+          timeoutState,
           frameTempo,
           randomSeed: randomStream?.seed ?? options.randomSeed,
           traceSettings: { ...(nextTraceSettings ?? initialTrace) },
@@ -8560,6 +8648,8 @@ function executeBehavior(
       return directMode(read(expression.args[0]) as string, expression);
     if (expression.builtin && expression.name === 'itemDelimiter') return currentDelimiter();
     if (expression.builtin && expression.name === 'randomSeed') return currentSeed();
+    if (expression.builtin && Object.hasOwn(studioTimeoutProperties, expression.name))
+      return timeoutSettings()[expression.name as TimeoutProperty];
     if (expression.builtin && Object.hasOwn(studioTraceProperties, expression.name))
       return traceSettings()[expression.name as keyof StudioTraceSettings];
     if (expression.builtin && expression.name === 'floatPrecision')
@@ -10076,6 +10166,8 @@ function executeBehavior(
         case 'playScore':
         case 'stepScoreForward':
         case 'stepScoreBackward':
+          if (statement.kind === 'playScore' && timeoutState?.pauseState)
+            timeoutState = { ...timeoutState, pauseState: false };
           actions.push({ ...where, kind: statement.kind });
           break;
         case 'startTimer': {
@@ -10139,15 +10231,24 @@ function executeBehavior(
             periodMs: timerPeriodMs(read(statement.periodMs), statement.periodMs),
           });
           break;
-        case 'setTimeout':
-          actions.push({
-            ...where,
-            kind: 'setTimeout',
-            activity: statement.activity,
-            periodMs: timerPeriodMs(read(statement.periodMs), statement.periodMs),
-          });
+        case 'setTimeoutProperty': {
+          const { property } = statement;
+          const value = checkedTimeoutValue(property, read(statement.value), statement.value);
+          timeoutState = { ...timeoutSettings(), [property]: value };
+          actions.push({ ...where, kind: statement.kind, property, value });
           break;
+        }
+        case 'setTimeout': {
+          const periodMs = timerPeriodMs(read(statement.periodMs), statement.periodMs);
+          timeoutState = {
+            ...timeoutSettings(),
+            ...timeoutFromMilliseconds(periodMs, statement.activity),
+          };
+          actions.push({ ...where, kind: 'setTimeout', activity: statement.activity, periodMs });
+          break;
+        }
         case 'cancelTimeout':
+          timeoutState = { ...timeoutSettings(), timeoutLapsed: 0 };
           actions.push({ ...where, kind: 'cancelTimeout' });
           break;
         case 'spriteSend': {

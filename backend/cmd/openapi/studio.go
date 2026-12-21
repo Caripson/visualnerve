@@ -1076,6 +1076,7 @@ func addStudioSchemas(schemas object) {
 		"studioPointerEvents":       object{"type": "boolean", "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers."},
 		"studioTimerObjects":        object{"type": "boolean", "description": "Studio v4 scripts can inspect named timers in registration order, set a custom handler and target a movie-owned child instance. Supply timers at handler entry in isolated trials."},
 		"studioTimers":              object{"type": "boolean", "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity."},
+		"studioLingoTimeouts":       object{"type": "boolean", "description": "Studio v4 exposes the 60 Hz movie inactivity clock, reset flags, script pause and named timeOut handlers. Inspect state.behaviors.timeoutState and trial setTimeoutProperty effects."},
 		"studioMessagePropagation":  object{"type": "boolean", "description": "Custom messages reach sprite scripts, the Cast member, the current frame and the movie. Use pass or stopEvent to control forwarding. Trace and trial results report explicit propagation."},
 		"studioMessageOutput":       object{"type": "boolean", "description": "Studio v4 handlers and functions can use put expression. A successful behavior trial can return its own output. Bridge run snapshots omit local Message history."},
 		"studioShowVariables":       object{"type": "boolean", "description": "Studio v4 showGlobals prints the globals in the current evaluation. showLocals prints the current function arguments and visible locals. Each name = value line uses the put output budget. A trial returns its own output only."},
@@ -1338,6 +1339,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioInactivitySnapshot"] = strictObject([]string{"periodMs", "dueTick", "iteration", "activity"}, object{
 		"periodMs": ref("StudioTimerPeriod"), "dueTick": ordinal, "iteration": ordinal, "activity": ref("StudioTimeoutActivity"),
 	})
+	schemas["StudioInactivitySnapshot"].(object)["description"] = "One shared inactivity deadline. A 60 Hz interval uses exactly 50 run ticks per script tick and reports periodMs rounded up. Activity none means neither input resets the clock."
 	schemas["StudioPuppetChannel"] = strictObject([]string{"scoreChannel", "channelId", "sceneId", "spanId", "spriteId", "frame"}, object{
 		"scoreChannel": studioScoreChannelNumber(), "channelId": id, "sceneId": id, "spanId": id, "spriteId": id, "frame": count,
 	})
@@ -1404,6 +1406,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"floatPrecision":       studioFloatPrecision("Current movie-wide decimal display precision when enabled. The initial value is 4. Movies that never use the property keep compact formatting."),
 		"traceSettings":        ref("StudioScriptTraceSettings"),
 		"inactivity":           ref("StudioInactivitySnapshot"),
+		"timeoutState":         ref("StudioTimeoutState"),
 		"keyTargets":           object{"type": "array", "items": spriteReference, "description": "Explicit Stage keyboard targets. An empty string represents the Stage background."},
 		"fields":               ref("StudioFieldSnapshot"),
 		"itemDelimiter":        delimiter,
@@ -1438,6 +1441,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"randomSeed":                 studioRandomSeed("Script random seed at handler entry. Captured trials use it to repeat the same draws."),
 			"floatPrecision":             studioFloatPrecision("Decimal display precision at handler entry, recorded when used so captured trials can reproduce the output."),
 			"traceSettings":              ref("StudioScriptTraceSettings"),
+			"timeoutState":               ref("StudioTimeoutState"),
 			"authoredFrameTempo":         studioFrameTempo("Saved Score rate in frames per second at handler entry."),
 			"editShortCutsEnabled":       studioEditShortCutsSample(),
 			"message":                    ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "fields": ref("StudioFieldState"),

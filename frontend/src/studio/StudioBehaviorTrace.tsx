@@ -114,6 +114,24 @@ export function KeyboardTraceDetails({
   );
 }
 
+export function TimeoutTraceDetails({
+  timeoutState,
+  live = false,
+}: {
+  timeoutState: NonNullable<TraceRow['timeoutState']>;
+  live?: boolean;
+}) {
+  const { timeoutLapsed, timeoutLength, timeoutScript, timeoutPlay, pauseState } = timeoutState;
+  return (
+    <small>
+      {live ? 'Inactivity clock' : 'Inactivity at handler entry'} · {timeoutLapsed} /{' '}
+      {timeoutLength} ticks (60 per second) · Handler {timeoutScript || 'timeOut'} ·{' '}
+      {timeoutPlay ? 'Counts during script pause' : 'Freezes during script pause'}
+      {pauseState && ' · Script paused'}
+    </small>
+  );
+}
+
 export function InputTraceDetails({
   inputState,
   tick,
@@ -239,6 +257,7 @@ export function StudioBehaviorTrace({
                 spriteHits,
                 keyboard,
                 inputState,
+                timeoutState,
                 fields,
                 editShortCutsEnabled,
                 itemDelimiter,
@@ -250,7 +269,9 @@ export function StudioBehaviorTrace({
                 {' · '}
                 {'spriteId' in event
                   ? (sprites.get(event.spriteId) ?? (event.spriteId || 'Stage background'))
-                  : 'Frame'}
+                  : event.kind === 'timeOut'
+                    ? 'Movie'
+                    : 'Frame'}
                 {' · '}
                 {event.kind} at {scenes.get(event.sceneId) ?? event.sceneId}, frame {event.frame},
                 tick {event.tick}
@@ -266,6 +287,12 @@ export function StudioBehaviorTrace({
                 {'phase' in event && <StageInputDetails event={event} />}
                 {keyboard && <KeyboardTraceDetails keyboard={keyboard} />}
                 {inputState && <InputTraceDetails inputState={inputState} tick={event.tick} />}
+                {event.kind === 'timeOut' && (
+                  <small>
+                    Inactivity · {event.activity} · Handler {event.handler ?? event.kind}
+                  </small>
+                )}
+                {timeoutState && <TimeoutTraceDetails timeoutState={timeoutState} />}
                 {fields && <FieldTraceDetails fields={fields} />}
                 {itemDelimiter !== undefined && (
                   <small>Item delimiter at handler entry · {JSON.stringify(itemDelimiter)}</small>

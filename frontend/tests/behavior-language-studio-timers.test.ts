@@ -14,6 +14,96 @@ function programFor(source: string) {
   return result.program;
 }
 const movie = (body: string) => 'on movieStarted\n  ' + body + '\nend';
+it('exposes proposed inactivity changes in source order without writing to the captured state', () => {
+  const timeoutState = Object.freeze({
+    timeoutLength: 60,
+    timeoutLapsed: 15,
+    timeoutMouse: true,
+    timeoutKeyDown: true,
+    timeoutScript: '',
+    timeoutPlay: false,
+    pauseState: false,
+  });
+  const program = programFor(`function age() as number
+  return the timeoutLapsed
+end function
+on startMovie
+  put age()
+  set the timeoutLength to 10 * 60
+  the timeoutLapsed = 20
+  the timeoutPlay = TRUE
+  pause
+  put the timeoutLength
+  put age()
+  put the timeoutPlay and the pauseState
+  continue
+  set timeout to 101 ms using pointer
+  put the timeoutLength
+  put age()
+  put the timeoutMouse and not the timeoutKeyDown
+  put the pauseState
+end`);
+  const result = runBehavior(program, {}, entered, { timeoutState });
+  if (!result.ok) throw Error(JSON.stringify(result.error));
+  expect(result.output?.map((row) => row.text)).toEqual([
+    '15',
+    '600',
+    '20',
+    'true',
+    '7',
+    '0',
+    'true',
+    'false',
+  ]);
+  expect(
+    runBehavior(program, {}, entered, { timeoutState: { ...timeoutState, timeoutLapsed: -1 } }),
+  ).toMatchObject({ ok: false, error: { code: 'type' } });
+});
+
+it.each([
+  'the timeoutLength = 0',
+  'the timeoutLength = 5184001',
+  'the timeoutLapsed = -1',
+  'set the timeoutLapsed to 1.5',
+  'the timeoutPlay = 1',
+  'the timeoutScript = " "',
+  'the timeoutScript = 2',
+  'the pauseState = true',
+  'set timeout to 5 ms using none',
+])('rejects invalid inactivity property syntax (%s)', (line) => {
+  expect(compileStudioBehavior(movie(line), 4, 'movie')).toMatchObject({ ok: false });
+});
+
+it('points the reserved timeOut name to EMPTY for both literals and expressions', () => {
+  const diagnostic = { ok: false, error: { message: expect.stringContaining('EMPTY') } };
+  expect(compileStudioBehavior(movie('the timeoutScript = "timeOut"'), 4, 'movie')).toMatchObject(
+    diagnostic,
+  );
+  const program = programFor(movie('the timeoutScript = concat("time", "Out")'));
+  expect(runBehavior(program, {}, entered)).toMatchObject(diagnostic);
+});
+
+it('checks computed timeout values and respects existing variables without the property prefix', () => {
+  const program = programFor(`property timeoutLength as number = 0
+on startMovie
+  set timeoutLength to 1
+  put timeoutLength
+  put the timeoutLength
+  the timeoutLapsed = timeoutLength - 2
+end`);
+  expect(runBehavior(program, {}, entered)).toMatchObject({
+    ok: false,
+    error: { code: 'type', line: 6 },
+  });
+  const valid = programFor(
+    movie('timeoutKeyDown = "saved"\n  put timeoutKeyDown\n  put the timeoutKeyDown'),
+  );
+  expect(runBehavior(valid, {}, entered)).toMatchObject({
+    ok: true,
+    output: [{ text: 'saved' }, { text: 'true' }],
+  });
+});
+
 it('evaluates ordered timer commands with scalar expressions and typed event fields', () => {
   const program = programFor(`parameter recipient as text
 parameter timeout as number

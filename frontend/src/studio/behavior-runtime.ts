@@ -163,6 +163,7 @@ import {
   type StudioInactivitySnapshot,
   type StudioTimerSnapshot,
 } from './timers';
+import type { StudioTimeoutState } from '../behaviors/timeout-state';
 
 export type StudioBehaviorSource = Pick<BehaviorDefinition, 'id' | 'name' | 'version' | 'source'>;
 export type { StudioPhysicsCommand } from './physics-definition';
@@ -547,6 +548,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   outcome: 'handled' | 'applied' | 'conflict' | 'error';
   detail?: string;
   listenerSpriteIds?: readonly string[];
+  timeoutState?: StudioTimeoutState;
   timers?: readonly StudioTimerSnapshot[];
   directToStageSamples?: readonly StudioDirectToStage[];
   spriteDirectToStageSamples?: readonly StudioVectorStageSample[];
@@ -645,6 +647,7 @@ export interface StudioBehaviorSnapshot {
   instanceProperties: StudioBehaviorProperties[];
   globals?: BehaviorInstanceState;
   timers?: StudioTimerSnapshot[];
+  timeoutState?: StudioTimeoutState;
   inactivity?: StudioInactivitySnapshot;
   /** An empty ID admits the Stage background and every known placement. */
   pointerTargets?: string[];
@@ -782,6 +785,7 @@ export class StudioBehaviorRuntime {
   private readonly textCasts = new Set<string>();
   private readonly fixedColorCasts = new Set<string>();
   private readonly movie: ActiveBinding[] = [];
+  private readonly namedTimeouts = new Map<string, ActiveBinding[]>();
   private readonly childOwners = new Map<string, ActiveBinding>();
   private readonly scenes = new Map<string, ActiveBinding[]>();
   private readonly framePreparations = new Map<string, ActiveBinding[]>();
@@ -933,6 +937,14 @@ export class StudioBehaviorRuntime {
         state: createBehaviorInstanceState(program),
       };
       this.activeById.set(binding.id, active);
+      if (program.usesTimeout)
+        this.timers.enableMovieTimeout({
+          instanceId: binding.id,
+          definitionId: binding.definitionId,
+          name: source.name,
+          line: program.handlers[0]?.line ?? 1,
+          column: 1,
+        });
       if (program.handlers.some(({ kind }) => isStudioMediaEvent(kind))) {
         this.observeMedia = true;
         if (entry.scope === 'cast') register(this.castMedia, entry.binding.castId, active);
@@ -973,6 +985,7 @@ export class StudioBehaviorRuntime {
                 statement.kind === 'gotoScoreMarker' ||
                 statement.kind === 'gotoScoreFrame' ||
                 statement.kind === 'holdScore' ||
+                (statement.kind === 'setTimeoutProperty' && statement.property === 'pauseState') ||
                 statement.kind === 'puppetTempo' ||
                 statement.kind === 'loopScoreMarker'
               ) {
@@ -994,6 +1007,8 @@ export class StudioBehaviorRuntime {
           this.movieListeners.push(active);
         // Only approved, enabled movie bindings from the immutable run can be selected.
         for (const handler of program.handlers) {
+          if (handler.kind === 'timeOut' && handler.timerHandler)
+            register(this.namedTimeouts, handler.timerHandler, active);
           if (handler.kind !== 'primaryPointer' && handler.kind !== 'primaryKey') continue;
           if (handler.primaryHandler)
             register(this.namedPrimaries[handler.kind], handler.primaryHandler, active);
@@ -1406,7 +1421,7 @@ export class StudioBehaviorRuntime {
       ...(this.fields.observeScroll && { observeFieldScroll: true }),
       ...(this.observeKeyActivity && { observeKeyActivity: true }),
       ...(inputState && { inputState: { ...inputState } }),
-      ...this.timers.snapshot(),
+      ...this.timers.snapshot(tick),
       ...(spriteHighlights?.length ? { spriteHighlights: structuredClone(spriteHighlights) } : {}),
       ...(this.globals && { globals: structuredClone(this.globals) }),
       instanceProperties: this.propertyBindings.flatMap((entry) => {
@@ -2978,8 +2993,11 @@ export class StudioBehaviorRuntime {
       let event: BehaviorStudioEvent;
       let bindings: ActiveBinding[] | undefined = this.movie;
       let inactive = false;
-      if ('activity' in timer) event = { ...context, kind: 'timeOut', ...timer };
-      else {
+      if ('activity' in timer) {
+        const handler = this.timers.timeoutHandler;
+        if (handler) bindings = this.namedTimeouts.get(handler);
+        event = { ...context, kind: 'timeOut', ...timer, ...(handler && { handler }) };
+      } else {
         const { name: timerName, spriteId, ...fields } = timer;
         if (spriteId === undefined) {
           event = { ...context, kind: 'timer', timerName, ...fields };
@@ -3110,6 +3128,10 @@ export class StudioBehaviorRuntime {
       const identity = { instanceId: entry.binding.id, definitionId, name };
       let listenerSpriteIds: readonly string[] | undefined;
       let timers: readonly StudioTimerSnapshot[] | undefined;
+      const timeoutState =
+        entry.program.usesTimeout || this.debugObserver
+          ? this.timers.movieTimeout(event.tick)
+          : undefined;
       let mediaCuePositions: StudioMediaCueSample[] | undefined;
       const directToStageSamples: StudioDirectToStage[] | undefined = entry.program
         .usesDirectToStage
@@ -3186,6 +3208,7 @@ export class StudioBehaviorRuntime {
           ...(continuation && { resumedFromLine: continuation.line }),
           ...(listenerSpriteIds && { listenerSpriteIds }),
           ...(timers && { timers }),
+          ...(timeoutState && entry.program.usesTimeout && { timeoutState }),
           ...(directToStageSamples && { directToStageSamples }),
           ...(spriteDirectToStageSamples && { spriteDirectToStageSamples }),
           ...(runtimeGifSamples && { runtimeGifSamples }),
@@ -3293,6 +3316,7 @@ export class StudioBehaviorRuntime {
         globals: this.globals,
         globalDeclarations: this.globalDeclarations,
         timers: () => (timers ??= this.timers.registered()),
+        timeoutState,
         spriteDirectToStage: spriteDirectToStageSamples
           ? vectorStageReader(this.project, (target) => {
               const sample = this.runtimeSprites.vectorStageSample(target);
@@ -3664,6 +3688,7 @@ export class StudioBehaviorRuntime {
           effect.kind === 'stepScoreBackward' ||
           effect.kind === 'puppetTempo'
         ) {
+          if (effect.kind === 'playScore') this.timers.resumeScore(event.tick);
           const control: StudioScoreScriptAction =
             effect.kind === 'puppetTempo'
               ? { kind: 'tempo', fps: effect.fps }
@@ -3845,12 +3870,29 @@ export class StudioBehaviorRuntime {
         } else if (isStudioTimerAction(effect)) {
           try {
             const { line, column } = effect;
+            if (
+              effect.kind === 'setTimeoutProperty' &&
+              effect.property === 'timeoutScript' &&
+              effect.value
+            ) {
+              const callbacks = this.namedTimeouts.get(String(effect.value));
+              if (callbacks?.length !== 1)
+                return fail(
+                  effect,
+                  `Choose exactly one enabled movie script with on timeOut "${effect.value}".`,
+                );
+            }
             const detail = this.timers.apply(
               effect,
               event.tick,
               { ...identity, line, column },
               'spriteId' in event ? event.spriteId : '',
             );
+            if (effect.kind === 'setTimeoutProperty' && effect.property === 'pauseState') {
+              const control: StudioScoreScriptAction = { kind: effect.value ? 'hold' : 'resume' };
+              if (orderedScore) orderedScore.push(control);
+              else signals.push(control);
+            }
             if (
               !this.keyTargets.has('') &&
               ((effect.kind === 'startTimer' && effect.instance) ||

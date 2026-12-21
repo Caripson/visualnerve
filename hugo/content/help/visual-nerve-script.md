@@ -223,7 +223,7 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | `on movieMessage` | Movie | When a message reaches the movie | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean), `event.argumentCount` (number), `event.castId` (text) |
 | `on timer` | Movie | A movie timer fires. Add a quoted name for a custom handler. | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.handler` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
 | `on spriteTimer` | Sprite or Score span | A timer fires for this active placement. Add a quoted name for a custom handler. | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.handler` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
-| `on timeOut` | Movie | The Stage has been idle for the requested interval | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.activity` (text) |
+| `on timeOut` | Movie | The Stage has been idle for the requested interval | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.activity` (text), `event.handler` (text) |
 | `on primaryPointer` | Movie | The movie sees a pointer event before its target | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number), `event.handler` (text) |
 | `on spritePointer` | Sprite or Score span | The pointer targets the active placement | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
 | `on castPointer` | Cast member | A placement forwards a pointer event to its Cast member | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
@@ -970,6 +970,44 @@ While a timer targets the child, Studio calls any matching zero-argument methods
 ### Detect an idle Stage
 
 The separate `on timeOut` event repeats until canceled. The example sends the Score signal `"idle"` once. To see it advance the Score, wait for that signal on a frame. Click the Stage or press a key while the Stage has focus to restart the ten-second countdown. Use `using pointer` for pointer presses and touch, or `using keyboard` for key presses. Auto-repeat and edits in form fields do not count. The inactivity timer alone records just the category and tick. A film with keyboard handlers or keyboard readers also records the keys it receives while Stage has focus. [Check what goes into replay](#use-the-keyboard-on-stage)
+
+### Resume a paused movie after a delay
+
+Open **Window → Code**, select **Movie** and attach this script to a movie with several frames. Review the script and press **Play**. The first frame holds for one second. In **Window → Message**, look for `wake` and `true` when playback continues.
+
+<!-- vn-script: wake-movie v4 -->
+```text
+on startMovie
+  set the timeoutLength to 120
+  the timeoutLapsed = 60
+  the timeoutMouse = FALSE
+  the timeoutKeyDown = FALSE
+  the timeoutPlay = TRUE
+  set the timeoutScript to "wake"
+  pause
+end
+
+on timeOut "wake"
+  put event.handler
+  put the pauseState
+  set the timeoutScript to EMPTY
+  cancel timeout
+  continue
+end
+```
+
+The movie has one inactivity clock. It counts 60 ticks per second. The example sets a two-second interval, advances the clock by one second and ignores Stage activity. `the timeoutPlay = TRUE` lets the clock run during the script's `pause`. The named handler clears the countdown before it calls `continue`.
+
+| Property | How to use it |
+| --- | --- |
+| `the timeoutLength` | Set the interval in whole ticks. The default is 10,800 ticks, or three minutes. |
+| `the timeoutLapsed` | Read or change elapsed ticks. Assign zero to restart the interval. |
+| `the timeoutKeyDown`, `the timeoutMouse` | Each starts as true. Turn one off to ignore that input, or both to run on a fixed schedule. |
+| `the timeoutScript` | Choose one named `on timeOut` handler on an enabled movie script. Use `EMPTY` to return to ordinary `on timeOut`. Names select reviewed handlers. They cannot run source text. |
+| `the timeoutPlay` | Defaults to false, which freezes inactivity during a script pause. |
+| `the pauseState` | Read whether the script has called `pause`. Use `continue`, `play score`, `resume score` or the **Resume Score** button to resume. |
+
+**Hold** keeps the Score in place while inactivity and other timers run. The **Pause** button freezes the whole run, including timers, even when `timeoutPlay` is true. In **Window → Behavior diagnostics → Timers** you can watch the clock. In **Trace**, choose **Use event in trial** to change the recorded values in isolation.
 
 ### Respond to a pointer on Stage
 

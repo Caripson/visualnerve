@@ -954,6 +954,17 @@ func TestStudioTimersRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"timers":[{"name":"pulse","periodMs":20,"iteration":2,"dueTick":120,"repeating":true,"persistent":false,"senderBindingId":`+id+`,"senderSpriteId":""}],"inactivity":{"periodMs":1000,"dueTick":3000,"iteration":1,"activity":"both"},"trace":[{"instanceId":`+id+`,"definitionId":"pulse","name":"Pulse","event":`+event+`,"line":1,"column":1,"outcome":"applied","timerOutcome":"unhandled"}]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioLingoTimeoutRoundTrip(t *testing.T) {
+	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const state = `"timeoutState":{"timeoutLength":60,"timeoutLapsed":0,"timeoutMouse":false,"timeoutKeyDown":false,"timeoutPlay":true,"timeoutScript":"wake","pauseState":true}`
+	const event = `"event":{"kind":"timeOut","handler":"wake","periodMs":1000,"dueTick":3000,"iteration":1,"activity":"none","sceneId":` + id + `,"frame":0,"arrivalOrdinal":1,"tick":3000}`
+	const row = `{"instanceId":` + id + `,"definitionId":"idle","name":"Idle",` + event + `,` + state + `,"line":8,"column":1,"outcome":"handled"}`
+	const effects = `[{"kind":"setTimeoutProperty","property":"timeoutLapsed","value":0,"line":9,"column":3},{"kind":"setTimeoutProperty","property":"timeoutScript","value":"","line":10,"column":3},{"kind":"setTimeoutProperty","property":"pauseState","value":false,"line":11,"column":3}]`
+	roundTrip(t, []byte(`{"source":{"kind":"saved","baseVersion":7,"definitionId":"idle","scope":"movie"},`+event+`,`+state+`}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,`+event+`,`+state+`,"parameters":{},"initialProperties":{},"properties":{},"effects":`+effects+`,"handler":{"line":8,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],`+state+`,"inactivity":{"periodMs":1000,"dueTick":6000,"iteration":2,"activity":"none"},"trace":[`+row+`]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioTimerObjectsRoundTrip(t *testing.T) {
 	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const method = `"instance":"bell","handler":"ring"`

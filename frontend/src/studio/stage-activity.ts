@@ -4,7 +4,8 @@ import { stagePointerHit } from './stage-pointer-hit';
 
 export function studioStageActivityMode(state?: StudioRunState) {
   if (state?.status !== 'running' || state.preview || state.behaviorFault) return;
-  const mode = state.behaviors?.inactivity?.activity;
+  const activity = state.behaviors?.inactivity?.activity;
+  const mode = activity === 'none' ? undefined : activity;
   if (!state.behaviors?.observeKeyActivity) return mode;
   return mode && mode !== 'keyboard' ? 'both' : 'keyboard';
 }

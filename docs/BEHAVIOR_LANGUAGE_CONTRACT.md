@@ -953,6 +953,10 @@ Only a movie script can use `start timer "chime" every 500 ms to instance bell h
 
 `set timeout to 5000 ms` sets the movie's single inactivity timeout. Use `using keyboard`, `using pointer` or `using both` (the default). Matching Stage input restarts the interval. Until cancelled or replaced, `on timeOut` repeats at that interval while idle. Its `event.activity` reports the configured filter. In the example the first idle callback signals Score and cancels the timeout.
 
+With `capabilities.studioLingoTimeouts`, the [movie inactivity properties](../hugo/content/help/visual-nerve-script.md#resume-a-paused-movie-after-a-delay) use a 60 Hz clock. Read them with `the` and assign using `set the timeoutLength to 120` or `the timeoutLength = 120`. Valid lengths are 1 to 5,184,000 whole ticks. `the timeoutLapsed` also accepts zero. Setting either one arms a cancelled timeout. Other edits preserve the elapsed fraction. Changes take effect for later expressions in the handler. Assigning a value at or beyond the deadline schedules a callback at the next worker tick.
+
+`the timeoutKeyDown` and `the timeoutMouse` control which presses restart the interval. With both off, `event.activity` is `"none"`. Set `the timeoutScript` to the exact name of a unique, enabled movie callback such as `on timeOut "wake"`. The callback replaces ordinary delivery until cleared with `EMPTY`. `event.handler` gives its name or `"timeOut"`. `pause` holds the Score and sets the read-only `the pauseState` to true. `continue`, `play score`, `resume score` and the **Resume Score** control clear the script pause and resume the Score. `the timeoutPlay` controls only the script pause. Transport Pause freezes the run.
+
 Use **Window → Behavior diagnostics → Timers** to inspect deadlines. A handler trial returns proposed timer changes without scheduling callbacks. [Clock order, activity and limits](STUDIO_DEV_CONTRACT.md#timers-and-stage-activity) · [Player behavior](STUDIO_PLAYER_PACKAGE.md#play-and-inspect)
 
 ## Studio version 4 physics

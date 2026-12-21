@@ -14,6 +14,7 @@ import {
 } from '../src/studio/behavior-diagnostics';
 import { emptyStudioProject } from '../src/studio/document';
 import { StudioBehaviorDiagnostics } from '../src/studio/StudioBehaviorDiagnostics';
+import { StudioBehaviorTrace } from '../src/studio/StudioBehaviorTrace';
 
 const clock = {
   id: 'clock',
@@ -228,18 +229,163 @@ it('restricts instance aliases and handler names to supported trial events', () 
     ok: false,
     path: 'event.handler',
   });
-  expect(
-    parseStudioBehaviorTrialEvent(
-      { ...defaultStudioBehaviorTrialEvent('timeOut'), handler: 'bad' },
-      'movie',
-    ),
-  ).toMatchObject({ ok: false, path: 'event.handler' });
+  const idle = { ...defaultStudioBehaviorTrialEvent('timeOut'), activity: 'none', handler: 'idle' };
+  expect(parseStudioBehaviorTrialEvent(idle, 'movie')).toEqual({ ok: true, event: idle });
+  expect(parseStudioBehaviorTrialEvent({ ...idle, handler: '\n' }, 'movie')).toMatchObject({
+    ok: false,
+    path: 'event.handler',
+  });
+  expect(parseStudioBehaviorTrialEvent({ ...idle, instance: 'left' }, 'movie')).toMatchObject({
+    ok: false,
+    path: 'event.instance',
+  });
   const sprite = { ...defaultStudioBehaviorTrialEvent('spriteTimer'), handler: 'update' };
   expect(parseStudioBehaviorTrialEvent(sprite, 'sprite')).toEqual({ ok: true, event: sprite });
   expect(parseStudioBehaviorTrialEvent({ ...sprite, instance: 'left' }, 'sprite')).toMatchObject({
     ok: false,
     path: 'event.instance',
   });
+});
+
+it('retains the inactivity clock and named handler for isolated trials across later edits', () => {
+  const script = {
+    ...movie,
+    source: `on startMovie
+  set the timeoutLength to 1
+  set the timeoutMouse to FALSE
+  set the timeoutKeyDown to FALSE
+  set the timeoutPlay to TRUE
+  set the timeoutScript to "hint"
+end
+on timeOut
+  put "default"
+end
+on timeOut "hint"
+  put the timeoutLength - the timeoutLapsed
+  set the timeoutLength to 180
+end`,
+  };
+  const { trace, state, view } = capture(50, script);
+  const traceIndex = trace.findIndex((row) => row.event.kind === 'timeOut');
+  const row = trace[traceIndex];
+  const timeoutState = {
+    timeoutLength: 1,
+    timeoutLapsed: 0,
+    timeoutKeyDown: false,
+    timeoutMouse: false,
+    timeoutPlay: true,
+    timeoutScript: 'hint',
+    pauseState: false,
+  };
+  expect(row).toMatchObject({ event: { activity: 'none', handler: 'hint' }, timeoutState });
+  expect(state.behaviors?.timeoutState).toMatchObject({ timeoutLength: 180 });
+  const seed = studioBehaviorTraceTrialSeed(row, script, 1, {});
+  const result = evaluateStudioBehaviorTrial(seed);
+  expect(result).toMatchObject({
+    ok: true,
+    timeoutState,
+    output: [{ text: '1' }],
+    effects: [{ kind: 'setTimeoutProperty', property: 'timeoutLength', value: 180 }],
+  });
+  const graph = blankGraph('Idle');
+  const source = { kind: 'captured', runId: view.id, snapshotId: view.snapshotId, traceIndex };
+  expect(studioBehaviorTrialCommand(graph, { source }, () => view).result).toEqual(result);
+  expect(
+    studioBehaviorTrialCommand(
+      graph,
+      { source, timeoutState: { ...timeoutState, timeoutLength: 10 } },
+      () => view,
+    ).result,
+  ).toMatchObject({ ok: true, output: [{ text: '10' }] });
+  const compact = render(<StudioBehaviorTrace project={view.project} rows={[row]} />);
+  expect(compact.container).toHaveTextContent('Movie · timeOut');
+  expect(compact.container).toHaveTextContent('Inactivity · none · Handler hint');
+  expect(compact.container).toHaveTextContent('Counts during script pause');
+  compact.unmount();
+  render(
+    <StudioBehaviorDiagnostics
+      open
+      definitions={[script]}
+      run={view}
+      project={view.project}
+      onOpenTarget={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Timers' }));
+  expect(screen.getByRole('region', { name: 'Inactivity timeout' })).toHaveTextContent(
+    '0 / 180 ticks',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Trace' }));
+  const entry = screen.getAllByText(/Inactivity at handler entry · 0 \/ 1 ticks/)[0].closest('li')!;
+  fireEvent.click(within(entry).getByRole('button', { name: 'Use event in trial' }));
+  expect(screen.getByLabelText('Timeout handler')).toHaveValue('hint');
+  expect(screen.getByLabelText('Activity')).toHaveValue('none');
+  expect(screen.getByLabelText('Timeout script name')).toHaveValue('hint');
+  expect(screen.getByLabelText('Timeout length (ticks)')).toHaveValue(1);
+  expect(screen.getByLabelText('Reset on key press')).toHaveValue('false');
+  expect(screen.getByLabelText('Reset on pointer press')).toHaveValue('false');
+  expect(screen.getByLabelText('Count during script pause')).toHaveValue('true');
+  expect(screen.getByLabelText('Script paused')).toHaveValue('false');
+  const submit = screen.getByRole('button', { name: 'Run isolated trial' });
+  fireEvent.change(screen.getByLabelText('Timeout length (ticks)'), { target: { value: '59' } });
+  fireEvent.change(screen.getByLabelText('Elapsed inactivity (ticks)'), {
+    target: { value: '17' },
+  });
+  fireEvent.click(submit);
+  expect(screen.getByRole('list', { name: 'Trial messages' })).toHaveTextContent('42');
+  fireEvent.change(screen.getByLabelText('Timeout handler'), { target: { value: 'timeOut' } });
+  fireEvent.click(submit);
+  expect(screen.getByRole('list', { name: 'Trial messages' })).toHaveTextContent('default');
+  fireEvent.change(screen.getByLabelText('Trial event'), { target: { value: 'movieStarted' } });
+  expect(screen.getByLabelText('Timeout length (ticks)')).toHaveValue(10800);
+  expect(screen.getByLabelText('Elapsed inactivity (ticks)')).toHaveValue(0);
+  expect(row.timeoutState).toEqual(timeoutState);
+});
+
+it('accepts a complete trial timeout state and rejects invalid flags or accessor fields', () => {
+  const source = { version: 4, source: 'on startMovie\n  put the timeoutLapsed\nend' };
+  const event = defaultStudioBehaviorTrialEvent('movieStarted');
+  const evaluate = (timeoutState?: unknown) =>
+    evaluateStudioBehaviorTrial({ scope: 'movie', source, event, timeoutState });
+  const initial = {
+    timeoutLength: 10800,
+    timeoutLapsed: 0,
+    timeoutMouse: true,
+    timeoutKeyDown: true,
+    timeoutPlay: false,
+    timeoutScript: '',
+    pauseState: false,
+  };
+  expect(evaluate()).toMatchObject({ ok: true, timeoutState: initial, output: [{ text: '0' }] });
+  expect(evaluate({ ...initial, timeoutLapsed: 120 })).toMatchObject({
+    ok: true,
+    output: [{ text: '120' }],
+  });
+  const getter = vi.fn();
+  for (const invalid of [
+    { timeoutLength: 0 },
+    { timeoutLength: 5184001 },
+    { timeoutLapsed: -1 },
+    { timeoutLapsed: 1.5 },
+    { timeoutMouse: 'false' },
+    { timeoutKeyDown: null },
+    { timeoutScript: 'bad\nname' },
+    { pauseState: 1 },
+    { other: true },
+  ]) {
+    expect(evaluate({ ...initial, ...invalid })).toMatchObject({
+      ok: false,
+      stage: 'parameters',
+      path: 'timeoutState',
+    });
+  }
+  expect(
+    evaluate(Object.defineProperty({ ...initial }, 'timeoutPlay', { get: getter })),
+  ).toMatchObject({
+    ok: false,
+    path: 'timeoutState',
+  });
+  expect(getter).not.toHaveBeenCalled();
 });
 
 it('preserves an unnamed callback after a named declaration and accepts fresh trial timers', () => {

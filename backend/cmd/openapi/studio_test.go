@@ -1442,7 +1442,7 @@ func TestStudioPrimaryScriptsContract(t *testing.T) {
 	}
 	for _, name := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent"} {
 		kinds := schemas[name].(object)["anyOf"].([]any)[1].(object)["properties"].(object)["kind"].(object)["enum"]
-		if !reflect.DeepEqual(kinds, []any{"timer", "spriteTimer", "primaryPointer", "primaryKey"}) {
+		if !reflect.DeepEqual(kinds, []any{"timer", "spriteTimer", "timeOut", "primaryPointer", "primaryKey"}) {
 			t.Errorf("Unexpected named handlers in %s", name)
 		}
 	}
@@ -1796,6 +1796,59 @@ func TestStudioTimerContract(t *testing.T) {
 	for _, list := range []object{projection["timers"].(object), trace["timers"].(object), schemas["StudioTrialTimers"].(object)} {
 		if list["maxItems"] != float64(128) {
 			t.Error("active and captured timer lists must respect the same capacity")
+		}
+	}
+}
+
+func TestStudioLingoTimeoutContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if props("StudioAuthoringCapabilities")["studioLingoTimeouts"].(object)["type"] != "boolean" ||
+		slices.Contains(schemas["StudioAuthoringCapabilities"].(object)["required"].([]any), any("studioLingoTimeouts")) {
+		t.Fatal("Missing optional timeout capability")
+	}
+	live := props("StudioBehaviorRunProjection")
+	trace := live["trace"].(object)["items"].(object)["properties"].(object)
+	for _, sample := range []object{live, trace, props("StudioBehaviorTrialInput"), props("StudioBehaviorTrialSuccess")} {
+		if sample["timeoutState"].(object)["$ref"] != "#/components/schemas/StudioTimeoutState" {
+			t.Error("Live runs, trace rows and trials must share one timeout state schema")
+		}
+	}
+	keys := []any{"timeoutLength", "timeoutLapsed", "timeoutMouse", "timeoutKeyDown", "timeoutPlay", "timeoutScript", "pauseState"}
+	state := schemas["StudioTimeoutState"].(object)
+	if state["additionalProperties"] != false || !reflect.DeepEqual(state["required"], keys) {
+		t.Fatal("A supplied timeout state must be complete")
+	}
+	fields := props("StudioTimeoutState")
+	for key, min := range map[string]float64{"timeoutLength": 1, "timeoutLapsed": 0} {
+		field := fields[key].(object)
+		if field["type"] != "integer" || field["minimum"] != min || field["maximum"] != float64(5184000) {
+			t.Errorf("%s must use bounded 60 Hz ticks", key)
+		}
+	}
+	for _, key := range []string{"timeoutMouse", "timeoutKeyDown", "timeoutPlay", "pauseState"} {
+		if fields[key].(object)["type"] != "boolean" {
+			t.Errorf("%s must be a boolean", key)
+		}
+	}
+	if name := fields["timeoutScript"].(object); name["minLength"] != nil || name["maxLength"] != float64(80) {
+		t.Error("timeoutScript must accept an empty or bounded name")
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	if !reflect.DeepEqual(schemas["StudioTimeoutActivity"].(object)["enum"], []any{"both", "keyboard", "pointer", "none"}) ||
+		!reflect.DeepEqual(effects["setTimeout"]["not"].(object)["properties"].(object)["activity"].(object)["enum"], []any{"none"}) {
+		t.Error("Only the two reset flags can select neither input")
+	}
+	set := effects["setTimeoutProperty"]
+	rules := set["anyOf"].([]any)
+	if !reflect.DeepEqual(set["properties"].(object)["property"].(object)["enum"], keys) || len(rules) != len(keys) {
+		t.Fatal("Each property needs a matching trial assignment")
+	}
+	for i, rule := range rules {
+		pair := rule.(object)["properties"].(object)
+		if !reflect.DeepEqual(pair["property"].(object)["enum"], []any{keys[i]}) ||
+			!reflect.DeepEqual(pair["value"], fields[keys[i].(string)]) {
+			t.Errorf("Unexpected trial assignment for %s", keys[i])
 		}
 	}
 }

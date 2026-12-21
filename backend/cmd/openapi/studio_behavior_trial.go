@@ -240,7 +240,7 @@ func withStudioEventFields(schema object) object {
 	fields["handler"] = timerText()
 	schema["anyOf"] = []any{
 		object{"not": object{"required": []string{"handler"}}},
-		object{"properties": object{"kind": behaviorChoice("timer", "spriteTimer", "primaryPointer", "primaryKey")}},
+		object{"properties": object{"kind": behaviorChoice("timer", "spriteTimer", "timeOut", "primaryPointer", "primaryKey")}},
 	}
 	fields["instance"] = timerInstance()
 	fields["periodMs"] = ref("StudioTimerPeriod")
@@ -345,7 +345,21 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"type": "array", "maxItems": 128, "items": ref("StudioTrialTimerSnapshot"),
 		"description": "Active timers at handler entry in registration order. Names must be unique. For a saved trial the list defaults to empty. A captured trial uses the recorded list unless overridden. Entries never schedule work.",
 	}
-	schemas["StudioTimeoutActivity"] = behaviorChoice("both", "keyboard", "pointer")
+	schemas["StudioTimeoutActivity"] = behaviorChoice("both", "keyboard", "pointer", "none")
+	timeoutKeys := []string{"timeoutLength", "timeoutLapsed", "timeoutMouse", "timeoutKeyDown", "timeoutPlay", "timeoutScript", "pauseState"}
+	timeoutHandler := primaryScriptName()
+	timeoutHandler["description"] = "One reviewed movie timeOut handler name or the empty string for ordinary timeOut delivery. No source text is executed."
+	timeoutFields := object{
+		"timeoutLength":  object{"type": "integer", "minimum": 1, "maximum": 5184000, "description": "Inactivity interval in 60 Hz ticks. Defaults to 10800."},
+		"timeoutLapsed":  object{"type": "integer", "minimum": 0, "maximum": 5184000, "description": "Elapsed inactivity in 60 Hz ticks. Starts at zero."},
+		"timeoutMouse":   object{"type": "boolean", "description": "Pointer presses reset elapsed inactivity. Defaults to true."},
+		"timeoutKeyDown": object{"type": "boolean", "description": "Key presses reset elapsed inactivity. Defaults to true."},
+		"timeoutPlay":    object{"type": "boolean", "description": "Allow inactivity to advance during a script pause. Defaults to false."},
+		"timeoutScript":  timeoutHandler,
+		"pauseState":     object{"type": "boolean", "description": "True during a script pause. Score Hold alone leaves this flag false. The transport Pause control freezes the run."},
+	}
+	schemas["StudioTimeoutState"] = strictObject(timeoutKeys, timeoutFields)
+	schemas["StudioTimeoutState"].(object)["description"] = "Movie inactivity clock with studioLingoTimeouts. The live view reports current values. Trace rows and trials sample these properties at handler entry. Supply a complete snapshot to override a captured trial."
 	fieldText := object{"type": "string", "maxLength": 16384, "description": "Valid Unicode with LF line breaks, at most 16,384 UTF-16 units."}
 	layout := strictObject([]string{"lineTops", "height", "maxTop"}, object{
 		"glyphs": object{"type": "array", "minItems": 0, "maxItems": 5 * 16384,
@@ -418,7 +432,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"colliderId": explicitID, "otherBodyId": explicitID, "otherColliderId": explicitID, "contactId": explicitID,
 		"contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
 	})))
-	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events. Panorama events require spriteId, castId, spanId, bodyId, panoramaNode, targetNodeId, hotspotId, pan, tilt and fieldOfView. Use hotspotId zero on node entry or a scripted node exit."
+	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, timeOut, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events. Panorama events require spriteId, castId, spanId, bodyId, panoramaNode, targetNodeId, hotspotId, pan, tilt and fieldOfView. Use hotspotId zero on node entry or a scripted node exit."
 
 	schemas["StudioBehaviorTrialSavedSelector"] = studioShape("saved", []string{"baseVersion", "definitionId", "scope"}, object{
 		"baseVersion": revision, "definitionId": behaviorID(), "scope": scope,
@@ -435,6 +449,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"timerStartTick":       studioTimerStartTick(),
 		"randomSeed":           studioRandomSeed("Script random seed at handler entry for this trial. Omit to use the captured seed or 1 if none was recorded. Zero is a valid seed."),
 		"traceSettings":        ref("StudioScriptTraceSettings"),
+		"timeoutState":         ref("StudioTimeoutState"),
 		"floatPrecision":       studioFloatPrecision("Override decimal display precision at handler entry. Omit to use the captured value or the movie default. Scripts that use the property start with 4 places. Movies without it keep compact formatting."),
 		"authoredFrameTempo":   studioFrameTempo("Saved tempo to restore on puppetTempo 0. Defaults to the captured rate or 30 fps."),
 		"itemDelimiter":        studioItemDelimiter("Override the delimiter at handler entry for this trial. Omit to use the recorded value or a comma."),
@@ -464,6 +479,19 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		fields["line"], fields["column"] = ordinal, ordinal
 		return studioShape(kind, append([]string{"line", "column"}, keys...), fields)
 	}
+	setTimeout := effect("setTimeout", []string{"periodMs", "activity"}, object{"periodMs": ref("StudioTimerPeriod"), "activity": ref("StudioTimeoutActivity")})
+	// Only the two independent reset flags can select neither input.
+	setTimeout["not"] = object{"properties": object{"activity": behaviorChoice("none")}}
+	setTimeoutProperty := effect("setTimeoutProperty", []string{"property", "value"}, object{
+		"property": behaviorChoice(timeoutKeys...),
+		"value":    object{"oneOf": []any{object{"type": "integer", "minimum": 0, "maximum": 5184000}, boolean, timeoutHandler}},
+	})
+	var assignments []any
+	for _, key := range timeoutKeys {
+		assignments = append(assignments, object{"properties": object{"property": behaviorChoice(key), "value": timeoutFields[key]}})
+	}
+	setTimeoutProperty["anyOf"] = assignments
+	setTimeoutProperty["description"] = "Assign one movie inactivity property. The pause and continue commands write pauseState. A trial only proposes these changes."
 	move := effect("setSpritePosition", []string{"spriteId"}, object{"spriteId": explicitID, "x": coordinate, "y": coordinate})
 	move["anyOf"] = []any{object{"required": []string{"x"}}, object{"required": []string{"y"}}}
 	move["description"] = "One or both registration coordinates before live constraints, ownership and span checks. Setting loc supplies both coordinates."
@@ -609,7 +637,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("setTimerHandler", []string{"name", "handler"}, object{"name": timerText(), "handler": timerText()}),
 		effect("setTimerPeriod", []string{"name", "periodMs"}, object{"name": timerText(), "periodMs": ref("StudioTimerPeriod")}),
 		effect("cancelTimer", []string{"name"}, object{"name": timerText()}),
-		effect("setTimeout", []string{"periodMs", "activity"}, object{"periodMs": ref("StudioTimerPeriod"), "activity": ref("StudioTimeoutActivity")}),
+		setTimeout,
 		effect("cancelTimeout", nil, object{}),
 		effect("setPrimaryScript", []string{"slot", "handler"}, object{"slot": behaviorChoice(slots...), "handler": primaryScriptName()}),
 		effect("flushInputEvents", nil, object{}),
@@ -651,6 +679,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("resumeChannelGif", []string{"channel"}, object{"channel": channel}),
 		effect("rewindChannelGif", []string{"channel"}, object{"channel": channel}),
 		effect("setChannelGifFrame", []string{"channel", "frame"}, object{"channel": channel, "frame": studioGIFIndex()}),
+		setTimeoutProperty,
 	)
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": effects}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{
@@ -670,6 +699,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"randomSeed":           studioRandomSeed("Script random seed at handler entry. Use this seed to repeat the trial."),
 		"nextRandomSeed":       studioRandomSeed("Final script random seed when the handler draws a random number or sets the seed. Pass this as randomSeed to continue the stream in another trial."),
 		"traceSettings":        ref("StudioScriptTraceSettings"),
+		"timeoutState":         ref("StudioTimeoutState"),
 		"floatPrecision":       studioFloatPrecision("Decimal display precision at handler entry, included when used or supplied."),
 		"nextTraceSettings":    ref("StudioScriptTraceSettings"),
 		"nextFloatPrecision":   studioFloatPrecision("Final decimal display precision when the handler assigns the property. Pass it as floatPrecision to continue in another trial."),

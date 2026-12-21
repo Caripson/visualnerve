@@ -77,6 +77,7 @@ const exampleVersions = {
   'watch-clock': 4,
   'bell-id': 4,
   'child-clock': 4,
+  'wake-movie': 4,
   'pointer-release': 4,
   'turn-card': 4,
   'opening-tempo': 4,
@@ -191,6 +192,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'movie-id' ||
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
+              id === 'wake-movie' ||
               id === 'show-variables' ||
               id === 'trace-loads' ||
               id === 'measure-second' ||
@@ -621,6 +623,43 @@ describe('published Visual Nerve Script reference', () => {
     ).toMatchObject([
       { kind: 'drawEllipse', name: 'dot', x: 208, y: 48, width: 32, height: 32 },
       { kind: 'eraseDrawing', name: 'guide' },
+    ]);
+  });
+
+  it('runs the documented inactivity example with the Movie clock and callback', () => {
+    const start = execute('wake-movie', {}, defaultStudioBehaviorTrialEvent('movieStarted'));
+    expect(start.actions).toMatchObject([
+      { property: 'timeoutLength', value: 120 },
+      { property: 'timeoutLapsed', value: 60 },
+      { property: 'timeoutMouse', value: false },
+      { property: 'timeoutKeyDown', value: false },
+      { property: 'timeoutPlay', value: true },
+      { property: 'timeoutScript', value: 'wake' },
+      { property: 'pauseState', value: true },
+    ]);
+    const event = defaultStudioBehaviorTrialEvent('timeOut');
+    if (event.kind !== 'timeOut') throw Error('Expected timeOut');
+    const wake = execute(
+      'wake-movie',
+      {},
+      { ...event, handler: 'wake', activity: 'none' },
+      {
+        timeoutState: {
+          timeoutLength: 120,
+          timeoutLapsed: 0,
+          timeoutMouse: false,
+          timeoutKeyDown: false,
+          timeoutPlay: true,
+          timeoutScript: 'wake',
+          pauseState: true,
+        },
+      },
+    );
+    expect(wake.output?.map((row) => row.text)).toEqual(['wake', 'true']);
+    expect(wake.actions).toMatchObject([
+      { property: 'timeoutScript', value: '' },
+      { kind: 'cancelTimeout' },
+      { property: 'pauseState', value: false },
     ]);
   });
 

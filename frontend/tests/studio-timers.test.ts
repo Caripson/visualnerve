@@ -56,6 +56,261 @@ function verify(history: StudioReplayHistory, run: StudioWorkerRun) {
   expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
 }
 
+it('runs a movie timeout during a scripted pause, independent of transport pause and replay', () => {
+  const run = new StudioWorkerRun(
+    fixture(`on startMovie
+  set the timeoutLength to 120
+  the timeoutLapsed = 60
+  the timeoutMouse = FALSE
+  the timeoutKeyDown = FALSE
+  the timeoutPlay = TRUE
+  set the timeoutScript to "wake"
+  pause
+end
+
+on timeOut "wake"
+  put event.handler
+  put the pauseState
+  set the timeoutScript to EMPTY
+  cancel timeout
+  continue
+end`),
+  );
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  const state = advance(run, 1750);
+  expect(state.behaviorFault).toBeUndefined();
+  expect(state.score.held).toBe(true);
+  expect(state.score.position.frame).toBe(0);
+  expect(state.behaviors?.timeoutState).toEqual({
+    timeoutLength: 120,
+    timeoutLapsed: 95,
+    timeoutMouse: false,
+    timeoutKeyDown: false,
+    timeoutPlay: true,
+    timeoutScript: 'wake',
+    pauseState: true,
+  });
+  expect(state.behaviors?.inactivity).toMatchObject({ dueTick: 3000, activity: 'none' });
+  for (const input of ['keyboard', 'pointer'] as const) {
+    expect(() => run.input({ kind: 'stage-activity', input })).toThrow(/tracking inactivity/);
+  }
+  history.apply(run, { kind: 'studio-pause' });
+  const paused = run.state();
+  expect(advance(run, 5000)).toEqual(paused);
+  verify(history, run);
+  history.apply(run, { kind: 'studio-play' });
+  const next = advance(run, 3000);
+  expect(next.behaviorFault).toBeUndefined();
+  expect(next.score.held).toBe(false);
+  expect(next.behaviors?.inactivity).toBeUndefined();
+  expect(next.behaviors?.timeoutState).toMatchObject({
+    timeoutScript: '',
+    pauseState: false,
+    timeoutLapsed: 0,
+  });
+  expect(next.behaviors?.output?.map((row) => row.text)).toEqual(['wake', 'true']);
+  expect(
+    next.behaviors?.trace.find((row) => row.event.kind === 'timeOut' && row.outcome === 'handled'),
+  ).toMatchObject({
+    event: { handler: 'wake', activity: 'none', dueTick: 3000, periodMs: 2000 },
+    timeoutState: { timeoutScript: 'wake', timeoutLapsed: 0, pauseState: true },
+  });
+  expect(advance(run, 3200).score.position.frame).toBeGreaterThan(0);
+  history.apply(run, { kind: 'studio-pause' });
+  verify(history, run);
+  run.reset();
+  expect(run.state().behaviors?.timeoutState).toMatchObject({
+    timeoutLength: 10800,
+    timeoutKeyDown: true,
+    timeoutMouse: true,
+    timeoutPlay: false,
+    pauseState: false,
+  });
+});
+
+it('freezes inactivity during pause and preserves fractional ticks across continue, Hold and handler changes', () => {
+  const run = new StudioWorkerRun(
+    fixture(`on startMovie
+  the timeoutLength = 2
+  start timer "freeze" after 25 ms
+  start timer "thaw" after 100 ms
+  start timer "edit" after 65 ms handler "later"
+end
+on timer "later"
+  the timeoutMouse = FALSE
+  the timeoutKeyDown = FALSE
+  the timeoutScript = "first"
+end
+on timer
+  if event.timerName == "freeze" then
+    pause
+  else
+    put the timeoutLapsed
+    continue
+    hold score
+    the timeoutScript = "first"
+  end if
+end
+on timeOut "first"
+  put event.handler
+  the timeoutScript = EMPTY
+end
+on timeOut
+  put event.handler
+  cancel timeout
+end`),
+  );
+  run.play();
+  expect(advance(run, 74).behaviors?.timeoutState?.timeoutLapsed).toBe(1);
+  const frozen = advance(run, 299);
+  expect(frozen.behaviors?.timeoutState).toMatchObject({ timeoutLapsed: 1, pauseState: true });
+  expect(frozen.behaviors?.inactivity).toMatchObject({ activity: 'none', dueTick: 324 });
+  const resumed = advance(run, 300);
+  expect(resumed.behaviors?.timeoutState).toMatchObject({
+    timeoutLapsed: 1,
+    pauseState: false,
+    timeoutScript: 'first',
+  });
+  expect(resumed.behaviors?.inactivity?.dueTick).toBe(325);
+  expect(advance(run, 324).behaviors?.output?.map((row) => row.text)).toEqual(['1']);
+  expect(advance(run, 325).behaviors?.output?.map((row) => row.text)).toEqual(['1', 'first']);
+  const result = advance(run, 425);
+  expect(result.score.held).toBe(true);
+  expect(result.behaviors?.output?.map((row) => row.text)).toEqual(['1', 'first', 'timeOut']);
+});
+
+it.each(['play score', 'resume score', 'control'])(
+  'releases a script pause with %s and restores the deadline',
+  (mode) => {
+    const run = new StudioWorkerRun(
+      fixture(`on startMovie
+  the timeoutLength = 1
+  pause
+  start timer "play" after 100 ms
+end
+on timer
+  ${mode === 'control' ? 'put "control"' : mode}
+  put the pauseState
+end
+on timeOut
+  put event.tick
+end`),
+    );
+    run.play();
+    expect(advance(run, 299).behaviors?.timeoutState?.pauseState).toBe(true);
+    if (mode === 'control') expect(run.input({ kind: 'resume' })).toBe(300);
+    const resumed = advance(run, 300);
+    expect(resumed.behaviors?.timeoutState?.pauseState).toBe(false);
+    expect(resumed.score.held).toBe(false);
+    if (mode !== 'control') expect(resumed.behaviors?.output?.at(-1)?.text).toBe('false');
+    expect(advance(run, 350).behaviors?.output?.at(-1)?.text).toBe('350');
+  },
+);
+
+it('also projects a legacy timeout for the Message console without adding a deadline before it starts', () => {
+  const run = new StudioWorkerRun(
+    fixture('on startMovie\n  set timeout to 1000 ms using keyboard\nend'),
+  );
+  expect(run.state().behaviors?.inactivity).toBeUndefined();
+  run.play();
+  expect(advance(run, 500).behaviors?.timeoutState).toMatchObject({
+    timeoutLength: 60,
+    timeoutLapsed: 10,
+    timeoutMouse: false,
+    timeoutKeyDown: true,
+  });
+});
+
+it('keeps 60 exact 1/60 s intervals per second and rechecks input at a deadline', () => {
+  const run = new StudioWorkerRun(
+    fixture(`property n as number = 0
+on startMovie
+  the timeoutLength = 1
+  the timeoutKeyDown = FALSE
+end
+on timeOut
+  n = n + 1
+end`),
+  );
+  run.play();
+  expect(advance(run, 3000).behaviors?.instanceProperties[0].values.n).toBe(60);
+  advance(run, 3049);
+  expect(() => run.input({ kind: 'stage-activity', input: 'keyboard' })).toThrow(
+    /tracking inactivity/,
+  );
+  expect(run.input({ kind: 'stage-activity', input: 'pointer' })).toBe(3050);
+  const deferred = advance(run, 3050);
+  expect(deferred.behaviors?.inactivity).toMatchObject({
+    activity: 'pointer',
+    periodMs: 17,
+    dueTick: 3100,
+  });
+  expect(deferred.behaviors?.instanceProperties[0].values.n).toBe(60);
+  expect(advance(run, 3100).behaviors?.instanceProperties[0].values.n).toBe(61);
+});
+
+it('keeps classic properties coherent with millisecond schedules and re-arms a cancelled timer', () => {
+  const run = new StudioWorkerRun(
+    fixture(`on startMovie
+  set timeout to 101 ms using keyboard
+  put the timeoutLength
+  put the timeoutMouse
+  put the timeoutKeyDown
+end
+on timeOut
+  put event.tick
+  if event.iteration == 1 and the timeoutLength == 7 then
+    cancel timeout
+    set the timeoutLength to 5
+    set the timeoutLapsed to 5
+    put the timeoutLapsed
+  else
+    cancel timeout
+  end if
+end`),
+  );
+  run.play();
+  expect(advance(run, 302).behaviors?.timeoutState).toMatchObject({
+    timeoutLength: 7,
+    timeoutLapsed: 6,
+    timeoutMouse: false,
+  });
+  expect(advance(run, 303).behaviors?.inactivity?.dueTick).toBe(304);
+  const state = advance(run, 304);
+  expect(state.behaviors?.output?.map((row) => row.text)).toEqual([
+    '7',
+    'false',
+    'true',
+    '303',
+    '5',
+    '304',
+  ]);
+  expect(state.behaviors?.inactivity).toBeUndefined();
+});
+
+it('requires a single enabled timeoutScript binding and treats strings solely as handler labels', () => {
+  for (const count of [0, 1, 2]) {
+    const capture = fixture(`on startMovie
+  the timeoutLength = 1
+  the timeoutScript = "wake"
+end`);
+    for (let i = 0; i < count; i++) {
+      const id = 'handler-' + i;
+      capture.project.movieBehaviors!.push(binding(id));
+      capture.behaviorSources.push(script(id, 'on timeOut "wake"\n  put "awake"\nend'));
+    }
+    const run = new StudioWorkerRun(capture);
+    run.play();
+    if (count === 1)
+      expect(advance(run, 50).behaviors?.output?.map((row) => row.text)).toEqual(['awake']);
+    else {
+      run.advance(0);
+      expect(run.state().behaviorFault?.message).toContain('exactly one enabled movie script');
+    }
+  }
+});
+
 it('reschedules from now, rechecks same-tick cancellations and replacements, and runs on Hold but not pause', () => {
   const run = new StudioWorkerRun(
     fixture(`property order as text = ""

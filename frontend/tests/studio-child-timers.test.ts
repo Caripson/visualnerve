@@ -92,7 +92,8 @@ it.each([
   'on spriteTimer "spriteTimer"\nend\non spriteTimer\nend',
   'on timer ""\nend',
   'on timer callback\nend',
-  'on timeOut "callback"\nend',
+  'on timeOut "callback"\nend\non timeOut "callback"\nend',
+  'on timeOut "timeOut"\nend',
 ])('rejects invalid timer handler declarations in %s', (source) => {
   expect(compileStudioBehavior(source, 4).ok).toBe(false);
 });

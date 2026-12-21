@@ -8,6 +8,7 @@ import {
 import { initialFieldValue } from '../behaviors/field-text';
 import { editTextRunsForChange } from '../behaviors/text-runs';
 import { timerRemainingMs } from '../behaviors/timer-objects';
+import { defaultStudioTimeoutState, type StudioTimeoutState } from '../behaviors/timeout-state';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
 import { BehaviorSourceCode } from '../behaviors/BehaviorSource';
@@ -59,6 +60,7 @@ import {
   StageInputDetails,
   KeyboardTraceDetails,
   InputTraceDetails,
+  TimeoutTraceDetails,
 } from './StudioBehaviorTrace';
 import {
   matchingStudioCastTargets,
@@ -164,6 +166,15 @@ const fieldOptions: Partial<Record<string, readonly string[]>> = {
   phase: studioPointerPhases,
   pointerType: studioPointerTypes,
   button: studioPointerButtons,
+};
+const timeoutLabels: Record<keyof StudioTimeoutState, string> = {
+  timeoutLength: 'Timeout length (ticks)',
+  timeoutLapsed: 'Elapsed inactivity (ticks)',
+  timeoutScript: 'Timeout script name',
+  timeoutMouse: 'Reset on pointer press',
+  timeoutKeyDown: 'Reset on key press',
+  timeoutPlay: 'Count during script pause',
+  pauseState: 'Script paused',
 };
 const inputLabels: Record<keyof StudioInputState, string> = {
   x: 'Pointer X (px)',
@@ -495,6 +506,7 @@ function RunTimers({ capture, live }: RunCapture) {
   const state = capture?.state;
   const timers = state?.behaviors?.timers ?? [];
   const timeout = state?.behaviors?.inactivity;
+  const timeoutState = state?.behaviors?.timeoutState;
   const sprites = useMemo(
     () => new Map(capture?.project?.sprites.map(({ id, name }) => [id, name])),
     [capture?.project],
@@ -526,6 +538,7 @@ function RunTimers({ capture, live }: RunCapture) {
             ) : (
               <p>No inactivity timeout set.</p>
             )}
+            {timeoutState && <TimeoutTraceDetails timeoutState={timeoutState} live />}
           </section>
           <div className="studio-diagnostics-fields">
             <label>
@@ -809,6 +822,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               frameTempo: result.frameTempo,
               authoredFrameTempo: result.authoredFrameTempo,
               timers: result.timers,
+              timeoutState: result.timeoutState,
             },
             null,
             2,
@@ -868,6 +882,9 @@ function HandlerTrial({
   const [delimiterEdit, setDelimiterEdit] = useState<string>();
   const [clipboardEdit, setClipboardEdit] = useState<boolean>();
   const [timerEdits, setTimerEdits] = useState<StudioTimerSnapshot[]>();
+  const [timeoutEdits, setTimeoutEdits] = useState<
+    Partial<Record<keyof StudioTimeoutState, string>>
+  >({});
   const [inputEdits, setInputEdits] = useState<Partial<Record<keyof StudioInputState, string>>>({});
   const spriteList = useId();
   const panoramaList = useId();
@@ -944,7 +961,7 @@ function HandlerTrial({
   const media = initialEvent && 'mediaKind' in initialEvent ? initialEvent : undefined;
   const audio = (eventEdits.mediaKind ?? media?.mediaKind) === 'audio';
   const handlerOptions =
-    (primary || kind === 'timer' || kind === 'spriteTimer') &&
+    (primary || kind === 'timer' || kind === 'spriteTimer' || kind === 'timeOut') &&
     initialEvent &&
     !('instance' in initialEvent)
       ? program?.handlers.flatMap((handler) => {
@@ -1016,6 +1033,14 @@ function HandlerTrial({
   const keyboard = fromCapture?.event.kind === kind ? fromCapture?.keyboard : undefined;
   const capturedFields = fromCapture?.event.kind === kind ? fromCapture?.fields : undefined;
   const capturedTiming = fromCapture?.event.kind === kind ? fromCapture : undefined;
+  const timeoutState =
+    capturedTiming?.timeoutState ??
+    (kind && program?.usesTimeout ? defaultStudioTimeoutState() : undefined);
+  const timeoutFields =
+    timeoutState &&
+    (Object.keys(timeoutLabels) as (keyof StudioTimeoutState)[]).map((name) =>
+      trialField(name, timeoutState[name], timeoutEdits[name]),
+    );
   const traceSettings = traceEdit ?? capturedTiming?.traceSettings;
   const floatPrecision =
     kind && (program?.usesFloatPrecision || capturedTiming?.floatPrecision !== undefined)
@@ -1157,6 +1182,7 @@ function HandlerTrial({
     setDelimiterEdit(undefined);
     setTempoEdits({});
     setTimerEdits(undefined);
+    setTimeoutEdits({});
     setResult(undefined);
   };
   return (
@@ -1209,6 +1235,11 @@ function HandlerTrial({
               tempoFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
             ),
             timers,
+            timeoutState:
+              timeoutFields &&
+              Object.fromEntries(
+                timeoutFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
+              ),
             timerBindingId: fromCapture?.timerBindingId,
             directToStageSamples:
               fromCapture?.event.kind === kind ? fromCapture.directToStageSamples : undefined,
@@ -1340,6 +1371,7 @@ function HandlerTrial({
               setDelimiterEdit(undefined);
               setTempoEdits({});
               setTimerEdits(undefined);
+              setTimeoutEdits({});
               setEventEdits({});
               setArgumentEdits(undefined);
               setResult(undefined);
@@ -1390,7 +1422,11 @@ function HandlerTrial({
               <ValueField
                 key={name}
                 label={
-                  name === 'handler' && primary ? 'Primary handler' : (traceLabels[name] ?? name)
+                  name === 'handler' && primary
+                    ? 'Primary handler'
+                    : name === 'handler' && kind === 'timeOut'
+                      ? 'Timeout handler'
+                      : (traceLabels[name] ?? name)
                 }
                 list={name === 'spriteId' && panoramas.length ? panoramaList : undefined}
                 type={type}
@@ -1655,6 +1691,29 @@ function HandlerTrial({
               </details>
             );
           })}
+        </fieldset>
+      )}
+      {timeoutFields && (
+        <fieldset>
+          <legend>Inactivity at handler entry</legend>
+          <small>
+            One second is 60 ticks. Leave the script name empty for the default timeOut handler. The
+            toolbar Pause button freezes every clock.
+          </small>
+          <div className="studio-diagnostics-fields">
+            {timeoutFields.map(({ name, value, type }) => (
+              <ValueField
+                key={name}
+                label={timeoutLabels[name]}
+                type={type}
+                value={value}
+                onChange={(raw) => {
+                  setTimeoutEdits((before) => ({ ...before, [name]: raw }));
+                  setResult(undefined);
+                }}
+              />
+            ))}
+          </div>
         </fieldset>
       )}
       {kind && (timers || program?.usesTimers) && (
@@ -2268,6 +2327,7 @@ export function StudioBehaviorDiagnostics({
                         </small>
                       ))}
                       {row.timers && <small>Timers at handler entry · {row.timers.length}</small>}
+                      {row.timeoutState && <TimeoutTraceDetails timeoutState={row.timeoutState} />}
                       {'instance' in event && event.instance && (
                         <small>Child instance · {event.instance}</small>
                       )}
@@ -2282,7 +2342,7 @@ export function StudioBehaviorDiagnostics({
                           {' · '}
                           {event.periodMs} ms · Due tick {event.dueTick} · Iteration{' '}
                           {event.iteration}
-                          {'timerName' in event && ` · Handler ${event.handler ?? event.kind}`}
+                          {` · Handler ${event.handler ?? event.kind}`}
                           {row.timerOutcome && ` · ${row.timerOutcome}`}
                         </small>
                       )}

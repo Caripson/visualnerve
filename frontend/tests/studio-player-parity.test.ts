@@ -18,6 +18,7 @@ import { interactiveExample } from '../src/studio/interactive-example';
 import { lapTrace } from './fixtures/studio/lap-trace';
 import { keyObservations, keyProbe, keyQueries } from './fixtures/studio/lingo-keys';
 import { lingoNumberCases } from './fixtures/studio/lingo-numbers';
+import { timeoutObservations, timeoutProbe } from './fixtures/studio/lingo-timeout';
 import { studioPhysicsLimits } from '../src/studio/physics-definition';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
@@ -407,6 +408,46 @@ it('keeps Cast loads, statements and relay results in order through a restart an
     }
   }
   expect(observations[0]).toEqual(observations[1]);
+});
+
+it('reports the same inactivity clock before, during and after a script pause in Studio and Player', async () => {
+  const { graph, studio } = interactiveExample('Inactivity', 'First', {
+    widthPx: 320,
+    heightPx: 240,
+    background: '#ffffff',
+  });
+  const id = crypto.randomUUID();
+  graph.diagram.settings.behaviors = {
+    definitions: [{ id, name: 'Clock', version: 4, source: timeoutProbe }],
+    bindings: [],
+  };
+  studio.movieBehaviors = [
+    { id: crypto.randomUUID(), definitionId: id, enabled: true, parameters: {} },
+  ];
+  graph.diagram.settings.studio = studio;
+  const { editor, player } = await comparableRuns(
+    graph,
+    { seed: 42, durationSeconds: 30 },
+    studio.scenes[0].id,
+  );
+  for (const [label, run] of Object.entries({ editor, player })) {
+    try {
+      const history = new StudioReplayHistory();
+      history.apply(run, { kind: 'studio-play' });
+      for (const [tick, expected] of timeoutObservations) {
+        const state = through(run, tick);
+        expect(state.behaviorFault).toBeUndefined();
+        const printed = state.behaviors?.output?.filter((row) => row.tick === tick);
+        expect(
+          printed?.map((row) => row.text),
+          `${label}: tick ${tick}`,
+        ).toEqual(expected.map(String));
+      }
+      verifyMessageReplay(history, run);
+    } finally {
+      run.dispose();
+    }
+  }
 });
 
 it('preserves Director keys on an alternate layout in Studio and the reopened Player', async () => {

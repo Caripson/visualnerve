@@ -732,6 +732,8 @@ With `capabilities.studioTextHits`, [select field text under the pointer](STUDIO
 
 With `capabilities.studioTimers`, [inspect a run clock](STUDIO_DEV_MCP.md#inspect-a-run-clock) through `state.behaviors.timers` and `state.behaviors.inactivity`. Try `timer`, `spriteTimer` and `timeOut` through the same handler trial endpoint used for messages. A `stage-activity` control records keyboard or pointer activity for the live run and its replay.
 
+With `capabilities.studioLingoTimeouts`, [run a timeout during a script pause](STUDIO_DEV_MCP.md#run-a-timeout-during-a-script-pause). Check `state.behaviors.timeoutState` for `timeoutLength` and `timeoutLapsed` in 60 Hz ticks. Inspect the selected `timeoutScript` in `event.handler` on a named `timeOut` event. Trial input can override all seven entry values together. The trial reports proposed `setTimeoutProperty` effects.
+
 With `capabilities.studioTimerObjects`, try [Launch clock](STUDIO_DEV_MCP.md#inspect-timer-objects) using `studio-launch-clock`. A script can read a timer by name, count down to its next callback and switch handlers. Check `handler`, `instance` and `senderBindingId` for child callbacks. Trace and trial `timers` list schedules in registration order at handler entry. The live list uses deadline order.
 
 With `capabilities.studioMessagePropagation`, use a `cast` definition and a `castId` binding target for a member shared across sprites. Follow a queued message through `spriteMessage`, `castMessage`, `frameMessage` and `movieMessage` using its sequence. [Try forwarding and stopping a message](STUDIO_DEV_MCP.md#follow-a-message-through-cast).

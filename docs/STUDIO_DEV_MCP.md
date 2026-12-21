@@ -1566,7 +1566,7 @@ end
 
 1. Check `capabilities.studioTimers`. Attach the [movie and sprite scripts](../hugo/content/help/visual-nerve-script.md#dim-a-sprite-after-a-delay). Set the movie binding's `parameters.artwork` to the captured sprite UUID. Review and enable the scripts in Studio.
 2. Start playback. The script runs during **Hold Score**. Read the movie's `state.behaviors.timers` and `state.behaviors.inactivity`, or choose **Window → Behavior diagnostics → Timers**. The first `pulse` is due at tick 750. It changes its interval to 500 ms. The `dim` callback runs at tick 1500 and sets the recipient's opacity to 35 percent.
-3. Post `{"kind":"stage-activity","input":"keyboard"}` or `{"kind":"stage-activity","input":"pointer"}` to the live run's controls while that input is tracked. For a ten-second timeout, the next idle deadline is `acceptedActivationTick + 30000`. Inspect the journal's `intent` to confirm the observation. This activity-only input carries no character or coordinates. Keyboard and pointer observations are separate. Pausing freezes the remaining time. Reset clears all timers.
+3. Post `{"kind":"stage-activity","input":"keyboard"}` or `{"kind":"stage-activity","input":"pointer"}` to the live run's controls while that input is tracked. For a ten-second timeout, the next idle deadline is `acceptedActivationTick + 30000`. Inspect the journal's `intent` to confirm the observation. This activity-only input carries no character or coordinates. Keyboard and pointer observations are separate. Transport Pause freezes the remaining time. Reset clears all timers.
 4. Select the first handled `timer` row in the trace and try a captured handler trial. Its effect is `setTimerPeriod`. A `timerOutcome` row without a handler points to the scheduler and cannot be used as a receiver trial. For a saved trial use the corresponding source scope, `movie` for `timer` and `timeOut`, or `sprite` for `spriteTimer`.
 
 The following saved movie trial event can be supplied under `event` along with the source selector and the binding parameters.
@@ -1589,7 +1589,54 @@ The following saved movie trial event can be supplied under `event` along with t
 }
 ```
 
-A trial proposes `startTimer`, `cancelTimer`, `setTimerPeriod`, `setTimerHandler`, `setTimeout` or `cancelTimeout` effects without changing playback. Read the live trace to verify capacity, replacement, cancellation and actual recipient availability.
+A trial can propose `startTimer`, `cancelTimer`, `setTimerPeriod`, `setTimerHandler`, `setTimeout`, `setTimeoutProperty` or `cancelTimeout` effects without changing playback. Read the live trace to verify capacity, replacement, cancellation and actual recipient availability.
+
+### Run a timeout during a script pause
+
+Check `capabilities.studioLingoTimeouts`. Attach this v4 movie script, review its source and play the movie.
+
+```text
+on startMovie
+  set the timeoutLength to 120
+  the timeoutLapsed = 60
+  the timeoutMouse = FALSE
+  the timeoutKeyDown = FALSE
+  the timeoutPlay = TRUE
+  set the timeoutScript to "wake"
+  pause
+end
+
+on timeOut "wake"
+  put event.handler
+  put the pauseState
+  set the timeoutScript to EMPTY
+  cancel timeout
+  continue
+end
+```
+
+The script sets a two-second interval, then advances the elapsed time by one second. Each of the remaining 60 script ticks takes 50 run ticks. From a start at tick zero the callback is due at tick 3,000. Neither input resets the clock, so `state.behaviors.inactivity.activity` is `none`. Setting `timeoutPlay` to true keeps this clock running during the script's `pause`. The callback prints `wake` and `true`, clears the named handler, cancels the clock and resumes the Score.
+
+For a [saved movie trial](#try-a-studio-behavior-handler), supply this event and entry state alongside `source`.
+
+```json
+{
+  "event": {
+    "kind": "timeOut", "sceneId": "first", "frame": 0, "tick": 3000,
+    "arrivalOrdinal": 1, "handler": "wake", "periodMs": 2000, "dueTick": 3000,
+    "iteration": 1, "activity": "none"
+  },
+  "timeoutState": {
+    "timeoutLength": 120, "timeoutLapsed": 0, "timeoutMouse": false,
+    "timeoutKeyDown": false, "timeoutPlay": true, "timeoutScript": "wake",
+    "pauseState": true
+  }
+}
+```
+
+Check `result.output` and the three proposed effects in order. The first `setTimeoutProperty` clears `timeoutScript` to empty text. The next effect is `cancelTimeout`. The final `setTimeoutProperty` sets `pauseState` to false. Change only `pauseState` in the supplied state to false and repeat. The second printed value becomes `false`. A captured trial can reuse its recorded `timeoutState` or replace it with a complete sample.
+
+The default interval is 10,800 ticks (three minutes), with zero elapsed, both reset flags true, an empty script name and both pause flags false. Use 1 through 5,184,000 whole ticks for the length and 0 through 5,184,000 for elapsed time. A nonempty `timeoutScript` must match exactly one enabled, reviewed movie handler by name. `EMPTY` restores ordinary `on timeOut` delivery. With `timeoutPlay` false, a script pause freezes inactivity. Score Hold alone lets the clock run. Transport Pause freezes the entire run in either case.
 
 ### Inspect timer objects
 

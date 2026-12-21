@@ -417,7 +417,16 @@ export function isStudioPositionEvent(
 ): kind is StudioPositionEventKind {
   return positionEvents.some((event) => event === kind);
 }
-export const studioTimeoutActivities = ['both', 'keyboard', 'pointer'] as const;
+export const studioTimeoutActivities = ['both', 'keyboard', 'pointer', 'none'] as const;
+export const studioTimeoutProperties = {
+  timeoutLength: 'number',
+  timeoutLapsed: 'number',
+  timeoutMouse: 'boolean',
+  timeoutKeyDown: 'boolean',
+  timeoutPlay: 'boolean',
+  timeoutScript: 'text',
+  pauseState: 'boolean',
+} as const;
 export const studioPrimarySlots = [
   'mouseDownScript',
   'mouseUpScript',
@@ -1457,7 +1466,12 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     timeOut: {
       context: 'studio-movie',
       syntax: 'on timeOut',
-      fields: { ...scoreEventFields, ...clockFields, 'event.activity': 'text' },
+      fields: {
+        ...scoreEventFields,
+        ...clockFields,
+        'event.activity': 'text',
+        'event.handler': 'text',
+      },
     },
     primaryPointer: {
       context: 'studio-movie',

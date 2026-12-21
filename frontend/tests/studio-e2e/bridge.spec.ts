@@ -6642,6 +6642,111 @@ end`;
   }
 });
 
+test('Studio, REST and MCP run the documented timeout during a script pause and replay its trial', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { definition } = fixture;
+  const project = getStudioProject(graph)!;
+  const help = await readFile('../hugo/content/help/visual-nerve-script.md', 'utf8');
+  definition.name = 'Movie inactivity';
+  definition.source = help
+    .split('<!-- vn-script: wake-movie v4 -->')[1]
+    .split('```text\n')[1]
+    .split('\n```')[0];
+  const example = (await readFile('../docs/STUDIO_DEV_MCP.md', 'utf8')).split(
+    '### Run a timeout during a script pause',
+  )[1];
+  expect(definition.source).toBe(example.split('```text\n')[1].split('\n```')[0]);
+  const sample = JSON.parse(example.split('```json\n')[1].split('\n```')[0]);
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest'),
+      mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioLingoTimeouts).toBe(true);
+    expect((await mcp<StudioDocument>(path)).capabilities.studioLingoTimeouts).toBe(true);
+    await approveMovieSource(page, definition.id);
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: initial.baseVersion, durationSeconds: 30 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(
+        async () =>
+          (await mcp<Run>(run)).state?.behaviors?.trace.find(
+            (row) => row.event.kind === 'timeOut' && row.outcome === 'handled',
+          )?.event.tick,
+      )
+      .toBe(3000);
+    await mcp(controls, 'POST', { kind: 'pause' });
+    const paused = await rest<Run>(run);
+    const state = paused.state!;
+    // Live put output stays in the user interface. Trials evaluate their own copy.
+    expect(state.behaviors?.output).toBeUndefined();
+    expect(state.behaviors?.timeoutState).toMatchObject({ timeoutScript: '', pauseState: false });
+    expect(state.behaviors?.inactivity).toBeUndefined();
+    const trace = state.behaviors!.trace;
+    const traceIndex = trace.findIndex(
+      (row) => row.event.kind === 'timeOut' && row.outcome === 'handled',
+    );
+    expect(trace[traceIndex]).toMatchObject({
+      event: { ...sample.event, sceneId: fixture.sceneId },
+      timeoutState: sample.timeoutState,
+    });
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    const captured = await rest(trials, 'POST', { source });
+    expect(captured).toMatchObject({
+      result: {
+        ok: true,
+        timeoutState: sample.timeoutState,
+        output: [{ text: 'wake' }, { text: 'true' }],
+        effects: [
+          { kind: 'setTimeoutProperty', property: 'timeoutScript', value: '' },
+          { kind: 'cancelTimeout' },
+          { kind: 'setTimeoutProperty', property: 'pauseState', value: false },
+        ],
+      },
+    });
+    expect(await mcp(trials, 'POST', { source })).toEqual(captured);
+    expect(
+      await mcp(trials, 'POST', {
+        source,
+        timeoutState: { ...sample.timeoutState, pauseState: false },
+      }),
+    ).toMatchObject({ result: { ok: true, output: [{ text: 'wake' }, { text: 'false' }] } });
+    expect((await rest<Run>(controls, 'POST', { kind: 'replay' })).state?.behaviors).toEqual(
+      state.behaviors,
+    );
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP drive movie timers, activity and captured timer trials during Score Hold', async ({
   page,
   playwright,

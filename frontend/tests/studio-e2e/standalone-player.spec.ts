@@ -4225,9 +4225,17 @@ test('resets inactivity on real Stage pointer and keyboard input in an offline P
     source: `parameter recipient as text
 on movieStarted
   set timeout to 2000 ms using both
+  the timeoutLength = 120
+  the timeoutScript = "attract"
+  the timeoutPlay = TRUE
+  pause
   start timer "blink" every 250 ms to sprite recipient
 end
-on timeOut
+on timeOut "attract"
+  if the pauseState and the timeoutLapsed == 0 then
+    put event.handler
+  end if
+  continue
   cancel timer "blink"
   cancel timeout
   send "idle" to sprite recipient
@@ -4289,6 +4297,8 @@ end`,
         inputs: state?.inputs,
         due: state?.behaviors?.inactivity?.dueTick,
         fired: state?.behaviors?.trace.find(({ event }) => event.kind === 'timeOut')?.event.tick,
+        paused: state?.behaviors?.timeoutState?.pauseState,
+        output: state?.behaviors?.output?.map((row) => row.text),
       });
     });
     await open.setInputFiles({ name: 'idle.zip', mimeType: 'application/zip', buffer: bytes });
@@ -4308,6 +4318,7 @@ end`,
     const artwork = stage.locator(`[data-sprite-id="${fixture.spriteId}"]`);
     await expect(artwork).toHaveCSS('opacity', '0.65');
     await expect(stage).toHaveAttribute('tabindex', '0');
+    expect(await clock.evaluate((read) => read().paused)).toBe(true);
     let due = 6000;
     for (const [index, input] of (['pointer', 'keyboard'] as const).entries()) {
       if (input === 'pointer') await stage.locator('.standalone-stage-surface').click();
@@ -4324,7 +4335,11 @@ end`,
     await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
     await playerButton(player, 'Pause').click();
     await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Paused');
-    expect(await clock.evaluate((read) => read().fired)).toBe(due);
+    expect(await clock.evaluate((read) => read())).toMatchObject({
+      fired: due,
+      paused: false,
+      output: ['attract'],
+    });
     await playerButton(player, 'Verify replay').click();
     await expect(player.getByText(/^Replay verified at /)).toBeVisible();
     await expectOfflineAudience(page, requests);

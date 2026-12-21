@@ -59,6 +59,7 @@ export function studioBehaviorTrialCommand(
     frameTempo,
     authoredFrameTempo,
     fields,
+    timeoutState,
     timers,
   } = record(input, 'body', [
     'source',
@@ -79,6 +80,7 @@ export function studioBehaviorTrialCommand(
     'frameTempo',
     'authoredFrameTempo',
     'fields',
+    'timeoutState',
     'timers',
   ]);
   const { kind } = record(selected, 'source');
@@ -136,6 +138,7 @@ export function studioBehaviorTrialCommand(
         frameTempo,
         authoredFrameTempo,
         fields,
+        timeoutState,
         timers,
       }),
     };
@@ -223,6 +226,7 @@ export function studioBehaviorTrialCommand(
       editShortCutsEnabled:
         editShortCutsEnabled === undefined ? seed.editShortCutsEnabled : editShortCutsEnabled,
       fields: fields === undefined ? seed.fields : fields,
+      timeoutState: timeoutState === undefined ? seed.timeoutState : timeoutState,
       timers: timers === undefined ? seed.timers : timers,
       timerBindingId: seed.timerBindingId,
       directToStageSamples: seed.directToStageSamples,

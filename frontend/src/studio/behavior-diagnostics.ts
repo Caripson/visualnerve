@@ -7,6 +7,12 @@ import {
 } from './clock';
 import { studioSystemDateReader } from '../behaviors/date-values';
 import {
+  defaultStudioTimeoutState,
+  isStudioTimeoutState,
+  timeoutLimit,
+  type StudioTimeoutState,
+} from '../behaviors/timeout-state';
+import {
   BEHAVIOR_LIMITS,
   behaviorHandlerLocation,
   compileStudioBehavior,
@@ -132,6 +138,7 @@ export interface StudioBehaviorTrialInput {
   frameTempo?: unknown;
   authoredFrameTempo?: unknown;
   timers?: unknown;
+  timeoutState?: unknown;
   /** Private to a captured trial. Fresh trials start timers as "trial". */
   directToStageSamples?: readonly StudioDirectToStage[];
   spriteDirectToStageSamples?: readonly StudioVectorStageSample[];
@@ -166,6 +173,7 @@ export interface StudioBehaviorTrialSeed {
   frameTempo?: number;
   authoredFrameTempo?: number;
   timers?: readonly StudioTimerSnapshot[];
+  timeoutState?: StudioTimeoutState;
   directToStageSamples?: readonly StudioDirectToStage[];
   spriteDirectToStageSamples?: readonly StudioVectorStageSample[];
   runtimeGifSamples?: readonly RuntimeGifSample[];
@@ -222,6 +230,7 @@ export function studioBehaviorTraceTrialSeed(
       authoredFrameTempo: row.authoredFrameTempo,
     }),
     ...(row.timers && { timers: row.timers }),
+    ...(row.timeoutState && { timeoutState: row.timeoutState }),
     ...(row.directToStageSamples && { directToStageSamples: row.directToStageSamples }),
     ...(row.runtimeGifSamples && { runtimeGifSamples: row.runtimeGifSamples }),
     ...(row.spriteDirectToStageSamples && {
@@ -258,6 +267,7 @@ export type StudioBehaviorTrialResult =
       frameTempo?: number;
       authoredFrameTempo?: number;
       timers?: readonly StudioTimerSnapshot[];
+      timeoutState?: StudioTimeoutState;
       propagation?: StudioMessagePropagation;
       initialProperties: BehaviorInstanceState;
       properties: BehaviorInstanceState;
@@ -796,7 +806,8 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
   const shape = defaultStudioBehaviorTrialEvent(kind);
   for (const field of Object.keys(record)) {
     if (isStudioMessageEvent(kind) && (field === 'payload' || field === 'args')) continue;
-    if (field === 'handler' && (kind === 'timer' || kind === 'spriteTimer')) continue;
+    if (field === 'handler' && (kind === 'timer' || kind === 'spriteTimer' || kind === 'timeOut'))
+      continue;
     if (field === 'handler' && (kind === 'primaryKey' || kind === 'primaryPointer')) {
       checkedName(record.handler, 'event.handler');
       continue;
@@ -936,8 +947,16 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
   if (kind === 'timeOut') {
     const activity = studioTimeoutActivities.find((value) => value === record.activity);
     if (!activity)
-      throw new TrialInputError('event.activity', 'Choose both, keyboard or pointer activity.');
-    return { ...position, kind, activity, ...timerFields(record, position.tick) };
+      throw new TrialInputError('event.activity', 'Choose both, keyboard, pointer or none.');
+    return {
+      ...position,
+      kind,
+      activity,
+      ...timerFields(record, position.tick),
+      ...(Object.hasOwn(record, 'handler') && {
+        handler: checkedName(record.handler, 'event.handler'),
+      }),
+    };
   }
   if (kind === 'timer') return { ...position, kind, ...namedTimer(record, position.tick) };
   const sprite = {
@@ -1151,6 +1170,7 @@ export function evaluateStudioBehaviorTrial(
   }
   let itemDelimiter: string | undefined;
   let timers: StudioTimerSnapshot[] | undefined;
+  let timeoutState: StudioTimeoutState | undefined;
   const child = studioInstanceCallback(program, event)?.definition;
   try {
     parameters = readParameters(input.parameters);
@@ -1163,6 +1183,15 @@ export function evaluateStudioBehaviorTrial(
       !!(program.usesInputState || child?.usesPointer || child?.usesKeyActivity),
     );
     timers = readTimers(input.timers);
+    if (input.timeoutState !== undefined) {
+      const state = readObject(input.timeoutState, 'timeoutState');
+      if (!isStudioTimeoutState(state))
+        throw new TrialInputError(
+          'timeoutState',
+          `Enter whole ticks for the timeout length (1–${timeoutLimit}) and elapsed time (0–${timeoutLimit}), four boolean flags and a handler name or empty text.`,
+        );
+      timeoutState = state;
+    } else if (program.usesTimeout) timeoutState = defaultStudioTimeoutState();
     if (input.traceSettings !== undefined) {
       if (!isStudioTraceSettings(input.traceSettings))
         throw new TrialInputError(
@@ -1373,6 +1402,7 @@ export function evaluateStudioBehaviorTrial(
       editShortCutsEnabled ??= true;
     },
     timers,
+    timeoutState,
     timerBindingId: input.timerBindingId,
     mediaCues: studioCueReader(
       () =>
@@ -1522,6 +1552,7 @@ export function evaluateStudioBehaviorTrial(
     ...(authoredFrameTempo !== undefined && { authoredFrameTempo }),
     ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),
     ...(timers && { timers }),
+    ...(timeoutState && { timeoutState }),
     ...(observedGeometry.size > 0 && { spriteGeometry: [...observedGeometry.values()] }),
     ...(observedHits.length > 0 && { spriteHits: observedHits }),
     ...(result.propagation && { propagation: result.propagation }),

@@ -359,6 +359,7 @@ export interface StudioBridgeProjection {
     studioShowVariables?: boolean;
     studioScriptTrace?: boolean;
     studioTimers?: boolean;
+    studioLingoTimeouts?: boolean;
     studioTimerObjects?: boolean;
     studioPointerEvents?: boolean;
     studioPlaySequences?: boolean;
@@ -713,6 +714,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioShowVariables: true,
       studioScriptTrace: true,
       studioTimers: true,
+      studioLingoTimeouts: true,
       studioTimerObjects: true,
       studioPointerEvents: true,
       studioPlaySequences: true,

@@ -1299,6 +1299,7 @@ type StudioAuthoringCapabilities struct {
 	StudioLifecycle                 *bool     `json:"studioLifecycle,omitempty"`
 	StudioLingoClock                *bool     `json:"studioLingoClock,omitempty"`
 	StudioLingoKeys                 *bool     `json:"studioLingoKeys,omitempty"`
+	StudioLingoTimeouts             *bool     `json:"studioLingoTimeouts,omitempty"`
 	StudioListCommands              *bool     `json:"studioListCommands,omitempty"`
 	StudioMath                      *bool     `json:"studioMath,omitempty"`
 	StudioMediaCueReads             *bool     `json:"studioMediaCueReads,omitempty"`
@@ -1574,6 +1575,7 @@ type StudioBehaviorRunProjection struct {
 	SpriteHighlights     *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
 	SpriteOpacity        []StudioBehaviorRunProjectionSpriteOpacityItem      `json:"spriteOpacity"`
 	SpritePosition       *[]StudioBehaviorRunProjectionSpritePositionItem    `json:"spritePosition,omitempty"`
+	TimeoutState         *StudioTimeoutState                                 `json:"timeoutState,omitempty"`
 	TimerStartTick       *int64                                              `json:"timerStartTick,omitempty"`
 	Timers               *[]StudioTimerSnapshot                              `json:"timers,omitempty"`
 	Trace                []StudioBehaviorRunProjectionTraceItem              `json:"trace"`
@@ -1868,6 +1870,7 @@ func (*StudioBehaviorTrialEffectPauseChannelGif) isStudioBehaviorTrialEffectVari
 func (*StudioBehaviorTrialEffectResumeChannelGif) isStudioBehaviorTrialEffectVariant()        {}
 func (*StudioBehaviorTrialEffectRewindChannelGif) isStudioBehaviorTrialEffectVariant()        {}
 func (*StudioBehaviorTrialEffectSetChannelGifFrame) isStudioBehaviorTrialEffectVariant()      {}
+func (*StudioBehaviorTrialEffectSetTimeoutProperty) isStudioBehaviorTrialEffectVariant()      {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
@@ -1975,6 +1978,7 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "channel"}, path: []string{"kind"}, values: []string{"resumeChannelGif"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel"}, path: []string{"kind"}, values: []string{"rewindChannelGif"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "frame"}, path: []string{"kind"}, values: []string{"setChannelGifFrame"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "property", "value"}, path: []string{"kind"}, values: []string{"setTimeoutProperty"}},
 }
 
 func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
@@ -2194,6 +2198,8 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTrialEffectRewindChannelGif)
 	case 104:
 		decoded = new(StudioBehaviorTrialEffectSetChannelGifFrame)
+	case 105:
+		decoded = new(StudioBehaviorTrialEffectSetTimeoutProperty)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
@@ -2415,6 +2421,8 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 103
 	case *StudioBehaviorTrialEffectSetChannelGifFrame:
 		expected = 104
+	case *StudioBehaviorTrialEffectSetTimeoutProperty:
+		expected = 105
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -2432,7 +2440,7 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events. Panorama events require spriteId, castId, spanId, bodyId, panoramaNode, targetNodeId, hotspotId, pan, tilt and fieldOfView. Use hotspotId zero on node entry or a scripted node exit.
+// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, timeOut, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events. Panorama events require spriteId, castId, spanId, bodyId, panoramaNode, targetNodeId, hotspotId, pan, tilt and fieldOfView. Use hotspotId zero on node entry or a scripted node exit.
 type StudioBehaviorTrialEvent struct {
 	Activity             *StudioTimeoutActivity       `json:"activity,omitempty"`
 	Alt                  *bool                        `json:"alt,omitempty"`
@@ -2517,6 +2525,7 @@ type StudioBehaviorTrialInput struct {
 	Source               StudioBehaviorTrialInputSource                      `json:"source"`
 	SpriteGeometry       *StudioSpriteGeometrySamples                        `json:"spriteGeometry,omitempty"`
 	SpriteHits           *StudioSpriteHits                                   `json:"spriteHits,omitempty"`
+	TimeoutState         *StudioTimeoutState                                 `json:"timeoutState,omitempty"`
 	TimerStartTick       *int64                                              `json:"timerStartTick,omitempty"`
 	Timers               *StudioTrialTimers                                  `json:"timers,omitempty"`
 	TraceSettings        *StudioScriptTraceSettings                          `json:"traceSettings,omitempty"`
@@ -2647,6 +2656,7 @@ type StudioBehaviorTrialSuccess struct {
 	SpriteGeometry       *StudioSpriteGeometrySamples                         `json:"spriteGeometry,omitempty"`
 	SpriteHits           *StudioSpriteHits                                    `json:"spriteHits,omitempty"`
 	SuspendedAtLine      *int64                                               `json:"suspendedAtLine,omitempty"`
+	TimeoutState         *StudioTimeoutState                                  `json:"timeoutState,omitempty"`
 	TimerStartTick       *int64                                               `json:"timerStartTick,omitempty"`
 	Timers               *StudioTrialTimers                                   `json:"timers,omitempty"`
 	TraceSettings        *StudioScriptTraceSettings                           `json:"traceSettings,omitempty"`
@@ -3498,6 +3508,7 @@ func (value StudioImagePaletteChoice) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
+// StudioInactivitySnapshot. One shared inactivity deadline. A 60 Hz interval uses exactly 50 run ticks per script tick and reports periodMs rounded up. Activity none means neither input resets the clock.
 type StudioInactivitySnapshot struct {
 	Activity  StudioTimeoutActivity `json:"activity"`
 	DueTick   int64                 `json:"dueTick"`
@@ -5364,6 +5375,17 @@ type StudioTextStyle struct {
 
 type StudioTimeoutActivity string
 
+// StudioTimeoutState. Movie inactivity clock with studioLingoTimeouts. The live view reports current values. Trace rows and trials sample these properties at handler entry. Supply a complete snapshot to override a captured trial.
+type StudioTimeoutState struct {
+	PauseState     bool   `json:"pauseState"`
+	TimeoutKeyDown bool   `json:"timeoutKeyDown"`
+	TimeoutLapsed  int64  `json:"timeoutLapsed"`
+	TimeoutLength  int64  `json:"timeoutLength"`
+	TimeoutMouse   bool   `json:"timeoutMouse"`
+	TimeoutPlay    bool   `json:"timeoutPlay"`
+	TimeoutScript  string `json:"timeoutScript"`
+}
+
 // StudioTimerPeriod. Milliseconds on the run clock. One millisecond is three Studio ticks.
 type StudioTimerPeriod int64
 
@@ -6351,6 +6373,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	SpriteDirectToStageSamples *[]StudioSpriteDirectToStageSample `json:"spriteDirectToStageSamples,omitempty"`
 	SpriteGeometry             *StudioSpriteGeometrySamples       `json:"spriteGeometry,omitempty"`
 	SpriteHits                 *StudioSpriteHits                  `json:"spriteHits,omitempty"`
+	TimeoutState               *StudioTimeoutState                `json:"timeoutState,omitempty"`
 	TimerOutcome               *string                            `json:"timerOutcome,omitempty"`
 	TimerStartTick             *int64                             `json:"timerStartTick,omitempty"`
 	Timers                     *[]StudioTimerSnapshot             `json:"timers,omitempty"`
@@ -7357,6 +7380,15 @@ type StudioBehaviorTrialEffectSetChannelGifFrame struct {
 	Frame   int64  `json:"frame"`
 	Kind    string `json:"kind"`
 	Line    int64  `json:"line"`
+}
+
+// StudioBehaviorTrialEffectSetTimeoutProperty. Assign one movie inactivity property. The pause and continue commands write pauseState. A trial only proposes these changes.
+type StudioBehaviorTrialEffectSetTimeoutProperty struct {
+	Column   int64                                            `json:"column"`
+	Kind     string                                           `json:"kind"`
+	Line     int64                                            `json:"line"`
+	Property string                                           `json:"property"`
+	Value    StudioBehaviorTrialEffectSetTimeoutPropertyValue `json:"value"`
 }
 
 type StudioBehaviorTrialInputParametersValue struct {
@@ -9534,6 +9566,72 @@ func (value StudioBehaviorTrialEffectSetExploreControlValue) MarshalJSON() ([]by
 	return data, nil
 }
 
+type StudioBehaviorTrialEffectSetTimeoutPropertyValue struct {
+	Value StudioBehaviorTrialEffectSetTimeoutPropertyValueVariant
+}
+
+type StudioBehaviorTrialEffectSetTimeoutPropertyValueVariant interface{ isStudioBehaviorTrialEffectSetTimeoutPropertyValueVariant() }
+
+func (*StudioBehaviorTrialEffectSetTimeoutPropertyValueInteger) isStudioBehaviorTrialEffectSetTimeoutPropertyValueVariant() {
+}
+func (*StudioBehaviorTrialEffectSetTimeoutPropertyValueBoolean) isStudioBehaviorTrialEffectSetTimeoutPropertyValueVariant() {
+}
+func (*StudioBehaviorTrialEffectSetTimeoutPropertyValueString) isStudioBehaviorTrialEffectSetTimeoutPropertyValueVariant() {
+}
+
+var rulesForStudioBehaviorTrialEffectSetTimeoutPropertyValue = []variantRule{
+	{token: numberToken},
+	{token: boolToken},
+	{token: stringToken},
+}
+
+func (value *StudioBehaviorTrialEffectSetTimeoutPropertyValue) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialEffectSetTimeoutPropertyValue)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorTrialEffectSetTimeoutPropertyValue: %w", err)
+	}
+	var decoded StudioBehaviorTrialEffectSetTimeoutPropertyValueVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorTrialEffectSetTimeoutPropertyValueInteger)
+	case 1:
+		decoded = new(StudioBehaviorTrialEffectSetTimeoutPropertyValueBoolean)
+	case 2:
+		decoded = new(StudioBehaviorTrialEffectSetTimeoutPropertyValueString)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorTrialEffectSetTimeoutPropertyValue: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorTrialEffectSetTimeoutPropertyValue) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorTrialEffectSetTimeoutPropertyValueInteger:
+		expected = 0
+	case *StudioBehaviorTrialEffectSetTimeoutPropertyValueBoolean:
+		expected = 1
+	case *StudioBehaviorTrialEffectSetTimeoutPropertyValueString:
+		expected = 2
+	default:
+		return nil, fmt.Errorf("StudioBehaviorTrialEffectSetTimeoutPropertyValue needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialEffectSetTimeoutPropertyValue)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorTrialEffectSetTimeoutPropertyValue: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorTrialEffectSetTimeoutPropertyValue variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
 type StudioBehaviorTrialInputParametersValueString string
 
 type StudioBehaviorTrialInputParametersValueNumber float64
@@ -10373,6 +10471,13 @@ type StudioBehaviorRunProjectionMediaSoundsItemQueueRangesItem struct {
 type StudioBehaviorTrialEffectSetExploreControlValueBoolean bool
 
 type StudioBehaviorTrialEffectSetExploreControlValueNumber float64
+
+type StudioBehaviorTrialEffectSetTimeoutPropertyValueInteger int64
+
+type StudioBehaviorTrialEffectSetTimeoutPropertyValueBoolean bool
+
+// StudioBehaviorTrialEffectSetTimeoutPropertyValueString. One reviewed movie timeOut handler name or the empty string for ordinary timeOut delivery. No source text is executed.
+type StudioBehaviorTrialEffectSetTimeoutPropertyValueString string
 
 type StudioCastMemberContentButtonAction struct {
 	Kind     string `json:"kind"`

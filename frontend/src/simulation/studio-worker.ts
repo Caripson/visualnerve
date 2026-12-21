@@ -1992,6 +1992,7 @@ export class StudioWorkerRun {
           [...queueSignals, ...inputs],
           behaviorEffects,
         );
+        if (!snapshot.held && !snapshot.fault) this.behaviors?.timers.resumeScore(tick);
         if (snapshot.fault) {
           this.keepAppliedInputs(
             journalStart,

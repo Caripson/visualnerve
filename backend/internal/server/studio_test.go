@@ -685,6 +685,8 @@ func TestStudioRuntimeSpritesMCPGuide(t *testing.T) {
 		"capabilities.studioRuntimeGifs", "set gifFrame of sprite 1 to 2", "state.score.gifFrames by spriteId",
 		"pauseChannelGif", "resumeChannelGif", "rewindChannelGif", "setChannelGifFrame", "trace[].runtimeGifSamples",
 		"capabilities.studioTimerObjects", "studio-launch-clock (Launch clock)", "timerRemainingMs", "set handler of timer",
+		"capabilities.studioLingoTimeouts", "state.behaviors.timeoutState", "timeoutLength", "timeoutLapsed", "timeoutMouse",
+		"timeoutKeyDown", "timeoutPlay", "pauseState", `set the timeoutScript to "wake"`, `on timeOut "wake"`, "setTimeoutProperty",
 		`place sprite 1 from member "Badge" at 40, 50 size 60, 60`, "remove sprite 1", "spriteChannel(event.spriteId)",
 		"set angle of sprite 1", "set visible of sprite 1", "set layer of sprite 1", "set text of sprite 1",
 	} {
