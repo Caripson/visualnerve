@@ -102,9 +102,13 @@ export function KeyboardTraceDetails({
   keyboard: NonNullable<TraceRow['keyboard']>;
 }) {
   const key = keyboard.lastKey === ' ' ? 'Space' : keyboard.lastKey;
+  const held = keyboard.heldCodes.map((code, index) => {
+    const value = keyboard.heldKeys?.[index];
+    return value && value !== code ? `${code} (${value === ' ' ? 'Space' : value})` : code;
+  });
   return (
     <small>
-      Held · {keyboard.heldCodes.join(' + ') || 'None'} · Last press ·{' '}
+      Held · {held.join(' + ') || 'None'} · Last press ·{' '}
       {key ? `${key} (${keyboard.lastCode})` : 'None'}
     </small>
   );

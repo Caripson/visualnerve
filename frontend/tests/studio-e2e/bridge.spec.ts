@@ -5077,18 +5077,18 @@ test('Studio, REST and MCP preserve keyboard holds on Stage across releases, foc
   fixture.definition.source = `on spriteKey
   if event.phase == "down" then
     set opacity of sprite to 60
-    if keyPressed("KeyB") and keyPressed("KeyA") then
+    if keyPressed("KeyB") and keyPressed(0) and keyPressed("a") and the keyPressed == "b" then
       set opacity of sprite to 50
     end if
     if event.repeat then
       set opacity of sprite to 45
     end if
-    if event.code == "NumpadEnter" and event.meta then
+    if event.code == "NumpadEnter" and the keyCode == 76 and event.meta then
       set opacity of sprite to 80
     end if
   end if
   if event.phase == "up" then
-    if keyPressed("KeyB") and lastKeyCode() == "KeyB" then
+    if keyPressed("b") and the keyCode == 11 and lastKeyCode() == "KeyB" then
       set opacity of sprite to 35
     else
       set opacity of sprite to 95
@@ -5109,6 +5109,7 @@ end`;
     await approveScriptedStageSource(page, fixture);
     const original = await mcp<StudioDocument>(path);
     expect(original.capabilities.studioKeyboardEvents).toBe(true);
+    expect(original.capabilities.studioLingoKeys).toBe(true);
     const started = await rest<Run>(
       path + '/runs',
       'POST',
@@ -5175,6 +5176,13 @@ end`;
     await expect(target).toHaveCSS('opacity', '0.6');
     await page.keyboard.down('b');
     await expect(target).toHaveCSS('opacity', '0.5');
+    const chord = {
+      heldCodes: ['KeyA', 'KeyB'],
+      heldKeys: ['a', 'b'],
+      lastCode: 'KeyB',
+      lastKey: 'b',
+    };
+    expect((await mcp<Run>(run)).state?.behaviors?.keyboard).toEqual(chord);
     await page.keyboard.down('b');
     await expect(target).toHaveCSS('opacity', '0.45');
     await page.keyboard.up('a');
@@ -5196,6 +5204,12 @@ end`;
       .click();
     const codes = panel.getByLabel('Held codes', { exact: true });
     await expect(codes).toHaveValue('KeyB');
+    await codes.fill('KeyZ KeyB');
+    await panel.getByLabel('Value for KeyZ', { exact: true }).fill('y');
+    await panel.getByRole('button', { name: 'Run isolated trial', exact: true }).click();
+    await expect(panel.getByRole('list', { name: 'Proposed effects' })).toContainText(
+      '"percent": 35',
+    );
     await codes.fill('');
     await codes.pressSequentially('KeyZ');
     await panel.getByRole('button', { name: 'Run isolated trial', exact: true }).click();
@@ -5243,6 +5257,35 @@ end`;
       traceIndex,
     };
     const trials = path + '/behavior-trials';
+    const chordSource = {
+      ...source,
+      traceIndex: trace.findIndex(
+        ({ event, outcome }) =>
+          event.kind === 'spriteKey' &&
+          event.code === 'KeyB' &&
+          event.phase === 'down' &&
+          !event.repeat &&
+          outcome === 'handled',
+      ),
+    };
+    expect(await rest(trials, 'POST', { source: chordSource })).toMatchObject({
+      result: {
+        ok: true,
+        keyboard: chord,
+        effects: [
+          { kind: 'setSpriteOpacity', percent: 60 },
+          { kind: 'setSpriteOpacity', percent: 50 },
+        ],
+      },
+    });
+    const remapped = { ...chord, heldKeys: ['q', 'b'] };
+    expect(await mcp(trials, 'POST', { source: chordSource, keyboard: remapped })).toMatchObject({
+      result: {
+        ok: true,
+        keyboard: remapped,
+        effects: [{ kind: 'setSpriteOpacity', percent: 60 }],
+      },
+    });
     expect(await mcp(trials, 'POST', { source })).toMatchObject({
       result: { ok: true, keyboard: held, effects: [{ kind: 'setSpriteOpacity', percent: 35 }] },
     });

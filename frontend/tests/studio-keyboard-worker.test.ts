@@ -229,6 +229,37 @@ on moviePointer
   end if
 end`;
 
+it('keeps the delivered characters for a chord through repeats, release, cancellation and replay', () => {
+  const script = `global route as text = ""
+on movieKey
+  if keyPressed(0) and keyPressed("q") then
+    set route to concat(route, the keyPressed)
+  end if
+  if keyPressed("x") then
+    set route to concat(route, "!")
+  end if
+end`;
+  const { run, send, verify } = start(fixture({ script }));
+  const mapped = key('A', { key: 'q' });
+  for (const intent of [
+    mapped,
+    key('B'),
+    key('B', { phase: 'up' }),
+    key('C'),
+    key('A', { repeat: true, key: 'x' }),
+    cancel,
+  ])
+    expect(send(intent)).toBe(1);
+  run.advance(1);
+  const state = run.state().behaviors!;
+  expect(state.globals?.route).toBe('qbbc!');
+  expect(
+    state.trace.filter((row) => row.outcome === 'handled').map((row) => row.keyboard?.heldKeys),
+  ).toEqual([undefined, ['q', 'b'], ['q'], ['q', 'c'], ['x', 'c'], undefined]);
+  expect(state.keyboard).toEqual({ heldCodes: [], lastCode: 'KeyA', lastKey: 'x' });
+  verify();
+});
+
 it('keeps exact mixed pointer and keyboard ordering during Hold, including simultaneous keys and repeats', () => {
   const { run, send, verify } = start(fixture({ script: chord }));
   send({ kind: 'hold' });

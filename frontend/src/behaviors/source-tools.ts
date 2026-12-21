@@ -13,6 +13,8 @@ import {
   isStudioPanoramaEvent,
   isStudioSpriteHitReader,
   studioStateReaders,
+  studioKeyboardProperties,
+  studioKeyPressedSignatures,
   studioClockModifiers,
   studioClockProperties,
   studioDateParts,
@@ -399,6 +401,7 @@ for (const name of studioTextChunks) {
   chunkReads.set(`the number of ${name}s in`, 'number');
   chunkReads.set(`the last ${name} of`, 'text');
 }
+const lastCharacterHint = 'Last character (text). Fixed during repeat.';
 const propertyHints = new Map([
   ['the frameTempo', 'Current Score tempo (decimal)'],
   ['the frame', 'Current Score frame (number)'],
@@ -406,6 +409,9 @@ const propertyHints = new Map([
   ['the ticks', 'Playback time in 1/60 seconds (number)'],
   ['the timer', 'Time since startTimer in 1/60 seconds (number)'],
   ['the systemDate', 'Calendar date and seconds in the playback time zone (date)'],
+  ['the key', lastCharacterHint],
+  ['the keyPressed', lastCharacterHint],
+  ['the keyCode', 'Last Director key code (number). Fixed during repeat.'],
   ['the randomSeed', 'Current random seed (number)'],
   ['the floatPrecision', 'Decimal display precision (number)'],
   ['the itemDelimiter', 'Separator between items (text)'],
@@ -415,6 +421,7 @@ const propertyHints = new Map([
 ]);
 for (const [name, type] of Object.entries({
   ...studioClockProperties,
+  ...studioKeyboardProperties,
   ...studioMathProperties,
   ...studioTraceProperties,
 })) {
@@ -1526,6 +1533,8 @@ function signatures(scope: Scope, name: string) {
   if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
   if (name === 'value') return valueSignatures;
   if (name === 'voidP') return voidTestSignatures;
+  if (name === 'keyPressed')
+    return studioKeyPressedSignatures.map(({ args, result }) => ({ args: [...args], result }));
   if (scope.event && name === 'spriteDirectToStage')
     return [
       { args: ['text' as const], result: 'boolean' as const },
@@ -1740,7 +1749,7 @@ function argumentTypes(
         builtin &&
         Object.hasOwn(spriteReaders, name) &&
         (!previous.length || (previous.length === 1 && isStudioSpriteHitReader(name))),
-      keyCode: builtin && !previous.length && name === 'keyPressed',
+      heldKey: builtin && !previous.length && name === 'keyPressed',
       bitmapName: builtin && !previous.length && name === 'getPixel',
       vectorName: builtin && !previous.length && Object.hasOwn(studioVectorReaders, name),
       selectionAttribute: builtin && previous.length === 1 && name === 'selectionStyle',
@@ -1867,6 +1876,13 @@ const fieldFocusModes = [
   choice('"disabled"', 'Disable editable field focus'),
 ];
 const keyCodeExamples = ['Space', ...navigationKeys, 'KeyA', 'KeyD', 'KeyS', 'KeyW'];
+const keyCharacters = [' ', 'a', 'd', 's', 'w'].map((char) =>
+  choice(JSON.stringify(char), 'Character on the active layout'),
+);
+const directorCodes = [
+  choice('0', 'Director code for KeyA'),
+  choice('123', 'Director code for ArrowLeft'),
+];
 const keyValues = new Map<string, readonly string[]>([
   ['event.key', [' ', ...navigationKeys, 'a', 'd', 's', 'w']],
   ['event.code', keyCodeExamples],
@@ -2345,7 +2361,11 @@ function candidateList(
   )
     calls.push(...['value', 'voidP'].filter((name) => !scope.functions.has(name)));
   const offerStateReaders =
-    offerExpressions || (studio && (isStudioKeyEvent(event) || first === 'puppetTempo'));
+    offerExpressions ||
+    (studio &&
+      (isStudioKeyEvent(event) ||
+        first === 'puppetTempo' ||
+        (tokens.at(-2)?.text === 'keyPressed' && !scope.functions.has('keyPressed'))));
   if (offerStateReaders) {
     calls.push(...Object.keys(studioStateReaders).filter((name) => !scope.functions.has(name)));
     calls.push(...Object.keys(studioMediaReaders).filter((name) => !scope.functions.has(name)));
@@ -2424,6 +2444,17 @@ function candidateList(
     ...calls.flatMap((name) => {
       const signature = signatures(scope, name).find(({ result }) => !type || result === type);
       if (!signature) return [];
+      if (name === 'keyPressed' && !scope.functions.has(name))
+        return [
+          {
+            label: 'keyPressed()',
+            detail:
+              type === 'text'
+                ? lastCharacterHint
+                : '(character or code) → boolean, () → text. Fixed during repeat.',
+            cursor: type === 'text' ? 'keyPressed()'.length : 'keyPressed('.length,
+          },
+        ];
       if (!scope.functions.has(name) && (name === 'value' || valueTests.has(name)))
         return [
           {
@@ -2891,12 +2922,16 @@ function candidateList(
       return operands('text').map((item) =>
         item.label === '""' ? { label: '"blink"', detail: 'Timer name', cursor: 1 } : item,
       );
-    if (args.keyCode)
+    if (args.heldKey)
       return [
+        ...keyCharacters,
+        ...directorCodes,
         ...keyCodeExamples.map((code) => choice(JSON.stringify(code), 'Physical key code')),
-        ...operands('text').filter(
+        ...[...operands('text'), ...operands('number')].filter(
           ({ label }) =>
             label !== '""' &&
+            label !== '0' &&
+            (label !== 'EMPTY' || variables.has('EMPTY')) &&
             (!label.startsWith('event.') || label === 'event.code') &&
             (label !== 'lastKey()' || scope.functions.has('lastKey')),
         ),
@@ -3361,6 +3396,18 @@ function candidateList(
           contract.comparisons.some((operator) => operator === text),
         );
     if (comparison === condition.length - 1) {
+      if (studio && comparison === 1 && condition[0].text === 'the keyCode')
+        return [...directorCodes, ...operands('number')];
+      if (
+        studio &&
+        ((comparison === 1 && ['the key', 'the keyPressed'].includes(condition[0].text)) ||
+          (comparison === 3 &&
+            condition[0].text === 'keyPressed' &&
+            condition[1].text === '(' &&
+            condition[2].text === ')' &&
+            !scope.functions.has('keyPressed')))
+      )
+        return [...keyCharacters, ...operands('text')];
       if (
         studio &&
         comparison === 3 &&

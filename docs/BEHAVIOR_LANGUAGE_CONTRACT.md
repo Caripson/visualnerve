@@ -586,7 +586,11 @@ Skip absent locations. A matching location consumes the event by default. Use `p
 
 Read `event.phase` (`down` or `up`), `event.key` for the character or key name, `event.code` for a physical code such as `KeyA` or `NumpadEnter`, `event.repeat`, `event.shift`, `event.ctrl`, `event.alt` and `event.meta`. A global `cancel` on focus loss has empty key, code and target IDs and false flags. It clears the held set before dispatch to primary, frame and movie handlers. A sprite receives no synthetic releases.
 
-`keyPressed(code)` reads the held set after this event. `lastKey()` and `lastKeyCode()` return the last press including repeats. Releasing another key leaves those values intact. Before any press both are empty, and testing the empty result of `lastKeyCode()` returns false. Use recognized physical codes for literal arguments. These functions are also available to other Studio handlers and their helpers. [Two-key example](../hugo/content/help/visual-nerve-script.md#use-the-keyboard-on-stage) · [Admission, limits and replay](STUDIO_DEV_CONTRACT.md#stage-keyboard-input)
+`keyPressed(code)` reads the held set after this event. `lastKey()` and `lastKeyCode()` return the last press including repeats. Releasing another key leaves those values intact. Before any press both are empty, and testing the empty result of `lastKeyCode()` returns false. These functions are also available to other Studio handlers and their helpers.
+
+With `capabilities.studioLingoKeys`, `the key`, `the keyPressed` and `keyPressed()` return the character from the most recent press, including repeats. Before input or for keys with no character they return empty text. The main Enter key yields Studio’s `RETURN` (LF), keypad Enter yields U+0003. `the keyCode` returns the [mapped Director position](../frontend/src/behaviors/director-keys.ts) or −1 without a mapping. The numeric code for `KeyA` is 0. No result depends on the replay machine’s keyboard layout.
+
+Pass a physical code, mapped integer or single character to `keyPressed`. Character queries compare the delivered values of all held presses. ASCII letters ignore case and other characters match exactly. A dynamic empty string or −1 returns false. Invalid literal arguments fail validation. A handler, its functions and each iteration of `repeat` see one snapshot. Port polling loops to a key or step handler. [Two-key example](../hugo/content/help/visual-nerve-script.md#use-the-keyboard-on-stage) · [Admission, limits and replay](STUDIO_DEV_CONTRACT.md#stage-keyboard-input)
 
 ### Editable text
 

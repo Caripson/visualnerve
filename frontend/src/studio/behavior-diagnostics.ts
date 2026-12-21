@@ -1059,7 +1059,7 @@ function trialKeyboard(
   if (!isStudioKeyboardState(state))
     throw new TrialInputError(
       'keyboard',
-      'Supply up to 32 unique physical codes and a valid last key and code, or leave both last values empty.',
+      'Supply up to 32 unique physical codes and a valid last key and code, or leave both last values empty. If you enter held values, include one per code and match the last press.',
     );
   if ('code' in event) {
     if (

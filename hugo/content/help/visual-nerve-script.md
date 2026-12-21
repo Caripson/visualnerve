@@ -1727,6 +1727,33 @@ end
 
 **Read other keys.** `keyPressed("KeyB")` checks whether that physical key is still down. It works in other handlers too. `lastKey()` and `lastKeyCode()` remember the latest press after release. Both start as empty text. A keyboard handler sees the held set after this event. A release removes just one code.
 
+**Try Director controls.** Replace the sprite script above with this one and open the Message window. Press the key at the US A position, then hold the keys that type **a** and **b** together. The first test uses a physical position. The second follows the characters delivered by your layout.
+
+<!-- vn-script: director-keys v4 -->
+```text
+on spriteKey
+  if event.phase == "down" then
+    put the key
+    put the keyCode
+    if keyPressed(0) then
+      put "A position held"
+    end if
+    if keyPressed("a") and keyPressed("b") then
+      put "Both letters held"
+    end if
+  end if
+end
+```
+
+| To read | Use |
+| --- | --- |
+| Latest character | `the key`, `the keyPressed` or `keyPressed()`. Empty before the first press and for keys without a character. |
+| Latest Director position | `the keyCode`. The value is −1 before the first press or for an unmapped key. Left, right, down and up are 123, 124, 125 and 126. |
+| A held position | `keyPressed(0)` or `keyPressed("KeyA")`. Use 36 for Return and 76 for keypad Enter. |
+| A held character | `keyPressed("a")` accepts a single character. ASCII letters match either case. `keyPressed(RETURN)` checks the main Return key. |
+
+**Porting a loop.** Every iteration of `repeat` sees the same keyboard state. A loop waiting for a release cannot observe it. Check again in the next `spriteKey` or `spriteStep` handler. A release leaves the last character and position intact.
+
 **Control delivery.** The movie sees `primaryKey` first. The focused sprite and its Score span receive `spriteKey`, then its Cast member receives `castKey`. The current frame can handle `frameKey` and finally the movie can handle `movieKey`. The first matching location consumes the event unless you use `pass`. Use `stopEvent` to stop propagation while finishing the handler. With Stage background focus the sprite and Cast steps are skipped.
 
 **Leave Stage.** Tab moves focus and Escape remains available to the workspace. Losing focus with keys down releases the held set. A single `"cancel"` event goes to the Stage chain, with empty IDs and key values and all flags false. This does not synthesize individual `"up"` events. Effects already applied to sprites remain until you change or reset them. A paused film clears held keys. A waiting Score continues to process input.

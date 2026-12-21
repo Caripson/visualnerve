@@ -105,6 +105,7 @@ const exampleVersions = {
   'select-item': 4,
   'point-link': 4,
   'held-keys': 4,
+  'director-keys': 4,
   'digits-only': 4,
   'calculate-field': 4,
   'scroll-field': 4,
@@ -643,6 +644,32 @@ describe('published Visual Nerve Script reference', () => {
     expect(on(['KeyA', 'KeyB'], 'down', 'KeyB')).toMatchObject([{ percent: 80 }]);
     expect(on(['KeyB'], 'up', 'KeyA')).toMatchObject([{ percent: 80 }]);
     expect(on([], 'up', 'KeyB')).toMatchObject([{ percent: 100 }]);
+  });
+
+  it('runs the documented Director script on two different keyboard layouts', () => {
+    const event = defaultStudioBehaviorTrialEvent('spriteKey');
+    if (event.kind !== 'spriteKey') throw Error('Expected spriteKey');
+    const on = (key: string) =>
+      execute(
+        'director-keys',
+        {},
+        {
+          ...event,
+          key,
+          code: 'KeyA',
+          phase: 'down',
+        },
+        {
+          keyboard: {
+            lastCode: 'KeyA',
+            lastKey: key,
+            heldCodes: ['KeyB', 'KeyA'],
+            heldKeys: ['b', key],
+          },
+        },
+      ).output?.map((row) => row.text);
+    expect(on('a')).toEqual(['a', '0', 'A position held', 'Both letters held']);
+    expect(on('q')).toEqual(['q', '0', 'A position held']);
   });
 
   it('selects the third field item on release with the published movie script', () => {

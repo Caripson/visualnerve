@@ -6356,14 +6356,14 @@ test('offline Player moves another sprite from held keys and releases them on fo
     name: 'Drive the artwork',
     source: `parameter artwork as text
 on spriteKey
-  if keyPressed("KeyA") then
-    if keyPressed("KeyB") then
+  if keyPressed("KeyA") and keyPressed(0) and keyPressed("a") then
+    if keyPressed("b") and the keyPressed == "b" and the keyCode == 11 then
       send "position" to sprite artwork with 170
     else
       send "position" to sprite artwork with 90
     end if
   else
-    if keyPressed("KeyB") then
+    if keyPressed("b") and keyPressed(the keyCode) and keyPressed() == the key then
       send "position" to sprite artwork with 215
     else
       send "position" to sprite artwork with 15

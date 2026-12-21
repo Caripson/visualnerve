@@ -54,8 +54,18 @@ export const studioMessageReaders = {
   textArgument: 'text',
   booleanArgument: 'boolean',
 } as const;
+export const studioKeyboardProperties = {
+  key: 'text',
+  keyPressed: 'text',
+  keyCode: 'number',
+} as const;
+export const studioKeyPressedSignatures = [
+  { args: ['text'], result: 'boolean' },
+  { args: ['number'], result: 'boolean' },
+  { args: [], result: 'text' },
+] as const;
 export const studioKeyboardReaders = {
-  keyPressed: { args: ['text'], result: 'boolean' },
+  keyPressed: studioKeyPressedSignatures[0],
   lastKey: { args: [], result: 'text' },
   lastKeyCode: { args: [], result: 'text' },
 } as const;

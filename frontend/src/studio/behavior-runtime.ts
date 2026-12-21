@@ -2488,11 +2488,31 @@ export class StudioBehaviorRuntime {
   }
 
   clearHeldKeys(code?: string) {
-    if (this.keyboard?.heldCodes.length) {
-      const heldCodes =
-        code === undefined ? [] : this.keyboard.heldCodes.filter((key) => key !== code);
-      this.keyboard = { ...this.keyboard, heldCodes };
+    if (this.keyboard?.heldCodes.length) this.updateHeldKeys(code);
+  }
+
+  // Replace the snapshot so earlier traces retain the original layout, even
+  // when a repeat changes the character or the last pressed key is released.
+  private updateHeldKeys(code?: string, key?: string) {
+    const previous = this.keyboard;
+    if (!previous) return;
+    const held = new Map<string, string>();
+    if (code !== undefined) {
+      previous.heldCodes.forEach((value, i) =>
+        held.set(value, previous.heldKeys?.[i] ?? previous.lastKey),
+      );
+      if (key === undefined) held.delete(code);
+      else held.set(code, key);
     }
+    const lastCode = key !== undefined && code !== undefined ? code : previous.lastCode;
+    this.keyboard = {
+      heldCodes: [...held.keys()],
+      ...((held.size > 1 || (held.size === 1 && !held.has(lastCode))) && {
+        heldKeys: [...held.values()],
+      }),
+      lastCode,
+      lastKey: key ?? previous.lastKey,
+    };
   }
 
   // A prior input in this same worker boundary may just have released a channel.
@@ -2594,17 +2614,11 @@ export class StudioBehaviorRuntime {
     const field = this.fields.has(spriteId);
     if (phase === 'down' && (!active || (field && this.fields.focus !== spriteId)))
       return { signals: [] };
-    // Replace instead of mutating the state held by earlier traces. A release must
-    // still take effect if the focused sprite left the Stage before delivery.
-    const held = new Set(this.keyboard.heldCodes);
+    // A release still takes effect if the sprite left the Stage before delivery.
     if (phase === 'down') {
       if (!repeat) this.recordKeyActivity(tick);
-      held.add(code);
-      this.keyboard = { heldCodes: [...held], lastKey: key, lastCode: code };
-    } else if (phase === 'up') {
-      held.delete(code);
-      this.keyboard = { ...this.keyboard, heldCodes: [...held] };
-    } else this.clearHeldKeys();
+      this.updateHeldKeys(code, key);
+    } else this.clearHeldKeys(phase === 'up' ? code : undefined);
 
     if (!active) return { signals: [] };
     const placement = this.stagePlacement(spriteId, tick, score);

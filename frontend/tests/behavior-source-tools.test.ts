@@ -904,6 +904,7 @@ on spriteActivated
     const numbers = [
       'floatPrecision',
       'frame',
+      'keyCode',
       'milliseconds',
       'number of chars in',
       'number of items in',
@@ -920,6 +921,8 @@ on spriteActivated
     const texts = [
       ...dates,
       'itemDelimiter',
+      'key',
+      'keyPressed',
       'traceLogFile',
       'last char of',
       'last word of',
@@ -1839,10 +1842,21 @@ on spriteMessage
       expect(options('if event.key == ')).toContain('" "');
       expect(options('if event.code == ')).toContain('"Space"');
       expect(options('if keyPressed(')).toEqual(
-        expect.arrayContaining(['"ArrowLeft"', '"Space"', 'event.code', 'lastKeyCode()']),
+        expect.arrayContaining([
+          '"a"',
+          '0',
+          '"ArrowLeft"',
+          '"Space"',
+          'event.code',
+          'lastKeyCode()',
+          'the key',
+          'the keyCode',
+          'the keyPressed',
+        ]),
       );
       expect(options('if keyPressed(')).not.toContain('""');
       expect(options('if keyPressed(')).not.toContain('event.repeat');
+      expect(options('if keyPressed(')).not.toContain('event.tick');
       expect(options('if keyPressed(')).not.toContain('event.key');
       expect(options('if keyPressed(')).not.toContain('lastKey()');
       expect(options('if keyPressed(event.code) ')).toContain('then');
@@ -1857,6 +1871,67 @@ on spriteMessage
     expect(lines[0]).toContainEqual({ kind: 'event', text: 'spriteKey' });
     expect(lines[1]).toContainEqual({ kind: 'field', text: 'event.code' });
     expect(lines[1]).toContainEqual({ kind: 'function', text: 'keyPressed' });
+  });
+
+  it('distinguishes character reads from held-key tests and warns that repeat uses one snapshot', () => {
+    const body = `on spriteStep
+  set code to the keyCode
+  set letter to keyPressed()
+  set held to keyPressed(0)
+  repeat 2
+    `;
+    const options = (text: string) => suggestions(body + text, 4);
+    expect(options('if keyPressed(')).toEqual(
+      expect.arrayContaining(['code', 'letter', 'the keyCode', '"a"', '"KeyA"', '0']),
+    );
+    expect(options('if keyPressed(')).not.toContain('held');
+    expect(options('if the keyCode == ')).toEqual(expect.arrayContaining(['0', '123', 'code']));
+    expect(options('if the key == ')).toEqual(expect.arrayContaining(['"a"', 'RETURN', 'letter']));
+    expect(options('if the keyPressed == ')).toContain('" "');
+    expect(options('if keyPressed() == ')).toContain('"a"');
+    expect(options('if keyPressed() ')).not.toContain('then');
+    expect(options('if keyPressed() ')).toContain('contains');
+    expect(options('if keyPressed("a") ')).toContain('then');
+    expect(options('if keyPressed(the keyCode) ')).toContain('then');
+    expect(options('if held ')).toContain('then');
+    for (const [type, insertion] of [
+      ['text', 'keyPressed()'],
+      ['boolean', 'keyPressed('],
+    ]) {
+      const source = body + 'local state as ' + type + ' = keyP';
+      const [choice] = behaviorCompletions(source, 4, source.length);
+      expect(choice).toMatchObject({
+        label: 'keyPressed()',
+        cursor: insertion.length,
+        detail: expect.stringContaining('Fixed during repeat'),
+      });
+    }
+    for (const text of ['key', 'keyCode', 'keyPressed'])
+      expect(highlightBehaviorSource(body + 'put the ' + text, 4).at(-1)).toContainEqual({
+        kind: 'keyword',
+        text,
+      });
+  });
+
+  it('keeps classic keyboard completions out of shadowed names and older versions', () => {
+    const body = `function keyPressed(flag as boolean) as number
+  return 7
+end function
+on movieKey
+  `;
+    expect(suggestions(body + 'local n as number = keyP', 4)).toEqual(['keyPressed()']);
+    expect(suggestions(body + 'local t as text = keyP', 4)).toEqual([]);
+    expect(suggestions(body + 'put keyPressed(', 4)).toContain('event.repeat');
+    expect(suggestions(body + 'put keyPressed(', 4)).not.toContain('"a"');
+    expect(suggestions(body + 'put the keyP', 4)).toEqual(['keyPressed']);
+    const shadowed = 'parameter the as text\non movieKey\n  ';
+    expect(suggestions(shadowed + 'put th', 4)).toEqual(['the']);
+    expect(highlightBehaviorSource(shadowed + 'put the keyCode', 4)[2]).toContainEqual({
+      kind: 'word',
+      text: 'keyCode',
+    });
+    for (const version of [1, 2, 3])
+      expect(suggestions('on connectionAdded\n  if the keyP', version)).toEqual([]);
   });
 
   it('completes sprite movement, constraints and numeric readers with required sprite parameters', () => {

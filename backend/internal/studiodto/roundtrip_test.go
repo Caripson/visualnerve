@@ -771,7 +771,7 @@ func TestStudioKeyboardRoundTrip(t *testing.T) {
 	const input = `"spriteId":"","phase":"up","key":"å","code":"BracketLeft","repeat":false,"shift":false,"ctrl":true,"alt":false,"meta":false`
 	const ids = `"sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0,"arrivalOrdinal":1,"tick":60,"castId":"","spanId":"","bodyId":""`
 	const event = `{"kind":"frameKey",` + ids + `,` + input + `}`
-	const keys = `"keyboard":{"heldCodes":["KeyB"],"lastKey":"b","lastCode":"KeyB"}`
+	const keys = `"keyboard":{"heldCodes":["KeyB","KeyA"],"heldKeys":["b","q"],"lastKey":"q","lastCode":"KeyA"}`
 	roundTrip(t, []byte(`{"kind":"stage-key",`+input+`}`), &StudioRunControl{})
 	roundTrip(t, []byte(event), &StudioBehaviorEvent{})
 	roundTrip(t, []byte(event), &StudioBehaviorTrialEvent{})
@@ -779,6 +779,8 @@ func TestStudioKeyboardRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},`+keys+`,"initialProperties":{},"properties":{},"effects":[],"handler":{"line":1,"column":1}}`), &StudioBehaviorTrialSuccess{})
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"keyTargets":[""],`+keys+`}`), &StudioBehaviorRunProjection{})
 	roundTrip(t, []byte(`{"heldCodes":[],"lastKey":"","lastCode":""}`), &StudioKeyboardState{})
+	roundTrip(t, []byte(`{"heldCodes":["KeyB"],"lastKey":"b","lastCode":"KeyB"}`), &StudioKeyboardState{})
+	roundTrip(t, []byte(`{"heldCodes":["Digit1","Numpad1"],"heldKeys":["1","1"],"lastKey":"1","lastCode":"Numpad1"}`), &StudioKeyboardState{})
 }
 
 func TestStudioPointerRoundTrip(t *testing.T) {

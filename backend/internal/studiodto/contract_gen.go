@@ -1298,6 +1298,7 @@ type StudioAuthoringCapabilities struct {
 	StudioKeyboardEvents            *bool     `json:"studioKeyboardEvents,omitempty"`
 	StudioLifecycle                 *bool     `json:"studioLifecycle,omitempty"`
 	StudioLingoClock                *bool     `json:"studioLingoClock,omitempty"`
+	StudioLingoKeys                 *bool     `json:"studioLingoKeys,omitempty"`
 	StudioListCommands              *bool     `json:"studioListCommands,omitempty"`
 	StudioMath                      *bool     `json:"studioMath,omitempty"`
 	StudioMediaCueReads             *bool     `json:"studioMediaCueReads,omitempty"`
@@ -3528,9 +3529,10 @@ type StudioKeyPhase string
 
 // StudioKeyboardState. Physical codes currently held in press order and the latest down key and code. Last values are both empty before a press. Trace and trial snapshots include the current event's change.
 type StudioKeyboardState struct {
-	HeldCodes []string `json:"heldCodes"`
-	LastCode  string   `json:"lastCode"`
-	LastKey   string   `json:"lastKey"`
+	HeldCodes []string  `json:"heldCodes"`
+	HeldKeys  *[]string `json:"heldKeys,omitempty"`
+	LastCode  string    `json:"lastCode"`
+	LastKey   string    `json:"lastKey"`
 }
 
 type StudioKeyframe struct {

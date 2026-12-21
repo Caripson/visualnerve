@@ -179,6 +179,12 @@ it('accepts at most 32 distinct held codes and a coherent last key pair', () => 
     { ...keyboard, heldCodes: ['Space', 'Space'] },
     { ...keyboard, heldCodes: ['Keya'] },
     { ...keyboard, heldCodes: new Array(1) },
+    { ...keyboard, heldKeys: undefined },
+    { ...keyboard, heldKeys: ['Shift'] },
+    { ...keyboard, heldKeys: new Array(2) },
+    { ...keyboard, heldKeys: ['Shift', 'å'] },
+    { ...keyboard, heldKeys: ['long', 'Å'] },
+    { ...keyboard, heldKeys: 'Å' },
     { ...keyboard, lastCode: '' },
     { ...keyboard, lastKey: '' },
     { ...keyboard, lastKey: 'abc' },
@@ -255,9 +261,10 @@ it('treats a cancelled key as released and rejects invalid reader arguments befo
     propagation: 'stopEvent',
   });
   for (const expression of [
-    'keyPressed()',
+    'keyPressed(127)',
     'keyPressed(true)',
-    'keyPressed("a")',
+    'keyPressed(1.5)',
+    'keyPressed("ab")',
     'keyPressed("")',
     'keyPressed("Space", "Enter")',
     'lastKey("x")',
@@ -274,6 +281,83 @@ it('treats a cancelled key as released and rejects invalid reader arguments befo
     ok: false,
     error: { code: 'type', line: 3 },
   });
+});
+
+it('distinguishes the last character, the held layout and the physical position across a repeat', () => {
+  const program = compile(`on spriteStep
+  repeat 2
+    if the key == the keyPressed and keyPressed() == the key then
+      signal score concat("key", the key)
+      signal score asText(the keyCode)
+    end if
+    if keyPressed(the keyCode) and keyPressed(the key) then
+      signal score "last"
+    end if
+    if keyPressed(0) and keyPressed("KeyA") and keyPressed("q") and not keyPressed("a") then
+      signal score "mapped"
+    end if
+  end repeat
+end`);
+  expect(program.keyboardReaderEvents).toEqual(['spriteStep']);
+  function check(
+    state: (typeof keyboard & { heldKeys?: string[] }) | undefined,
+    ...effects: string[]
+  ) {
+    expect(runBehavior(program, {}, step, { keyboard: state })).toMatchObject({
+      ok: true,
+      actions: [...effects, ...effects].map((signal) => ({ kind: 'signalScore', signal })),
+    });
+  }
+  check(undefined, 'key', '-1');
+  const held = { lastKey: 'b', lastCode: 'KeyB', heldCodes: ['KeyA', 'KeyB'] };
+  check({ ...held, heldKeys: ['Q', 'b'] }, 'keyb', '11', 'last', 'mapped');
+  check(held, 'keyb', '11', 'last');
+  check({ ...held, heldCodes: ['KeyA'], heldKeys: ['Q'] }, 'keyb', '11', 'mapped');
+  check({ ...held, heldCodes: [] }, 'keyb', '11');
+});
+
+it('keeps keypad Enter distinct from RETURN and supports arrow positions', () => {
+  const program = compile(`on spriteStep
+    if the key == RETURN and keyPressed(RETURN) then
+      signal score "return"
+    end if
+    if keyPressed(the keyCode) then
+      signal score asText(the keyCode)
+    end if
+end`);
+  const signals = (lastCode: string, lastKey = 'Enter') =>
+    runBehavior(program, {}, step, {
+      keyboard: { heldCodes: [lastCode], lastCode, lastKey },
+    });
+  expect(signals('Enter')).toMatchObject({
+    ok: true,
+    actions: [{ signal: 'return' }, { signal: '36' }],
+  });
+  expect(signals('NumpadEnter')).toMatchObject({ ok: true, actions: [{ signal: '76' }] });
+  expect(signals('ArrowLeft', 'ArrowLeft')).toMatchObject({
+    ok: true,
+    actions: [{ signal: '123' }],
+  });
+  expect(signals('F24', 'F24')).toMatchObject({ ok: true, actions: [] });
+});
+
+it('uses the runtime type of a key binding, including a zero code, and rejects decimals', () => {
+  const options = { keyboard: { lastCode: 'KeyA', lastKey: 'q', heldCodes: ['KeyA'] } };
+  const query = (source: string) =>
+    runBehavior(
+      compile(`on spriteStep
+    if keyPressed(${source}) then
+      signal score "held"
+    end if
+  end`),
+      {},
+      step,
+      options,
+    );
+  for (const binding of ['value("0")', '[#go: "q"].go'])
+    expect(query(binding)).toMatchObject({ ok: true, actions: [{ signal: 'held' }] });
+  for (const binding of ['value("0.0")', 'value("true")', '[#go: #q].go'])
+    expect(query(binding)).toMatchObject({ ok: false, error: { code: 'type', line: 2 } });
 });
 
 it('preserves existing user functions that shadow keyboard readers', () => {

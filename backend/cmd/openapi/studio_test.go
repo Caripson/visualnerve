@@ -1366,7 +1366,10 @@ func TestStudioKeyboardContract(t *testing.T) {
 			}
 		}
 	}
-	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioKeyboardEvents"].(object)["type"] != "boolean" ||
+	capabilities := schemas["StudioAuthoringCapabilities"].(object)
+	if capabilities["properties"].(object)["studioKeyboardEvents"].(object)["type"] != "boolean" ||
+		capabilities["properties"].(object)["studioLingoKeys"].(object)["type"] != "boolean" ||
+		slices.Contains(capabilities["required"].([]any), "studioLingoKeys") ||
 		!reflect.DeepEqual(schemas["StudioKeyPhase"].(object)["enum"], []any{"down", "up", "cancel"}) {
 		t.Fatal("Stage keyboard support must be discoverable")
 	}
@@ -1375,9 +1378,17 @@ func TestStudioKeyboardContract(t *testing.T) {
 			t.Errorf("%s missing keyboard snapshot", schema)
 		}
 	}
-	held := schemas["StudioKeyboardState"].(object)["properties"].(object)["heldCodes"].(object)
+	keyboard := schemas["StudioKeyboardState"].(object)
+	held := keyboard["properties"].(object)["heldCodes"].(object)
 	if held["maxItems"] != float64(32) || held["uniqueItems"] != true {
 		t.Error("Held key set must be unique and bounded")
+	}
+	keys := keyboard["properties"].(object)["heldKeys"].(object)
+	item := keys["items"].(object)
+	if slices.Contains(keyboard["required"].([]any), "heldKeys") || keys["type"] != "array" ||
+		keys["maxItems"] != held["maxItems"] || keys["uniqueItems"] == true ||
+		item["type"] != "string" || item["minLength"] != float64(1) || item["maxLength"] != float64(32) {
+		t.Error("Optional delivered key values must allow duplicate characters and share the held code limit")
 	}
 }
 

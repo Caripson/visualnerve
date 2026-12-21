@@ -1,3 +1,4 @@
+import { directorKey, directorKeyCode, isDirectorKeyCode } from './director-keys';
 import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_PREVIEW_VERSION,
@@ -24,6 +25,8 @@ import {
   isStudioSpriteHitReader,
   studioClockModifiers,
   studioClockProperties,
+  studioKeyboardProperties,
+  studioKeyPressedSignatures,
   studioDateParts,
   studioMathProperties,
   studioTraceProperties,
@@ -457,6 +460,8 @@ export interface StudioKeyData {
 
 export interface StudioKeyboardState {
   heldCodes: string[];
+  /** Layout values in heldCodes order. Omitted when lastKey covers the entire set. */
+  heldKeys?: string[];
   lastKey: string;
   lastCode: string;
 }
@@ -630,20 +635,53 @@ export function isStudioKeyData(value: unknown): value is StudioKeyData {
 
 export function isStudioKeyboardState(value: unknown): value is StudioKeyboardState {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const { heldCodes, lastKey, lastCode } = value as Record<string, unknown>;
+  const { heldCodes, heldKeys, lastKey, lastCode } = value as Record<string, unknown>;
+  const hasKeys = Object.hasOwn(value, 'heldKeys');
   if (
     !Array.isArray(heldCodes) ||
     heldCodes.length > BEHAVIOR_LIMITS.studioHeldKeys ||
-    Object.keys(value).length !== 3 ||
+    Object.keys(value).length !== (hasKeys ? 4 : 3) ||
     !['heldCodes', 'lastKey', 'lastCode'].every((key) => Object.hasOwn(value, key))
   )
     return false;
   for (const code of heldCodes) if (!isStudioKeyCode(code)) return false;
+  if (hasKeys) {
+    if (!Array.isArray(heldKeys) || heldKeys.length !== heldCodes.length) return false;
+    for (const [i, key] of heldKeys.entries())
+      if (!isStudioKeyValue(key) || (heldCodes[i] === lastCode && key !== lastKey)) return false;
+  } else if (heldKeys !== undefined) return false;
   return (
     new Set(heldCodes).size === heldCodes.length &&
     ((lastKey === '' && lastCode === '') ||
       (isStudioKeyValue(lastKey) && isStudioKeyCode(lastCode)))
   );
+}
+
+function checkKeyQuery(value: unknown, where: BehaviorLocation): asserts value is string | number {
+  if (
+    !isStudioKeyCode(value) &&
+    !isDirectorKeyCode(value) &&
+    !(typeof value === 'string' && /^(?:[^\p{C}\p{Zl}\p{Zp}]|[\x01-\x1f\x7f])$/u.test(value))
+  )
+    fail(
+      'type',
+      where,
+      'Expected one character, a physical code like "KeyA" or a Director key code like 0.',
+    );
+}
+
+function keyHeld(state: StudioKeyboardState | undefined, query: string | number) {
+  if (!state) return false;
+  if (typeof query === 'number')
+    return state.heldCodes.some((code) => directorKeyCode(code) === query);
+  if (isStudioKeyCode(query)) return state.heldCodes.includes(query);
+  // A legacy trial may only know the character for its last code. Never infer a
+  // character from a US keyboard position on a different layout.
+  const fold = (text: string) => (/^[A-Z]$/.test(text) ? text.toLowerCase() : text);
+  return state.heldCodes.some((code, index) => {
+    const key = state.heldKeys?.[index] ?? (state.lastCode === code ? state.lastKey : '');
+    return key !== '' && fold(directorKey(key, code)) === fold(query);
+  });
 }
 
 type StudioKeyEvent = StudioKeyData &
@@ -6024,6 +6062,19 @@ class Parser {
         line.take();
         return { ...call, name: first.text, type: studioMathProperties[first.text], args: [] };
       }
+      if (first.kind === 'word' && Object.hasOwn(studioKeyboardProperties, first.text)) {
+        if (this.readingFormula)
+          fail(
+            'context',
+            first,
+            'Read keyboard state in a handler or helper and capture its value first.',
+          );
+        const name = first.text as keyof typeof studioKeyboardProperties;
+        line.take();
+        line.take();
+        this.keyboardReaders.add(this.currentFunction ?? event);
+        return { ...call, name, keyboard: true, type: studioKeyboardProperties[name], args: [] };
+      }
       if (first.kind === 'word' && Object.hasOwn(studioTraceProperties, first.text)) {
         const name = first.text as keyof StudioTraceSettings;
         line.take();
@@ -6297,6 +6348,24 @@ class Parser {
     if (!definition && Object.hasOwn(studioStateReaders, token.text)) {
       const name = token.text as keyof typeof studioStateReaders;
       const signature = studioStateReaders[name];
+      if (name === 'keyPressed') {
+        const overload = studioKeyPressedSignatures.find(
+          ({ args: types }) =>
+            types.length === args.length &&
+            types.every((type, i) => type === args[i].type || args[i].type === 'dynamic'),
+        );
+        if (!overload) fail('type', token, 'Expected keyPressed() or keyPressed(text or number).');
+        if (args[0]?.kind === 'literal') checkKeyQuery(args[0].value, args[0]);
+        this.keyboardReaders.add(caller);
+        return {
+          ...location(token),
+          kind: 'call',
+          keyboard: true,
+          name,
+          type: overload.result,
+          args,
+        };
+      }
       if (
         args.length !== signature.args.length ||
         signature.args.some((type, i) => type !== args[i].type)
@@ -6361,16 +6430,8 @@ class Parser {
       if (name === 'scrollTop' || metric) this.fieldScrollReaders.add(caller);
       if (metric && args[1]?.kind === 'literal') linePosition(args[1].value, args[1]);
       const field = Object.hasOwn(studioFieldReaders, name);
-      if (args[0]?.kind === 'literal') {
-        if (field && !isFieldId(args[0].value))
-          fail('binding', args[0], 'Expected a field sprite ID.');
-        if (!field && !isStudioKeyCode(args[0].value))
-          fail(
-            'type',
-            args[0],
-            'Expected a supported physical key code such as "Space" or "KeyA".',
-          );
-      }
+      if (field && args[0]?.kind === 'literal' && !isFieldId(args[0].value))
+        fail('binding', args[0], 'Expected a field sprite ID.');
       if (name === 'selectionStyle' && args[1].kind === 'literal')
         selectionAttribute(args[1].value, args[1]);
       (field ? this.fieldReaders : this.keyboardReaders).add(caller);
@@ -8565,16 +8626,16 @@ function executeBehavior(
     if (expression.keyboard) {
       if (expression.name === 'lastKey') return options.keyboard?.lastKey ?? '';
       if (expression.name === 'lastKeyCode') return options.keyboard?.lastCode ?? '';
-      const code = evaluate(expression.args[0]);
-      // No previous input, or a cancel event, has no associated physical key.
-      if (code === '') return false;
-      if (!isStudioKeyCode(code))
-        fail(
-          'type',
-          expression.args[0],
-          'Expected a supported physical key code such as "Space" or "KeyA".',
-        );
-      return options.keyboard?.heldCodes.includes(code) ?? false;
+      const lastCode = options.keyboard?.lastCode ?? '';
+      if (expression.name === 'keyCode') return directorKeyCode(lastCode);
+      if (!expression.args.length) return directorKey(options.keyboard?.lastKey ?? '', lastCode);
+      const { type, value: query } = observe(expression.args[0]);
+      if (type !== 'number' && type !== 'text')
+        fail('type', expression.args[0], 'Expected a character or key code.');
+      // No previous press, a cancel event or a key without a Director code.
+      if (query === '' || query === -1) return false;
+      checkKeyQuery(query, expression.args[0]);
+      return keyHeld(options.keyboard, query);
     }
     if (expression.spriteGeometry) return geometryCall(expression);
     if (expression.vector) return vectorRead(expression.vector, expression.args, expression);

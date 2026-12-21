@@ -395,8 +395,10 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioKeyPhase"] = behaviorChoice("down", "up", "cancel")
 	schemas["StudioKeyboardState"] = strictObject([]string{"heldCodes", "lastKey", "lastCode"}, object{
 		"heldCodes": object{"type": "array", "maxItems": 32, "uniqueItems": true, "items": object{"type": "string", "minLength": 1, "maxLength": 32}},
-		"lastKey":   object{"type": "string", "maxLength": 32},
-		"lastCode":  object{"type": "string", "maxLength": 32},
+		"heldKeys": object{"type": "array", "maxItems": 32, "items": object{"type": "string", "minLength": 1, "maxLength": 32},
+			"description": "With studioLingoKeys, supply one delivered key value per heldCodes entry in the same order. Each value is a printable character or recognized key name. Values can repeat. The entry for lastCode, if held, must equal lastKey. If omitted, only a held lastCode has a known character."},
+		"lastKey":  object{"type": "string", "maxLength": 32},
+		"lastCode": object{"type": "string", "maxLength": 32},
 	})
 	schemas["StudioKeyboardState"].(object)["description"] = "Physical codes currently held in press order and the latest down key and code. Last values are both empty before a press. Trace and trial snapshots include the current event's change."
 	schemas["StudioInputState"] = studioInputState()

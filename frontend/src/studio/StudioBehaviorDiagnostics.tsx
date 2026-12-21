@@ -17,6 +17,7 @@ import {
   compileStudioBehavior,
   defaultStudioInputState,
   isStudioSpriteId,
+  isStudioKeyCode,
   type BehaviorParameterType,
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
@@ -873,6 +874,7 @@ function HandlerTrial({
   const [keyboardEdits, setKeyboardEdits] = useState<
     Partial<Record<'heldCodes' | 'lastKey' | 'lastCode', string>>
   >({});
+  const [heldKeyEdits, setHeldKeyEdits] = useState<Record<string, string>>({});
   const [hitEdits, setHitEdits] = useState<StudioSpriteHit[]>();
   const [geometryEdits, setGeometryEdits] = useState<Record<string, GeometryDraft>>({});
   const [result, setResult] = useState<StudioBehaviorTrialResult>();
@@ -1076,6 +1078,16 @@ function HandlerTrial({
           lastCode: keyboardEdits.lastCode ?? keyboard?.lastCode ?? code,
         }
       : undefined;
+  const heldCodes = keyboardFields?.heldCodes.split(/[\s,]+/).filter(Boolean) ?? [];
+  const heldKeys = heldCodes.map((held) => {
+    if (held === keyboardFields?.lastCode) return keyboardFields.lastKey;
+    if (!isStudioKeyCode(held)) return '';
+    return (
+      heldKeyEdits[held] ??
+      keyboard?.heldKeys?.[keyboard.heldCodes.indexOf(held)] ??
+      (held === keyboard?.lastCode ? keyboard.lastKey : '')
+    );
+  });
   const hits =
     hitEdits ?? (fromCapture?.event.kind === kind ? fromCapture?.spriteHits : undefined) ?? [];
   const geometryParameters = program?.spriteGeometryParameters ?? [];
@@ -1136,6 +1148,7 @@ function HandlerTrial({
     setHitEdits(undefined);
     setGeometryEdits({});
     setKeyboardEdits({});
+    setHeldKeyEdits({});
     setInputEdits({});
     setFieldEdits(undefined);
     setClipboardEdit(undefined);
@@ -1222,7 +1235,10 @@ function HandlerTrial({
               ),
             keyboard: keyboardFields && {
               ...keyboardFields,
-              heldCodes: keyboardFields.heldCodes.split(/[\s,]+/).filter(Boolean),
+              heldCodes,
+              ...(heldKeys.some(
+                (value, i) => value && heldCodes[i] !== keyboardFields.lastCode,
+              ) && { heldKeys }),
             },
             spriteHits: hits,
             spriteGeometry: [...geometryRows].flatMap(([spriteId, { values }]) =>
@@ -1315,6 +1331,7 @@ function HandlerTrial({
             onChange={(event) => {
               setHandlerKind(event.currentTarget.value as BehaviorStudioEvent['kind']);
               setKeyboardEdits({});
+              setHeldKeyEdits({});
               setInputEdits({});
               setFieldEdits(undefined);
               setClipboardEdit(undefined);
@@ -1687,7 +1704,8 @@ function HandlerTrial({
           <legend>Keyboard at handler entry</legend>
           <small>
             Separate held codes with spaces. Include the current key on down and remove it on up.
-            Releasing a key preserves the last press.
+            Releasing a key preserves the last press. For character tests, enter the value of each
+            other held key. A repeat loop sees this same snapshot until the next event.
           </small>
           <div className="studio-diagnostics-fields">
             {(['heldCodes', 'lastKey', 'lastCode'] as const).map((field) => (
@@ -1706,6 +1724,23 @@ function HandlerTrial({
                 }}
               />
             ))}
+            {heldCodes.slice(0, BEHAVIOR_LIMITS.studioHeldKeys).map(
+              (held, i) =>
+                held !== keyboardFields.lastCode &&
+                isStudioKeyCode(held) &&
+                heldCodes.indexOf(held) === i && (
+                  <ValueField
+                    key={held}
+                    label={`Value for ${held}`}
+                    type="text"
+                    value={heldKeys[i]}
+                    onChange={(value) => {
+                      setHeldKeyEdits((before) => ({ ...before, [held]: value }));
+                      setResult(undefined);
+                    }}
+                  />
+                ),
+            )}
           </div>
         </fieldset>
       )}

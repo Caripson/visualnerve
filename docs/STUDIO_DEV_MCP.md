@@ -1350,6 +1350,40 @@ An explicit snapshot describes the state after the event. Give up to 32 unique p
 
 Malformed observations and unknown targets return 422. A paused run, a stale active target, a duplicate initial press, an orphan release or repeat, an empty cancellation or insufficient journal capacity returns 409. [Keyboard timing and privacy](STUDIO_DEV_CONTRACT.md#stage-keyboard-input)
 
+### Compare a character with a physical key
+
+Check `capabilities.studioLingoKeys`. Save this Studio v4 movie script. For a [saved handler trial](#try-a-studio-behavior-handler), include the event and keyboard snapshot below alongside the source selector. The second key delivers `q` at the physical position named `KeyA`.
+
+```text
+on movieKey
+  put the key
+  put the keyCode
+  put keyPressed(0)
+  put keyPressed("KeyA")
+  put keyPressed("a")
+  put keyPressed("b")
+end
+```
+
+```json
+{
+  "event": {
+    "kind": "movieKey", "sceneId": "opening", "frame": 0, "arrivalOrdinal": 2, "tick": 60,
+    "spriteId": "", "castId": "", "spanId": "", "bodyId": "",
+    "phase": "down", "key": "q", "code": "KeyA", "repeat": false,
+    "shift": false, "ctrl": false, "alt": false, "meta": false
+  },
+  "keyboard": {
+    "heldCodes": ["KeyB", "KeyA"], "heldKeys": ["b", "q"],
+    "lastKey": "q", "lastCode": "KeyA"
+  }
+}
+```
+
+Expect `q`, `0`, `true`, `true`, `false` and `true` in order. Change `event.phase` to `up` and remove the second entry from both arrays. Leave `lastKey` and `lastCode` unchanged. The two physical checks now return `false`. The latest character and numeric code stay the same. `the keyPressed` and `keyPressed()` also return `q`.
+
+The two arrays must agree in size and order when `heldKeys` is present. If `lastCode` is still held, its delivered value must equal `lastKey`. Try omitting `heldKeys` after the release. The physical code `KeyB` is still held, but the character test for `b` returns `false` because the snapshot only supplies the character for `KeyA`. Recheck on the next event to observe changes. A loop inside one handler always reads the same snapshot.
+
 ### Inspect a Stage pointer event
 
 1. Check `capabilities.studioPointerEvents`. Attach the [pointer release example](../hugo/content/help/visual-nerve-script.md#respond-to-a-pointer-on-stage) to a visible rectangle, review it and enable it.

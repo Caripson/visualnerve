@@ -16,6 +16,7 @@ import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioExploreExample } from '../src/studio/explore-examples';
 import { interactiveExample } from '../src/studio/interactive-example';
 import { lapTrace } from './fixtures/studio/lap-trace';
+import { keyObservations, keyProbe, keyQueries } from './fixtures/studio/lingo-keys';
 import { lingoNumberCases } from './fixtures/studio/lingo-numbers';
 import { studioPhysicsLimits } from '../src/studio/physics-definition';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
@@ -406,6 +407,64 @@ it('keeps Cast loads, statements and relay results in order through a restart an
     }
   }
   expect(observations[0]).toEqual(observations[1]);
+});
+
+it('preserves Director keys on an alternate layout in Studio and the reopened Player', async () => {
+  const { graph, studio } = interactiveExample('Keyboard', 'First', {
+    widthPx: 320,
+    heightPx: 240,
+    background: '#ffffff',
+  });
+  const id = crypto.randomUUID();
+  graph.diagram.settings.behaviors = {
+    definitions: [{ id, name: 'Keys', version: 4, source: keyProbe }],
+    bindings: [],
+  };
+  studio.movieBehaviors = [
+    { id: crypto.randomUUID(), definitionId: id, enabled: true, parameters: {} },
+  ];
+  graph.diagram.settings.studio = studio;
+  const { editor, player } = await comparableRuns(
+    graph,
+    { seed: 42, durationSeconds: 30 },
+    studio.scenes[0].id,
+  );
+  for (const [label, run] of Object.entries({ editor, player })) {
+    try {
+      const history = new StudioReplayHistory();
+      history.apply(run, { kind: 'studio-play' });
+      for (const [phase, code, key, expected] of keyObservations) {
+        const tick =
+          phase === 'start'
+            ? 0
+            : history.apply(run, {
+                kind: 'studio-input',
+                intent: {
+                  kind: 'stage-key',
+                  phase,
+                  code,
+                  key,
+                  spriteId: '',
+                  shift: false,
+                  ctrl: false,
+                  meta: false,
+                  alt: false,
+                  repeat: false,
+                },
+              });
+        const state = through(run, tick);
+        expect(state.behaviorFault).toBeUndefined();
+        const printed = state.behaviors?.output?.slice(-keyQueries.length);
+        expect(
+          printed?.map((row) => row.text),
+          `${label}: ${phase} ${code}`,
+        ).toEqual(expected.map(String));
+      }
+      verifyMessageReplay(history, run);
+    } finally {
+      run.dispose();
+    }
+  }
 });
 
 it.each(lingoNumberCases)(

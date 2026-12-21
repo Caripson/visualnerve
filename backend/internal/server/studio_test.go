@@ -599,6 +599,18 @@ func TestStudioEditShortCutsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioKeyboardMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioKeyboardEvents", "stage-key", "state.behaviors.keyTargets", "heldCodes", "lastKeyCode()",
+		"capabilities.studioLingoKeys", "the keyPressed", "keyPressed()", "the keyCode", "keyPressed(0)",
+		`keyPressed("KeyA")`, `keyPressed("q")`, `"heldKeys":["b","q"]`, "fixed snapshot even inside repeat",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing keyboard guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioPointerNavigationMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioPointerEvents", "studio-postcards (Coast postcards)", "Turn card",
