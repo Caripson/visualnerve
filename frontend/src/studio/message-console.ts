@@ -8,6 +8,7 @@ import {
 import { BEHAVIOR_LIMITS, STUDIO_CONTINUATION_LOCAL_BYTES } from '../behaviors/language-contract';
 import type { StudioSimulationView } from '../simulation/service';
 import { captureStudioClock, studioClockReader } from './clock';
+import { studioSystemDateReader } from '../behaviors/date-values';
 import { activeScoreEffects } from './score-effects';
 import { indexStudioTempoPoints, studioScoreTicksPerSecond, studioTempoFpsAt } from './score-tempo';
 
@@ -59,6 +60,7 @@ export function createMessageConsole() {
       state?.tick ?? Math.floor(((performance.now() - opened) * studioScoreTicksPerSecond) / 1000);
     const clock = run?.openingClock ?? captureStudioClock();
     const readClock = studioClockReader(clock);
+    let readDate: ReturnType<typeof studioSystemDateReader> | undefined;
     const authoredFrameTempo = studioTempoFpsAt(
       run?.project
         ? indexStudioTempoPoints(activeScoreEffects(run.project).tempoPoints).get(position.sceneId)
@@ -82,6 +84,8 @@ export function createMessageConsole() {
       {
         globals: snapshot?.globals,
         globalDeclarations: declarations,
+        systemDate: (at) =>
+          (readDate ??= studioSystemDateReader(clock))(run?.openingClock ? at : 0),
         clock: (at, kind, format) => readClock(run?.openingClock ? at : 0, kind, format),
         timerStartTick: start,
         frameTempo: score?.scriptTempoFps ?? authoredFrameTempo,

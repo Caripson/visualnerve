@@ -1846,6 +1846,26 @@ The example starts one second before midnight in Stockholm. At tick 3000, the si
 
 A captured trial takes the clock and timer origin from the trace row when available. Change only `clock.timeZone` in a copy of the complete clock object to compare the same instant in another zone. A saved trial with no clock samples the browser's locale, time zone and current time at the first calendar read. For number conversion checks, look for `capabilities.studioNumericConversions` and try `put floatP(float("7"))` and `put integer(-2.5)`. Expect `true` and `-3`.
 
+### Count calendar days
+
+Check `capabilities.studioDateObjects`. Save this Studio v4 movie script. Use the event and Stockholm clock from [Replay a clock reading](#replay-a-clock-reading) for a saved trial.
+
+```text
+property opening as date = date(20261231)
+global deadline as date = date("20270101")
+on movieStarted
+  set opening to the systemDate
+  set deadline to opening + 90
+  put opening.seconds
+  put deadline - opening
+  put date(2024, 3, 1) - date(20240228)
+end
+```
+
+At tick 3000, `result.properties.opening` is `{"year":2027,"month":1,"day":1,"seconds":0}`. The deadline in `result.globals.deadline` is April 1 with the same seconds. The three output values are `0`, `90` and `2`. February 2024 has a leap day.
+
+Repeat with `event.tick` and `timerStartTick` both set to zero. The same clock now gives December 31 with `seconds` equal to 86399. The interval stays at 90 days. Arithmetic and comparisons use Gregorian calendar days. A date constructed with `date()` has no assigned time. The `seconds` field is absent from both initial values.
+
 ## Prepare a Player package
 
 Read `baseVersion` and `capabilities.preparePlayerPackage` through `GET /studio`. Reserve an operation ID and send this body to `POST /studio/player-packages/prepare`, with a scene ID from the saved project. The required selection arrays choose Score scenes, Explain steps and audience Explore controls. Use the same `options` validation as the export dialog, including the optional scenario, start marker or frame, queue signals and model Behaviors. [Package review](STUDIO_PLAYER_PACKAGE.md)

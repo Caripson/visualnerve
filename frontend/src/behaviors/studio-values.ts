@@ -1,5 +1,6 @@
 import { SeededRandom } from '../simulation/random';
 import { BEHAVIOR_LIMITS } from './language-contract';
+import { studioDate, validStudioDate } from './date-values';
 import { readChunk, textOffset } from './text-chunks';
 import {
   buildList,
@@ -31,6 +32,16 @@ import {
 } from './geometry-values';
 
 export {
+  studioDate,
+  validStudioDate,
+  compareStudioDates,
+  dateOperationType,
+  dateOperation,
+  setDatePart,
+  type StudioDate,
+} from './date-values';
+
+export {
   isLingoListType,
   validLingoList,
   isLingoList,
@@ -56,7 +67,7 @@ export {
 const scalarTypes = ['number', 'text', 'boolean', 'decimal', 'symbol'] as const;
 export type StudioScalar = (typeof scalarTypes)[number];
 export type CollectionType = `list of ${StudioScalar}` | `map of ${StudioScalar}`;
-export type StudioValueType = StudioScalar | CollectionType | GeometryType | LingoListType;
+export type StudioValueType = StudioScalar | CollectionType | GeometryType | 'date' | LingoListType;
 type ScalarValue = string | number | boolean;
 type StudioList = readonly ScalarValue[];
 // A list sorted by the sort command remembers how to handle future add commands.
@@ -172,7 +183,7 @@ export function lingoListValue(input: ListInput): LingoValue {
       },
     };
   }
-  throw new TypeError('Expected a scalar, geometry, list, property list or VOID.');
+  throw new TypeError('Expected a scalar, geometry, date, list, property list or VOID.');
 }
 
 export function makeLingoList(kind: LingoListType, args: readonly ListInput[]): LingoList {
@@ -211,6 +222,7 @@ export const studioIlkNames = [
   'propList',
   'point',
   'rect',
+  'date',
   'void',
 ] as const;
 
@@ -386,6 +398,7 @@ const originalSignatures = {
     signature('text', 'propList'),
     signature('text', 'point'),
     signature('text', 'rect'),
+    signature('text', 'date'),
   ],
   min: [signature('number', 'number', 'number'), signature('decimal', 'decimal', 'decimal')],
   max: [signature('number', 'number', 'number'), signature('decimal', 'decimal', 'decimal')],
@@ -402,6 +415,7 @@ export const studioValueTypes: readonly StudioValueType[] = [
   'propList',
   'point',
   'rect',
+  'date',
   ...collections.flatMap(({ list, map }) => [list, map]),
 ];
 const numericTypes = ['number', 'decimal'] as const;
@@ -452,6 +466,11 @@ const signatures = {
   log: decimalMath,
   exp: decimalMath,
   random: [signature('number', 'number')],
+  date: [
+    signature('date', 'number'),
+    signature('date', 'text'),
+    signature('date', 'number', 'number', 'number'),
+  ],
   point: [signature('point', 'number', 'number')],
   rect: [
     signature('rect', 'number', 'number', 'number', 'number'),
@@ -498,6 +517,7 @@ export function studioBuiltinType(
 }
 
 function validValue(type: StudioValueType, value: StudioValue) {
+  if (type === 'date') return validStudioDate(value);
   if (isGeometryType(type)) return validGeometry(type, value);
   if (isLingoListType(type)) return validLingoList(type, value);
   return isCollectionType(type) ? validCollection(type, value) : validScalar(type, value);
@@ -603,6 +623,8 @@ export function studioValueText(
     }
   }
   if (type && isCollectionType(type)) return JSON.stringify(value, Object.keys(value).sort());
+  if (validStudioDate(value)) return `date( ${value.year}, ${value.month}, ${value.day} )`;
+  if (type === 'date') throw new TypeError('Expected a valid calendar date.');
   if (validGeometry('point', value)) return `point(${value.x}, ${value.y})`;
   if (validGeometry('rect', value))
     return `rect(${value.left}, ${value.top}, ${value.right}, ${value.bottom})`;
@@ -717,6 +739,12 @@ function evaluate(
       return (first as string).toLowerCase();
     case 'upper':
       return (first as string).toUpperCase();
+    case 'date':
+      return studioDate(
+        first as number | string,
+        second as number | undefined,
+        third as number | undefined,
+      );
     case 'point':
       return point(first as number, second as number);
     case 'rect':

@@ -148,6 +148,55 @@ it('keeps the original instant private and advances on Hold, freezes on pause an
   expect(capture).toEqual(saved);
 });
 
+it('uses the captured systemDate at midnight across Hold, pause, replay and reset', () => {
+  const capture = movie();
+  capture.behaviorSources![0].source = `global opening as date = date(20000101)
+on startMovie
+  set opening to the systemDate
+  put opening
+  put opening.seconds
+  hold score
+  start timer "tick" after 1000 ms
+end
+on timer
+  put the systemDate
+  put the systemDate.seconds
+  put the systemDate - opening
+  put the frame
+end`;
+  const clock = {
+    epochMs: Date.UTC(2024, 1, 28, 22, 59, 59),
+    locale: 'sv-SE',
+    timeZone: 'Europe/Stockholm',
+  };
+  const run = new StudioWorkerRun(capture, undefined, clock);
+  const history = new StudioReplayHistory();
+  const messages = () => run.state().behaviors?.output?.map(({ text }) => text);
+  const opening = ['date( 2024, 2, 28 )', '86399'];
+  history.apply(run, { kind: 'studio-play' });
+  run.advance(2999);
+  history.apply(run, { kind: 'studio-pause' });
+  run.advance(6000);
+  expect(messages()).toEqual(opening);
+  history.apply(run, { kind: 'studio-play' });
+  run.advance(3000);
+  expect(messages()).toEqual([...opening, 'date( 2024, 2, 29 )', '0', '1', '0']);
+  expect(run.state().score.held).toBe(true);
+  for (const row of run.state().behaviors!.trace) expect(row.clock).toEqual(clock);
+  history.apply(run, { kind: 'studio-pause' });
+  const replay = history.prepare(run);
+  let done = false;
+  for (let i = 0; i < 100 && !done; i++) done = replay.advance();
+  expect(done).toBe(true);
+  expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+  replay.candidate.dispose();
+  run.reset();
+  run.play();
+  run.advance(0);
+  expect(messages()).toEqual(opening);
+  run.dispose();
+});
+
 it('omits the local origin from traces that only read elapsed time', () => {
   const capture = movie();
   capture.behaviorSources![0].source = 'on startMovie\n  put the milliseconds\nend';

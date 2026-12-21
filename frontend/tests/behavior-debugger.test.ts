@@ -287,6 +287,8 @@ on startMovie
   set score to score + visits
   set n to 20
   set person to [#name: label, #points: score]
+  set departure to date(20240228)
+  set arrival to departure + 2
   the floatPrecision = 2
   put Calc.twice(score)
 end`,
@@ -314,6 +316,9 @@ end`,
     type: 'number',
     value: '22',
   });
+  expect(evaluate(1, 'arrival - departure')).toMatchObject({ type: 'number', value: '2' });
+  expect(evaluate(1, 'arrival.month')).toMatchObject({ type: 'number', value: '3' });
+  expect(evaluate(1, 'arrival - 1')).toMatchObject({ type: 'date', value: 'date( 2024, 2, 29 )' });
   expect(evaluate(1, 'person.points + score')).toMatchObject({ type: 'number', value: '12' });
   expect(evaluate(1, 'person.name & label')).toMatchObject({ type: 'text', value: 'LivLiv' });
   expect(evaluate(0, 'visits')).toMatchObject({ type: 'error' });
@@ -361,6 +366,8 @@ end`);
         'bonus()',
         'the long time',
         'the date',
+        'the systemDate',
+        'the systemdate.seconds',
         'mouseH()',
         'keyPressed("F4")',
         'lastKeyCode()',

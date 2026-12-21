@@ -4,6 +4,7 @@ import {
   type StudioClock,
   type StudioClockReader,
 } from './clock';
+import { studioSystemDateReader } from '../behaviors/date-values';
 import {
   initialStudioInputState,
   sampleStudioPointer,
@@ -775,6 +776,7 @@ export class StudioBehaviorRuntime {
   private traceSettings?: StudioTraceSettings;
   private unseenCast?: Map<string, string>;
   private readClock?: StudioClockReader;
+  private readDate?: ReturnType<typeof studioSystemDateReader>;
   private hitTextRevision?: number;
   readonly fields: StudioFields;
   private readonly textCasts = new Set<string>();
@@ -3239,6 +3241,11 @@ export class StudioBehaviorRuntime {
               (placements ??= new Map()).set(action, { count, settings });
             }
           : undefined,
+        systemDate: (tick) => {
+          clock = this.clock ??= captureStudioClock();
+          this.readDate ??= studioSystemDateReader(clock);
+          return this.readDate(tick);
+        },
         clock: (tick, kind, format) => {
           clock = this.clock ??= captureStudioClock();
           this.readClock ??= studioClockReader(clock);

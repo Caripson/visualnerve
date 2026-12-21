@@ -2377,7 +2377,7 @@ end
 | Remove an entry | `deleteProp medals, #Gold` removes the first match. A missing key leaves the list unchanged. |
 | Sort by key | `sort medals` puts names in order. New entries go after any matching names. |
 
-Each list can contain numbers, decimals, text, symbols, booleans, points, rectangles, `VOID` and other lists. Use up to eight levels including the outer list. The whole structure shares the limit of 64 entries and 16,384 UTF-16 code units across text, keys and symbol names. In the player example the three named entries and two rounds count as five entries.
+Each list can contain numbers, decimals, text, symbols, booleans, points, rectangles, dates, `VOID` and other lists. Use up to eight levels including the outer list. The whole structure shares the limit of 64 entries and 16,384 UTF-16 code units across text, keys and symbol names. In the player example the three named entries and two rounds count as five entries.
 
 ## Share code between scripts
 
@@ -2693,11 +2693,38 @@ The first three lines in **Message** show the starting Score frame, local time a
 | `the frame` | The Score frame for this event. A jump can change the frame while elapsed time keeps increasing. |
 | `the ticks` and `the milliseconds` | Whole sixtieths of a second and whole milliseconds since the run began. One second is 60 Director ticks, 1,000 milliseconds or 3,000 Studio ticks in `event.tick`. |
 | `the timer` | Whole sixtieths of a second since the run began or the latest `startTimer`, whichever came later. |
+| `the systemDate` | A [calendar date](#count-days-between-dates) with local seconds since midnight. |
 | `the time` and `the date` | Localized text in short form. You can specify `short`, `long`, `abbreviated`, `abbrev` or `abbr` before either word. Try `the long time` for seconds and `the abbr date` for a shorter weekday and month. Abbreviated time uses the short format. |
 
 Studio and Player capture the starting instant, locale and time zone when playback begins. The simulation clock advances the date and time. **Pause** freezes the clock, **Hold Score** lets it run and replay uses the original capture. Classic Director measured `the ticks` and `the milliseconds` from computer startup. Studio starts both at zero for each run.
 
 `startTimer` resets `the timer` for every script in this run. It also restarts the counters for `lastClickTicks()`, `lastRollTicks()`, `lastKeyTicks()` and `lastEventTicks()`. These count in Studio ticks. [Named timers](#studio-timers-and-inactivity) such as `"check"` keep their schedules.
+
+### Count days between dates
+
+Use **Window → Message → Console** to try `put date(20240301) - date("20240228")`. The answer is `2`. February 2024 had 29 days. Change both years to 2023 and you get `1`.
+
+For a return ticket, attach this script to the movie and start playback. Open **Window → Message → Run log** to see the outbound and return dates and the length of the trip.
+
+<!-- vn-script: return-ticket v4 -->
+```text
+on startMovie
+  set departure to date(2024, 2, 28)
+  set arrival to departure + 2
+  put departure
+  put arrival
+  put arrival - departure
+  put arrival.month
+end
+```
+
+The four lines show `date( 2024, 2, 28 )`, `date( 2024, 3, 1 )`, `2` and `3`. Try replacing `date(2024, 2, 28)` with `the systemDate` to leave today. Set a breakpoint on the first `put` in **Message → Debug** and watch `arrival - departure`.
+
+- **Create a date.** `date(19980618)`, `date("19980618")` and `date(1998, 6, 18)` all mean June 18, 1998. Use eight digits for the compact forms. A string keeps leading zeroes for years below 1000.
+- **Read the clock.** `the date` gives localized text. `the systemDate` gives a calendar day with `.year`, `.month`, `.day` and `.seconds`. Seconds count from local midnight. `put ilk(the systemDate, #date)` prints `true`.
+- **Edit a copy.** After `d = date(20240228)`, try `d.day = 29` and `set d.seconds to 3600`. A constructed date has `VOID` seconds until assigned. Use `voidP(d.seconds)` to check. Print `d.seconds` separately to see the time. Changing a variable leaves the run clock untouched.
+- **Calculate a stay.** Add or subtract whole days. Shifts preserve the assigned seconds. Comparisons and subtraction use the calendar day, even across a daylight saving change.
+- **Check input.** Studio accepts real Gregorian dates in years 1–9999. A script stops on an impossible date such as February 29, 2023. For an expression typed by a viewer, `voidP(value("date(20230229)"))` returns `true`.
 
 ### Convert numbers and test their types
 
@@ -2708,7 +2735,7 @@ In classic Director, `7 / 2` gave the integer `3`. Studio v4 returns the decimal
 | `float("7.5")` | A decimal. Both `float` and `integer` accept numbers, decimals and complete numeric text. |
 | `integer(-2.5)` | `-3`. This rounds to the nearest integer with ties away from zero. The existing `round(-2.5)` gives `-2` because ties go toward positive infinity. |
 | `floatP(7.0)` and `integerP(7.0)` | `true` and `false`. These check the expression's type. For `7` the results reverse. For `"7"` both give `false`. |
-| `string(value)` | For a symbol, the name without `#`. For other values, the text you would see with `put`, including points, rectangles, lists and maps. |
+| `string(value)` | For a symbol, the name without `#`. For other values, the text you would see with `put`, including points, rectangles, dates, lists and maps. |
 
 Use a decimal point in numeric text. Leading and trailing spaces, a sign and an exponent are allowed. For `float` and `integer`, empty text, trailing units such as `"7 kg"` and values outside the supported range cause a diagnostic and discard that handler's pending output and changes.
 

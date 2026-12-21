@@ -6838,6 +6838,7 @@ end`;
     expect(initial.capabilities.studioMessagePropagation).toBe(true);
     expect(initial.capabilities.studioMessageOutput).toBe(true);
     expect(initial.capabilities.studioLingoClock).toBe(true);
+    expect(initial.capabilities.studioDateObjects).toBe(true);
     expect(initial.capabilities.studioNumericConversions).toBe(true);
     expect(initial.capabilities.studioMath).toBe(true);
     expect(initial.capabilities.studioRandom).toBe(true);
@@ -6850,6 +6851,8 @@ end`;
       version: 4,
       source: `property factor as decimal = 1.25
 global subtotal as decimal = 0.125
+property departure as date = date(20240228)
+global arrival as date = date("20240229")
 on castMessage
   if textArgument(2) == "ok" then
     put textArgument(2)
@@ -6871,6 +6874,10 @@ on castMessage
     put voidP(value("penny"))
     set factor to value("factor * 2")
     set subtotal to subtotal + factor
+    put arrival - departure
+    departure = the systemDate
+    arrival = departure + 90
+    put arrival - departure
     set opacity of sprite to numberArgument(1)
     pass
   end if
@@ -6928,9 +6935,18 @@ end`,
     const afterRoll = 2_119_769_092;
     expect(paused.state!.behaviors!.randomSeed).toBe(afterRoll);
     expect(paused.state!.behaviors!.floatPrecision).toBe(-3);
-    expect(paused.state!.behaviors!.globals).toEqual({ subtotal: 2.625 });
+    const arrival = {
+      year: expect.any(Number),
+      month: expect.any(Number),
+      day: expect.any(Number),
+      seconds: expect.any(Number),
+    };
+    expect(paused.state!.behaviors!.globals).toEqual({ subtotal: 2.625, arrival });
     expect(paused.state!.behaviors!.instanceProperties).toContainEqual(
-      expect.objectContaining({ instanceId: binding.id, values: { factor: 2.5 } }),
+      expect.objectContaining({
+        instanceId: binding.id,
+        values: { factor: 2.5, departure: arrival },
+      }),
     );
     expect(trace.filter((row) => row.message?.outcome === 'handled')).toMatchObject([
       { event: { kind: 'spriteMessage', message: 'skip' }, propagation: 'stopEvent' },
@@ -6952,12 +6968,12 @@ end`,
     };
     const trial = await rest(path + '/behavior-trials', 'POST', { source });
     expect(await mcp(path + '/behavior-trials', 'POST', { source })).toEqual(trial);
-    const expressionOutput = [{ text: '11' }, { text: '3' }, { text: '12' }, { text: 'true' }];
-    const decimalState = {
-      initialProperties: { factor: 1.25 },
-      properties: { factor: 2.5 },
-      initialGlobals: { subtotal: 0.125 },
-      globals: { subtotal: 2.625 },
+    const expressionOutput = ['11', '3', '12', 'true', '1', '90'].map((text) => ({ text }));
+    const capturedState = {
+      initialProperties: { factor: 1.25, departure: { year: 2024, month: 2, day: 28 } },
+      properties: { factor: 2.5, departure: arrival },
+      initialGlobals: { subtotal: 0.125, arrival: { year: 2024, month: 2, day: 29 } },
+      globals: { subtotal: 2.625, arrival },
     };
     expect(trial).toMatchObject({
       source: { scope: 'cast' },
@@ -6975,9 +6991,9 @@ end`,
         nextRandomSeed: afterRoll,
         floatPrecision: 3,
         nextFloatPrecision: -3,
-        ...decimalState,
+        ...capturedState,
         output: [
-          { text: 'ok', line: 5, column: 5 },
+          { text: 'ok', line: 7, column: 5 },
           { text: expect.any(String) },
           { text: expect.any(String) },
           { text: '3' },
@@ -7000,7 +7016,11 @@ end`,
     const panel = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
     const override = {
       source,
-      clock: { epochMs: 1798757999000, locale: 'sv-SE', timeZone: 'Europe/Stockholm' },
+      clock: {
+        epochMs: 1798757999000 - Math.floor(trace[source.traceIndex].event.tick / 3),
+        locale: 'sv-SE',
+        timeZone: 'Europe/Stockholm',
+      },
       timerStartTick: trace[source.traceIndex].event.tick,
       randomSeed: 0,
       floatPrecision: 0,
@@ -7016,7 +7036,9 @@ end`,
         nextRandomSeed: 2_469_239_317,
         floatPrecision: 0,
         nextFloatPrecision: -3,
-        ...decimalState,
+        ...capturedState,
+        properties: { factor: 2.5, departure: { year: 2026, month: 12, day: 31, seconds: 86399 } },
+        globals: { subtotal: 2.625, arrival: { year: 2027, month: 3, day: 31, seconds: 86399 } },
         output: [
           { text: 'ok' },
           { text: expect.any(String) },
@@ -7039,7 +7061,7 @@ end`,
     expect((await rest<Run>(run)).state!.behaviors).toMatchObject({
       randomSeed: afterRoll,
       floatPrecision: -3,
-      globals: decimalState.globals,
+      globals: paused.state!.behaviors!.globals,
     });
     const row = panel.locator('[data-event="castMessage"][data-message-outcome="handled"]');
     await expect(row).toContainText('Propagation · pass');

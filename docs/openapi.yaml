@@ -41933,6 +41933,10 @@
             "description": "Use span.upsert with span.castFrames to switch among saved shapes and images on one Score sprite. Preview, frame export and Player use the active artwork.",
             "type": "boolean"
           },
+          "studioDateObjects": {
+            "description": "VNS 4 supports date() values, day arithmetic, calendar comparisons and the systemDate with local seconds since midnight from the captured clock.",
+            "type": "boolean"
+          },
           "studioDecimalState": {
             "description": "VNS 4 scripts can declare finite decimal properties and globals. Runs and trials retain numeric values independently of decimal display precision.",
             "type": "boolean"
@@ -43103,7 +43107,7 @@
         "type": "object"
       },
       "StudioBehaviorPropertyValue": {
-        "description": "A Studio property or global. The script declaration distinguishes number from decimal and text from symbol. Symbols serialize as identifier strings without the leading #. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Typed lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A typed list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar. Mixed lists and property lists use tagged entries that preserve the key and value types, nesting and duplicate property names.",
+        "description": "A Studio property or global. The script declaration distinguishes number from decimal, text from symbol and dates and geometry from numeric maps. Symbols serialize as identifier strings without the leading #. A date follows StudioDate with year, month, day and optional seconds. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Typed lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A typed list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar. Mixed lists and property lists use tagged entries that preserve the key and value types, nesting and duplicate property names.",
         "oneOf": [
           {
             "type": "string"
@@ -51331,6 +51335,39 @@
           }
         ]
       },
+      "StudioDate": {
+        "additionalProperties": false,
+        "description": "A valid Gregorian calendar date. The day must exist in the given month and year. The systemDate includes seconds from the playback clock. Comparisons and differences use calendar days.",
+        "properties": {
+          "day": {
+            "maximum": 31,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "month": {
+            "maximum": 12,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "seconds": {
+            "description": "Local seconds since midnight. Omitted on dates constructed with date() until assigned. Midnight is zero.",
+            "maximum": 86399,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "year": {
+            "maximum": 9999,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month",
+          "day"
+        ],
+        "type": "object"
+      },
       "StudioDefinitionInput": {
         "additionalProperties": false,
         "properties": {
@@ -53582,6 +53619,25 @@
                   "bottom"
                 ],
                 "type": "object"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "date"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/StudioDate"
               }
             },
             "required": [

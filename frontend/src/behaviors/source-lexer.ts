@@ -1,4 +1,4 @@
-import { studioNumericSuffixes, studioTextChunks } from './language-contract';
+import { studioDateParts, studioNumericSuffixes, studioTextChunks } from './language-contract';
 
 export interface BehaviorSourceToken {
   kind: 'word' | 'string' | 'number' | 'symbol' | 'space' | 'comment' | 'invalid';
@@ -59,6 +59,7 @@ export function splitStudioNumericSuffixes(
   while (
     index > 0 &&
     (studioNumericSuffixes.some((name) => name === parts[index]) ||
+      studioDateParts.some((name) => name === parts[index]) ||
       ['length', 'symbol', 'symbolP', 'ilk', 'count', 'getLast', 'min', 'max'].includes(
         parts[index],
       ) ||

@@ -15,6 +15,7 @@ import {
   studioStateReaders,
   studioClockModifiers,
   studioClockProperties,
+  studioDateParts,
   studioMathProperties,
   studioTraceProperties,
   studioVariableCommands,
@@ -63,6 +64,7 @@ import {
   type StudioScriptSource,
 } from './studio-scripts';
 import {
+  dateOperationType,
   geometryOperationType,
   isCollectionType,
   isGeometryType,
@@ -91,7 +93,7 @@ interface ListHint {
   type?: SourceType;
   entries?: Map<string, ListHint>;
 }
-type BehaviorSourceToken = SourceToken & { hint?: ListHint };
+type BehaviorSourceToken = SourceToken & { hint?: ListHint; dateMember?: string };
 
 function sourceContract(version: number): SourceContract | undefined {
   return version === BEHAVIOR_STUDIO_VERSION
@@ -337,6 +339,8 @@ function literalHint(
     let hint = listHint(item, scope) ?? {
       type: variableType(scope, item.text) ?? sourceLiteralType(item, true),
     };
+    if (item.text === 'date' && tokens[i + 1]?.text === '(' && !scope.functions.has('date'))
+      hint = { type: 'date' };
     if (item.text === '[') {
       const next = afterGroup(tokens, i);
       if (next < 0) break;
@@ -401,6 +405,7 @@ const propertyHints = new Map([
   ['the milliseconds', 'Playback time in milliseconds (number)'],
   ['the ticks', 'Playback time in 1/60 seconds (number)'],
   ['the timer', 'Time since startTimer in 1/60 seconds (number)'],
+  ['the systemDate', 'Calendar date and seconds in the playback time zone (date)'],
   ['the randomSeed', 'Current random seed (number)'],
   ['the floatPrecision', 'Decimal display precision (number)'],
   ['the itemDelimiter', 'Separator between items (text)'],
@@ -454,6 +459,7 @@ function groupStudioProperties(
             : 2;
     const property = tokens.slice(i, i + length);
     let name = property.map(({ text }) => text).join(' ');
+    if (name === 'the systemdate') name = 'the systemDate';
     if (!keywords && property.length < length) {
       tokens.splice(i);
       return name + ' ';
@@ -472,6 +478,8 @@ function groupStudioProperties(
 }
 
 const suffixes = new Set<string>([...studioNumericSuffixes, 'length', 'symbol', 'symbolP', 'ilk']);
+const dateReaders = new Set(['getProp', 'getaProp', 'getAProp']);
+const dateParts = new Set<string>(studioDateParts);
 const listReads: ReadonlySet<string> = new Set([...studioListReaders, ...studioPropertyReaders]);
 const propertyReads: ReadonlySet<string> = new Set(studioPropertyReaders);
 const listCommands: ReadonlySet<string> = new Set([
@@ -509,6 +517,9 @@ function splitStudioMembers(token: BehaviorSourceToken, line: string, scope: Sco
     if (
       type === 'propList' ||
       type === 'list' ||
+      type === 'date' ||
+      ((name === 'systemDate' || name === 'systemdate') &&
+        /\bthe\s+$/u.test(line.slice(0, token.column - 1))) ||
       line[token.column - 2] === '.' ||
       (isList(type) && extra === undefined && (listCommands.has(member) || listReads.has(member)))
     ) {
@@ -569,7 +580,16 @@ function followsValue(
   );
 }
 
-type ChunkHint = 'index' | 'propIndex' | 'source' | 'count' | 'of' | 'to' | '..' | ']';
+type ChunkHint =
+  | 'index'
+  | 'propIndex'
+  | 'dateIndex'
+  | 'source'
+  | 'count'
+  | 'of'
+  | 'to'
+  | '..'
+  | ']';
 
 // A slice has the type of its text source. Keep just the source when
 // matching completed arguments and report the next part of an unfinished slice.
@@ -632,6 +652,19 @@ function studioChunkTerms(
   }
 }
 
+function receiverStart(tokens: BehaviorSourceToken[], end: number, scope: Scope) {
+  let start = end - 1;
+  if (tokens[start].text !== ')') return start;
+  let depth = 1;
+  while (start > 0 && depth) {
+    const part = tokens[--start].text;
+    if (part === ')') depth++;
+    if (part === '(') depth--;
+  }
+  if (depth) return -1;
+  return start > 1 && signatures(scope, tokens[start - 1].text).length ? start - 1 : start;
+}
+
 // The shorthand forms always use the builtin, even when the script declares
 // a function with the same name. Preserve the original tokens for display.
 function studioExpressionTerms(
@@ -649,9 +682,38 @@ function studioExpressionTerms(
     if (!keywords && (token.text === '.' || token.text === '[')) {
       const base = tokens[i - 1];
       const info = listHint(base, scope);
+      const dotted = token.text === '.';
+      const member = tokens[i + 1]?.text;
+      const target = i === 1 || (first === 'set' && i === 2);
+      if (
+        (!dotted || (target && member && dateParts.has(member.toLowerCase()))) &&
+        termType(
+          tokens,
+          i - 1,
+          scope,
+          (t) => variableType(scope, t.text) ?? sourceLiteralType(t, true),
+        ) === 'date'
+      ) {
+        const end = dotted ? i + 2 : afterGroup(tokens, i);
+        if (end < 0) {
+          if (!tokens[i + 1]) return 'dateIndex';
+          if (afterTerm(tokens, i + 1) === tokens.length) return ']';
+          continue;
+        }
+        const start = receiverStart(tokens, i, scope);
+        if (start < 0) continue;
+        tokens.splice(start, end - start, {
+          ...base,
+          text: 'date member',
+          kind: 'word',
+          dateMember: (member ?? '').replace(/^[#"]|["]$/gu, '').toLowerCase(),
+          hint: { type: 'number' },
+        });
+        i = start;
+        continue;
+      }
       if (info && info.type && isLingoListType(info.type)) {
         const key = tokens[i + 1]?.text;
-        const dotted = token.text === '.';
         const end = dotted ? i + 2 : afterGroup(tokens, i);
         if (!dotted && end < 0) {
           if (!key) return info.type === 'propList' ? 'propIndex' : 'index';
@@ -741,20 +803,15 @@ function studioExpressionTerms(
     }
     if (token.text !== '.') continue;
     const suffix = tokens[i + 1];
-    if (!suffix || (!suffixes.has(suffix.text) && !listReads.has(suffix.text))) continue;
+    if (!suffix) continue;
+    const datePart = dateParts.has(suffix.text.toLowerCase());
+    if (!suffixes.has(suffix.text) && !listReads.has(suffix.text) && !datePart) continue;
     functions?.add(suffix);
+    // Assignments need the receiver and member separately at the caret.
+    if (datePart && (i === 1 || (i === 2 && first === 'set'))) continue;
     const name = { ...suffix, text: '.' + suffix.text };
-    let start = i - 1;
-    if (tokens[start].text === ')') {
-      let depth = 1;
-      while (start > 0 && depth) {
-        const part = tokens[--start].text;
-        if (part === ')') depth++;
-        if (part === '(') depth--;
-      }
-      if (depth) continue;
-      if (start > 1 && signatures(scope, tokens[start - 1].text).length) start--;
-    }
+    const start = receiverStart(tokens, i, scope);
+    if (start < 0) continue;
     const receiver = tokens.slice(start, i);
     if (tokens[i + 2]?.text === '(' && listReads.has(suffix.text)) {
       const comma = tokens[i + 3]?.text === ')' ? [] : [{ ...token, text: ',' }];
@@ -769,6 +826,7 @@ function studioExpressionTerms(
     tokens.splice(start, i + 2 - start, name, ...receiver);
     i = start + receiver.length;
   }
+  if (!keywords) groupDateArithmetic(tokens, scope);
   return hint;
 }
 
@@ -926,6 +984,7 @@ export function highlightBehaviorSource(source: string, version: number) {
         if (
           type &&
           (type.text === 'decimal' ||
+            type.text === 'date' ||
             type.text === 'symbol' ||
             type.text === 'propList' ||
             isGeometryType(type.text))
@@ -1050,7 +1109,10 @@ function declaredType(
   contract: SourceContract,
 ): { type: SourceType; end: number } | undefined {
   const type = tokens[index]?.text;
-  if (contract.version === BEHAVIOR_STUDIO_VERSION && (isGeometryType(type) || type === 'symbol'))
+  if (
+    contract.version === BEHAVIOR_STUDIO_VERSION &&
+    (isGeometryType(type) || type === 'date' || type === 'symbol')
+  )
     return { type, end: index + 1 };
   if (contract.version === BEHAVIOR_STUDIO_VERSION && tokens[index + 1]?.text === 'of') {
     const collection = `${type} of ${tokens[index + 2]?.text}`;
@@ -1233,6 +1295,7 @@ function readScope(
         head === 'parameter' &&
         !scope.hasHandler &&
         type !== 'symbol' &&
+        type !== 'date' &&
         !isLingoListType(type) &&
         !isCollectionType(type) &&
         !isGeometryType(type)
@@ -1247,6 +1310,7 @@ function readScope(
         (isCollectionType(type) ||
           isLingoListType(type) ||
           isGeometryType(type) ||
+          type === 'date' ||
           type === 'symbol' ||
           contract.properties?.types.some((entry) => entry === type))
       )
@@ -1334,6 +1398,15 @@ const booleanConstants = Object.keys(studioBooleanConstants).map((name) =>
 );
 const pi = choice('PI', 'Circle constant (decimal)');
 const noValue = choice('VOID', 'No value');
+const dateDetails = {
+  year: 'Calendar year from 1 to 9999 (number)',
+  month: 'Month from 1 to 12 (number)',
+  day: 'Day of the month from 1 to 31 (number)',
+  seconds: 'Seconds since midnight from 0 to 86399, or VOID until set',
+};
+const dateMembers = (prefix = '') =>
+  studioDateParts.map((part) => choice(prefix + part, dateDetails[part]));
+const dateLiteral = choice('date(2000, 1, 1)', 'Calendar date with year, month and day');
 const joins = [choice('&', 'Join values as text'), choice('&&', 'Join values with a space')];
 const messageChoice: Candidate = {
   label: '"message name"',
@@ -1351,7 +1424,7 @@ function literals(type: SourceType) {
   if (isLingoListType(type)) return [choice(type === 'propList' ? '[:]' : '[]', type)];
   if (isCollectionType(type)) return [choice(type.startsWith('list') ? '[]' : '{}', type)];
   if (type === 'symbol') return [choice('#ready', 'Symbol literal')];
-  if (isGeometryType(type)) return [];
+  if (isGeometryType(type) || type === 'date') return [];
   return sample[type] ?? [];
 }
 
@@ -1401,6 +1474,7 @@ function typeChoices(
         ? [
             choice('point', 'Stage point'),
             choice('rect', 'Stage rectangle'),
+            choice('date', 'Calendar date'),
             choice('symbol', 'Symbol'),
             choice('list of', 'Typed list'),
             choice('list', 'Mixed or nested list'),
@@ -1445,6 +1519,8 @@ const voidTestSignatures = studioValueTypes.map((type) => ({
 }));
 
 function signatures(scope: Scope, name: string) {
+  if (name.startsWith('.') && dateParts.has(name.slice(1).toLowerCase()))
+    return [{ args: ['date' as const], result: 'number' as const }];
   if (name.startsWith('.')) return studioBuiltinSignatures(linearReader(name.slice(1)));
   const declared = scope.functions.get(name);
   if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
@@ -1507,6 +1583,8 @@ function termType(
       i === 1 && tokens[0].text === 'put' ? [] : signatures(scope, tokens[i - 1].text);
     const firstType = tokens[i + 1] && operandType(tokens[i + 1]);
     const reader = tokens[i - 1].text.replace(/^\./u, '');
+    if (firstType === 'date' && dateReaders.has(reader) && !scope.functions.has(tokens[i - 1].text))
+      return 'number';
     if (
       firstType &&
       isLingoListType(firstType) &&
@@ -1537,6 +1615,32 @@ function termType(
       .map(({ result }) => result);
     if (results.length && results.every((type) => type === results[0])) return results[0];
     return;
+  }
+}
+
+// A whole-day offset shifts a date. The interval between two dates is a number.
+// Collapse completed terms for comparisons, suffixes and inferred locals.
+function groupDateArithmetic(tokens: BehaviorSourceToken[], scope: Scope) {
+  const operandType = (token: BehaviorSourceToken) =>
+    variableType(scope, token.text) ?? sourceLiteralType(token, true);
+  for (let i = 1; i < tokens.length - 1; i++) {
+    const operator = tokens[i].text;
+    if (operator !== '+' && operator !== '-') continue;
+    const end = afterTerm(tokens, i + 1);
+    if (end < 0) continue;
+    const left = termType(tokens, i - 1, scope, operandType);
+    const right = termType(tokens, end - 1, scope, operandType);
+    const type = left && right && dateOperationType(left, operator, right);
+    if (!type) continue;
+    const start = receiverStart(tokens, i, scope);
+    if (start < 0) continue;
+    tokens.splice(start, end - start, {
+      ...tokens[start],
+      kind: 'word',
+      text: 'date expression',
+      hint: { type },
+    });
+    i = start;
   }
 }
 
@@ -1592,7 +1696,11 @@ function argumentTypes(
     if (listRead && !previous.length)
       for (const type of ['list', 'propList'] as const)
         if (listSupports(type, reader)) types.push(type);
+    if (builtin && dateReaders.has(reader) && !previous.length) types.push('date');
     return {
+      dateKey:
+        builtin && dateReaders.has(reader) && previous.length === 1 && previous[0] === 'date',
+      dateConstructor: builtin && name === 'date',
       listArgument:
         listRead && previous[0] && isLingoListType(previous[0])
           ? listArgs(reader, previous[0])[previous.length - 1]
@@ -2117,7 +2225,10 @@ function candidateList(
       if (stateDeclaration && isLingoListType(type)) {
         if (tokens.length === declaration.end + 1) return literals(type);
         return (
-          listLiteralChoices(tokens, type, () => contract.parameterTypes.flatMap(literals)) ?? []
+          listLiteralChoices(tokens, type, () => [
+            ...contract.parameterTypes.flatMap(literals),
+            dateLiteral,
+          ]) ?? []
         );
       }
       if (
@@ -2132,6 +2243,7 @@ function candidateList(
       if (studio && type === 'boolean') return [...literals(type), ...booleanConstants];
       if (studio && type === 'decimal') return [...literals(type), pi];
       if (stateDeclaration && type === 'symbol') return literals(type);
+      if (stateDeclaration && type === 'date') return [dateLiteral];
       if (stateDeclaration && isGeometryType(type))
         return [choice(type === 'point' ? 'point(0, 0)' : 'rect(0, 0, 100, 100)', 'Initial value')];
       if (
@@ -2218,6 +2330,10 @@ function candidateList(
     (studioScope ||
       prefix ||
       scope.functions.size ||
+      tokens.some(
+        ({ text }) =>
+          text === 'date' || text === 'the systemDate' || variables.get(text) === 'date',
+      ) ||
       first === 'put' ||
       textOperation ||
       chunkHint);
@@ -2323,7 +2439,10 @@ function candidateList(
       return [
         {
           label: `${name}()`,
-          detail: `(${inputs}) → ${signature.result}`,
+          detail:
+            !scope.functions.has(name) && name === 'date'
+              ? '(YYYYMMDD as number or text) or (year, month, day) → date'
+              : `(${inputs}) → ${signature.result}`,
           cursor: name.length + (signature.args.length ? 1 : 2),
         },
       ];
@@ -2450,6 +2569,8 @@ function candidateList(
           : []),
       ];
     if (chunkHint === 'propIndex') return [...dynamicArgument('key'), ...positions()];
+    if (chunkHint === 'dateIndex')
+      return [...dateMembers('#'), ...operands('symbol'), ...operands('text')];
     if (
       first === 'set' &&
       third === '.' &&
@@ -2467,13 +2588,23 @@ function candidateList(
     if (listOptions) return last === '.' ? [...memberNames(), ...listOptions] : listOptions;
     const target = first === 'set' ? 1 : 0;
     const targetType = assignable.get(tokens[target]?.text);
+    if (tokens.length === target + 2 && last === '.' && operandType(tokens[target]) === 'date')
+      return dateMembers();
     const newSetLocal =
       first === 'set' && third === 'to' && introducesLocal(scope, tokens[1], third);
     if (tokens[target]?.hint && !targetType) {
       if (tokens.length === target + 1)
         return first === 'set' ? [choice('to'), choice('=')] : [choice('=')];
-      if (tokens.length === target + 2 && (last === 'to' || last === '='))
-        return dynamicArgument('value');
+      if (tokens.length === target + 2 && (last === 'to' || last === '=')) {
+        const part = tokens[target].dateMember;
+        if (part === undefined) return dynamicArgument('value');
+        return operands('number').map((item) => {
+          if (item.label !== '0') return item;
+          if (part === 'year') return choice('2000', dateDetails.year);
+          if (part === 'month' || part === 'day') return choice('1', dateDetails[part]);
+          return item;
+        });
+      }
     }
     if (isList(targetType) && tokens[target + 1]?.text === '[') {
       if (tokens.length === target + 2) return positions();
@@ -2572,6 +2703,15 @@ function candidateList(
       );
       return signature ? [choice(name, `Returns ${signature.result}`)] : [];
     });
+    if (type === 'date' && !writing) {
+      options.push(...dateMembers());
+      for (const name of dateReaders)
+        options.push({
+          label: name + '()',
+          detail: 'Read a date property',
+          cursor: name.length + 1,
+        });
+    }
     if (type === 'propList' || type === 'list') {
       options.push(...memberNames());
       if (!writing)
@@ -2704,6 +2844,7 @@ function candidateList(
           : undefined,
       );
     if (args.listArgument) return dynamicArgument(args.listArgument);
+    if (args.dateKey) return [...dateMembers('#'), ...operands('symbol'), ...operands('text')];
     if (args.acceptsVoid) return operands();
     if (args.ilkName)
       return [
@@ -2763,6 +2904,13 @@ function candidateList(
     return args.types
       .flatMap(operands)
       .map((item) => {
+        if (args.dateConstructor) {
+          if (item.label === '""') return choice('"20000101"', 'Date as YYYYMMDD text');
+          if (item.label === '0')
+            return args.index === 0
+              ? choice('20000101', 'Date as YYYYMMDD')
+              : choice('1', args.index === 1 ? dateDetails.month : dateDetails.day);
+        }
         if (item.label !== '0') return item;
         if (args.randomLimit) return choice('6', 'Random integer from 1 through 6');
         if (args.listPosition) return choice('1', 'First list position');
@@ -2782,12 +2930,17 @@ function candidateList(
       return (['number', 'point'] as const)
         .filter((right) => geometryOperationType(leftType, last, right))
         .flatMap(operands);
+    if (leftType === 'date')
+      return (['number', 'date'] as const)
+        .filter((right) => dateOperationType(leftType, last, right))
+        .flatMap(operands);
     if (leftType && leftType !== 'number' && leftType !== 'decimal') return [];
     if (first === 'fade' && tokens.some(({ text }) => text === 'over')) return operands('number');
     return [
       ...operands('number'),
       ...operands('decimal'),
       ...(leftType && geometryOperationType(leftType, last, 'point') ? operands('point') : []),
+      ...(leftType && dateOperationType(leftType, last, 'date') ? operands('date') : []),
     ];
   }
   if (first === 'return' && fn && !second) return operands(fn.result);
@@ -3261,7 +3414,7 @@ function candidateList(
             dynamic ||
             (textComparisons.includes(operator)
               ? leftType === 'text'
-              : leftType === 'number' || leftType === 'decimal') ||
+              : leftType === 'number' || leftType === 'decimal' || leftType === 'date') ||
             operator === '==' ||
             operator === '!=',
         )
@@ -3329,7 +3482,8 @@ export function behaviorCompletions(
       Object.hasOwn(studioBooleanConstants, name) ||
       hasVariable(scope, name) ||
       (fields && Object.hasOwn(fields, name)) ||
-      (tokens.at(-1)?.text === 'the' && studioProperties.has('the ' + name))
+      (tokens.at(-1)?.text === 'the' &&
+        (name === 'systemdate' || studioProperties.has('the ' + name)))
     ) {
       tokens.push(...base, { kind: 'symbol', text: '.', column: fragment.column + dot });
       const next = fragment.text.indexOf('.', prefix.length);

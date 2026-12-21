@@ -1277,6 +1277,7 @@ type StudioAuthoringCapabilities struct {
 	StudioBitmapConversion          *bool     `json:"studioBitmapConversion,omitempty"`
 	StudioBooleanExpressions        *bool     `json:"studioBooleanExpressions,omitempty"`
 	StudioCastFrames                *bool     `json:"studioCastFrames,omitempty"`
+	StudioDateObjects               *bool     `json:"studioDateObjects,omitempty"`
 	StudioDecimalState              *bool     `json:"studioDecimalState,omitempty"`
 	StudioDirectToStage             *bool     `json:"studioDirectToStage,omitempty"`
 	StudioDrawings                  *bool     `json:"studioDrawings,omitempty"`
@@ -1446,7 +1447,7 @@ type StudioBehaviorMessageTrace struct {
 
 type StudioBehaviorProperties map[string]StudioBehaviorPropertyValue
 
-// StudioBehaviorPropertyValue. A Studio property or global. The script declaration distinguishes number from decimal and text from symbol. Symbols serialize as identifier strings without the leading #. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Typed lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A typed list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar. Mixed lists and property lists use tagged entries that preserve the key and value types, nesting and duplicate property names.
+// StudioBehaviorPropertyValue. A Studio property or global. The script declaration distinguishes number from decimal, text from symbol and dates and geometry from numeric maps. Symbols serialize as identifier strings without the leading #. A date follows StudioDate with year, month, day and optional seconds. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Typed lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A typed list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar. Mixed lists and property lists use tagged entries that preserve the key and value types, nesting and duplicate property names.
 type StudioBehaviorPropertyValue struct {
 	Value StudioBehaviorPropertyValueVariant
 }
@@ -2904,6 +2905,14 @@ func (value StudioCueAction) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
+// StudioDate. A valid Gregorian calendar date. The day must exist in the given month and year. The systemDate includes seconds from the playback clock. Comparisons and differences use calendar days.
+type StudioDate struct {
+	Day     int64  `json:"day"`
+	Month   int64  `json:"month"`
+	Seconds *int64 `json:"seconds,omitempty"`
+	Year    int64  `json:"year"`
+}
+
 type StudioDefinitionInput struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -3544,6 +3553,7 @@ func (*StudioListItemBoolean) isStudioListItemVariant()  {}
 func (*StudioListItemVoid) isStudioListItemVariant()     {}
 func (*StudioListItemPoint) isStudioListItemVariant()    {}
 func (*StudioListItemRect) isStudioListItemVariant()     {}
+func (*StudioListItemDate) isStudioListItemVariant()     {}
 func (*StudioListItemList) isStudioListItemVariant()     {}
 func (*StudioListItemPropList) isStudioListItemVariant() {}
 
@@ -3556,6 +3566,7 @@ var rulesForStudioListItem = []variantRule{
 	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"void"}},
 	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"point"}},
 	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"rect"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"date"}},
 	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"list"}},
 	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"propList"}},
 }
@@ -3584,8 +3595,10 @@ func (value *StudioListItem) UnmarshalJSON(data []byte) error {
 	case 7:
 		decoded = new(StudioListItemRect)
 	case 8:
-		decoded = new(StudioListItemList)
+		decoded = new(StudioListItemDate)
 	case 9:
+		decoded = new(StudioListItemList)
+	case 10:
 		decoded = new(StudioListItemPropList)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -3614,10 +3627,12 @@ func (value StudioListItem) MarshalJSON() ([]byte, error) {
 		expected = 6
 	case *StudioListItemRect:
 		expected = 7
-	case *StudioListItemList:
+	case *StudioListItemDate:
 		expected = 8
-	case *StudioListItemPropList:
+	case *StudioListItemList:
 		expected = 9
+	case *StudioListItemPropList:
+		expected = 10
 	default:
 		return nil, fmt.Errorf("StudioListItem needs a variant")
 	}
@@ -8116,6 +8131,11 @@ type StudioListItemPoint struct {
 type StudioListItemRect struct {
 	Type  string                  `json:"type"`
 	Value StudioListItemRectValue `json:"value"`
+}
+
+type StudioListItemDate struct {
+	Type  string     `json:"type"`
+	Value StudioDate `json:"value"`
 }
 
 type StudioListItemList struct {

@@ -524,6 +524,8 @@ When `capabilities.studioScriptTrace` is true, [trace an isolated handler](STUDI
 
 Use `capabilities.studioLingoClock` to check for clock and elapsed-time reads. To [repeat a trial at a chosen instant](STUDIO_DEV_MCP.md#replay-a-clock-reading), provide `clock` and `timerStartTick` or reuse the sample on a captured trace. With `capabilities.studioNumericConversions`, use `put float(7) / 2` to print `3.5` and `put integer(3.5)` to print `4`.
 
+With `capabilities.studioDateObjects`, [count calendar days](STUDIO_DEV_MCP.md#count-calendar-days) using `date()` and `the systemDate`. Preserve the numeric `year`, `month`, `day` and optional `seconds` fields in properties, globals and list items. An omitted `seconds` field has no time assigned. Zero means midnight.
+
 With `capabilities.studioMath`, try `put sqrt(3)` and `put sqrt(3.0)` to compare integer and decimal roots. With `capabilities.studioRandom`, supply `data.randomSeed` to [repeat a random draw](STUDIO_DEV_MCP.md#repeat-a-random-draw). Use the returned `result.nextRandomSeed` as the next trial’s input to continue the sequence. Zero is a valid seed.
 
 With `capabilities.studioFloatPrecision`, [try different decimal displays](STUDIO_DEV_MCP.md#compare-decimal-precision) by sending `data.floatPrecision`. For `put 7.5`, a value of 2 prints `7.50`, −2 prints `7.5` and zero prints `8`. A successful assignment returns `result.nextFloatPrecision` for the next trial.

@@ -563,6 +563,21 @@ func TestStudioGeometryValuesRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"spritePosition":[{"spriteId":`+sprite+`,"spanId":"","instanceId":`+instance+`,"xPx":-4,"yPx":0,"widthPx":13.5,"heightPx":2}],"globals":`+values+`,"instanceProperties":[{"instanceId":`+instance+`,"spriteId":`+sprite+`,"spanId":"","values":`+values+`}],"trace":[]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioCalendarDatesRoundTrip(t *testing.T) {
+	const day = `{"year":2024,"month":2,"day":29}`
+	const midnight = `{"year":2027,"month":1,"day":1,"seconds":0}`
+	const last = `{"year":2026,"month":12,"day":31,"seconds":86399}`
+	const dates = `{"opening":` + day + `,"deadline":` + midnight + `,"calendar":{"kind":"list","ordered":true,"entries":[
+		{"item":{"type":"date","value":` + day + `}},
+		{"item":{"type":"date","value":` + last + `}},
+		{"item":{"type":"date","value":` + midnight + `}}
+	]}}`
+	const event = `{"kind":"movieStarted","sceneId":"opening","frame":0,"arrivalOrdinal":1,"tick":3000}`
+	const clock = `{"epochMs":1798757999000,"locale":"sv-SE","timeZone":"Europe/Stockholm"}`
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"clock":`+clock+`,"parameters":{},"initialProperties":{"opening":`+day+`},"properties":`+dates+`,"globals":`+dates+`,"effects":[],"handler":{"line":3,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"trace":[],"instanceProperties":[{"instanceId":"254178ca-7c27-4403-a151-3a7be7459b0a","values":`+dates+`}],"globals":`+dates+`}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioCastFramesRoundTrip(t *testing.T) {
 	const ids = `"id":"5046e1bf-19d1-457f-8224-23a5e2896cb0","spriteId":"254178ca-7c27-4403-a151-3a7be7459b0a","channelId":"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
 	const first = `{"frame":0,"castId":"9e41b120-1832-4414-9a5d-fad0392e844e"}`

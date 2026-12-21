@@ -628,6 +628,7 @@ func TestStudioPointerNavigationMCPGuide(t *testing.T) {
 		"capabilities.studioTempoFps", "tempo.upsert", "exactly one of rate or fps", "23.976", "project.tempoPoints", "tempo.remove",
 		"capabilities.studioScoreTransport", "state.score.scriptTempoFps", "frameTempo()", "step score forward", "puppetTempo 0", "authoredFrameTempo",
 		"capabilities.studioLingoClock", "the milliseconds", "the ticks", "startTimer", "resetElapsedTimer", "state.behaviors.timerStartTick", "put the long time", "epochMs at tick zero, locale and timeZone",
+		"capabilities.studioDateObjects", `date("20240229")`, "date(2024, 2, 29)", "set today to the systemDate", "put today.seconds", "put date(20240301) - date(20240228)",
 		"capabilities.studioNumericConversions", "float(value)", "integer(value)", "floatP(value)", "integerP(value)", "string(value)",
 		"capabilities.studioMath", "7 mod 4", "sqrt(3)", "sqrt(3.0)", "sin(PI / 2)", "power(2, 3)", "exp(1)", "log(2.0)",
 		"capabilities.studioRandom", "random(limit)", "the randomSeed = 42", "set the randomSeed to 42", "state.behaviors.randomSeed", "nextRandomSeed", "setRandomSeed",

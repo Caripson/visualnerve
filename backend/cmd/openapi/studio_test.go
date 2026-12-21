@@ -701,6 +701,28 @@ func TestStudioLingoClockContract(t *testing.T) {
 	}
 }
 
+func TestStudioCalendarDateContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	capabilities := schemas["StudioAuthoringCapabilities"].(object)
+	if capabilities["properties"].(object)["studioDateObjects"].(object)["type"] != "boolean" ||
+		slices.Contains(capabilities["required"].([]any), "studioDateObjects") {
+		t.Fatal("Date objects require an optional capability distinct from localized clock reads")
+	}
+	date := schemas["StudioDate"].(object)
+	fields := date["properties"].(object)
+	if date["additionalProperties"] != false || !reflect.DeepEqual(date["required"], []any{"year", "month", "day"}) || len(fields) != 4 {
+		t.Fatal("Expected a complete date with optional seconds", date)
+	}
+	for name, bounds := range map[string][2]float64{
+		"year": {1, 9999}, "month": {1, 12}, "day": {1, 31}, "seconds": {0, 86399},
+	} {
+		field := fields[name].(object)
+		if field["type"] != "integer" || field["minimum"] != bounds[0] || field["maximum"] != bounds[1] {
+			t.Errorf("Unexpected date limits for %s: %v", name, field)
+		}
+	}
+}
+
 func TestStudioMathAndRandomContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(schema any) object { return schema.(object)["properties"].(object) }
@@ -2017,6 +2039,9 @@ func TestStudioNestedListSchemas(t *testing.T) {
 	if !reflect.DeepEqual(values["list"], ref("StudioMixedList")) ||
 		!reflect.DeepEqual(values["propList"], ref("StudioPropertyList")) {
 		t.Errorf("Nested entries must use the same list schemas as top-level properties: %v", values)
+	}
+	if !reflect.DeepEqual(values["date"], ref("StudioDate")) {
+		t.Error("Expected tagged calendar dates in nested lists", values["date"])
 	}
 }
 

@@ -133,6 +133,7 @@ const exampleVersions = {
   'trace-loads': 4,
   'trace-visits': 4,
   'measure-second': 4,
+  'return-ticket': 4,
   'read-expression': 4,
   'edit-titles': 4,
   'open-sign': 4,
@@ -192,6 +193,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'show-variables' ||
               id === 'trace-loads' ||
               id === 'measure-second' ||
+              id === 'return-ticket' ||
               id === 'read-stop' ||
               id === 'rank-bids' ||
               id === 'medal-table' ||
@@ -1200,6 +1202,20 @@ describe('published Visual Nerve Script reference', () => {
     for (const value of rolls) expect(value).toMatch(/^[1-6]$/);
     expect(rolls[2]).toBe(rolls[1]);
     expect(roll(1234)).toMatchObject({ actions, output, nextRandomSeed });
+  });
+
+  it('runs the published leap-day return ticket', () => {
+    const { output } = execute(
+      'return-ticket',
+      {},
+      defaultStudioBehaviorTrialEvent('movieStarted'),
+    );
+    expect(output?.map((row) => row.text)).toEqual([
+      'date( 2024, 2, 28 )',
+      'date( 2024, 3, 1 )',
+      '2',
+      '3',
+    ]);
   });
 
   it('identifies each published example and its language version', () => {

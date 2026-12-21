@@ -24,6 +24,7 @@ import {
   isStudioSpriteHitReader,
   studioClockModifiers,
   studioClockProperties,
+  studioDateParts,
   studioMathProperties,
   studioTraceProperties,
   studioVariableCommands,
@@ -154,6 +155,14 @@ import {
 } from './text-chunks';
 import type { StudioScriptKind, StudioScriptSource } from './studio-scripts';
 import { validLingoValue } from './lingo-lists';
+import {
+  dateOperation,
+  dateOperationType,
+  compareStudioDates,
+  setDatePart,
+  validStudioDate,
+  type StudioDate,
+} from './date-values';
 import {
   geometryOperation,
   geometryOperationType,
@@ -1067,6 +1076,7 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
     settings: StudioTraceSettings,
   ) => void;
   clock?: StudioClockReader;
+  systemDate?: (tick: number) => StudioDate;
   timerStartTick?: number;
   onReadTimer?: () => void;
   frameTempo?: number;
@@ -1135,7 +1145,12 @@ type ComputedExpression = BehaviorLocation & {
     | { op: 'builtin'; type: 'dynamic' | StudioValueType; name: string }
     | { op: 'list'; type: CollectionType | 'dynamic'; homogeneous?: true }
     | { op: 'createList'; type: 'list' | 'propList' }
-    | { op: 'editList'; type: 'list' | 'propList' | 'dynamic'; name: string; pathLength: number }
+    | {
+        op: 'editList';
+        type: 'list' | 'propList' | 'date' | 'dynamic';
+        name: string;
+        pathLength: number;
+      }
     | { op: 'listCommand'; type: CollectionType; name: StudioListCommand }
     | { op: 'join'; type: 'text'; spaces: boolean[] }
   );
@@ -1152,7 +1167,7 @@ type Expression =
   | (BehaviorLocation & { kind: 'sum'; type: 'number'; terms: Operand[] })
   | (BehaviorLocation & {
       kind: 'arithmetic';
-      type: 'number' | 'decimal' | 'point' | 'dynamic';
+      type: 'number' | 'decimal' | 'point' | 'date' | 'dynamic';
       first: Expression;
       operations: { operator: ArithmeticOperator; operand: Expression; integerOnly?: true }[];
     })
@@ -1680,7 +1695,7 @@ class SourceLine {
   }
 
   // A qualified name can also denote an imported method or event field.
-  // Expand it only after the parser has resolved the list receiver.
+  // Expand it only after the parser has resolved the receiver.
   splitPath(token: Token): Token {
     if (token.kind !== 'word' || !token.text.includes('.')) return token;
     const [head, ...rest] = token.text.split('.');
@@ -2159,22 +2174,33 @@ function valueFailure(error: unknown, where: BehaviorLocation): never {
 }
 
 // State declarations never run script code, even when a user function shadows the constructor.
-function geometryLiteral(line: SourceLine, type: GeometryType): StudioValue {
+function objectLiteral(line: SourceLine, type: GeometryType | 'date'): StudioValue {
   const start = line.peek();
   line.expect(type);
   line.expect('(');
   const points = type === 'rect' && line.peek().text === 'point';
   const values: StudioValue[] = [];
-  for (let i = 0; i < (type === 'point' || points ? 2 : 4); i++) {
+  const count =
+    type === 'date' ? (line.peek(1).text === ',' ? 3 : 1) : type === 'point' || points ? 2 : 4;
+  for (let i = 0; i < count; i++) {
     if (i) line.expect(',');
     if (points) {
-      values.push(geometryLiteral(line, 'point'));
+      values.push(objectLiteral(line, 'point'));
       continue;
     }
     const token = line.take();
     const value = literal(token);
-    if (value?.kind !== 'literal' || value.type !== 'number')
-      fail('type', token, `Expected a whole number literal for ${type}.`);
+    if (
+      value?.kind !== 'literal' ||
+      (value.type !== 'number' && !(count === 1 && value.type === 'text'))
+    )
+      fail(
+        'type',
+        token,
+        count === 1
+          ? 'Expected YYYYMMDD as text or an integer.'
+          : `Expected a whole number literal for ${type}.`,
+      );
     values.push(value.value);
   }
   line.expect(')');
@@ -2249,8 +2275,8 @@ function initialList(line: SourceLine, expected?: 'list' | 'propList', depth = 1
       const nested = initialList(line, undefined, depth + 1);
       return { type: nested.kind, value: nested };
     }
-    if (isGeometryType(token.text))
-      return { type: token.text, value: geometryLiteral(line, token.text) };
+    if (isGeometryType(token.text) || token.text === 'date')
+      return { type: token.text, value: objectLiteral(line, token.text) };
     line.take();
     if (token.text === 'VOID') return { type: 'void', value: 'VOID' };
     const entry = literal(token, true);
@@ -2272,6 +2298,19 @@ const propertyReaders = new Set<string>(studioPropertyReaders);
 function commandName(name: string) {
   return name === 'setAProp' ? 'setaProp' : name;
 }
+function datePart(value: unknown) {
+  return typeof value === 'string'
+    ? studioDateParts.find((part) => part === value.toLowerCase())
+    : undefined;
+}
+
+function checkDateKey(key: Expression) {
+  if (key.type !== 'dynamic' && key.type !== 'text' && key.type !== 'symbol')
+    fail('type', key, 'Expected a date property name.');
+  if (key.kind === 'literal' && !datePart(key.value))
+    fail('type', key, 'Expected year, month, day or seconds.');
+}
+
 function listKey(token: Token): Operand {
   if (token.kind !== 'word' || !validStudioSymbol(token.text))
     fail('syntax', token, 'Expected a property name.');
@@ -2659,10 +2698,10 @@ class Parser {
             });
             continue;
           }
-          if (isGeometryType(property.type)) {
+          if (isGeometryType(property.type) || property.type === 'date') {
             properties.set(key.text, {
               ...property,
-              initialValue: geometryLiteral(line, property.type),
+              initialValue: objectLiteral(line, property.type),
             });
             continue;
           }
@@ -2768,11 +2807,11 @@ class Parser {
       token.text === 'boolean'
     )
       return token.text;
-    if (isGeometryType(token.text)) return token.text;
+    if (isGeometryType(token.text) || token.text === 'date') return token.text;
     fail(
       'type',
       token,
-      'Expected a scalar, point, rect, list, propList, list of TYPE or map of TYPE.',
+      'Expected a scalar, point, rect, date, list, propList, list of TYPE or map of TYPE.',
     );
   }
 
@@ -2846,6 +2885,7 @@ class Parser {
       (isCollectionType(declared) ||
         isLingoListType(declared) ||
         isGeometryType(declared) ||
+        declared === 'date' ||
         declared === 'symbol')
         ? declared
         : contract.types.find((type) => type === declared);
@@ -2857,8 +2897,8 @@ class Parser {
       declarations.set(name.text, { ...location(name), name: name.text, type, initialValue });
       return;
     }
-    if (isGeometryType(type)) {
-      const initialValue = geometryLiteral(line, type);
+    if (isGeometryType(type) || type === 'date') {
+      const initialValue = objectLiteral(line, type);
       line.finish();
       declarations.set(name.text, { ...location(name), name: name.text, type, initialValue });
       return;
@@ -3123,7 +3163,7 @@ class Parser {
         (start.text !== 'add' || line.peek().text !== 'body' || line.peek(1).text === ',');
       const destination = start.text === 'set' || prefix ? line.peek() : start;
       if (
-        this.listReceiver(destination) &&
+        this.structuredReceiver(destination) &&
         (prefix ||
           destination.text.includes('.') ||
           ['[', '.'].includes(line.peek(start.text === 'set' ? 1 : 0).text))
@@ -4322,6 +4362,7 @@ class Parser {
           isCollectionType(argument.type) ||
           isLingoListType(argument.type) ||
           isGeometryType(argument.type) ||
+          argument.type === 'date' ||
           argument.type === 'symbol'
         )
           fail(
@@ -4455,12 +4496,13 @@ class Parser {
     prefix?: string,
   ): Statement {
     const target = this.parseOperand(line, event, line.splitPath(variable));
-    if (!isLingoListType(target.type) && target.type !== 'dynamic')
-      fail('type', target, 'Expected a list.');
+    if (!isLingoListType(target.type) && target.type !== 'date' && target.type !== 'dynamic')
+      fail('type', target, 'Expected a list or date.');
     const args: Expression[] = [target];
     let method = prefix;
     while (line.peek().text === '.' || line.peek().text === '[') {
-      if (args.length > LINGO_LIST_DEPTH)
+      // After eight list selectors only a final date member can be writable.
+      if (args.length > LINGO_LIST_DEPTH + 1)
         fail('limit', line.peek(), 'Lists are nested too deeply.');
       if (line.accept('[')) {
         args.push(this.parseExpression(line, event));
@@ -4478,6 +4520,14 @@ class Parser {
       }
     }
     const pathLength = args.length - 1;
+    if (pathLength > LINGO_LIST_DEPTH) {
+      if (method) fail('limit', variable, 'Lists are nested too deeply.');
+      checkDateKey(args[pathLength]);
+    }
+    if (target.type === 'date') {
+      if (method || pathLength !== 1) fail('type', variable, 'Assign one date property.');
+      checkDateKey(args[1]);
+    }
     if (method) {
       method = commandName(method);
       const n =
@@ -4504,7 +4554,7 @@ class Parser {
       if (!pathLength) fail('syntax', variable, 'Expected a list position or property.');
       if (start.text !== 'set' || !line.accept('to')) line.expect('=');
       method = 'assign';
-      args.push(this.parseExpression(line, event));
+      args.push(this.parseExpression(line, event, target.type === 'date' ? 'number' : undefined));
     }
     line.finish();
     return this.writeVariable(start, target, {
@@ -5356,13 +5406,14 @@ class Parser {
       operator.text !== '==' &&
       operator.text !== '!=' &&
       left.type !== 'number' &&
+      left.type !== 'date' &&
       left.type !== 'decimal'
     )
       fail(
         'type',
         operator,
         this.studio
-          ? 'Ordering comparisons require number or decimal values.'
+          ? 'Ordering comparisons require number, decimal or date values.'
           : 'Ordering comparisons require number values.',
       );
     return { kind: 'comparison', operator: operator.text as Operator, left, right };
@@ -5390,14 +5441,18 @@ class Parser {
     return conditions;
   }
 
-  private listReceiver(token: Token) {
+  private structuredReceiver(token: Token) {
     if (token.kind !== 'word') return false;
     const name = token.text.split('.')[0];
     const type =
       this.locals.get(name)?.type ??
       this.properties.get(name)?.type ??
       this.globals.get(name)?.type;
-    return !!type && (isLingoListType(type) || type === 'dynamic') && this.hasVariable(name);
+    return (
+      !!type &&
+      (isLingoListType(type) || type === 'date' || type === 'dynamic') &&
+      this.hasVariable(name)
+    );
   }
 
   private hasVariable(name: string) {
@@ -5579,8 +5634,15 @@ class Parser {
       }
       if (token.text === 'mod' && (type !== 'number' || operand.type !== 'number'))
         fail('type', token, 'mod requires two integers.');
-      if (isGeometryType(type) || isGeometryType(operand.type)) {
-        const result = geometryOperationType(type, operator, operand.type);
+      if (
+        type === 'date' ||
+        operand.type === 'date' ||
+        isGeometryType(type) ||
+        isGeometryType(operand.type)
+      ) {
+        const result =
+          dateOperationType(type, operator, operand.type) ??
+          geometryOperationType(type, operator, operand.type);
         if (!result)
           fail('type', token, `Cannot apply ${operator} to ${type} and ${operand.type}.`);
         type = result;
@@ -5616,7 +5678,7 @@ class Parser {
     return {
       ...location(first),
       kind: 'arithmetic',
-      type: type as 'number' | 'decimal' | 'point' | 'dynamic',
+      type: type as 'number' | 'decimal' | 'point' | 'date' | 'dynamic',
       first,
       operations,
     };
@@ -5625,6 +5687,15 @@ class Parser {
   private lateBuiltin(token: Token, args: Expression[]): ComputedExpression {
     const receiver = args[0]?.type;
     const name = token.text === 'getAProp' ? 'getaProp' : token.text;
+    if (receiver === 'date' && ['getProp', 'getaProp', 'index'].includes(name)) {
+      if (args.length !== 2) fail('type', token, 'Expected one date property name.');
+      const key = args[1];
+      checkDateKey(key);
+      // A constructed date has no seconds until they are explicitly assigned.
+      const type =
+        key.kind === 'literal' && datePart(key.value) !== 'seconds' ? 'number' : 'dynamic';
+      return { ...location(token), kind: 'computed', op: 'builtin', type, name, args };
+    }
     // Values in a property list carry their own types. Resolve a read only
     // after the receiver and key have both been evaluated exactly once.
     if (
@@ -5831,7 +5902,10 @@ class Parser {
           fail('limit', operator, 'Expressions are nested too deeply.');
         const position = this.parseStudioExpression(line, event, depth, 'number');
         line.expect(']');
-        const name = isLingoListType(value.type) || value.type === 'dynamic' ? 'index' : 'getAt';
+        const name =
+          isLingoListType(value.type) || value.type === 'dynamic' || value.type === 'date'
+            ? 'index'
+            : 'getAt';
         value = this.lateBuiltin({ ...operator, text: name }, [value, position]);
         continue;
       }
@@ -5839,7 +5913,9 @@ class Parser {
       if (++depth > STUDIO_FUNCTION_LIMITS.expressionDepth)
         fail('limit', suffix, 'Expressions are nested too deeply.');
       const chunk = studioTextChunks.find((name) => name === suffix.text);
-      if (
+      if (value.type === 'date' && datePart(suffix.text)) {
+        value = this.lateBuiltin({ ...suffix, text: 'getProp' }, [value, listKey(suffix)]);
+      } else if (
         (value.type === 'propList' || value.type === 'dynamic') &&
         line.peek().text !== '(' &&
         !['count', 'getLast', 'min', 'max'].includes(suffix.text) &&
@@ -5924,7 +6000,10 @@ class Parser {
         first.kind === 'word' && Object.hasOwn(studioClockModifiers, first.text)
           ? studioClockModifiers[first.text as keyof typeof studioClockModifiers]
           : undefined;
-      const property = modifier ? line.peek(2) : first;
+      const rawProperty = modifier ? line.peek(2) : first;
+      const property = /^(?:systemDate|systemdate)(?:\.|$)/.test(rawProperty.text)
+        ? { ...rawProperty, text: 'systemDate' }
+        : rawProperty;
       const call = { ...location(token), kind: 'call', builtin: true } as const;
       if (first.kind === 'word' && first.text === 'sqrt' && line.peek(2).text === 'of') {
         line.take();
@@ -5959,7 +6038,10 @@ class Parser {
       }
       if (property.kind === 'word' && Object.hasOwn(studioClockProperties, property.text)) {
         const name = property.text as keyof typeof studioClockProperties;
-        if (this.readingFormula === 'watch' && (name === 'time' || name === 'date'))
+        if (
+          this.readingFormula === 'watch' &&
+          (name === 'time' || name === 'date' || name === 'systemDate')
+        )
           fail(
             'context',
             property,
@@ -5969,7 +6051,7 @@ class Parser {
           fail('syntax', property, 'A time format requires time or date.');
         line.take();
         if (modifier) line.take();
-        line.take();
+        line.splitPath(line.take());
         return {
           ...call,
           name,
@@ -6015,12 +6097,12 @@ class Parser {
       line.expect('}');
       return { ...location(token), kind: 'empty', type: expected };
     }
-    if (token.text.includes('.') && this.listReceiver(token)) {
+    if (token.text.includes('.') && this.structuredReceiver(token)) {
       line.take();
       return this.parseOperand(line, event, line.splitPath(token));
     }
     // A qualified script call is a single token. Only a variable receiver
-    // can name a list here, so imports keep their original dispatch.
+    // can name a list or date here, so imports keep their original dispatch.
     if (token.kind === 'word' && line.peek(1).text === '(' && token.text.includes('.')) {
       const [base, method, extra] = token.text.split('.');
       if (extra === undefined && this.hasVariable(base) && listReaders.has(method)) {
@@ -7055,6 +7137,7 @@ function copyInstanceState(
     if (
       value === undefined ||
       (property.type === 'symbol' && !validStudioSymbol(value)) ||
+      (property.type === 'date' && !validStudioDate(value)) ||
       (isLingoListType(property.type)
         ? !validLingoList(property.type, value)
         : isCollectionType(property.type)
@@ -8433,6 +8516,17 @@ function executeBehavior(
         case 'timer':
           options.onReadTimer?.();
           return Math.floor((event.tick - timerStartTick) / ticksPerSixtieth);
+        case 'systemDate': {
+          if (!options.systemDate) fail('binding', expression, 'No playback clock was supplied.');
+          try {
+            const value = options.systemDate(event.tick);
+            if (!validStudioDate(value) || value.seconds === undefined)
+              fail('binding', expression, 'Invalid system date.');
+            return value;
+          } catch (error) {
+            valueFailure(error, expression);
+          }
+        }
         case 'time':
         case 'date':
           if (!options.clock) fail('binding', expression, 'No playback clock was supplied.');
@@ -8703,6 +8797,20 @@ function executeBehavior(
         const cost = () => step(expression);
         // Rebuild only the path to the addressed item, so aliases and earlier
         // snapshots remain intact if a later command fails.
+        function updateDate(date: StudioDate, index: number): ValueResult {
+          const key = inputs[index];
+          const value = inputs[index + 1];
+          const part = datePart(key?.value);
+          if (
+            name !== 'assign' ||
+            index + 1 !== pathLength ||
+            !part ||
+            (key.type !== 'symbol' && key.type !== 'text') ||
+            value.type !== 'number'
+          )
+            fail('type', expression, 'Assign a whole number to year, month, day or seconds.');
+          return { type: 'date', value: setDatePart(date, part, value.value as number) };
+        }
         function replace(parent: LingoList, index: number): LingoList {
           if (index === pathLength) return editLingoList(name, parent, inputs.slice(index), cost);
           const key = inputs[index];
@@ -8711,14 +8819,16 @@ function executeBehavior(
           if (name === 'assign' && index === pathLength - 1) replacement = inputs[pathLength];
           else {
             const item = readLingoList(positional ? 'getAt' : 'getProp', parent, [key], cost);
-            if (item.type !== 'list' && item.type !== 'propList')
-              fail('type', args[index + 1], 'Expected a nested list.');
-            replacement = { type: item.type, value: replace(item.value, index + 1) };
+            if (item.type === 'date') replacement = updateDate(item.value, index + 1);
+            else if (item.type === 'list' || item.type === 'propList')
+              replacement = { type: item.type, value: replace(item.value, index + 1) };
+            else fail('type', args[index + 1], 'Expected a nested list or date.');
           }
           return editLingoList(positional ? 'setAt' : 'setProp', parent, [key, replacement], cost);
         }
         try {
           const root = lingoListValue(target);
+          if (root.type === 'date') return updateDate(root.value, 0);
           if (root.type !== 'list' && root.type !== 'propList')
             fail('type', expression, 'Expected a list.');
           return { type: root.type, value: replace(root.value, 0) };
@@ -8808,6 +8918,14 @@ function executeBehavior(
         const values = args.map(observe);
         let name = expression.name;
         if (name === 'index') name = values[1].type === 'number' ? 'getAt' : 'getProp';
+        if (values[0]?.type === 'date' && (name === 'getProp' || name === 'getaProp')) {
+          const key = values[1];
+          const part = datePart(key.value);
+          if (!part || (key.type !== 'symbol' && key.type !== 'text'))
+            fail('type', expression, 'Expected year, month, day or seconds.');
+          const value = (values[0].value as StudioDate)[part];
+          return value === undefined ? noValue : { type: 'number', value };
+        }
         if ((listReaders.has(name) || name === 'at') && isLingoListType(values[0]?.type)) {
           try {
             return readLingoList(name, values[0].value as LingoList, values.slice(1), () =>
@@ -8889,8 +9007,18 @@ function executeBehavior(
       if (integerOnly && (type !== 'number' || right.type !== 'number'))
         fail('type', operand, 'mod requires two integers.');
       if (typeof total !== 'number' || typeof n !== 'number') {
+        const dateResult = dateOperationType(type, operator, right.type);
+        if (dateResult) {
+          try {
+            total = dateOperation(total, operator, n);
+            type = dateResult;
+          } catch (error) {
+            valueFailure(error, operand);
+          }
+          continue;
+        }
         if (!geometryOperationType(type, operator, right.type))
-          fail('type', operand, 'Arithmetic requires compatible numbers or points.');
+          fail('type', operand, 'Arithmetic requires compatible numbers, dates or points.');
         try {
           total = geometryOperation(total, operator, n);
           type = 'point';
@@ -8990,6 +9118,7 @@ function executeBehavior(
     step(condition.left);
     if (
       condition.left.type === 'symbol' ||
+      condition.left.type === 'date' ||
       condition.left.type === 'dynamic' ||
       (condition.kind === 'comparison' && condition.right.type === 'dynamic')
     ) {
@@ -9005,6 +9134,12 @@ function executeBehavior(
           fail('type', condition.left, 'String comparisons require text.');
         return compare(operator, left.value as string, right.value as string);
       }
+      if (left.type === 'date' && right.type === 'date')
+        return compare(
+          operator,
+          compareStudioDates(left.value as StudioDate, right.value as StudioDate),
+          0,
+        );
       if (operator === '==' || operator === '!=') {
         if (left.type === 'void' || right.type === 'void')
           return (left.type === right.type) === (operator === '==');

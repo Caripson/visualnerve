@@ -79,6 +79,13 @@ test('shows put output from movie and frame scripts in Message after playback st
   put floatP(sqrt(3.0))
   the randomSeed = 42
   put random(6)
+  set today to the systemDate
+  set expiry to today + 90
+  put expiry - today
+  put date(2024, 3, 1) - date("20240228")
+  put today.ilk
+  put today
+  put today.seconds
   put the long date
   put the long time
 end`,
@@ -123,8 +130,15 @@ end`,
     const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
     const end = Date.now();
     const pairs = [];
-    for (let ms = Math.floor(start / 1000) * 1000; ms <= end; ms += 1000)
-      pairs.push([date.format(ms), time.format(ms)]);
+    for (let ms = Math.floor(start / 1000) * 1000; ms <= end; ms += 1000) {
+      const d = new Date(ms);
+      pairs.push([
+        `date( ${d.getFullYear()}, ${d.getMonth() + 1}, ${d.getDate()} )`,
+        String(d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()),
+        date.format(ms),
+        time.format(ms),
+      ]);
+    }
     return pairs;
   }, beforePlay);
   await windowMenu(page).click();
@@ -147,9 +161,12 @@ end`,
     '3',
     'true',
     '4',
+    '90',
+    '2',
+    '#date',
   ];
-  await expect(values).toHaveCount(opening.length + 2 + greeting.length);
-  const clock = (await values.allTextContents()).slice(opening.length, opening.length + 2);
+  await expect(values).toHaveCount(opening.length + 4 + greeting.length);
+  const clock = (await values.allTextContents()).slice(opening.length, opening.length + 4);
   expect(openings).toContainEqual(clock);
   const expected = [...opening, ...clock, ...greeting];
   await expect(values).toHaveText(expected);

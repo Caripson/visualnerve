@@ -65,7 +65,10 @@ on spriteEntered
     local fare as text = ticket(gate)
     showGlobals
     showLocals
-    set fieldText of sprite to concat(concat("Departure ", the long time), concat(concat(" Gate ", string(gate)), concat(" Fare ", fare)))
+    departure = the systemDate
+    arrival = departure + 90
+    duration = date(2024, 3, 1) - date("20240228")
+    set fieldText of sprite to "Departure" && the long time && "Gate" && gate && "Fare" && fare && "Return" && (arrival - departure) && duration && departure.ilk
   end if
 end`,
   };
@@ -145,7 +148,7 @@ end`,
     const stage = player.getByRole('region', { name: 'Stage', exact: true });
     await expect(stage.getByRole('region', { name: 'Stage Explore readout' })).toHaveCount(0);
     const departure = stage.getByRole('textbox', { name: 'Departure time' });
-    await expect(departure).toHaveValue(/^Departure .*\d.* Gate 3 Fare 7\.50$/);
+    await expect(departure).toHaveValue(/^Departure .*\d.* Gate 3 Fare 7\.50 Return 90 2 #date$/);
     const firstTrip = await departure.inputValue();
     await expect(player.getByRole('log', { name: 'Message output' })).toHaveCount(0);
     await expect(player.getByRole('textbox', { name: 'Message command' })).toHaveCount(0);

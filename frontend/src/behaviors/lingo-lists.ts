@@ -1,4 +1,5 @@
 import { BEHAVIOR_LIMITS } from './language-contract';
+import { compareStudioDates, validStudioDate, type StudioDate } from './date-values';
 import {
   isGeometryType,
   validGeometry,
@@ -18,6 +19,7 @@ export type LingoValue =
   | { type: 'void'; value: 'VOID' }
   | { type: 'point'; value: StudioPoint }
   | { type: 'rect'; value: StudioRect }
+  | { type: 'date'; value: StudioDate }
   | { type: LingoListType; value: LingoList };
 
 interface Entry {
@@ -62,8 +64,9 @@ const rank = {
   symbol: 4,
   point: 5,
   rect: 6,
-  list: 7,
-  propList: 8,
+  date: 7,
+  list: 8,
+  propList: 9,
 };
 
 function compare(a: LingoValue, b: LingoValue): number {
@@ -95,6 +98,8 @@ function compare(a: LingoValue, b: LingoValue): number {
     }
     case 'symbol':
       return order(a.value.toLowerCase(), (b.value as string).toLowerCase());
+    case 'date':
+      return compareStudioDates(a.value, b.value as StudioDate);
     default:
       return order(a.value, b.value as string | number | boolean);
   }
@@ -144,6 +149,8 @@ function checkItem(input: unknown, budget: Budget, depth: number): input is Ling
       return Number.isFinite(value);
     case 'boolean':
       return typeof value === 'boolean';
+    case 'date':
+      return validStudioDate(value);
     case 'symbol':
     case 'text':
       if (typeof value !== 'string' || (type === 'symbol' && !validStudioSymbol(value)))

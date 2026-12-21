@@ -16,6 +16,7 @@ func addStudioListSchemas(schemas object) {
 		tagged("boolean", object{"type": "boolean"}), tagged("void", behaviorChoice("VOID")),
 		tagged("point", strictObject([]string{"x", "y"}, object{"x": integer, "y": integer})),
 		tagged("rect", strictObject([]string{"left", "top", "right", "bottom"}, object{"left": integer, "top": integer, "right": integer, "bottom": integer})),
+		tagged("date", ref("StudioDate")),
 		tagged("list", ref("StudioMixedList")), tagged("propList", ref("StudioPropertyList")),
 	}}
 	list := func(kind string, entry object) object {

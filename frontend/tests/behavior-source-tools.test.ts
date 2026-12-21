@@ -957,6 +957,114 @@ on spriteActivated
     expect(choices('put startT')).toEqual([]);
   });
 
+  it('offers typed dates, literals, constructors and the system clock in Studio', () => {
+    for (const prefix of [
+      'property due as ',
+      'global due as ',
+      'function next(d as ',
+      'function next(d as date) as ',
+      'on startMovie\n  local due as ',
+    ])
+      expect(suggestions(prefix, 4)).toContain('date');
+    for (const prefix of [
+      'parameter due as ',
+      'global entries as list of ',
+      'property entries as map of ',
+    ])
+      expect(suggestions(prefix, 4)).not.toContain('date');
+    for (const version of [1, 2, 3])
+      expect(suggestions('property due as ', version)).not.toContain('date');
+    expect(suggestions('global due as date = ', 4)).toEqual(['date(2000, 1, 1)']);
+    expect(suggestions('property deadlines as list = [', 4)).toContain('date(2000, 1, 1)');
+    const body = 'on startMovie\n  ';
+    const choices = (line: string) => suggestions(body + line, 4);
+    expect(choices('local due as date = ')).toEqual(
+      expect.arrayContaining(['the systemDate', 'date()']),
+    );
+    expect(choices('local due as date = the ')).toEqual(['systemDate']);
+    expect(choices('put date(')).toEqual(expect.arrayContaining(['20000101', '"20000101"']));
+    expect(choices('put date(1998, ')).toContain('1');
+    expect(choices('put date(1998, 6, ')).toContain('1');
+    expect(choices('put ilk(the systemDate, #d')).toEqual(['#date']);
+    const source = body + 'put dat';
+    const match = behaviorCompletions(source, 4, source.length).find(
+      ({ label }) => label === 'date()',
+    );
+    expect(match?.detail).toContain('YYYYMMDD');
+    expect(match?.detail).toContain('year, month, day');
+    const helper = 'function date(a as number) as text\n  return "custom"\nend function\n';
+    expect(suggestions(helper + body + 'local due as date = dat', 4)).toEqual([]);
+    expect(suggestions(helper + body + 'local label as text = dat', 4)).toEqual(['date()']);
+  });
+
+  it('follows day arithmetic and date parts through inferred locals, reads and writes', () => {
+    const body = `global opening as date = date(19980618)
+property plans as propList = [#due:date(1998,6,18),#year:"old"]
+on startMovie
+  today = the systemDate
+  set due to today + 90
+  days = due - today
+  `;
+    const choices = (line: string) => suggestions(body + line, 4);
+    const parts = ['year', 'month', 'day', 'seconds'];
+    for (const expr of [
+      'the systemDate',
+      'the systemdate',
+      'today',
+      'due',
+      'opening',
+      'date(20000101)',
+      '(today + 2)',
+      'plans.due',
+    ]) {
+      expect(choices('put ' + expr + '.')).toEqual(expect.arrayContaining(parts));
+      expect(choices('put ' + expr + '.mo')).toEqual(['month']);
+    }
+    expect(choices('put the date.')).not.toContain('month');
+    expect(choices('put plans.year.')).toContain('length');
+    expect(choices('if today ')).toContain('>');
+    expect(choices('if today < ')).toContain('opening');
+    expect(choices('if due - today < ')).toContain('days');
+    expect(choices('if due - today < ')).not.toContain('opening');
+    expect(choices('put today + ')).toContain('days');
+    expect(choices('put today + ')).not.toContain('due');
+    expect(choices('put today - ')).toEqual(expect.arrayContaining(['days', 'opening']));
+    expect(choices('put days + ')).toContain('today');
+    expect(choices('put today * ')).toEqual([]);
+    expect(choices('put today.month.')).toContain('abs');
+    expect(choices('put (due - today).')).toContain('abs');
+    for (const prefix of [
+      'put due[',
+      'put date(19980618)[',
+      'put getProp(opening, ',
+      'put today.getProp(',
+      'set due[',
+    ])
+      expect(choices(prefix + '#d')).toContain('#day');
+    expect(choices('set due.')).toEqual(parts);
+    expect(choices('due.')).toEqual(parts);
+    expect(choices('set due.day ')).toEqual(['to', '=']);
+    expect(choices('due.day ')).toEqual(['=']);
+    expect(choices('set plans.due.')).toEqual(parts);
+    expect(choices('set plans.due.year to ')).toContain('2000');
+    expect(choices('set due.day to ')).not.toContain('0');
+    expect(choices('set due[#month] to ')).toContain('1');
+    expect(choices('due.seconds = ')).toContain('0');
+    for (const line of ['set due.day to ', 'due.seconds = ', 'set opening[#month] to ']) {
+      expect(choices(line)).toContain('days');
+      expect(choices(line)).not.toContain('today');
+    }
+    const source = body + 'put the systemDate.year\n  due.seconds = 1234\n  put planner.year(7)';
+    const lines = highlightBehaviorSource(source, 4);
+    expect(lines.map((line) => line.map(({ text }) => text).join('')).join('\n')).toBe(source);
+    expect(lines[0]).toContainEqual({ kind: 'type', text: 'date' });
+    expect(lines[0]).toContainEqual({ kind: 'function', text: 'date' });
+    expect(lines[6]).toContainEqual({ kind: 'keyword', text: 'systemDate' });
+    expect(lines[6]).toContainEqual({ kind: 'function', text: 'year' });
+    expect(lines[7]).toContainEqual({ kind: 'function', text: 'seconds' });
+    expect(lines[8]).toContainEqual({ kind: 'function', text: 'planner.year' });
+  });
+
   it('preserves existing variable names and keeps Studio clocks out of earlier versions', () => {
     const body = 'parameter the as number\nparameter frame as number\non frameEntered\n  ';
     expect(suggestions('on frameEntered\n  local the ', 4)).toEqual(['as']);

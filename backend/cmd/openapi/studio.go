@@ -225,6 +225,13 @@ func addStudioSchemas(schemas object) {
 	addStudioCastCollectionSchemas(schemas)
 	addStudioProjectTransferSchemas(schemas)
 	addStudioBehaviorTrialSchemas(schemas)
+	schemas["StudioDate"] = strictObject([]string{"year", "month", "day"}, object{
+		"year":    object{"type": "integer", "minimum": 1, "maximum": 9999},
+		"month":   object{"type": "integer", "minimum": 1, "maximum": 12},
+		"day":     object{"type": "integer", "minimum": 1, "maximum": 31},
+		"seconds": object{"type": "integer", "minimum": 0, "maximum": 86399, "description": "Local seconds since midnight. Omitted on dates constructed with date() until assigned. Midnight is zero."},
+	})
+	schemas["StudioDate"].(object)["description"] = "A valid Gregorian calendar date. The day must exist in the given month and year. The systemDate includes seconds from the playback clock. Comparisons and differences use calendar days."
 	addStudioListSchemas(schemas)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
 	schemas["StudioBehaviorScalar"] = object{"oneOf": []any{text, number, boolean}}
@@ -232,8 +239,10 @@ func addStudioSchemas(schemas object) {
 		"type": "array", "maxItems": 64, "items": ref("StudioBehaviorScalar"),
 		"anyOf": []any{behaviorArray(text), behaviorArray(number), behaviorArray(boolean)},
 	}
+	// A top-level date or geometry can have exactly the same fields as a numeric map.
+	// Use a single object alternative to keep oneOf unambiguous.
 	schemas["StudioBehaviorPropertyValue"] = object{
-		"description": "A Studio property or global. The script declaration distinguishes number from decimal and text from symbol. Symbols serialize as identifier strings without the leading #. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Typed lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A typed list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar. Mixed lists and property lists use tagged entries that preserve the key and value types, nesting and duplicate property names.",
+		"description": "A Studio property or global. The script declaration distinguishes number from decimal, text from symbol and dates and geometry from numeric maps. Symbols serialize as identifier strings without the leading #. A date follows StudioDate with year, month, day and optional seconds. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Typed lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection. A typed list is an array until the sort command enables ordered insertion by add. It then uses an object whose only field is the sorted array. A map key named sorted still holds a scalar. Mixed lists and property lists use tagged entries that preserve the key and value types, nesting and duplicate property names.",
 		"oneOf": []any{text, number, boolean, list,
 			object{
 				"type": "object", "maxProperties": 64, "additionalProperties": ref("StudioBehaviorScalar"),
@@ -1053,6 +1062,7 @@ func addStudioSchemas(schemas object) {
 		"studioTempoFps":            object{"type": "boolean", "description": "Score tempo points accept a custom fps from 1 to 3000, including fractions. Presets continue to use rate."},
 		"studioScoreTransport":      object{"type": "boolean", "description": "VNS 4 scripts can hold, play and step the Score, read frameTempo() and override the playback rate with puppetTempo. Runtime only."},
 		"studioLingoClock":          object{"type": "boolean", "description": "VNS 4 reads the frame, the milliseconds, the ticks, the timer and local date and time. Use startTimer to reset the elapsed timer."},
+		"studioDateObjects":         object{"type": "boolean", "description": "VNS 4 supports date() values, day arithmetic, calendar comparisons and the systemDate with local seconds since midnight from the captured clock."},
 		"studioNumericConversions":  object{"type": "boolean", "description": "VNS 4 supports float, integer and string conversions and the floatP and integerP type predicates."},
 		"studioMath":                object{"type": "boolean", "description": "VNS 4 supports arithmetic with numbers and decimals, integer mod, PI, sqrt, power, sin, cos, tan, atan, exp and log."},
 		"studioRandom":              object{"type": "boolean", "description": "VNS 4 handlers share a replayable script random stream. Read or set the randomSeed and use random(limit) to draw a whole number from 1 through limit."},

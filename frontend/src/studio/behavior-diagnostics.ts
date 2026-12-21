@@ -5,6 +5,7 @@ import {
   type StudioClock,
   type StudioClockReader,
 } from './clock';
+import { studioSystemDateReader } from '../behaviors/date-values';
 import {
   BEHAVIOR_LIMITS,
   behaviorHandlerLocation,
@@ -1134,6 +1135,7 @@ export function evaluateStudioBehaviorTrial(
   let editShortCutsEnabled: boolean | undefined;
   let clock: StudioClock | undefined;
   let readClock: StudioClockReader | undefined;
+  let readDate: ReturnType<typeof studioSystemDateReader> | undefined;
   let timerStartTick: number | undefined;
   let randomSeed: number | undefined;
   let floatPrecision: number | undefined;
@@ -1332,6 +1334,11 @@ export function evaluateStudioBehaviorTrial(
     fields,
     editShortCutsEnabled,
     itemDelimiter,
+    systemDate: (tick) => {
+      clock ??= captureStudioClock();
+      readDate ??= studioSystemDateReader(clock);
+      return readDate(tick);
+    },
     clock: (tick, kind, format) => {
       clock ??= captureStudioClock();
       readClock ??= studioClockReader(clock);

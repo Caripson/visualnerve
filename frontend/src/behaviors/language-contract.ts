@@ -251,7 +251,9 @@ export const studioClockProperties = {
   timer: 'number',
   time: 'text',
   date: 'text',
+  systemDate: 'date',
 } as const;
+export const studioDateParts = ['year', 'month', 'day', 'seconds'] as const;
 export const studioClockModifiers = {
   short: 'short',
   long: 'long',
