@@ -20,6 +20,8 @@ import {
   studioVectorReaders,
   studioGeometryReaders,
   isStudioSpriteHitReader,
+  studioClockModifiers,
+  studioClockProperties,
   studioStateReaders,
   studioMediaReaders,
   studioMediaTrackReaders,
@@ -130,6 +132,8 @@ import {
   type StudioValue,
   type StudioValueType,
 } from './studio-values';
+import type { StudioClockFormat, StudioClockReader } from '../studio/clock';
+import { studioScoreTicksPerSecond } from '../studio/score-tempo';
 import type { StudioPhysicsCommand } from '../studio/physics-definition';
 
 export {
@@ -884,6 +888,7 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'scrollByLine' | 'scrollByPage' | 'setScrollTop'; spriteId: string; amount: number }
     | { kind: 'setFieldFocus'; targetId: string }
     | { kind: 'setEditShortCutsEnabled'; enabled: boolean }
+    | { kind: 'resetElapsedTimer' }
     | { kind: 'setItemDelimiter'; delimiter: string }
     | { kind: 'setSpriteEditable'; spriteId: string; editable: boolean }
     | { kind: 'setMemberEditable'; spriteId: string; editable: boolean }
@@ -979,6 +984,9 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   onReadEditShortCutsEnabled?: () => void;
   itemDelimiter?: string;
   onReadItemDelimiter?: () => void;
+  clock?: StudioClockReader;
+  timerStartTick?: number;
+  onReadTimer?: () => void;
   frameTempo?: number;
   authoredFrameTempo?: number;
   onFrameTempoRead?: () => void;
@@ -1024,6 +1032,8 @@ type Expression =
       name: string;
       args: Expression[];
       builtin?: true;
+      clock?: keyof typeof studioClockProperties;
+      clockFormat?: StudioClockFormat;
       spriteGeometry?: true;
       bitmap?: true;
       vector?: keyof typeof studioVectorReaders;
@@ -1189,6 +1199,7 @@ type Statement = BehaviorLocation &
       }
     | { kind: 'setFieldFocus'; target: Expression }
     | { kind: 'setEditShortCutsEnabled'; enabled: Expression }
+    | { kind: 'resetElapsedTimer' }
     | { kind: 'setItemDelimiter'; delimiter: Expression }
     | { kind: 'selectMouse'; chunk: StudioMouseChunk }
     | { kind: 'setSpriteEditable' | 'setMemberEditable'; enabled: Expression }
@@ -2739,6 +2750,11 @@ class Parser {
     if (this.studio) {
       const verb = start.text,
         noun = line.peek().text;
+      if (verb === 'startTimer') {
+        this.actionArguments('resetElapsedTimer', event, start);
+        line.finish();
+        return { ...where, kind: 'resetElapsedTimer' };
+      }
       if (verb === 'put') {
         const value = this.parseExpression(line, event);
         line.finish();
@@ -4625,9 +4641,9 @@ class Parser {
         operations.push({ operator, operand });
         continue;
       }
-      // Playback settings can mix whole and fractional increments.
+      // Division always produces a decimal. Playback settings also allow mixed increments.
       if (
-        this.parsingAdjustment &&
+        (this.parsingAdjustment || operator === '/') &&
         (type === 'number' || type === 'decimal') &&
         (operand.type === 'number' || operand.type === 'decimal')
       ) {
@@ -4675,19 +4691,37 @@ class Parser {
     const token = line.peek();
     if (depth > STUDIO_FUNCTION_LIMITS.expressionDepth)
       fail('limit', token, 'Expressions are nested too deeply.');
-    // A coordinate pair may already use variables named "the" and "frameTempo".
-    if (token.text === 'the' && line.peek(1).text === 'frameTempo' && !this.hasVariable('the')) {
-      line.take();
-      line.take();
-      this.usesFrameTempo = true;
-      return {
-        ...location(token),
-        kind: 'call',
-        builtin: true,
-        name: 'frameTempo',
-        type: 'decimal',
-        args: [],
-      };
+    // Older coordinate pairs can already use "the" as the first variable.
+    if (token.kind === 'word' && token.text === 'the' && !this.hasVariable('the')) {
+      const first = line.peek(1);
+      const modifier =
+        first.kind === 'word' && Object.hasOwn(studioClockModifiers, first.text)
+          ? studioClockModifiers[first.text as keyof typeof studioClockModifiers]
+          : undefined;
+      const property = modifier ? line.peek(2) : first;
+      const call = { ...location(token), kind: 'call', builtin: true } as const;
+      if (first.kind === 'word' && first.text === 'frameTempo') {
+        line.take();
+        line.take();
+        this.usesFrameTempo = true;
+        return { ...call, name: 'frameTempo', type: 'decimal', args: [] };
+      }
+      if (property.kind === 'word' && Object.hasOwn(studioClockProperties, property.text)) {
+        const name = property.text as keyof typeof studioClockProperties;
+        if (modifier && name !== 'date' && name !== 'time')
+          fail('syntax', property, 'A time format requires time or date.');
+        line.take();
+        if (modifier) line.take();
+        line.take();
+        return {
+          ...call,
+          name,
+          clock: name,
+          clockFormat: modifier ?? 'short',
+          type: studioClockProperties[name],
+          args: [],
+        };
+      }
     }
     if (line.accept('(')) {
       const value = this.parseStudioExpression(line, event, depth + 1, expected);
@@ -5781,9 +5815,7 @@ export function runBehavior(
       return;
     }
     // Use the declared type so a map with x and y keys stays a map.
-    let text = isCollectionType(expression.type)
-      ? JSON.stringify(value, Object.keys(value).sort())
-      : studioValueText(value);
+    let text = studioValueText(value, expression.type);
     if (text.length > available) {
       text = text.slice(0, available - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…';
       outputTruncated = true;
@@ -5834,6 +5866,22 @@ export function runBehavior(
       error: { ...location(handler), code: 'type', message: delimiterError },
     };
   let readItemDelimiter = false;
+  let { timerStartTick = 0 } = options;
+  if (
+    options.timerStartTick !== undefined &&
+    (!('tick' in event) ||
+      !Number.isSafeInteger(timerStartTick) ||
+      timerStartTick < 0 ||
+      timerStartTick > event.tick)
+  )
+    return {
+      ok: false,
+      error: {
+        ...location(handler),
+        code: 'type',
+        message: 'The timer origin must be a whole tick between zero and the event tick.',
+      },
+    };
   let frameTempo = options.frameTempo ?? 30;
   let readFrameTempo = false;
   function currentDelimiter() {
@@ -6525,6 +6573,29 @@ export function runBehavior(
     if (expression.builtin && expression.name === 'directToStage')
       return directMode(read(expression.args[0]) as string, expression);
     if (expression.builtin && expression.name === 'itemDelimiter') return currentDelimiter();
+    if (expression.clock) {
+      if (!('tick' in event)) fail('context', expression, 'Clock properties need a Studio event.');
+      const ticksPerSixtieth = studioScoreTicksPerSecond / 60;
+      switch (expression.clock) {
+        case 'frame':
+          return event.frame;
+        case 'milliseconds':
+          return Math.floor(event.tick / (studioScoreTicksPerSecond / 1000));
+        case 'ticks':
+          return Math.floor(event.tick / ticksPerSixtieth);
+        case 'timer':
+          options.onReadTimer?.();
+          return Math.floor((event.tick - timerStartTick) / ticksPerSixtieth);
+        case 'time':
+        case 'date':
+          if (!options.clock) fail('binding', expression, 'No playback clock was supplied.');
+          try {
+            return options.clock(event.tick, expression.clock, expression.clockFormat ?? 'short');
+          } catch (error) {
+            valueFailure(error, expression);
+          }
+      }
+    }
     if (expression.builtin && expression.name === 'frameTempo') {
       if (!readFrameTempo) {
         readFrameTempo = true;
@@ -6536,7 +6607,13 @@ export function runBehavior(
       return fieldUnderPointer(expression, 'mouseItem', false)?.item ?? 0;
     if (expression.input) {
       if (!('tick' in event)) fail('context', expression, 'Input reads need a Studio clock.');
-      return readStudioInput(inputAtEntry(expression), expression.input, event.tick);
+      if (expression.input.endsWith('Ticks')) options.onReadTimer?.();
+      return readStudioInput(
+        inputAtEntry(expression),
+        expression.input,
+        event.tick,
+        timerStartTick,
+      );
     }
     if (expression.timer) return timerCall(expression.timer, expression.args, expression);
     if (expression.panorama) return panoramaRead(expression.panorama, expression.args, expression);
@@ -6583,7 +6660,12 @@ export function runBehavior(
         : findMethod({ program: activeProgram }, expression.name);
     if (!method) {
       try {
-        return runStudioBuiltin(expression.name, args, () => step(expression));
+        return runStudioBuiltin(
+          expression.name,
+          args,
+          () => step(expression),
+          expression.args[0]?.type,
+        );
       } catch (error) {
         valueFailure(error, expression);
       }
@@ -7357,6 +7439,12 @@ export function runBehavior(
             fail('type', statement.enabled, 'Field clipboard commands require a boolean.');
           editShortCutsEnabled = enabled;
           actions.push({ ...where, kind: statement.kind, enabled });
+          break;
+        }
+        case 'resetElapsedTimer': {
+          if (!('tick' in event)) fail('context', where, 'startTimer needs a Studio event.');
+          timerStartTick = event.tick;
+          actions.push({ ...where, kind: statement.kind });
           break;
         }
         case 'setItemDelimiter': {

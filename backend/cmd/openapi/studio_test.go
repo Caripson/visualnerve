@@ -662,6 +662,45 @@ func TestStudioScriptTransportContract(t *testing.T) {
 	}
 }
 
+func TestStudioLingoClockContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(schema any) object { return schema.(object)["properties"].(object) }
+	for _, name := range []string{"studioLingoClock", "studioNumericConversions"} {
+		if properties(schemas["StudioAuthoringCapabilities"])[name].(object)["type"] != "boolean" {
+			t.Error("Missing Studio capability", name)
+		}
+	}
+	clock := schemas["StudioClock"].(object)
+	origin := properties(clock)["epochMs"].(object)
+	if clock["additionalProperties"] != false || !reflect.DeepEqual(clock["required"], []any{"epochMs", "locale", "timeZone"}) ||
+		origin["type"] != "integer" || origin["minimum"] != float64(-8_640_000_000_000_000) || origin["maximum"] != float64(8_639_684_640_000_000) ||
+		properties(clock)["locale"].(object)["maxLength"] != float64(128) || properties(clock)["timeZone"].(object)["maxLength"] != float64(64) {
+		t.Error("Unexpected playback clock sample", clock)
+	}
+	projection := schemas["StudioBehaviorRunProjection"].(object)
+	if properties(projection)["clock"] != nil {
+		t.Error("A run should expose its clock only through captured handler reads")
+	}
+	trace := properties(projection)["trace"].(object)["items"].(object)
+	samples := []object{trace, schemas["StudioBehaviorTrialInput"].(object), schemas["StudioBehaviorTrialSuccess"].(object)}
+	for _, schema := range samples {
+		if slices.Contains(schema["required"].([]any), "clock") || !reflect.DeepEqual(properties(schema)["clock"], ref("StudioClock")) {
+			t.Error("Expected an optional StudioClock sample", properties(schema)["clock"])
+		}
+	}
+	for _, schema := range append(samples, projection) {
+		timer := properties(schema)["timerStartTick"].(object)
+		if slices.Contains(schema["required"].([]any), "timerStartTick") || timer["type"] != "integer" || timer["minimum"] != float64(0) || timer["maximum"] != float64(9_007_199_254_740_991) {
+			t.Error("Unexpected elapsed timer sample", timer)
+		}
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	if !reflect.DeepEqual(effects["resetElapsedTimer"]["required"], []any{"kind", "line", "column"}) ||
+		!slices.Contains(effects["startTimer"]["required"].([]any), "name") {
+		t.Error("The elapsed timer reset and named timer actions require different operands")
+	}
+}
+
 func TestStudioScriptMediaContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(schema any) object { return schema.(object)["properties"].(object) }

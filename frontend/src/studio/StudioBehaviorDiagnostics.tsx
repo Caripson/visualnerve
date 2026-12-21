@@ -710,6 +710,8 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               fields: result.fields,
               editShortCutsEnabled: result.editShortCutsEnabled,
               itemDelimiter: result.itemDelimiter,
+              clock: result.clock,
+              timerStartTick: result.timerStartTick,
               frameTempo: result.frameTempo,
               authoredFrameTempo: result.authoredFrameTempo,
               timers: result.timers,
@@ -915,14 +917,14 @@ function HandlerTrial({
   const keyEvent = initialEvent && 'code' in initialEvent ? initialEvent : undefined;
   const keyboard = fromCapture?.event.kind === kind ? fromCapture?.keyboard : undefined;
   const capturedFields = fromCapture?.event.kind === kind ? fromCapture?.fields : undefined;
-  const capturedTempo = fromCapture?.event.kind === kind ? fromCapture : undefined;
+  const capturedTiming = fromCapture?.event.kind === kind ? fromCapture : undefined;
   const tempoFields =
-    kind && (program?.usesFrameTempo || capturedTempo?.frameTempo !== undefined)
+    kind && (program?.usesFrameTempo || capturedTiming?.frameTempo !== undefined)
       ? [
-          trialField('frameTempo', capturedTempo?.frameTempo ?? 30, tempoEdits.frameTempo),
+          trialField('frameTempo', capturedTiming?.frameTempo ?? 30, tempoEdits.frameTempo),
           trialField(
             'authoredFrameTempo',
-            capturedTempo?.authoredFrameTempo ?? 30,
+            capturedTiming?.authoredFrameTempo ?? 30,
             tempoEdits.authoredFrameTempo,
           ),
         ]
@@ -1077,6 +1079,8 @@ function HandlerTrial({
             fields,
             editShortCutsEnabled,
             itemDelimiter,
+            clock: capturedTiming?.clock,
+            timerStartTick: capturedTiming?.timerStartTick,
             ...Object.fromEntries(
               tempoFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
             ),
@@ -2019,6 +2023,15 @@ export function StudioBehaviorDiagnostics({
                         <InputTraceDetails inputState={row.inputState} tick={event.tick} />
                       )}
                       {row.fields && <FieldTraceDetails fields={row.fields} />}
+                      {row.clock && (
+                        <p>
+                          Playback origin · {new Date(row.clock.epochMs).toISOString()} ·{' '}
+                          {row.clock.locale} · {row.clock.timeZone}
+                        </p>
+                      )}
+                      {row.timerStartTick !== undefined && (
+                        <p>Elapsed timer at handler entry · started at tick {row.timerStartTick}</p>
+                      )}
                       {row.frameTempo !== undefined && (
                         <p>
                           Tempo at handler entry · {row.frameTempo} fps · Score{' '}

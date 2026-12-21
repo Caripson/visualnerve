@@ -886,6 +886,17 @@ func TestStudioSpriteMotionRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"spritePosition":[{"spriteId":`+sprite+`,"spanId":"","instanceId":`+sprite+`,"xPx":0,"yPx":3.5,"constraintId":`+track+`}],"instanceProperties":[],"trace":[]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioLingoClockRoundTrip(t *testing.T) {
+	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const event = `{"kind":"framePrepared","sceneId":` + id + `,"frame":3,"arrivalOrdinal":4,"tick":300}`
+	const sample = `"clock":{"epochMs":1735689600000,"locale":"sv-SE","timeZone":"Europe/Stockholm"},"timerStartTick":0`
+	const reset = `{"kind":"resetElapsedTimer","line":2,"column":3}`
+	const row = `{"instanceId":` + id + `,"definitionId":"watch","name":"Watch","event":` + event + `,` + sample + `,"line":1,"column":1,"outcome":"applied"}`
+	roundTrip(t, []byte(`{"source":{"kind":"saved","baseVersion":7,"definitionId":"watch","scope":"movie"},"event":`+event+`,`+sample+`}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,`+sample+`,"parameters":{},"initialProperties":{},"properties":{},"effects":[`+reset+`],"handler":{"line":1,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"timerStartTick":300,"trace":[`+row+`]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioTimersRoundTrip(t *testing.T) {
 	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const event = `{"kind":"timer","timerName":"pulse","periodMs":20,"iteration":1,"dueTick":60,"repeating":true,"persistent":false,"senderBindingId":` + id + `,"senderSpriteId":"","sceneId":` + id + `,"frame":0,"arrivalOrdinal":1,"tick":60}`

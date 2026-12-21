@@ -50,6 +50,21 @@ Properties, locals and function arguments and results can hold a homogeneous lis
 
 Studio caps each handler at 32 calls including built-ins and eight simultaneous user function frames. Each function accepts at most 16 arguments. Parentheses and calls can nest 16 levels in an expression. The 128-instruction handler limit covers calls, arithmetic and each copied collection entry in addition to the statement, condition and loop costs. Failure discards all staged writes and proposals. `sample(seed, limit)` uses a fresh `studio.sample` stream with the supplied integer seed and returns an integer from 1 through limit. It does not consume simulation randomness.
 
+### Numeric conversions and division
+
+Studio v4 accepts the function spellings in the *Director MX Lingo Dictionary* (pp. 244, 317 and 642). A declared function with the same name still takes precedence. [Runnable example and results](../hugo/content/help/visual-nerve-script.md#measure-a-second-in-a-movie-script)
+
+| Expression | Result type | Rule |
+| --- | --- | --- |
+| `float(value)` | `decimal` | Convert a `number`, `decimal` or complete numeric text to a finite decimal. |
+| `integer(value)` | `number` | Accept the same inputs and round to the nearest safe integer. Halfway cases round away from zero, so `integer(-2.5)` gives `-3`. The existing `round(-2.5)` gives `-2`. |
+| `floatP(value)`, `integerP(value)` | `boolean` | Test the expression's declared or inferred type against `decimal` or `number`, respectively. `floatP(7.0)` is true even when the host stores the value as 7. Both predicates return false for text. |
+| `string(value)` | `text` | Use the same representation as `put` for scalar values, points, rectangles, lists and maps. Collection formatting charges one instruction per entry. |
+
+Numeric text allows surrounding whitespace, an optional sign, a decimal point and an optional base-ten exponent. The entire trimmed input must be numeric. Empty text, trailing units and non-finite results produce a type diagnostic. Conversion beyond the safe integer range produces a limit diagnostic. Studio has no `VOID` result. A failed conversion discards the handler's pending output and changes.
+
+Numeric `/` accepts any pair of `number` and `decimal` operands and always returns `decimal`. Both `7 / 2` and `float(7) / 2` yield `3.5`. Classic Lingo produced an integer quotient for two integers (p. 49). Division by zero fails. Other arithmetic retains its existing operand rules, including integer addition, mixed playback adjustments and [point arithmetic](#points-and-rectangles).
+
 ## Studio version 4 boolean expressions
 
 With `capabilities.studioBooleanExpressions`, a comparison or logical expression produces a typed `boolean`. Use it in `if`, a local initializer, `set`, a function argument or `return`. Logical operands must be booleans. The compiler checks both sides even when evaluation can skip one. Existing variables and functions named `or` or `not` remain valid.
@@ -484,7 +499,7 @@ The worker holds the last delivered Stage observation for the run. A reachable p
 | Text hit | `mouseChar()`, `mouseWord()`, `mouseLine()` | One-based UTF-16 position, whitespace-delimited word and explicit line of the last observed glyph. A miss returns zero for all three. |
 | Field item | `mouseItem()` | One-based item containing that position in the field at handler entry, using the current delimiter. Returns zero on a separator, outside a live field or without a valid text hit. |
 | Last press | `clickLoc()`, `clickOn()`, `clickMember()` | Point, sprite ID and Cast ID from the last down. Releasing over another sprite preserves these values. |
-| Elapsed time | `lastClickTicks()`, `lastRollTicks()`, `lastKeyTicks()`, `lastEventTicks()` | Ticks since a press, movement, non-repeat key down or the most recent of the three. Before the first occurrence, count from run start. Divide by 50 for Director ticks or by 3,000 for seconds. `lastKey()` still returns text. |
+| Elapsed time | `lastClickTicks()`, `lastRollTicks()`, `lastKeyTicks()`, `lastEventTicks()` | Studio ticks since the latest relevant input or [`startTimer`](#studio-version-4-clock-properties), whichever came later. The inputs are a press, movement, non-repeat key down or the latest of the three. Before either occurs, count from run start. Divide by 50 for Director ticks or by 3,000 for seconds. `lastKey()` still returns text. |
 
 The initial points are (0, 0), IDs empty, pointer outside and button up. Hold advances the clocks. Pause freezes time. Reset clears the sample. Replay reads the recorded input, including a drag's actual hit independently of the recipient. For the wire format and trial bounds see [Stage pointer input](STUDIO_DEV_CONTRACT.md#stage-pointer-input). Try the [drag guide](../hugo/content/help/visual-nerve-script.md#read-the-pointer-from-another-script).
 
@@ -661,6 +676,22 @@ In all four message handlers, `event.payloadType` describes the first argument o
 Skip a location with no matching handler. `pass` ends the current handler immediately, even in an `if` or `repeat`. Remaining sprite scripts still run. At Cast and frame level it jumps to the next location. `stopEvent` lets the current handler finish, then skips all remaining handlers for this recipient and sequence. A later `pass` can exit the handler but cannot undo that stop. Neither statement changes the next delivery. Both statements are available in named message, [pointer](#stage-pointer-handlers), key, media and [panorama](#panorama-sprites) handlers. Captured trials and handled trace rows expose explicit `propagation`. [Try a shared Cast script](../hugo/content/help/visual-nerve-script.md#share-a-message-handler-across-placements)
 
 **Handler trial → Simulated listeners** accepts an ordered `listenerSpriteIds` list of up to 500 unique sprite UUIDs. An omitted or empty list simulates no listeners. The broadcast cap of 128 still applies. A trial can reuse the listener snapshot recorded when a handler needed it. Trials return proposals without sending messages. [Try a broadcast and inspect its arguments](../hugo/content/help/visual-nerve-script.md#broadcast-typed-arguments-to-active-sprites).
+
+## Studio version 4 clock properties
+
+Studio handlers and their functions can read the following properties. Begin each expression with `the` and omit parentheses. An existing variable named `the` keeps its meaning, including in coordinate pairs. The navigation commands `go the frame` and `go to the frame` keep their existing behavior. [Measure a second in a movie script](../hugo/content/help/visual-nerve-script.md#measure-a-second-in-a-movie-script)
+
+| Expression | Result type | Value at the current event |
+| --- | --- | --- |
+| `the frame` | `number` | The event's Score frame, equal to `event.frame`. |
+| `the ticks` | `number` | Whole Director ticks since run start. Divide `event.tick` by 50 and discard the fractional part. |
+| `the milliseconds` | `number` | Whole milliseconds since run start. Divide `event.tick` by 3 and discard the fractional part. |
+| `the timer` | `number` | Whole Director ticks since the most recent `startTimer` or run start. |
+| `the time`, `the date` | `text` | Local time or date in short form. Either accepts `short`, `long`, `abbreviated`, `abbrev` and `abbr` between `the` and the property. Long time includes seconds. Abbreviated time uses short format. Long and abbreviated dates use full and shortened weekday and month names, respectively. |
+
+The *Director MX Lingo Dictionary* describes these properties on pp. 174, 250, 376, 665–666 and 671. Director counted ticks and milliseconds from computer startup. Studio and Player use simulation time from run start. One second equals 3,000 Studio ticks or 60 Director ticks. Each run captures the starting instant, locale and time zone. Clock formatting adds elapsed whole milliseconds to that instant. Pause freezes the clock. Hold Score allows time to advance. Replay reuses the captured origin. The saved project and exported Player package contain no sampled clock.
+
+In any Studio handler, `startTimer` on its own line resets the elapsed timer immediately and proposes `resetElapsedTimer` for the run. As in Director (p. 627), the same reset restarts the counters for `lastClickTicks()`, `lastRollTicks()`, `lastKeyTicks()` and `lastEventTicks()`. Their units remain Studio ticks. Named timers, the inactivity timeout, `the ticks` and `the milliseconds` keep their original schedules or origins.
 
 ## Studio version 4 timers
 

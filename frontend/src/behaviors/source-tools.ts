@@ -13,6 +13,8 @@ import {
   isStudioPanoramaEvent,
   isStudioSpriteHitReader,
   studioStateReaders,
+  studioClockModifiers,
+  studioClockProperties,
   studioMediaReaders,
   isStudioCastCueReader,
   studioTimerReaders,
@@ -228,6 +230,46 @@ function hasVariable(scope: Scope, name: string) {
   );
 }
 
+const studioProperties = new Map<string, SourceType>([['the frameTempo', 'decimal']]);
+const propertyHints = new Map([
+  ['the frameTempo', 'Current Score tempo (decimal)'],
+  ['the frame', 'Current Score frame (number)'],
+  ['the milliseconds', 'Playback time in milliseconds (number)'],
+  ['the ticks', 'Playback time in 1/60 seconds (number)'],
+  ['the timer', 'Time since startTimer in 1/60 seconds (number)'],
+]);
+for (const [name, type] of Object.entries(studioClockProperties)) {
+  studioProperties.set(`the ${name}`, type);
+  if (name === 'time' || name === 'date')
+    for (const modifier of Object.keys(studioClockModifiers))
+      studioProperties.set(`the ${modifier} ${name}`, type);
+}
+
+// Keep multi-word reads together when matching command arguments. At the
+// cursor, return the part already typed so we only insert the missing words.
+function groupStudioProperties(tokens: BehaviorSourceToken[], keywords?: Set<BehaviorSourceToken>) {
+  const first = tokens[0]?.text;
+  if (['parameter', 'property', 'global', 'function'].includes(first)) return '';
+  for (let i = 1; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.text !== 'the') continue;
+    if (first === 'go' && (i === 1 || (i === 2 && tokens[1].text === 'to'))) continue;
+    if (first === 'local' && i === 1) continue;
+    const modifier = tokens[i + 1]?.text;
+    const length = modifier && Object.hasOwn(studioClockModifiers, modifier) ? 3 : 2;
+    const property = tokens.slice(i, i + length);
+    const name = property.map(({ text }) => text).join(' ');
+    if (!keywords && property.length < length) {
+      tokens.splice(i);
+      return name + ' ';
+    }
+    if (!studioProperties.has(name)) continue;
+    for (const word of property) keywords?.add(word);
+    tokens.splice(i, length, { ...token, text: name });
+  }
+  return '';
+}
+
 // These names were legal before Studio gained logical expressions. An infix
 // `or` follows a complete operand, while `not` must start one.
 function logicalWords(tokens: BehaviorSourceToken[], scope: Scope) {
@@ -283,9 +325,7 @@ export function highlightBehaviorSource(source: string, version: number) {
   const actions = sourceActions(contract);
   const studio = version === BEHAVIOR_STUDIO_VERSION;
   const logicalScope =
-    studio && /\b(?:not|or|the\s+frameTempo)\b/u.test(source)
-      ? readScope([], contract, [])
-      : undefined;
+    studio && /\b(?:not|or|the)\b/u.test(source) ? readScope([], contract, []) : undefined;
   let event: BehaviorLanguageEventKind | undefined;
   return source.split(behaviorLineBreak).map((line) => {
     const tokens = [...scanBehaviorLine(line, studio)];
@@ -299,11 +339,7 @@ export function highlightBehaviorSource(source: string, version: number) {
       ? logicalWords(content, logicalScope)
       : new Set<BehaviorSourceToken>();
     if (logicalScope && !hasVariable(logicalScope, 'the'))
-      for (const [index, token] of content.entries()) {
-        if (token.text !== 'the' || content[index + 1]?.text !== 'frameTempo') continue;
-        commandWords.add(token);
-        commandWords.add(content[index + 1]);
-      }
+      groupStudioProperties(content, commandWords);
     if (logicalScope) readScope([line], contract, [], logicalScope);
     const typeWords = new Set<BehaviorSourceToken>();
     const functionNames = new Set<BehaviorSourceToken>();
@@ -1308,15 +1344,6 @@ function candidateList(
     ...scope.blocks.flatMap(({ locals }) => [...locals]),
   ]);
   const variables = new Map([...(fn ? [] : scope.parameters), ...assignable]);
-  const tempoAlias = studio && !variables.has('the');
-  if (tempoAlias) {
-    if (last === 'the' && first !== 'go') return [choice('frameTempo', 'Current Score tempo')];
-    // Treat the Director spelling as one decimal operand for argument matching.
-    for (let i = 1; i < tokens.length; i++) {
-      if (tokens[i - 1].text === 'the' && tokens[i].text === 'frameTempo')
-        tokens.splice(i - 1, 2, { ...tokens[i - 1], text: 'the frameTempo' });
-    }
-  }
   const eventFields = currentEvent?.fields ?? {};
   const spriteTargets = () => [
     ...(Object.hasOwn(eventFields, 'event.spriteId')
@@ -1328,17 +1355,16 @@ function candidateList(
   const operandType = (token: BehaviorSourceToken): SourceType | undefined =>
     variables.get(token.text) ??
     (Object.hasOwn(eventFields, token.text) ? eventFields[token.text] : undefined) ??
-    (token.text === 'the frameTempo'
-      ? 'decimal'
-      : token.kind === 'number'
-        ? token.text.includes('.')
-          ? 'decimal'
-          : 'number'
-        : token.kind === 'string'
-          ? 'text'
-          : ['true', 'false'].includes(token.text)
-            ? 'boolean'
-            : undefined);
+    studioProperties.get(token.text) ??
+    (token.kind === 'number'
+      ? token.text.includes('.')
+        ? 'decimal'
+        : 'number'
+      : token.kind === 'string'
+        ? 'text'
+        : ['true', 'false'].includes(token.text)
+          ? 'boolean'
+          : undefined);
   const calls = [...scope.functions.keys()].filter(
     (name) => !fn || !scope.functions.get(name)?.parent,
   );
@@ -1353,7 +1379,7 @@ function candidateList(
         text === 'vector',
     ) ||
       [...variables.values()].some(isGeometryType));
-  if (studio && (studioScope || prefix || scope.functions.size || hasGeometry))
+  if (studio && (studioScope || prefix || scope.functions.size || hasGeometry || first === 'put'))
     calls.push(...studioBuiltinNames.filter((name) => !scope.functions.has(name)));
   const offerStateReaders =
     studio &&
@@ -1361,6 +1387,7 @@ function candidateList(
       prefix ||
       scope.functions.size ||
       isStudioKeyEvent(event) ||
+      first === 'put' ||
       first === 'puppetTempo');
   if (offerStateReaders) {
     calls.push(...Object.keys(studioStateReaders).filter((name) => !scope.functions.has(name)));
@@ -1389,8 +1416,10 @@ function candidateList(
       .filter(([, value]) => !type || value === type)
       .map(([name, value]) => choice(name, value)),
     ...(type ? literals(type) : contract.parameterTypes.flatMap(literals)),
-    ...(offerStateReaders && tempoAlias && (!type || type === 'decimal')
-      ? [choice('the frameTempo', 'Current Score tempo (decimal)')]
+    ...(offerStateReaders && !hasVariable(scope, 'the')
+      ? [...studioProperties]
+          .filter(([, value]) => !type || type === value)
+          .map(([name, value]) => choice(name, propertyHints.get(name) ?? value))
       : []),
     ...calls.flatMap((name) => {
       const signature = signatures(scope, name).find(({ result }) => !type || result === type);
@@ -1435,6 +1464,8 @@ function candidateList(
       ...actions.flatMap((entry) => {
         if (entry === contract.actions.flushInputEvents)
           return choice(entry.syntax, 'Discard waiting pointer and keyboard events');
+        if (entry === contract.actions.resetElapsedTimer)
+          return choice(entry.syntax, 'Reset the timer to zero');
         if (entry === contract.actions.setPrimaryScript)
           return studioPrimarySlots
             .filter((slot) => !variables.has(slot))
@@ -1622,7 +1653,7 @@ function candidateList(
           second === 'fieldOfView' ||
           (second === 'pan' && tokens[3]?.text === 'sprite')) &&
         tokens.some(({ text }) => text === 'to'));
-    if (adjustment && (leftType === 'decimal' || leftType === 'number'))
+    if ((adjustment || last === '/') && (leftType === 'decimal' || leftType === 'number'))
       return [...operands('number'), ...operands('decimal')];
     if (leftType === 'decimal') return last === '+' ? [] : operands('decimal');
     if (leftType && isGeometryType(leftType))
@@ -2082,14 +2113,19 @@ export function behaviorCompletions(
   const prefix = before.slice(start);
   const end = fragment ? start + fragment.text.length : before.length;
   const tokens = words(before.slice(0, start), allowDecimals);
+  const scope = readScope(previous, contract, definitions);
+  const propertyPrefix =
+    version === BEHAVIOR_STUDIO_VERSION && !hasVariable(scope, 'the')
+      ? groupStudioProperties(tokens)
+      : '';
   const existing = new Set<string>();
   const hasArguments = line[end] === '(';
   return candidateList(
     tokens,
-    readScope(previous, contract, definitions),
+    scope,
     contract,
     studioScope,
-    prefix,
+    propertyPrefix + prefix,
     source.slice(lineStart + line.length),
     (kind) =>
       [source, ...definitions.filter((d) => d.version === version).map((d) => d.source)].flatMap(
@@ -2103,6 +2139,12 @@ export function behaviorCompletions(
           }),
       ),
   )
+    .filter(({ label }) => label.startsWith(propertyPrefix))
+    .map((candidate) =>
+      propertyPrefix
+        ? { ...candidate, label: candidate.label.slice(propertyPrefix.length) }
+        : candidate,
+    )
     .map((candidate) =>
       hasArguments && candidate.label.endsWith('()')
         ? { ...candidate, label: candidate.label.slice(0, -2), cursor: candidate.label.length - 1 }

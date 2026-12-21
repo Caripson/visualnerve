@@ -123,8 +123,20 @@ const originalSignatures = {
 
 // Keep later additions shadowable by existing VNS 4 functions and script aliases.
 export const studioReservedBuiltinNames: readonly string[] = Object.keys(originalSignatures);
+const valueTypes: StudioValueType[] = [
+  ...scalarTypes,
+  'point',
+  'rect',
+  ...collections.flatMap(({ list, map }) => [list, map]),
+];
+const numericInputs = ['number', 'decimal', 'text'] as const;
 const signatures = {
   ...originalSignatures,
+  float: numericInputs.map((type) => signature('decimal', type)),
+  integer: numericInputs.map((type) => signature('number', type)),
+  floatP: valueTypes.map((type) => signature('boolean', type)),
+  integerP: valueTypes.map((type) => signature('boolean', type)),
+  string: valueTypes.map((type) => signature('text', type)),
   point: [signature('point', 'number', 'number')],
   rect: [
     signature('rect', 'number', 'number', 'number', 'number'),
@@ -179,15 +191,18 @@ export function runStudioBuiltin(
   name: string,
   args: readonly StudioValue[],
   step: () => void,
+  firstArgType?: string,
 ): StudioValue {
   if (!isBuiltin(name)) throw new TypeError(`Unknown function "${name}".`);
+  // The runtime representation alone cannot distinguish 7.0 from 7, or a point from a map.
   const match = signatures[name].find(
     (signature) =>
       signature.args.length === args.length &&
+      (firstArgType === undefined || signature.args[0] === firstArgType) &&
       signature.args.every((type, i) => validValue(type, args[i])),
   );
   if (!match) throw new TypeError(`Invalid argument values for ${name}.`);
-  const result = evaluate(name, args, step);
+  const result = evaluate(name, args, step, match.args[0]);
   if (!validValue(match.result, result)) {
     if (match.result === 'number') throw new RangeError(`${name} exceeded the safe integer range.`);
     throw new RangeError(
@@ -197,7 +212,8 @@ export function runStudioBuiltin(
   return result;
 }
 
-export function studioValueText(value: StudioValue): string {
+export function studioValueText(value: StudioValue, type?: string): string {
+  if (type && isCollectionType(type)) return JSON.stringify(value, Object.keys(value).sort());
   if (validGeometry('point', value)) return `point(${value.x}, ${value.y})`;
   if (validGeometry('rect', value))
     return `rect(${value.left}, ${value.top}, ${value.right}, ${value.bottom})`;
@@ -208,12 +224,37 @@ function evaluate(
   name: BuiltinName,
   [first, second, third, fourth]: readonly StudioValue[],
   step: () => void,
+  firstArgType: StudioValueType,
 ): StudioValue {
   // Charge for copied elements, independent of the JS engine's sort algorithm.
-  if (name === 'append' || name === 'sorted' || name === 'put' || name === 'keys') {
+  if (
+    name === 'append' ||
+    name === 'sorted' ||
+    name === 'put' ||
+    name === 'keys' ||
+    (name === 'string' && isCollectionType(firstArgType))
+  ) {
     for (const _key of Object.keys(first)) step();
   }
   switch (name) {
+    case 'floatP':
+      return firstArgType === 'decimal';
+    case 'integerP':
+      return firstArgType === 'number';
+    case 'float':
+    case 'integer': {
+      // Parse the entire text, without JS coercions for empty strings or radix prefixes.
+      if (
+        typeof first === 'string' &&
+        !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(first.trim())
+      )
+        throw new TypeError(`${name} requires numeric text.`);
+      const value = Number(first);
+      if (!Number.isFinite(value)) throw new TypeError(`${name} requires a finite number.`);
+      if (name === 'float') return value;
+      // Round halves away from zero and normalize negative zero for snapshots.
+      return Math.sign(value) * Math.round(Math.abs(value)) + 0;
+    }
     case 'count':
       return typeof first === 'string' || Array.isArray(first)
         ? first.length
@@ -285,7 +326,8 @@ function evaluate(
         third as StudioRect,
       );
     case 'asText':
-      return studioValueText(first);
+    case 'string':
+      return studioValueText(first, firstArgType);
     case 'min':
       return Math.min(first as number, second as number);
     case 'max':

@@ -159,6 +159,7 @@ export function readStudioInput(
   state: StudioInputState,
   name: keyof typeof studioInputReaders,
   tick: number,
+  timerStartTick = 0,
 ) {
   switch (name) {
     case 'mouseDown':
@@ -192,12 +193,12 @@ export function readStudioInput(
     case 'clickLoc':
       return { x: state.clickX, y: state.clickY };
     case 'lastClickTicks':
-      return tick - state.clickTick;
+      return tick - Math.max(timerStartTick, state.clickTick);
     case 'lastRollTicks':
-      return tick - state.rollTick;
+      return tick - Math.max(timerStartTick, state.rollTick);
     case 'lastKeyTicks':
-      return tick - state.keyTick;
+      return tick - Math.max(timerStartTick, state.keyTick);
     case 'lastEventTicks':
-      return tick - Math.max(state.clickTick, state.rollTick, state.keyTick);
+      return tick - Math.max(timerStartTick, state.clickTick, state.rollTick, state.keyTick);
   }
 }

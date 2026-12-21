@@ -4237,7 +4237,9 @@ end`,
     ...fixture.definition,
     name: 'Show timer',
     source: `on spriteTimer
-  set opacity of sprite to 65
+  if float(the timer) / 60 == the milliseconds / 1000 then
+    set opacity of sprite to 65
+  end if
 end
 on spriteMessage
   if event.message == "idle" then

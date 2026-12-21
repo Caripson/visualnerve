@@ -115,6 +115,7 @@ const exampleVersions = {
   'tracked-id': 4,
   'count-calls-id': 4,
   'print-frame': 4,
+  'measure-second': 4,
   'rename-card': 1,
   'queue-threshold': 1,
   'open-reserve': 1,
@@ -155,6 +156,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'movie-id' ||
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
+              id === 'measure-second' ||
               id === 'switch-clock' ||
               id === 'watch-clock' ||
               id === 'child-clock' ||
@@ -847,6 +849,38 @@ describe('published Visual Nerve Script reference', () => {
         { text: '10', line: 3, column: 3 },
       ],
     });
+  });
+
+  it('prints the documented movie clock readings and conversions after a second', () => {
+    const start = defaultStudioBehaviorTrialEvent('movieStarted');
+    const timer = defaultStudioBehaviorTrialEvent('timer');
+    if (start.kind !== 'movieStarted' || timer.kind !== 'timer')
+      throw Error('Expected movie events');
+    const opening = execute(
+      'measure-second',
+      {},
+      { ...start, frame: 7, tick: 0 },
+      { clock: (tick, kind, format) => `${tick} ${format} ${kind}` },
+    );
+    expect(opening.actions).toMatchObject([
+      { kind: 'startTimer', name: 'check', periodMs: 1000, repeating: false },
+    ]);
+    expect(opening.output?.map(({ text }) => text)).toEqual([
+      '7',
+      '0 short time',
+      '0 long date',
+      'Half of 7 = 3.5',
+      '4',
+      'true',
+      'false',
+    ]);
+    const reading = execute(
+      'measure-second',
+      {},
+      { ...timer, timerName: 'check', tick: 3000, dueTick: 3000 },
+    );
+    expect(reading.output?.map(({ text }) => text)).toEqual(['60', '1000', '60', '0']);
+    expect(reading.actions).toMatchObject([{ kind: 'resetElapsedTimer' }]);
   });
 
   it('identifies each published example and its language version', () => {

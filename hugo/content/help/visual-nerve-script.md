@@ -329,6 +329,7 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set scrollTop of target to amount` | All Studio handlers | Set the vertical offset of a field in pixels. Zero shows the top. |
 | `set fieldFocus to target` | All Studio handlers | Focus an active editable sprite by ID. Use `"score"` to release it or `"disabled"` to suspend field entry. |
 | `set editShortCutsEnabled to enabled` | All Studio handlers | Allow or block cut, copy and paste in all Stage fields during this run. |
+| `startTimer` | All Studio handlers | Reset the elapsed timer and the four input clocks. [Measure a second](#measure-a-second-in-a-movie-script). |
 | `set itemDelimiter to delimiter` | All Studio handlers | Choose one character to separate field items for this run. |
 | `select mouseChar` | All Studio handlers | Select the character under the pointer, including both halves of a surrogate pair. |
 | `select mouseWord` | All Studio handlers | Select the word between whitespace boundaries. |
@@ -1641,7 +1642,7 @@ end
 
 A drag from A to B can still deliver `upOutside` to A. In that handler `event.spriteId` and `clickOn()` identify A while `mouseSprite()` identifies B. The sample stays fixed during a handler. Before the first input, both points are (0, 0), the IDs are empty and the button is up. Reading elapsed key time alone records the input category. Use `lastKey()` when you need the actual text.
 
-Each clock starts at zero when the run starts. Divide by 3,000 for seconds or by 50 for Director ticks (60 per second). A key repeat or release leaves the key clock alone. **Hold** keeps time running, **Pause** freezes time and releases the button, and **Reset** clears the sample. In **Behavior diagnostics**, select a recorded handler that reads input to inspect its sample or change a copy for a trial.
+Each input clock starts at zero when the run starts or a script calls [`startTimer`](#measure-a-second-in-a-movie-script). Divide by 3,000 for seconds or by 50 for Director ticks (60 per second). A key repeat or release leaves the key clock alone. **Hold** keeps time running, **Pause** freezes time and releases the button, and **Reset** clears the sample. In **Behavior diagnostics**, select a recorded handler that reads input to inspect its sample or change a copy for a trial.
 
 ### Select text under the pointer
 
@@ -2170,7 +2171,8 @@ Use a `list of` or `map of` one element type, chosen from `number`, `decimal`, `
 | Keep a list | `append(items, value)` adds one entry. `sorted(items)` orders ascending. `at(items, 1)` reads the first entry. Check `count(items)` before indexing. |
 | Look up a value | `put(table, key, value)` adds or replaces an entry. Use `has(table, key)` before `get(table, key)`. `keys(table)` returns a sorted list of keys. `count(table)` counts entries. |
 | Format text | `concat(a, b)`, `lower(text)`, `upper(text)` and `asText(value)` return text. `count(text)` counts UTF-16 code units. Text sorts by UTF-16 code unit. |
-| Calculate | Use `min(a, b)`, `max(a, b)`, `abs(value)` and `round(decimal)`. Parentheses group expressions. Multiplication, division and remainder (`*`, `/`, `%`) come before `+` and `-`, then comparisons, `not` and finally `and` and `or` at the same level. Use matching numeric types. Addition takes integers. Division returns a decimal. Use `round` to get an integer. |
+| Calculate | Use `min(a, b)`, `max(a, b)`, `abs(value)` and `round(decimal)`. Parentheses group expressions. Multiplication, division and remainder (`*`, `/`, `%`) come before `+` and `-`, then comparisons, `not` and finally `and` and `or` at the same level. Use matching numeric types for subtraction, multiplication and remainder. Addition takes integers. Numeric division accepts any combination of integers and decimals and returns a decimal. |
+| Convert and test values | Use `float(value)`, `integer(value)` and `string(value)` to convert a value. Test its type with `floatP(value)` or `integerP(value)`. [Try these in a movie script](#measure-a-second-in-a-movie-script). |
 | Repeat a draw | `sample(seed, limit)` uses two integers and returns a value from 1 through the positive limit. Reusing the same seed and limit gives the same draw. Vary the seed to change the draw. |
 
 Studio allows up to 64 entries and 16,384 UTF-16 code units of keys and text per collection. A function accepts up to 16 arguments. Expressions can nest 16 levels deep. A handler can make 32 calls including built-ins, with at most eight active user functions. Each `repeat` accepts 0–32 iterations. Statements, conditions, iterations, arithmetic operations, calls and entries copied by collection operations share the 128-instruction handler budget. A missing key, invalid position, division by zero or exceeded limit stops the handler and discards its pending effects and property changes.
@@ -2317,6 +2319,61 @@ You can print an expression from a movie, scene, Cast, sprite or frame handler. 
 Use **Copy messages** or **Save message log** to keep a local text copy. **Clear messages** clears the view. A new run or reset starts a new log. The window retains the last 128 entries per run. Each handler evaluation prints up to 32 entries with a limit of 1,024 UTF-16 code units per entry and 4,096 in total. A notice identifies shortened output or removed entries. A failed evaluation publishes no partial output. Text can include values entered by viewers. Review the log before sharing it.
 
 Use `put expression` inside event handlers. A helper function can return a value for the handler to print. The existing `put(map, key, value)` returns a new map. The Lingo text editing forms `put … into`, `before` and `after` are unavailable.
+
+### Measure a second in a movie script
+
+Open **Window → Message**. In **Code**, attach this Studio v4 script to the movie. Review and allow the script, then press **Play**. Choose a movie that runs for more than a second.
+
+<!-- vn-script: measure-second v4 -->
+```text
+on startMovie
+  put the frame
+  put the time
+  put the long date
+  local half as decimal = float(7) / 2
+  put concat("Half of 7 = ", string(half))
+  put integer(half)
+  put floatP(half)
+  put integerP(half)
+  start timer "check" after 1000 ms
+end
+
+on timer
+  if event.timerName == "check" then
+    put the ticks
+    put the milliseconds
+    put the timer
+    startTimer
+    put the timer
+  end if
+end
+```
+
+The first three lines in **Message** show the starting Score frame, local time and date. Next come `Half of 7 = 3.5`, `4`, `true` and `false`. After one second the four readings are `60`, `1000`, `60` and `0`.
+
+| Read | What you get |
+| --- | --- |
+| `the frame` | The Score frame for this event. A jump can change the frame while elapsed time keeps increasing. |
+| `the ticks` and `the milliseconds` | Whole sixtieths of a second and whole milliseconds since the run began. One second is 60 Director ticks, 1,000 milliseconds or 3,000 Studio ticks in `event.tick`. |
+| `the timer` | Whole sixtieths of a second since the run began or the latest `startTimer`, whichever came later. |
+| `the time` and `the date` | Localized text in short form. You can specify `short`, `long`, `abbreviated`, `abbrev` or `abbr` before either word. Try `the long time` for seconds and `the abbr date` for a shorter weekday and month. Abbreviated time uses the short format. |
+
+Studio and Player capture the starting instant, locale and time zone when playback begins. The simulation clock advances the date and time. **Pause** freezes the clock, **Hold Score** lets it run and replay uses the original capture. Classic Director measured `the ticks` and `the milliseconds` from computer startup. Studio starts both at zero for each run.
+
+`startTimer` resets `the timer` for every script in this run. It also restarts the counters for `lastClickTicks()`, `lastRollTicks()`, `lastKeyTicks()` and `lastEventTicks()`. These count in Studio ticks. [Named timers](#studio-timers-and-inactivity) such as `"check"` keep their schedules.
+
+### Convert numbers and test their types
+
+In classic Director, `7 / 2` gave the integer `3`. Studio v4 returns the decimal `3.5` for both `7 / 2` and `float(7) / 2`. A whole result such as `14 / 2` still has type `decimal`.
+
+| Expression | Result |
+| --- | --- |
+| `float("7.5")` | A decimal. Both `float` and `integer` accept numbers, decimals and complete numeric text. |
+| `integer(-2.5)` | `-3`. This rounds to the nearest integer with ties away from zero. The existing `round(-2.5)` gives `-2` because ties go toward positive infinity. |
+| `floatP(7.0)` and `integerP(7.0)` | `true` and `false`. These check the expression's type. For `7` the results reverse. For `"7"` both give `false`. |
+| `string(value)` | The text you would see with `put`. This also works for points, rectangles, lists and maps. |
+
+Use a decimal point in numeric text. Leading and trailing spaces, a sign and an exponent are allowed. Empty text, trailing units such as `"7 kg"` and values outside the supported range cause a diagnostic and discard that handler's pending output and changes. Studio has no `VOID` value.
 
 ## Studio diagnostics and recovery
 

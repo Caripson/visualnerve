@@ -1616,6 +1616,22 @@ Read `result.output` separately from `result.effects`. A trial returns only valu
 
 A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
+### Replay a clock reading
+
+Check `capabilities.studioLingoClock`. Use a saved Studio v4 movie handler with `put the long time`, `put the date`, `put the ticks`, `put the timer`, `startTimer` and `put the timer` on separate lines. For a repeatable midnight crossing, include these fields alongside the saved source selector in the trial request.
+
+```json
+{
+  "event": {"kind":"movieStarted","sceneId":"opening","frame":0,"arrivalOrdinal":1,"tick":3000},
+  "clock": {"epochMs":1798757999000,"locale":"sv-SE","timeZone":"Europe/Stockholm"},
+  "timerStartTick": 1500
+}
+```
+
+The example starts one second before midnight in Stockholm. At tick 3000, the six statements produce five Message entries in order, `00:00:00`, `2027-01-01`, `60`, `30` and `0`. The proposed effect is `resetElapsedTimer`. The input `result.timerStartTick` remains 1500. A live handler would move the shared timer origin to 3000. No scheduled callbacks are cancelled.
+
+A captured trial takes the clock and timer origin from the trace row when available. Change only `clock.timeZone` in a copy of the complete clock object to compare the same instant in another zone. A saved trial with no clock samples the browser's locale, time zone and current time at the first calendar read. For number conversion checks, look for `capabilities.studioNumericConversions` and try `put floatP(float("7"))` and `put integer(-2.5)`. Expect `true` and `-3`.
+
 ## Prepare a Player package
 
 Read `baseVersion` and `capabilities.preparePlayerPackage` through `GET /studio`. Reserve an operation ID and send this body to `POST /studio/player-packages/prepare`, with a scene ID from the saved project. The required selection arrays choose Score scenes, Explain steps and audience Explore controls. Use the same `options` validation as the export dialog, including the optional scenario, start marker or frame, queue signals and model Behaviors. [Package review](STUDIO_PLAYER_PACKAGE.md)

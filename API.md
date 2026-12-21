@@ -571,6 +571,10 @@ With `capabilities.behaviorTrials`, `POST /diagrams/{diagramId}/studio/behavior-
 
 With `capabilities.studioMessageOutput`, a successful Studio v4 trial can return `result.output` for `put` statements. Each entry contains one-based `line` and `column` and the displayed `text`. The trial returns up to 32 entries in order, with up to 1,024 UTF-16 code units each and 4,096 in total. Check `result.outputTruncated` for clipped values or dropped entries. Run snapshots omit the local Message history.
 
+When `capabilities.studioLingoClock` is true, Studio v4 trials accept `clock` and `timerStartTick`. `clock` contains the run origin as integer `epochMs`, a supported `locale` and a named `timeZone`. `timerStartTick` is a whole Studio tick from zero through `event.tick`. A captured trial uses the original observations unless overridden. A saved trial defaults to the current local clock at tick zero and an elapsed timer starting at zero. Successful results and live trace rows can include these inputs at handler entry. `startTimer` proposes `resetElapsedTimer` and leaves named timers running. See [clock and duration examples](docs/STUDIO_DEV_MCP.md#replay-a-clock-reading).
+
+`capabilities.studioNumericConversions` enables `float()`, `integer()`, `floatP()`, `integerP()` and `string()` in Studio v4. Division accepts mixed integer and decimal operands and returns a decimal.
+
 When `capabilities.scoreTransport` is true, send the following commands to `POST /diagrams/{diagramId}/studio/runs/{runId}/controls` with **Read + write**.
 
 | Command | Effect |

@@ -1,4 +1,11 @@
 import {
+  captureStudioClock,
+  isStudioClock,
+  studioClockReader,
+  type StudioClock,
+  type StudioClockReader,
+} from './clock';
+import {
   BEHAVIOR_LIMITS,
   behaviorHandlerLocation,
   compileStudioBehavior,
@@ -112,6 +119,8 @@ export interface StudioBehaviorTrialInput {
   fields?: unknown;
   editShortCutsEnabled?: unknown;
   itemDelimiter?: unknown;
+  clock?: unknown;
+  timerStartTick?: unknown;
   frameTempo?: unknown;
   authoredFrameTempo?: unknown;
   timers?: unknown;
@@ -141,6 +150,8 @@ export interface StudioBehaviorTrialSeed {
   fields?: StudioFieldState;
   editShortCutsEnabled?: boolean;
   itemDelimiter?: string;
+  clock?: StudioClock;
+  timerStartTick?: number;
   frameTempo?: number;
   authoredFrameTempo?: number;
   timers?: readonly StudioTimerSnapshot[];
@@ -190,6 +201,8 @@ export function studioBehaviorTraceTrialSeed(
       editShortCutsEnabled: row.editShortCutsEnabled,
     }),
     ...(row.itemDelimiter !== undefined && { itemDelimiter: row.itemDelimiter }),
+    ...(row.clock && { clock: row.clock }),
+    ...(row.timerStartTick !== undefined && { timerStartTick: row.timerStartTick }),
     ...(row.frameTempo !== undefined && {
       frameTempo: row.frameTempo,
       authoredFrameTempo: row.authoredFrameTempo,
@@ -220,6 +233,8 @@ export type StudioBehaviorTrialResult =
       fields?: StudioFieldState;
       editShortCutsEnabled?: boolean;
       itemDelimiter?: string;
+      clock?: StudioClock;
+      timerStartTick?: number;
       frameTempo?: number;
       authoredFrameTempo?: number;
       timers?: readonly StudioTimerSnapshot[];
@@ -1098,6 +1113,9 @@ export function evaluateStudioBehaviorTrial(
   let inputState: StudioInputState | undefined;
   let fields: StudioFieldState | undefined;
   let editShortCutsEnabled: boolean | undefined;
+  let clock: StudioClock | undefined;
+  let readClock: StudioClockReader | undefined;
+  let timerStartTick: number | undefined;
   let frameTempo: number | undefined;
   let authoredFrameTempo: number | undefined;
   function trialTempo(field: 'frameTempo' | 'authoredFrameTempo') {
@@ -1121,6 +1139,23 @@ export function evaluateStudioBehaviorTrial(
       !!(program.usesInputState || child?.usesPointer || child?.usesKeyActivity),
     );
     timers = readTimers(input.timers);
+    if (input.clock !== undefined) {
+      if (!isStudioClock(input.clock, event.tick))
+        throw new TrialInputError(
+          'clock',
+          'Provide a playback origin in epoch milliseconds, a supported locale and a named time zone.',
+        );
+      clock = { ...input.clock };
+    }
+    if (input.timerStartTick !== undefined) {
+      const tick = input.timerStartTick;
+      if (typeof tick !== 'number' || !Number.isSafeInteger(tick) || tick < 0 || tick > event.tick)
+        throw new TrialInputError(
+          'timerStartTick',
+          'Choose a whole tick between zero and the event tick.',
+        );
+      timerStartTick = tick;
+    }
     frameTempo = trialTempo('frameTempo');
     authoredFrameTempo = trialTempo('authoredFrameTempo');
     if (input.itemDelimiter !== undefined) {
@@ -1251,6 +1286,15 @@ export function evaluateStudioBehaviorTrial(
     fields,
     editShortCutsEnabled,
     itemDelimiter,
+    clock: (tick, kind, format) => {
+      clock ??= captureStudioClock();
+      readClock ??= studioClockReader(clock);
+      return readClock(tick, kind, format);
+    },
+    timerStartTick,
+    onReadTimer: () => {
+      timerStartTick ??= 0;
+    },
     frameTempo,
     authoredFrameTempo,
     onFrameTempoRead: () => {
@@ -1399,6 +1443,8 @@ export function evaluateStudioBehaviorTrial(
     ...(inputState && { inputState }),
     ...(fields && { fields }),
     ...(itemDelimiter !== undefined && { itemDelimiter }),
+    ...(clock && { clock }),
+    ...(timerStartTick !== undefined && { timerStartTick }),
     ...(frameTempo !== undefined && { frameTempo }),
     ...(authoredFrameTempo !== undefined && { authoredFrameTempo }),
     ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),

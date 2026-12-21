@@ -100,6 +100,10 @@ func studioFrameTempo(description string) object {
 	return object{"type": "number", "minimum": 1, "maximum": 3000, "description": description}
 }
 
+func studioTimerStartTick() object {
+	return object{"type": "integer", "minimum": 0, "maximum": 9_007_199_254_740_991, "description": "Studio tick of the latest startTimer reset. Defaults to zero. A trial uses the value at handler entry, which cannot exceed event.tick."}
+}
+
 func studioPuppetTempo() object {
 	return object{"type": "number", "minimum": 0, "maximum": 3000, "not": object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 1, "exclusiveMaximum": true}, "description": "Use 1 to 3000 frames per second. Zero returns to the saved Score lane."}
 }
@@ -271,6 +275,13 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	signal := object{"type": "string", "minLength": 1, "maxLength": 80}
 	values := object{"type": "object", "additionalProperties": object{"oneOf": []any{text, number, boolean}}}
 
+	schemas["StudioClock"] = strictObject([]string{"epochMs", "locale", "timeZone"}, object{
+		"epochMs":  object{"type": "integer", "minimum": -8_640_000_000_000_000, "maximum": 8_640_000_000_000_000 - 315_360_000_000, "description": "Unix milliseconds at Studio tick zero. The upper bound reserves ten years for playback. A trial at a later tick must also fit within the JavaScript Date range."},
+		"locale":   object{"type": "string", "minLength": 1, "maxLength": 128, "description": "Supported BCP 47 locale for local date and time formatting."},
+		"timeZone": object{"type": "string", "minLength": 1, "maxLength": 64, "pattern": `^[A-Za-z][A-Za-z0-9._+/-]*$`, "description": "Supported IANA time zone name, such as Europe/Stockholm or UTC."},
+	})
+	schemas["StudioClock"].(object)["description"] = "Playback origin sampled once per run. Date and time advance with the simulation at 3,000 ticks per second. Captured trials reuse the sample. Saved trials without a supplied clock sample local time at trial start when needed."
+
 	payloadVariant := func(tag string, value object) object {
 		return strictObject([]string{"type", "value"}, object{"type": behaviorChoice(tag), "value": value})
 	}
@@ -397,6 +408,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"fields":               ref("StudioFieldState"),
 		"editShortCutsEnabled": object{"type": "boolean", "description": "Set movie-wide field clipboard permission at handler entry in this trial only. Omit to use the captured value if recorded, otherwise true."},
 		"frameTempo":           studioFrameTempo("Live tempo at handler entry. Defaults to the captured rate or 30 fps."),
+		"clock":                ref("StudioClock"),
+		"timerStartTick":       studioTimerStartTick(),
 		"authoredFrameTempo":   studioFrameTempo("Saved tempo to restore on puppetTempo 0. Defaults to the captured rate or 30 fps."),
 		"itemDelimiter":        studioItemDelimiter("Override the delimiter at handler entry for this trial. Omit to use the recorded value or a comma."),
 		"event":                ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
@@ -563,6 +576,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("loopScoreMarker", nil, object{}),
 		effect("playScoreMarker", []string{"markerId"}, object{"markerId": id}),
 		effect("playDone", nil, object{}),
+		effect("resetElapsedTimer", nil, object{}),
 		withTimerTarget(effect("startTimer", []string{"name", "periodMs", "repeating", "persistent"}, object{"name": timerText(), "periodMs": ref("StudioTimerPeriod"), "repeating": boolean, "persistent": boolean})),
 		effect("setTimerHandler", []string{"name", "handler"}, object{"name": timerText(), "handler": timerText()}),
 		effect("setTimerPeriod", []string{"name", "periodMs"}, object{"name": timerText(), "periodMs": ref("StudioTimerPeriod")}),
@@ -623,6 +637,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"editShortCutsEnabled": studioEditShortCutsSample(),
 		"itemDelimiter":        studioItemDelimiterSample(),
 		"frameTempo":           studioFrameTempo("Live frames per second at handler entry."),
+		"clock":                ref("StudioClock"),
+		"timerStartTick":       studioTimerStartTick(),
 		"authoredFrameTempo":   studioFrameTempo("Saved frames per second at handler entry."),
 		"spriteGeometry":       ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"), "timers": ref("StudioTrialTimers"),
 		"inputState":  ref("StudioInputState"),

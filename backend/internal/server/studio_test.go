@@ -564,6 +564,8 @@ func TestStudioPointerNavigationMCPGuide(t *testing.T) {
 		"capabilities.studioPictureTransitions", "transition.upsert", "dissolve, wipe or push", "from:{sceneId,frame}", "area:{x,y,width,height}", "STUDIO_TRANSITION_OVERLAP",
 		"capabilities.studioTempoFps", "tempo.upsert", "exactly one of rate or fps", "23.976", "project.tempoPoints", "tempo.remove",
 		"capabilities.studioScoreTransport", "state.score.scriptTempoFps", "frameTempo()", "step score forward", "puppetTempo 0", "authoredFrameTempo",
+		"capabilities.studioLingoClock", "the milliseconds", "the ticks", "startTimer", "resetElapsedTimer", "state.behaviors.timerStartTick", "put the long time", "epochMs at tick zero, locale and timeZone",
+		"capabilities.studioNumericConversions", "float(value)", "integer(value)", "floatP(value)", "integerP(value)", "string(value)",
 		"capabilities.studioFrameNavigation", "go the frame", "go loop", "gotoScoreFrame", "loopScoreMarker",
 		"on castPointer", "go to marker target", `event.phase == "up"`, "upOutside",
 	} {

@@ -8,6 +8,7 @@ import {
   type StudioSpriteMessageProposal,
   type StudioSpriteMessageTrace,
 } from '../studio/behavior-runtime';
+import { captureStudioClock, type StudioClock } from '../studio/clock';
 import { liveSpriteProjection } from '../studio/live-sprite-projection';
 import {
   isStudioClipboardEdit,
@@ -161,6 +162,7 @@ function validateQueueSignals(config: StudioQueueSignals) {
 export class StudioWorkerRun {
   readonly horizonTick: number;
   private readonly capture: StudioRunCapture;
+  private readonly clock: StudioClock;
   private readonly chartActivations: ReadonlyMap<string, StudioChartBinding>;
   private readonly exploreControls: ReadonlyMap<string, StudioExploreControl>;
   private readonly scheduledSprites: ReadonlySet<string>;
@@ -216,8 +218,10 @@ export class StudioWorkerRun {
   constructor(
     capture: StudioRunCapture,
     private readonly physicsRuntime?: typeof StudioPhysicsRuntime,
+    clock = captureStudioClock(),
   ) {
     this.capture = structuredClone(capture);
+    this.clock = { ...clock };
     if (this.capture.project.schemaVersion !== 1)
       throw new Error('Unsupported Studio project version.');
     this.chartActivations = new Map(
@@ -287,7 +291,7 @@ export class StudioWorkerRun {
   }
 
   recreate() {
-    return new StudioWorkerRun(this.capture, this.physicsRuntime);
+    return new StudioWorkerRun(this.capture, this.physicsRuntime, this.clock);
   }
 
   replayProjection() {
@@ -1388,6 +1392,7 @@ export class StudioWorkerRun {
       () => this.score.tempo,
       () => this.score.nextFrameTick(),
       (id, tick, base) => this.score.videoSourceTick(id, tick, base),
+      this.clock,
     );
   }
 

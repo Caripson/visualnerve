@@ -6389,6 +6389,8 @@ end`;
     const initial = await rest<StudioDocument>(path);
     expect(initial.capabilities.studioMessagePropagation).toBe(true);
     expect(initial.capabilities.studioMessageOutput).toBe(true);
+    expect(initial.capabilities.studioLingoClock).toBe(true);
+    expect(initial.capabilities.studioNumericConversions).toBe(true);
     const definition = {
       id: randomUUID(),
       name: 'Member receiver',
@@ -6396,6 +6398,9 @@ end`;
       source: `on castMessage
   if textArgument(2) == "ok" then
     put textArgument(2)
+    put the long time
+    put the timer
+    put float(7) / 2
     set opacity of sprite to numberArgument(1)
     pass
   end if
@@ -6469,13 +6474,39 @@ end`,
         ok: true,
         propagation: 'pass',
         event: { castId, spriteId },
-        output: [{ text: 'ok', line: 3, column: 5 }],
+        clock: {
+          epochMs: expect.any(Number),
+          locale: expect.any(String),
+          timeZone: expect.any(String),
+        },
+        timerStartTick: 0,
+        output: [
+          { text: 'ok', line: 3, column: 5 },
+          { text: expect.any(String) },
+          { text: expect.any(String) },
+          { text: '3.5' },
+        ],
         effects: [{ kind: 'setSpriteOpacity', percent: 47 }],
       },
     });
     await window.click();
     await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
     const panel = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
+    const override = {
+      source,
+      clock: { epochMs: 1798757999000, locale: 'sv-SE', timeZone: 'Europe/Stockholm' },
+      timerStartTick: trace[source.traceIndex].event.tick,
+    };
+    const repeated = await rest(path + '/behavior-trials', 'POST', override);
+    expect(await mcp(path + '/behavior-trials', 'POST', override)).toEqual(repeated);
+    expect(repeated).toMatchObject({
+      result: {
+        ok: true,
+        clock: override.clock,
+        timerStartTick: override.timerStartTick,
+        output: [{ text: 'ok' }, { text: expect.any(String) }, { text: '0' }, { text: '3.5' }],
+      },
+    });
     const row = panel.locator('[data-event="castMessage"][data-message-outcome="handled"]');
     await expect(row).toContainText('Propagation · pass');
     await row.getByRole('button', { name: 'Use event in trial' }).click();

@@ -42001,6 +42001,10 @@
             "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival.",
             "type": "boolean"
           },
+          "studioLingoClock": {
+            "description": "VNS 4 reads the frame, the milliseconds, the ticks, the timer and local date and time. Use startTimer to reset the elapsed timer.",
+            "type": "boolean"
+          },
           "studioMediaCueReads": {
             "description": "WAV import reads embedded cue points. In VNS 4, cuePointCount, cuePointNames and cuePointTimes read Cast cues by unique literal member name. Lists return up to 64 values starting at an optional one-based index. mostRecentCuePoint and isPastCuePoint read a sound channel or video sprite at handler entry. Captured trials reuse trace samples.",
             "type": "boolean"
@@ -42051,6 +42055,10 @@
           },
           "studioMoveableSprites": {
             "description": "Score spans can allow direct dragging during playback. In Studio v4 read moveableSprite(event.spriteId) and spriteConstraint(event.spriteId). Use set moveableSprite of sprite to enabled or set moveableSprite of channel 2 to true.",
+            "type": "boolean"
+          },
+          "studioNumericConversions": {
+            "description": "VNS 4 supports float, integer and string conversions and the floatP and integerP type predicates.",
             "type": "boolean"
           },
           "studioPaletteTransitions": {
@@ -43712,6 +43720,12 @@
             },
             "type": "array"
           },
+          "timerStartTick": {
+            "description": "Studio tick of the latest startTimer reset. Defaults to zero. A trial uses the value at handler entry, which cannot exceed event.tick.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "timers": {
             "description": "Named timers in deadline order. Due tick and iteration describe the next callback. Persistent timers freeze on Stop. Reset clears every timer.",
             "items": {
@@ -43729,6 +43743,9 @@
                   "maximum": 3000,
                   "minimum": 1,
                   "type": "number"
+                },
+                "clock": {
+                  "$ref": "#/components/schemas/StudioClock"
                 },
                 "column": {
                   "maximum": 9007199254740991,
@@ -43862,6 +43879,12 @@
                     "limit"
                   ],
                   "type": "string"
+                },
+                "timerStartTick": {
+                  "description": "Studio tick of the latest startTimer reset. Defaults to zero. A trial uses the value at handler entry, which cannot exceed event.tick.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "timers": {
                   "description": "Named timers in registration order at handler entry for captured trials.",
@@ -45629,6 +45652,33 @@
               "kind": {
                 "enum": [
                   "playDone"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "resetElapsedTimer"
                 ],
                 "type": "string"
               },
@@ -49086,6 +49136,9 @@
             "minimum": 1,
             "type": "number"
           },
+          "clock": {
+            "$ref": "#/components/schemas/StudioClock"
+          },
           "editShortCutsEnabled": {
             "description": "Set movie-wide field clipboard permission at handler entry in this trial only. Omit to use the captured value if recorded, otherwise true.",
             "type": "boolean"
@@ -49149,6 +49202,12 @@
           },
           "spriteHits": {
             "$ref": "#/components/schemas/StudioSpriteHits"
+          },
+          "timerStartTick": {
+            "description": "Studio tick of the latest startTimer reset. Defaults to zero. A trial uses the value at handler entry, which cannot exceed event.tick.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "timers": {
             "$ref": "#/components/schemas/StudioTrialTimers"
@@ -49390,6 +49449,9 @@
             "minimum": 1,
             "type": "number"
           },
+          "clock": {
+            "$ref": "#/components/schemas/StudioClock"
+          },
           "editShortCutsEnabled": {
             "description": "Movie-wide cut, copy and paste permission at handler entry, included when the script reads it.",
             "type": "boolean"
@@ -49497,6 +49559,12 @@
           "suspendedAtLine": {
             "description": "The trial proposed a sequence call and stopped before the rest of the handler. Continue in live playback.",
             "minimum": 1,
+            "type": "integer"
+          },
+          "timerStartTick": {
+            "description": "Studio tick of the latest startTimer reset. Defaults to zero. A trial uses the value at handler entry, which cannot exceed event.tick.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
             "type": "integer"
           },
           "timers": {
@@ -50641,6 +50709,37 @@
           "nodeId",
           "trigger",
           "action"
+        ],
+        "type": "object"
+      },
+      "StudioClock": {
+        "additionalProperties": false,
+        "description": "Playback origin sampled once per run. Date and time advance with the simulation at 3,000 ticks per second. Captured trials reuse the sample. Saved trials without a supplied clock sample local time at trial start when needed.",
+        "properties": {
+          "epochMs": {
+            "description": "Unix milliseconds at Studio tick zero. The upper bound reserves ten years for playback. A trial at a later tick must also fit within the JavaScript Date range.",
+            "maximum": 8639684640000000,
+            "minimum": -8640000000000000,
+            "type": "integer"
+          },
+          "locale": {
+            "description": "Supported BCP 47 locale for local date and time formatting.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "timeZone": {
+            "description": "Supported IANA time zone name, such as Europe/Stockholm or UTC.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z][A-Za-z0-9._+/-]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epochMs",
+          "locale",
+          "timeZone"
         ],
         "type": "object"
       },

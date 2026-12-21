@@ -21,13 +21,25 @@ test('shows put output from movie and frame scripts in Message after playback st
     id: randomUUID(),
     name: 'Movie welcome',
     version: 4,
-    source: 'on startMovie\n  put "Hej"\nend',
+    source: `on startMovie
+  put "Hej"
+  put float("7") / 2
+  put floatP(float(7))
+  put integer(-2.5)
+  put the timer
+  put the long date
+  put the long time
+end`,
   };
   const frame = {
     id: randomUUID(),
     name: 'Frame greeting',
     version: 4,
-    source: 'on frameEntered\n  put event.frame\n  put "Välkommen"\nend',
+    source: `on frameEntered
+  put event.frame
+  put concat("Score ", string(the frame))
+  put "Välkommen"
+end`,
   };
   const definitions = [movie, frame];
   graph.diagram.settings.behaviors = { definitions, bindings: [] };
@@ -67,15 +79,31 @@ test('shows put output from movie and frame scripts in Message after playback st
   const controls = page.getByRole('region', { name: 'Score controls', exact: true });
   const message = panel('Message');
   await expect(message).toBeHidden();
+  const beforePlay = await page.evaluate(() => Date.now());
   await button(controls, 'Play').click();
   await expect(controls.getByText('Waiting for finish', { exact: true })).toBeVisible();
   await button(controls, 'Pause').click();
+  // Match a single local instant, including when playback starts across midnight.
+  const openings = await page.evaluate((start) => {
+    const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
+    const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
+    const end = Date.now();
+    const pairs = [];
+    for (let ms = Math.floor(start / 1000) * 1000; ms <= end; ms += 1000)
+      pairs.push([date.format(ms), time.format(ms)]);
+    return pairs;
+  }, beforePlay);
   await windowMenu(page).click();
   await button(page, 'Open Message').click();
 
   const log = message.getByRole('log', { name: 'Message output', exact: true });
   const values = log.locator('pre');
-  const expected = ['Hej', '10', 'Välkommen'];
+  const greeting = ['10', 'Score 10', 'Välkommen'];
+  const opening = ['Hej', '3.5', 'true', '-3', '0'];
+  await expect(values).toHaveCount(opening.length + 2 + greeting.length);
+  const clock = (await values.allTextContents()).slice(opening.length, opening.length + 2);
+  expect(openings).toContainEqual(clock);
+  const expected = [...opening, ...clock, ...greeting];
   await expect(values).toHaveText(expected);
   await expect(log).toContainText(movie.name);
   await expect(log).toContainText(frame.name);
@@ -114,5 +142,5 @@ test('shows put output from movie and frame scripts in Message after playback st
   await button(controls, 'Step forward').click();
   await expect(controls.getByText('Live frame 11', { exact: true })).toBeVisible();
   await button(controls, 'Step backward').click();
-  await expect(values).toHaveText(['10', 'Välkommen']);
+  await expect(values).toHaveText(greeting);
 });

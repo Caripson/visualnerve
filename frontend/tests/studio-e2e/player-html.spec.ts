@@ -35,6 +35,35 @@ test('opens a reviewed HTML Player from a local file and plays it offline', asyn
     200,
     56,
   );
+  const clock = add(
+    'Departure time',
+    { kind: 'text', text: 'Ready', editable: true },
+    12,
+    12,
+    330,
+    42,
+  );
+  const definition = {
+    id: randomUUID(),
+    name: 'Local departure',
+    version: 4,
+    source: `on spriteEntered
+  startTimer
+  if float(the timer) / 60 == 0.0 then
+    set fieldText of sprite to concat("Departure ", the long time)
+  end if
+end`,
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  studio.behaviorInstances = [
+    {
+      id: randomUUID(),
+      spriteId: clock,
+      definitionId: definition.id,
+      enabled: true,
+      parameters: {},
+    },
+  ];
   graph.diagram.settings.studio = studio;
   const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
   await openWorkspace(page);
@@ -88,10 +117,21 @@ test('opens a reviewed HTML Player from a local file and plays it offline', asyn
     await expect(player.getByRole('heading', { name: title, level: 1, exact: true })).toBeVisible();
     await expect(offline.locator('#from-title')).toHaveCount(0);
     await expect(offline.getByLabel('Open Player package', { exact: true })).toHaveCount(0);
-    await button(player, 'Play').click();
+    const play = button(player, 'Play');
+    await expect(play).toBeDisabled();
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await sources.getByText(`${definition.name} · v4`, { exact: true }).click();
+    await expect(
+      sources.getByLabel(`Source for ${definition.name}`, { exact: true }),
+    ).toHaveJSProperty('textContent', definition.source);
+    await button(sources, `Allow ${definition.name}`).click();
+    await play.click();
     await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
     const stage = player.getByRole('region', { name: 'Stage', exact: true });
     await expect(stage.getByRole('region', { name: 'Stage Explore readout' })).toHaveCount(0);
+    await expect(stage.getByRole('textbox', { name: 'Departure time' })).toHaveValue(
+      /^Departure .*\d/,
+    );
     await button(stage, 'Board').click();
     await expect(player.getByText('Live frame 10', { exact: true })).toBeVisible();
     await button(player, 'Reset').click();

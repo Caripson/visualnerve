@@ -1,4 +1,10 @@
 import {
+  captureStudioClock,
+  studioClockReader,
+  type StudioClock,
+  type StudioClockReader,
+} from './clock';
+import {
   initialStudioInputState,
   sampleStudioPointer,
   type StudioInputState,
@@ -523,6 +529,8 @@ export type RuntimeGifSample = Pick<RuntimeSprite, 'channel' | 'spriteId' | 'cas
 export interface StudioBehaviorTrace extends BehaviorLocation {
   runtimeGifSamples?: readonly RuntimeGifSample[];
   resumedFromLine?: number;
+  clock?: StudioClock;
+  timerStartTick?: number;
   frameTempo?: number;
   authoredFrameTempo?: number;
   instanceId: string;
@@ -644,6 +652,7 @@ export interface StudioBehaviorSnapshot {
   fields?: StudioFieldSnapshot;
   editShortCutsEnabled?: boolean;
   itemDelimiter?: string;
+  timerStartTick?: number;
   trace: StudioBehaviorTrace[];
 }
 
@@ -743,6 +752,8 @@ export class StudioBehaviorRuntime {
   private keyboard?: StudioKeyboardState;
   editShortCutsEnabled = true;
   private itemDelimiter = ',';
+  private timerStartTick = 0;
+  private readClock?: StudioClockReader;
   private hitTextRevision?: number;
   readonly fields: StudioFields;
   private readonly textCasts = new Set<string>();
@@ -826,6 +837,7 @@ export class StudioBehaviorRuntime {
     private readonly readTempo?: () => TempoSample,
     private readonly readNextBoundary?: () => number | undefined,
     private readonly videoSourceTick?: (spanId: string, tick: number, base: number) => number,
+    private clock?: StudioClock,
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     for (const scene of project.scenes) this.sceneLengths.set(scene.id, scene.frameCount);
@@ -1312,6 +1324,7 @@ export class StudioBehaviorRuntime {
       ...(this.fields.size || this.fields.state.revision ? { fields: this.fields.state } : {}),
       editShortCutsEnabled: this.editShortCutsEnabled,
       itemDelimiter: this.itemDelimiter,
+      ...(this.timerStartTick > 0 && { timerStartTick: this.timerStartTick }),
       ...(this.keyboard && {
         keyTargets: this.currentKeyTargets(opening),
         keyboard: structuredClone(this.keyboard),
@@ -3038,6 +3051,8 @@ export class StudioBehaviorRuntime {
       let inputState: StudioInputState | undefined;
       let editShortCutsEnabled: boolean | undefined;
       let itemDelimiter: string | undefined;
+      let clock: StudioClock | undefined;
+      let timerStartTick: number | undefined;
       let tempoSample: TempoSample | undefined;
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
       let spriteHits: StudioBehaviorTrace['spriteHits'];
@@ -3083,6 +3098,8 @@ export class StudioBehaviorRuntime {
           ...(keyboard && { keyboard }),
           ...(editShortCutsEnabled !== undefined && { editShortCutsEnabled }),
           ...(itemDelimiter !== undefined && { itemDelimiter }),
+          ...(clock && { clock }),
+          ...(timerStartTick !== undefined && { timerStartTick }),
           ...tempoSample,
           ...(fields && { fields }),
           event,
@@ -3121,6 +3138,15 @@ export class StudioBehaviorRuntime {
       }
       const tempo = entry.program.usesFrameTempo ? (exitTempo ?? this.readTempo?.()) : undefined;
       const evaluation = runBehavior(entry.program, entry.parameters, event, {
+        clock: (tick, kind, format) => {
+          clock = this.clock ??= captureStudioClock();
+          this.readClock ??= studioClockReader(clock);
+          return this.readClock(tick, kind, format);
+        },
+        timerStartTick: this.timerStartTick,
+        onReadTimer: () => {
+          timerStartTick = this.timerStartTick;
+        },
         frameTempo: tempo?.frameTempo,
         authoredFrameTempo: tempo?.authoredFrameTempo,
         onFrameTempoRead: () => {
@@ -3302,7 +3328,10 @@ export class StudioBehaviorRuntime {
           !!this.liveSpanIds &&
           this.activeSpans.get(event.spriteId) !== event.spanId);
       for (const effect of evaluation.actions) {
-        if (effect.kind === 'setItemDelimiter') {
+        if (effect.kind === 'resetElapsedTimer') {
+          this.timerStartTick = event.tick;
+          record('applied', effect, 'Reset the elapsed timer.');
+        } else if (effect.kind === 'setItemDelimiter') {
           this.itemDelimiter = effect.delimiter;
           record(
             'applied',

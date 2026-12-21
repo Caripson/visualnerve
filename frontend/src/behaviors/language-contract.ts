@@ -151,6 +151,21 @@ export const studioInputReaders = {
   lastKeyTicks: { args: [], result: 'number' },
   lastEventTicks: { args: [], result: 'number' },
 } as const;
+export const studioClockProperties = {
+  frame: 'number',
+  ticks: 'number',
+  milliseconds: 'number',
+  timer: 'number',
+  time: 'text',
+  date: 'text',
+} as const;
+export const studioClockModifiers = {
+  short: 'short',
+  long: 'long',
+  abbreviated: 'abbreviated',
+  abbrev: 'abbreviated',
+  abbr: 'abbreviated',
+} as const;
 export const studioStateReaders = {
   frameTempo: { args: [], result: 'decimal' },
   editShortCutsEnabled: { args: [], result: 'boolean' },
@@ -480,6 +495,7 @@ export type BehaviorActionKind =
   | 'setScrollTop'
   | 'setFieldFocus'
   | 'setEditShortCutsEnabled'
+  | 'resetElapsedTimer'
   | 'setItemDelimiter'
   | keyof typeof studioMouseSelections
   | 'setSpriteEditable'
@@ -634,6 +650,7 @@ interface ActionArguments {
   setScrollTop: ActionArguments['scrollByLine'];
   setFieldFocus: 'target';
   setEditShortCutsEnabled: 'enabled';
+  resetElapsedTimer: never;
   setItemDelimiter: 'delimiter';
   setSpriteEditable: 'enabled';
   setMemberEditable: 'enabled';
@@ -1630,6 +1647,12 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { enabled: 'boolean' },
       unavailable: 'Field clipboard commands are only available during a Studio event.',
+    },
+    resetElapsedTimer: {
+      syntax: 'startTimer',
+      events: studioEvents,
+      arguments: {},
+      unavailable: 'The elapsed timer can only be reset during a Studio event.',
     },
     setItemDelimiter: {
       syntax: 'set itemDelimiter to delimiter',

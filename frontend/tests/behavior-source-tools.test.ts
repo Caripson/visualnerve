@@ -416,7 +416,8 @@ on spriteActivated
       expect.arrayContaining(['0', '7.5', '30', 'frameTempo()', 'the frameTempo']),
     );
     expect(choices('puppetTempo ')).not.toContain('0.5');
-    expect(choices('puppetTempo the ')).toEqual(['frameTempo']);
+    expect(choices('puppetTempo the ')).toEqual(expect.arrayContaining(['frameTempo', 'frame']));
+    expect(choices('puppetTempo the ')).not.toContain('time');
     expect(choices('puppetTempo the frameTempo + ')).toContain('increment');
     expect(choices('local fps as decimal = fra')).toContain('frameTempo()');
     const lines = highlightBehaviorSource(
@@ -426,6 +427,86 @@ on spriteActivated
     for (const text of ['puppetTempo', 'the', 'frameTempo'])
       expect(lines[2]).toContainEqual({ kind: 'keyword', text });
     expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'resume' });
+  });
+
+  it('completes Studio clock reads by type and keeps each read together in commands', () => {
+    const body = 'on startMovie\n  ';
+    const choices = (command: string) => suggestions(body + command, 4);
+    const numbers = ['frame', 'milliseconds', 'ticks', 'timer'];
+    const formats = ['short', 'long', 'abbreviated', 'abbrev', 'abbr'];
+    const dates = ['date', 'time', ...formats.flatMap((form) => [form + ' date', form + ' time'])];
+    expect(choices('put ')).toEqual(
+      expect.arrayContaining([...numbers, ...dates].map((name) => 'the ' + name)),
+    );
+    expect(choices('local n as number = the ').sort()).toEqual(numbers);
+    expect(choices('local t as text = the ').sort()).toEqual(dates.sort());
+    expect(choices('local fps as decimal = the ')).toEqual(['frameTempo']);
+    for (const form of formats) {
+      expect(choices('put the ' + form + ' ').sort()).toEqual(['date', 'time']);
+      expect(choices('put the ' + form + ' d')).toEqual(['date']);
+    }
+    expect(choices('if the ticks > the ').sort()).toEqual(numbers);
+    expect(choices('if the long date ')).toEqual(['==', '!=']);
+    expect(choices('start timer "blink" every the milliseconds ')).toContain('ms');
+    const source = body + 'put the long timx';
+    const [option] = behaviorCompletions(source, 4, source.length - 1);
+    expect(source.slice(0, option.from) + option.label + source.slice(option.to)).toBe(
+      body + 'put the long time',
+    );
+    const lines = highlightBehaviorSource(
+      body + 'put the abbr date\n  start timer "blink" every the milliseconds ms\n  startTimer',
+      4,
+    );
+    for (const text of ['the', 'abbr', 'date'])
+      expect(lines[1]).toContainEqual({ kind: 'keyword', text });
+    for (const text of ['the', 'milliseconds', 'ms'])
+      expect(lines[2]).toContainEqual({ kind: 'keyword', text });
+    expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'startTimer' });
+    expect(choices('startT')).toEqual(['startTimer']);
+    expect(choices('put startT')).toEqual([]);
+  });
+
+  it('preserves existing variable names and keeps Studio clocks out of earlier versions', () => {
+    const body = 'parameter the as number\nparameter frame as number\non frameEntered\n  ';
+    expect(suggestions('on frameEntered\n  local the ', 4)).toEqual(['as']);
+    expect(suggestions('function read(the ', 4)).toEqual(['as']);
+    expect(suggestions(body + 'put th', 4)).toEqual(['the']);
+    expect(suggestions(body + 'apply force the frame ', 4)).toEqual(['to']);
+    const line = highlightBehaviorSource(body + 'apply force the frame to "ball"', 4)[3];
+    for (const text of ['the', 'frame']) expect(line).toContainEqual({ kind: 'word', text });
+    for (const version of [1, 2, 3]) {
+      const source = 'on connectionAdded\n  ';
+      expect(suggestions(source + 'startT', version)).toEqual([]);
+      expect(suggestions(source + 'if th', version)).toEqual([]);
+      expect(highlightBehaviorSource(source + 'if the ticks > 0 then', version)[1]).toContainEqual({
+        kind: 'word',
+        text: 'the',
+      });
+    }
+  });
+
+  it('suggests Studio conversions with their result types and respects local function names', () => {
+    const body = 'on frameEntered\n  ';
+    for (const [name, type] of [
+      ['float', 'decimal'],
+      ['integer', 'number'],
+      ['floatP', 'boolean'],
+      ['integerP', 'boolean'],
+      ['string', 'text'],
+    ]) {
+      expect(suggestions(body + 'local n as ' + type + ' = ' + name, 4)).toContain(name + '()');
+      expect(highlightBehaviorSource(body + 'put ' + name + '(3)', 4)[1]).toContainEqual({
+        kind: 'function',
+        text: name,
+      });
+    }
+    expect(suggestions(body + 'put float(the ', 4)).toContain('ticks');
+    expect(suggestions(body + 'put float(7) / the ', 4)).toContain('ticks');
+    expect(suggestions(body + 'put 7 / flo', 4)).toEqual(['float()']);
+    expect(suggestions(body + 'put 7 * flo', 4)).toEqual([]);
+    const shadowed = 'function float(n as number) as text\n  return "value"\nend function\n' + body;
+    expect(suggestions(shadowed + 'local textValue as text = flo', 4)).toEqual(['float()']);
+    expect(suggestions(shadowed + 'local n as decimal = flo', 4)).toEqual([]);
   });
 
   it('offers play marker within blocks, play done at exits and only required text marker parameters', () => {
